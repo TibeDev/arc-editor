@@ -67,6 +67,22 @@ export default function RemoteApp() {
     return providers.map((provider) => provider.id);
   }, [state.providers, session]);
 
+  const currentRoute = useMemo(() => {
+    return (
+      session?.routes.find((route) => {
+        try {
+          return new URL(route.url).host === location.host;
+        } catch {
+          return false;
+        }
+      }) ?? null
+    );
+  }, [session]);
+
+  const insecureTailscale =
+    location.protocol === "http:" &&
+    location.hostname.endsWith(".ts.net");
+
   const pending =
     (state.detail?.approvals.filter((approval) => !approval.decision).length ??
       0) +
@@ -100,6 +116,12 @@ export default function RemoteApp() {
           <span className="remote-workspace" title={session.workspace ?? ""}>
             {session.workspace ?? "No workspace open"}
           </span>
+          {currentRoute && (
+            <span className="remote-route">
+              {currentRoute.label}
+              {currentRoute.secure ? " · HTTPS" : ""}
+            </span>
+          )}
         </div>
         <span className={`remote-connection ${connection}`}>
           <i /> {connection === "open" ? "Connected" : "Reconnecting"}
@@ -124,6 +146,11 @@ export default function RemoteApp() {
       </nav>
       {connection === "closed" && (
         <div className="remote-banner">Reconnecting to Arc…</div>
+      )}
+      {insecureTailscale && (
+        <div className="remote-banner">
+          HTTPS is recommended for full browser features on Tailscale.
+        </div>
       )}
       <main className="remote-main">
         {tab === "files" ? (

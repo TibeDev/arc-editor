@@ -55,8 +55,25 @@
 
 .remote-link-row {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
+}
+
+.remote-link-entry {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.remote-qr-toggle {
+  flex: 0 0 auto;
+  height: auto;
+}
+
+.remote-qr-toggle.active {
+  border-color: var(--line);
+  color: var(--accent, #5e6ad2);
 }
 
 .remote-link {

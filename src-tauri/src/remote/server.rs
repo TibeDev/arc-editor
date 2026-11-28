@@ -1,4 +1,7 @@
-use crate::remote::{auth, fs as workspace_fs, rpc, ws, Ctx, WorkspaceState};
+use crate::remote::{
+    auth, config::RemoteConfig, fs as workspace_fs, rpc, tailscale::TailscaleInfo, ws, Ctx,
+    WorkspaceState,
+};
 use axum::extract::{Query, State, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -50,27 +53,44 @@ fn hostname_of(host: &str) -> String {
     host.split(':').next().unwrap_or(host).to_string()
 }
 
+fn host_is_allowed(host: &str, config: &RemoteConfig, tailscale: &TailscaleInfo) -> bool {
+    let hostname = hostname_of(host);
+    if config.allowed_hosts.iter().any(|allowed| {
+        allowed.eq_ignore_ascii_case(host) || allowed.eq_ignore_ascii_case(&hostname)
+    }) {
+        return true;
+    }
+    if config.public_host.as_deref().is_some_and(|public| {
+        public.eq_ignore_ascii_case(&hostname) || public.eq_ignore_ascii_case(host)
+    }) {
+        return true;
+    }
+    if hostname.eq_ignore_ascii_case("localhost") || hostname.parse::<IpAddr>().is_ok() {
+        return true;
+    }
+    if tailscale
+        .dns_name
+        .as_deref()
+        .is_some_and(|name| name.eq_ignore_ascii_case(&hostname))
+    {
+        return true;
+    }
+    // Other *.ts.net names are never trusted; only the detected tailnet node is.
+    tailscale
+        .ips
+        .iter()
+        .any(|ip| ip.eq_ignore_ascii_case(&hostname))
+}
+
 fn host_allowed(ctx: &Ctx, headers: &HeaderMap) -> Option<String> {
     let host = headers.get(header::HOST)?.to_str().ok()?.to_string();
-    let hostname = hostname_of(&host);
     let config = ctx
         .config
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if config.allowed_hosts.iter().any(|allowed| {
-        allowed.eq_ignore_ascii_case(&host) || allowed.eq_ignore_ascii_case(&hostname)
-    }) {
-        return Some(host);
-    }
-    if config.public_host.as_deref().is_some_and(|public| {
-        public.eq_ignore_ascii_case(&hostname) || public.eq_ignore_ascii_case(&host)
-    }) {
-        return Some(host);
-    }
-    if hostname.eq_ignore_ascii_case("localhost") || hostname.parse::<IpAddr>().is_ok() {
-        return Some(host);
-    }
-    None
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let tailscale = crate::remote::tailscale::info();
+    host_is_allowed(&host, &config, &tailscale).then_some(host)
 }
 
 fn origin_matches(headers: &HeaderMap, host: &str) -> bool {
@@ -413,4 +433,53 @@ async fn static_asset(State(state): State<AppState>, uri: Uri) -> Response {
     builder.body(body.into()).unwrap_or_else(|_| {
         (StatusCode::INTERNAL_SERVER_ERROR, "Could not serve asset.").into_response()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info() -> TailscaleInfo {
+        TailscaleInfo {
+            running: true,
+            dns_name: Some("arc-box.tailnet.ts.net".to_string()),
+            ips: vec!["100.64.1.2".to_string()],
+            ..TailscaleInfo::default()
+        }
+    }
+
+    #[test]
+    fn allows_detected_magic_dns() {
+        let config = RemoteConfig::default();
+        assert!(host_is_allowed("arc-box.tailnet.ts.net", &config, &info()));
+        assert!(host_is_allowed(
+            "arc-box.tailnet.ts.net:443",
+            &config,
+            &info()
+        ));
+    }
+
+    #[test]
+    fn rejects_other_tailnet_names() {
+        let config = RemoteConfig::default();
+        assert!(!host_is_allowed(
+            "other-box.tailnet.ts.net",
+            &config,
+            &info()
+        ));
+    }
+
+    #[test]
+    fn allows_tailnet_ip() {
+        let config = RemoteConfig::default();
+        assert!(host_is_allowed("100.64.1.2", &config, &info()));
+    }
+
+    #[test]
+    fn rejects_public_dns_unless_configured() {
+        let mut config = RemoteConfig::default();
+        assert!(!host_is_allowed("arc.example.com", &config, &info()));
+        config.public_host = Some("arc.example.com".to_string());
+        assert!(host_is_allowed("arc.example.com", &config, &info()));
+    }
 }

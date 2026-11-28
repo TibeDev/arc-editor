@@ -1,7 +1,18 @@
+export type RemoteRoute = {
+  kind: "lan" | "tailscale";
+  url: string;
+  host: string;
+  secure: boolean;
+  label: string;
+};
+
 export type Bootstrap = {
   workspace: string | null;
   csrfToken: string;
   version: string;
+  protocolVersion: number;
+  environmentId: string;
+  routes: RemoteRoute[];
   projects: unknown[];
   providers: { id: string }[];
   threads: unknown[];

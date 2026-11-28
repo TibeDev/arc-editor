@@ -119,6 +119,12 @@ input:focus-visible {
   max-width: 52vw;
 }
 
+.remote-route {
+  color: var(--app-muted);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
 .remote-connection {
   margin-left: auto;
   display: inline-flex;

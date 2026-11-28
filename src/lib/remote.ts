@@ -8,15 +8,36 @@ export type RemoteSession = {
   scopes: string[];
 };
 
+export type RemoteRoute = {
+  kind: "lan" | "tailscale";
+  url: string;
+  host: string;
+  secure: boolean;
+  label: string;
+};
+
+export type TailscaleInfo = {
+  installed: boolean;
+  running: boolean;
+  online: boolean;
+  dnsName: string | null;
+  hostName: string | null;
+  ips: string[];
+  serveActive: boolean;
+};
+
 export type RemoteStatus = {
   enabled: boolean;
   running: boolean;
   port: number;
+  environmentId: string;
   allowedHosts: string[];
   publicHost: string | null;
   addresses: string[];
+  routes: RemoteRoute[];
   url: string | null;
   tailscaleUrl: string | null;
+  tailscale: TailscaleInfo;
   firewall: string | null;
   firewallAllowed: boolean;
   sessions: RemoteSession[];
@@ -39,6 +60,10 @@ export const remoteApi = {
       publicHost: config.publicHost,
     }),
   resetLink: () => invoke<RemoteStatus>("remote_link_reset"),
+  enableTailscaleHttps: () =>
+    invoke<RemoteStatus>("remote_tailscale_enable_https"),
+  disableTailscaleHttps: () =>
+    invoke<RemoteStatus>("remote_tailscale_disable_https"),
   allowFirewall: (port: number) =>
     invoke<string>("remote_firewall_allow", { port }),
   revoke: (id: string) => invoke<boolean>("remote_session_revoke", { id }),

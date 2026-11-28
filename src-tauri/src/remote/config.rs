@@ -10,6 +10,7 @@ pub struct RemoteConfig {
     pub allowed_hosts: Vec<String>,
     pub public_host: Option<String>,
     pub access_token: Option<String>,
+    pub environment_id: Option<String>,
     pub firewall_allowed: bool,
 }
 
@@ -21,6 +22,7 @@ impl Default for RemoteConfig {
             allowed_hosts: Vec::new(),
             public_host: None,
             access_token: None,
+            environment_id: None,
             firewall_allowed: false,
         }
     }
@@ -38,5 +40,23 @@ impl RemoteConfig {
         fs::create_dir_all(dir).map_err(|error| error.to_string())?;
         let body = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
         fs::write(dir.join("remote.json"), body).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn environment_id_survives_reload() {
+        let dir = std::env::temp_dir().join(format!("arc-remote-config-{}", std::process::id()));
+        let config = RemoteConfig {
+            environment_id: Some("env-123".to_string()),
+            ..RemoteConfig::default()
+        };
+        config.save(&dir).unwrap();
+        let loaded = RemoteConfig::load(&dir);
+        assert_eq!(loaded.environment_id.as_deref(), Some("env-123"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
