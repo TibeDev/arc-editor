@@ -110,6 +110,18 @@ export default function RemotePanel() {
     }
   };
 
+  const setTailscale = async (enabled: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      setStatus(await remoteApi.setTailscale(enabled));
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const running = status?.running ?? false;
   const url = status?.url ?? null;
   const sessions = status?.sessions ?? [];
@@ -118,9 +130,6 @@ export default function RemotePanel() {
   const token = url?.match(/#access=([^&]+)/)?.[1] ?? "";
   const routeLink = (route: RemoteRoute) =>
     token ? `${route.url}/#access=${token}` : route.url;
-  const tailscaleHttp = routes.some(
-    (route) => route.kind === "tailscale" && !route.secure,
-  );
   const qrRoute = routes.find((route) => route.kind === qrKind);
   const qrValue = qrRoute ? routeLink(qrRoute) : url;
 
@@ -128,76 +137,71 @@ export default function RemotePanel() {
     <div className="remote-panel">
       <div className="remote-content">
         <section className="remote-share">
-          {qrValue ? (
-            <div className="remote-qr">
-              <QRCodeSVG value={qrValue} size={112} bgColor="#ffffff" fgColor="#000000" />
-            </div>
-          ) : (
-            <div className="remote-qr remote-qr-placeholder" aria-hidden>
-              <QRCodeSVG value="arc-remote-placeholder" size={112} bgColor="#ffffff" fgColor="#000000" />
-            </div>
-          )}
-          <div className="remote-share-info">
-            <div className="remote-link-row">
-              {routes.length > 0 ? (
-                routes.map((route) => (
-                  <div className="remote-link-entry" key={route.kind}>
-                    <button
-                      className="remote-link"
-                      title={`Copy ${route.label} link`}
-                      onClick={() => void copy(routeLink(route), route.label)}
-                    >
-                      {copied === route.label ? "Copied" : `${route.label}: ${routeLink(route)}`}
-                    </button>
-                    <button
-                      className={`icon-button remote-qr-toggle ${qrKind === route.kind ? "active" : ""}`}
-                      title={`Show ${route.label} QR code`}
-                      aria-label={`Show ${route.label} QR code`}
-                      onClick={() => setQrKind(qrKind === route.kind ? null : route.kind)}
-                    >
-                      <QrCode size={15} />
-                    </button>
-                  </div>
-                ))
-              ) : url ? (
-                <button className="remote-link" title="Copy link" onClick={() => void copy(url, "Copied link")}>{copied === "Copied link" ? copied : url}</button>
-              ) : (
-                <div className="remote-link remote-link-empty">Start the server to create an access link.</div>
-              )}
-            </div>
-            {url && <p className="remote-hint">Only share this link with trusted devices. It grants full access to Arc.</p>}
-            {tailscaleHttp && <p className="remote-hint">Tailscale is using HTTP. Enable HTTPS below for full browser features.</p>}
-            {tailscale && (
-              <p className="remote-hint">
-                {tailscale.running
-                  ? `Tailscale running${tailscale.serveActive ? " with HTTPS" : ""}${tailscale.dnsName ? ` · ${tailscale.dnsName}` : ""}`
-                  : tailscale.installed
-                    ? "Tailscale installed but not running"
-                    : "Tailscale not detected"}
-              </p>
+          <div className="remote-share-top">
+            {qrValue ? (
+              <div className="remote-qr">
+                <QRCodeSVG value={qrValue} size={112} bgColor="#ffffff" fgColor="#000000" />
+              </div>
+            ) : (
+              <div className="remote-qr remote-qr-placeholder" aria-hidden>
+                <QRCodeSVG value="arc-remote-placeholder" size={112} bgColor="#ffffff" fgColor="#000000" />
+              </div>
             )}
-            <div className="remote-actions">
-              <label className="remote-port">
-                <span>Port</span>
-                <input type="number" min={1024} max={65535} defaultValue={status?.port ?? 4780} key={status?.port} disabled={busy} onBlur={(event) => void changePort(Number(event.target.value))} />
-              </label>
-              {running ? (
-                <button className="action-button action-button--secondary" disabled={busy} onClick={() => void stop()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Stop server</button>
-              ) : (
-                <button className="action-button" disabled={!status || busy} onClick={() => void start()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Start server</button>
-              )}
-              {running && tailscale?.running && !tailscale.serveActive && (
-                <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(true)}>Enable Tailscale HTTPS</button>
-              )}
-              {running && tailscale?.serveActive && (
-                <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(false)}>Disable Tailscale HTTPS</button>
-              )}
-              {url && (
-                <button className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void remoteApi.resetLink().then(setStatus).catch((cause: unknown) => setError(String(cause))); }}>Reset link</button>
-              )}
+            <div className="remote-share-info">
+              <div className="remote-link-row">
+                {routes.length > 0 ? (
+                  routes.map((route) => (
+                    <div className="remote-link-entry" key={route.kind}>
+                      <button
+                        className="remote-link"
+                        title={`Copy ${route.label} link`}
+                        onClick={() => void copy(routeLink(route), route.label)}
+                      >
+                        {copied === route.label ? "Copied" : `${route.label}: ${routeLink(route)}`}
+                      </button>
+                      <button
+                        className={`icon-button remote-qr-toggle ${qrKind === route.kind ? "active" : ""}`}
+                        title={`Show ${route.label} QR code`}
+                        aria-label={`Show ${route.label} QR code`}
+                        onClick={() => setQrKind(route.kind)}
+                      >
+                        <QrCode size={15} />
+                      </button>
+                    </div>
+                  ))
+                ) : url ? (
+                  <button className="remote-link" title="Copy link" onClick={() => void copy(url, "Copied link")}>{copied === "Copied link" ? copied : url}</button>
+                ) : (
+                  <div className="remote-link remote-link-empty">Start the server to create an access link.</div>
+                )}
+              </div>
             </div>
-            {error && <div className="remote-error">{error}</div>}
           </div>
+          <div className="remote-actions">
+            <label className="remote-port">
+              <span>Port</span>
+              <input type="number" min={1024} max={65535} defaultValue={status?.port ?? 4780} key={status?.port} disabled={busy} onBlur={(event) => void changePort(Number(event.target.value))} />
+            </label>
+            <label className="remote-toggle">
+              <input type="checkbox" checked={status?.tailscaleEnabled ?? false} disabled={!status || busy} onChange={(event) => void setTailscale(event.target.checked)} />
+              <span>Show Tailscale link</span>
+            </label>
+            {running ? (
+              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void stop()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Stop server</button>
+            ) : (
+              <button className="action-button" disabled={!status || busy} onClick={() => void start()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Start server</button>
+            )}
+            {running && status?.tailscaleEnabled && tailscale?.running && !tailscale.serveActive && (
+              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(true)}>Enable Tailscale HTTPS</button>
+            )}
+            {running && status?.tailscaleEnabled && tailscale?.serveActive && (
+              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(false)}>Disable Tailscale HTTPS</button>
+            )}
+            {url && (
+              <button className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void remoteApi.resetLink().then(setStatus).catch((cause: unknown) => setError(String(cause))); }}>Reset link</button>
+            )}
+          </div>
+          {error && <div className="remote-error">{error}</div>}
         </section>
 
         <section className="remote-devices">

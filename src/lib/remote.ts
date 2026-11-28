@@ -31,6 +31,7 @@ export type RemoteStatus = {
   running: boolean;
   port: number;
   environmentId: string;
+  tailscaleEnabled: boolean;
   allowedHosts: string[];
   publicHost: string | null;
   addresses: string[];
@@ -64,6 +65,8 @@ export const remoteApi = {
     invoke<RemoteStatus>("remote_tailscale_enable_https"),
   disableTailscaleHttps: () =>
     invoke<RemoteStatus>("remote_tailscale_disable_https"),
+  setTailscale: (enabled: boolean) =>
+    invoke<RemoteStatus>("remote_tailscale_set", { enabled }),
   allowFirewall: (port: number) =>
     invoke<string>("remote_firewall_allow", { port }),
   revoke: (id: string) => invoke<boolean>("remote_session_revoke", { id }),

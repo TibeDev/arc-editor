@@ -1,35 +1,35 @@
 :root {
   color-scheme: dark;
-  /* Arc Modern app theme + Modern color theme */
-  --app-canvas: #08090a;
-  --app-surface: #08090a;
-  --app-raised: #0f1011;
-  --app-secondary: #d0d6e0;
-  --app-border: #23252a;
-  --app-text: #f7f8f8;
-  --app-muted: #8a8f98;
-  --app-hover: #141516;
-  --app-selected: #232326;
-  --app-accent: #5e6ad2;
+  /* Arc Classic app theme + Midnight color theme */
+  --app-canvas: #111315;
+  --app-surface: #151719;
+  --app-raised: #1b1e21;
+  --app-secondary: #a6abb2;
+  --app-border: #2a2d31;
+  --app-text: #d5d9e0;
+  --app-muted: #747980;
+  --app-hover: #202326;
+  --app-selected: #292d32;
+  --app-accent: #61afef;
   --app-accent-text: #ffffff;
-  --app-input: #1c1c1f;
-  --app-error: #eb5757;
-  --app-warning: #f0bf00;
-  --app-highlight: rgb(247 248 248 / 0.07);
-  --editor-font: "Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
-  --font-xs: 10px;
-  --font-sm: 11px;
-  --font-md: 12px;
-  --font-lg: 13px;
+  --app-input: #1b1e21;
+  --app-error: #e06c75;
+  --app-warning: #d19a66;
+  --app-highlight: rgb(255 255 255 / 0.06);
+  --editor-font: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --font-xs: 9px;
+  --font-sm: 10px;
+  --font-md: 11px;
+  --font-lg: 12px;
   --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 12px;
-  --space-lg: 16px;
+  --space-sm: 6px;
+  --space-md: 8px;
+  --space-lg: 12px;
   --bg: var(--app-canvas);
   --panel: var(--app-surface);
   --line: var(--app-border);
@@ -39,10 +39,9 @@
   --selected: var(--app-selected);
   --hover: var(--app-hover);
   --accent: var(--app-accent);
-  letter-spacing: -0.01em;
   background: var(--app-canvas);
   color: var(--app-text);
-  font-family: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
   font-size: var(--font-lg);
 }
 
@@ -85,16 +84,14 @@ input:focus-visible {
 }
 
 .remote-titlebar {
-  height: 32px;
-  flex: 0 0 32px;
+  height: 26px;
+  flex: 0 0 26px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px;
-  background: color-mix(in srgb, var(--app-canvas) 86%, transparent);
-  box-shadow: inset 0 -1px 0 var(--app-highlight);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  backdrop-filter: blur(12px) saturate(1.2);
+  gap: 10px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-canvas);
 }
 
 .remote-brand {
@@ -107,7 +104,6 @@ input:focus-visible {
 .remote-brand strong {
   font-size: var(--font-md);
   font-weight: 600;
-  letter-spacing: 0.02em;
 }
 
 .remote-workspace {
@@ -147,31 +143,28 @@ input:focus-visible {
 }
 
 .remote-tabstrip {
-  height: 36px;
-  flex: 0 0 36px;
+  height: 34px;
+  flex: 0 0 34px;
   display: flex;
   align-items: stretch;
-  gap: 2px;
-  padding: 4px;
   overflow: hidden;
-  border-bottom: 1px solid var(--app-highlight);
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--app-highlight) 55%, transparent), transparent);
+  border-bottom: 1px solid var(--app-border);
+  background: #141618;
 }
 
 .remote-tab {
-  min-width: 104px;
-  height: 28px;
-  align-self: center;
+  min-width: 110px;
+  max-width: 190px;
+  height: 33px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
+  padding: 0 9px;
+  border-right: 1px solid var(--app-border);
   background: transparent;
-  color: var(--app-muted);
+  color: #8f959c;
   font-size: var(--font-sm);
-  letter-spacing: -0.005em;
-  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  text-align: left;
 }
 
 .remote-tab:hover {
@@ -180,9 +173,8 @@ input:focus-visible {
 }
 
 .remote-tab.active {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--app-highlight) 70%, transparent), transparent 72%);
-  box-shadow: inset 0 0 0 1px var(--app-highlight), 0 1px 3px rgb(0 0 0 / 0.4);
-  color: var(--app-text);
+  background: var(--app-canvas);
+  color: #e0e3e7;
 }
 
 .remote-badge {
@@ -231,7 +223,7 @@ input:focus-visible {
 .remote-center h1 {
   margin: 0;
   color: var(--app-text);
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 
@@ -271,7 +263,7 @@ input:focus-visible {
   align-items: center;
   gap: 2px;
   padding: 4px 6px;
-  border-bottom: 1px solid var(--app-highlight);
+  border-bottom: 1px solid var(--app-border);
   flex-wrap: wrap;
 }
 
@@ -286,7 +278,6 @@ input:focus-visible {
   color: var(--app-muted);
   font-size: var(--font-sm);
   text-decoration: none;
-  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .remote-crumb:hover,
@@ -319,18 +310,16 @@ input:focus-visible {
 
 .remote-entry {
   width: 100%;
-  height: 30px;
+  height: 26px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px;
+  gap: 7px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--app-secondary);
+  color: var(--app-text);
   font-size: var(--font-md);
-  letter-spacing: -0.005em;
   text-align: left;
-  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .remote-entry svg {
@@ -367,7 +356,7 @@ input:focus-visible {
 .remote-code .cm-gutters {
   background: var(--app-canvas);
   color: var(--app-muted);
-  border-right: 1px solid var(--app-highlight);
+  border-right: 1px solid var(--app-border);
 }
 
 .remote-code .cm-content {

@@ -11,6 +11,7 @@ pub struct RemoteConfig {
     pub public_host: Option<String>,
     pub access_token: Option<String>,
     pub environment_id: Option<String>,
+    pub tailscale_enabled: bool,
     pub firewall_allowed: bool,
 }
 
@@ -23,6 +24,7 @@ impl Default for RemoteConfig {
             public_host: None,
             access_token: None,
             environment_id: None,
+            tailscale_enabled: false,
             firewall_allowed: false,
         }
     }

@@ -51,6 +51,7 @@ pub struct RemoteStatus {
     pub running: bool,
     pub port: u16,
     pub environment_id: String,
+    pub tailscale_enabled: bool,
     pub allowed_hosts: Vec<String>,
     pub public_host: Option<String>,
     pub addresses: Vec<String>,
@@ -204,7 +205,7 @@ fn build_routes(
             label: "Home network".to_string(),
         });
     }
-    if info.running {
+    if info.running && config.tailscale_enabled {
         let tailscale = if info.serve_active {
             info.dns_name
                 .as_ref()
@@ -363,6 +364,7 @@ fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
         running,
         port,
         environment_id: config.environment_id.unwrap_or_default(),
+        tailscale_enabled: config.tailscale_enabled,
         allowed_hosts: config.allowed_hosts,
         public_host: config.public_host,
         addresses,
@@ -548,6 +550,20 @@ pub fn remote_tailscale_disable_https(
 }
 
 #[tauri::command]
+pub fn remote_tailscale_set(
+    state: State<'_, RemoteState>,
+    enabled: bool,
+) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        config.tailscale_enabled = enabled;
+        config.save(&ctx.data_dir)?;
+    }
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
 pub async fn remote_firewall_allow(
     state: State<'_, RemoteState>,
     port: u16,
@@ -583,6 +599,13 @@ pub fn remote_session_revoke_all(state: State<'_, RemoteState>) {
 mod tests {
     use super::*;
 
+    fn ts_config() -> config::RemoteConfig {
+        config::RemoteConfig {
+            tailscale_enabled: true,
+            ..config::RemoteConfig::default()
+        }
+    }
+
     fn info(serve_active: bool) -> tailscale::TailscaleInfo {
         tailscale::TailscaleInfo {
             running: true,
@@ -595,7 +618,7 @@ mod tests {
 
     #[test]
     fn prefer_https_magic_dns_when_serve_active() {
-        let routes = build_routes(&config::RemoteConfig::default(), 4780, &info(true));
+        let routes = build_routes(&ts_config(), 4780, &info(true));
         let tailscale = routes
             .iter()
             .find(|route| route.kind == "tailscale")
@@ -607,7 +630,7 @@ mod tests {
 
     #[test]
     fn use_http_magic_dns_without_serve() {
-        let routes = build_routes(&config::RemoteConfig::default(), 4780, &info(false));
+        let routes = build_routes(&ts_config(), 4780, &info(false));
         let tailscale = routes
             .iter()
             .find(|route| route.kind == "tailscale")
@@ -618,12 +641,18 @@ mod tests {
 
     #[test]
     fn lan_comes_before_tailscale() {
-        let routes = build_routes(&config::RemoteConfig::default(), 4780, &info(false));
+        let routes = build_routes(&ts_config(), 4780, &info(false));
         if routes.iter().any(|route| route.kind == "lan") {
             assert_eq!(routes[0].kind, "lan");
         }
         assert!(routes
             .iter()
             .all(|route| route.url != "http://127.0.0.1:4780"));
+    }
+
+    #[test]
+    fn hides_tailscale_when_disabled() {
+        let routes = build_routes(&config::RemoteConfig::default(), 4780, &info(true));
+        assert!(routes.iter().all(|route| route.kind != "tailscale"));
     }
 }

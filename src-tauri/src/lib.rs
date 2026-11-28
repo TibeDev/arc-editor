@@ -3815,6 +3815,7 @@ pub fn run() {
             remote::remote_link_reset,
             remote::remote_tailscale_enable_https,
             remote::remote_tailscale_disable_https,
+            remote::remote_tailscale_set,
             remote::remote_firewall_allow,
             remote::remote_sessions_list,
             remote::remote_session_revoke,

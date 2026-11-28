@@ -18,11 +18,17 @@
 
 .remote-share {
   display: flex;
-  align-items: center;
-  gap: 24px;
+  flex-direction: column;
+  gap: 16px;
   padding: 24px;
   border-radius: 7px;
   background: var(--panel);
+}
+
+.remote-share-top {
+  display: flex;
+  align-items: center;
+  gap: 24px;
 }
 
 .remote-qr {
@@ -72,7 +78,6 @@
 }
 
 .remote-qr-toggle.active {
-  border-color: var(--line);
   color: var(--accent, #5e6ad2);
 }
 
@@ -140,6 +145,82 @@
   background: var(--bg);
   color: var(--text);
   font: inherit;
+}
+
+.remote-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--font-sm);
+}
+
+.remote-toggle input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 34px;
+  height: 20px;
+  flex: 0 0 34px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--settings-border, #3b424a);
+  border-radius: var(--radius-sm);
+  background: color-mix(
+    in srgb,
+    var(--settings-border, #3b424a) 55%,
+    transparent
+  );
+  position: relative;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.remote-toggle input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--text);
+  transition: transform 0.15s ease;
+}
+
+.remote-toggle input[type="checkbox"]:checked {
+  border-color: var(--settings-accent, #8ba5c2);
+  background: var(--settings-accent, #8ba5c2);
+}
+
+.remote-toggle input[type="checkbox"]:checked::after {
+  background: #fff;
+  transform: translateX(14px);
+}
+
+.remote-toggle input[type="checkbox"]:focus-visible {
+  outline: 1px solid var(--settings-accent, #8ba5c2);
+  outline-offset: 2px;
+}
+
+.remote-toggle input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.app-theme-modern .remote-toggle input[type="checkbox"] {
+  border-radius: 999px;
+  background: var(--app-input);
+}
+
+.app-theme-modern .remote-toggle input[type="checkbox"]::after {
+  border-radius: 50%;
+}
+
+.app-theme-modern .remote-toggle input[type="checkbox"]:checked {
+  border-color: var(--app-accent);
+  background: var(--app-accent);
 }
 
 .remote-spin {
@@ -222,7 +303,7 @@
 }
 
 @media (max-width: 600px) {
-  .remote-share {
+  .remote-share-top {
     flex-direction: column;
   }
 
