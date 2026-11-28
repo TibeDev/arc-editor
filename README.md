@@ -63,6 +63,14 @@ Press `Ctrl+Shift+A` to open Agents. Add a project, grant trust, choose a provid
 
 Project trust is consent, not a sandbox: providers run commands with your OS user permissions. The default permission mode is Supervised, using each provider's native approval rules. Chats and transcripts stay in Arc app data; skills and MCP configuration stay provider-native. Conversations never move between providers; use a new chat to switch. Only one provider process runs at a time, and chats can be archived.
 
+## Remote Development
+
+Open **Settings → Remote** to serve a browser UI from the running Arc process. Enable the server and Arc shows one access link plus a QR code. If ufw or firewalld is active, Arc asks for system permission and opens the port automatically; you can repeat this later with **Allow through firewall**. The link stays the same across restarts, works for any device on your network, and can be copied at any time. First visit exchanges the link token for a 30-day session cookie. The remote UI has read-only Files for the folder currently open in the desktop editor, and the full Agents workspace. Closing the remote tab does not stop the provider.
+
+If Tailscale is running, Settings also shows a Tailscale link that works anywhere on your tailnet. For a public HTTPS route, set `publicHost` in `remote.json` to the proxy hostname (for example a Tailscale Serve name).
+
+Treat the access link like a password. Anyone with it can read the current workspace and control agents that run commands as your OS user. Use **Reset link** if it leaks; this revokes every device. Do not port-forward Arc to the public internet.
+
 ## Plugins, themes, and AI builds
 
 Arc provides HTML-tag and PHP completion. Prettier formatting supports HTML, SVG, Vue, CSS, SCSS, JavaScript, TypeScript, JSON, Markdown, and YAML.

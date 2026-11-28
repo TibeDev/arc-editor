@@ -1,0 +1,396 @@
+:root {
+  color-scheme: dark;
+  /* Arc Modern app theme + Modern color theme */
+  --app-canvas: #08090a;
+  --app-surface: #08090a;
+  --app-raised: #0f1011;
+  --app-secondary: #d0d6e0;
+  --app-border: #23252a;
+  --app-text: #f7f8f8;
+  --app-muted: #8a8f98;
+  --app-hover: #141516;
+  --app-selected: #232326;
+  --app-accent: #5e6ad2;
+  --app-accent-text: #ffffff;
+  --app-input: #1c1c1f;
+  --app-error: #eb5757;
+  --app-warning: #f0bf00;
+  --app-highlight: rgb(247 248 248 / 0.07);
+  --editor-font: "Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --font-xs: 10px;
+  --font-sm: 11px;
+  --font-md: 12px;
+  --font-lg: 13px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --bg: var(--app-canvas);
+  --panel: var(--app-surface);
+  --line: var(--app-border);
+  --muted: var(--app-muted);
+  --text: var(--app-text);
+  --subtle: var(--app-muted);
+  --selected: var(--app-selected);
+  --hover: var(--app-hover);
+  --accent: var(--app-accent);
+  letter-spacing: -0.01em;
+  background: var(--app-canvas);
+  color: var(--app-text);
+  font-family: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: var(--font-lg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--app-canvas);
+}
+
+button,
+a {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 1px solid var(--app-muted);
+  outline-offset: 1px;
+}
+
+.remote-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding-top: env(safe-area-inset-top);
+}
+
+.remote-titlebar {
+  height: 32px;
+  flex: 0 0 32px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  background: color-mix(in srgb, var(--app-canvas) 86%, transparent);
+  box-shadow: inset 0 -1px 0 var(--app-highlight);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+}
+
+.remote-brand {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.remote-brand strong {
+  font-size: var(--font-md);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.remote-workspace {
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 52vw;
+}
+
+.remote-connection {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--app-muted);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.remote-connection i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--app-error);
+}
+
+.remote-connection.open i {
+  background: #67c780;
+}
+
+.remote-tabstrip {
+  height: 36px;
+  flex: 0 0 36px;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--app-highlight);
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--app-highlight) 55%, transparent), transparent);
+}
+
+.remote-tab {
+  min-width: 104px;
+  height: 28px;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  letter-spacing: -0.005em;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.remote-tab:hover {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+
+.remote-tab.active {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--app-highlight) 70%, transparent), transparent 72%);
+  box-shadow: inset 0 0 0 1px var(--app-highlight), 0 1px 3px rgb(0 0 0 / 0.4);
+  color: var(--app-text);
+}
+
+.remote-badge {
+  margin-left: auto;
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--app-accent);
+  color: var(--app-accent-text);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.remote-banner {
+  padding: 6px 12px;
+  background: var(--app-warning);
+  color: #241a05;
+  font-size: var(--font-sm);
+}
+
+.remote-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.remote-main > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.remote-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--app-muted);
+}
+
+.remote-center h1 {
+  margin: 0;
+  color: var(--app-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.remote-center p {
+  margin: 0;
+  max-width: 420px;
+  font-size: var(--font-sm);
+  line-height: 1.6;
+}
+
+.remote-error {
+  color: var(--app-error);
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  font-size: var(--font-sm);
+}
+
+.remote-note {
+  color: var(--app-muted);
+  padding: 10px 12px;
+  font-size: var(--font-sm);
+}
+
+.remote-files {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--app-canvas);
+}
+
+.remote-crumbs,
+.remote-file-toolbar {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--app-highlight);
+  flex-wrap: wrap;
+}
+
+.remote-crumb,
+.remote-icon {
+  background: transparent;
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  text-decoration: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.remote-crumb:hover,
+.remote-icon:hover {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+
+.remote-refresh {
+  margin-left: auto;
+}
+
+.remote-file-path {
+  color: var(--app-muted);
+  font-family: var(--editor-font);
+  font-size: var(--font-sm);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remote-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  flex: 1;
+}
+
+.remote-entry {
+  width: 100%;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--app-secondary);
+  font-size: var(--font-md);
+  letter-spacing: -0.005em;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.remote-entry svg {
+  color: var(--app-muted);
+}
+
+.remote-entry:hover {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+
+.remote-size {
+  margin-left: auto;
+  color: var(--app-muted);
+  font-family: var(--editor-font);
+  font-size: var(--font-xs);
+}
+
+.remote-code {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--app-canvas);
+}
+
+.remote-code .cm-editor {
+  height: 100%;
+  background: var(--app-canvas);
+  color: var(--app-text);
+  font-family: var(--editor-font);
+  font-size: 13px;
+}
+
+.remote-code .cm-gutters {
+  background: var(--app-canvas);
+  color: var(--app-muted);
+  border-right: 1px solid var(--app-highlight);
+}
+
+.remote-code .cm-content {
+  padding: 10px 0;
+}
+
+.remote-image {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 16px;
+}
+
+.remote-image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 600px) {
+  .remote-workspace {
+    display: none;
+  }
+
+  .remote-tab {
+    min-width: 0;
+    flex: 1;
+  }
+}

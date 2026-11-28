@@ -1,5 +1,6 @@
 mod agent;
 mod process;
+mod remote;
 
 use agent::ids::percent_encode_path;
 use notify_debouncer_full::{
@@ -56,6 +57,9 @@ enum PluginSocketConnection {
 
 #[derive(Default)]
 struct PluginHttpServerState(Mutex<HashMap<String, PluginHttpServer>>);
+
+#[derive(Default)]
+pub struct WorkspaceState(pub Mutex<Option<PathBuf>>);
 
 struct PluginHttpServer {
     stop: Arc<AtomicBool>,
@@ -664,6 +668,40 @@ fn workspace_allow_hidden_paths(
         }
     }
     Ok(())
+}
+
+#[tauri::command]
+fn workspace_set_current(
+    app: tauri::AppHandle,
+    state: State<'_, WorkspaceState>,
+    root: String,
+) -> Result<String, String> {
+    let path = PathBuf::from(root.trim())
+        .canonicalize()
+        .map_err(|error| format!("Could not access workspace: {error}"))?;
+    if !path.is_dir() {
+        return Err("Workspace path is not a folder.".to_string());
+    }
+    let value = path.to_string_lossy().into_owned();
+    *state
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(path);
+    let _ = app.emit(
+        "workspace://changed",
+        serde_json::json!({ "workspace": value }),
+    );
+    Ok(value)
+}
+
+#[tauri::command]
+fn workspace_current(state: State<'_, WorkspaceState>) -> Option<String> {
+    state
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -3754,6 +3792,7 @@ pub fn run() {
         .manage(PluginSocketState::default())
         .manage(PluginHttpServerState::default())
         .manage(WatcherState::default())
+        .manage(WorkspaceState::default())
         .manage(PendingUpdate(Mutex::new(None)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -3766,6 +3805,18 @@ pub fn run() {
             workspace_access_allowed,
             workspace_grant_access,
             workspace_allow_hidden_paths,
+            workspace_set_current,
+            workspace_current,
+            remote::remote_config_get,
+            remote::remote_config_set,
+            remote::remote_status,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_link_reset,
+            remote::remote_firewall_allow,
+            remote::remote_sessions_list,
+            remote::remote_session_revoke,
+            remote::remote_session_revoke_all,
             watch_project,
             unwatch_project,
             plugin_process_is_running,
@@ -3881,6 +3932,10 @@ pub fn run() {
             let agent = agent::AgentManager::new(app.handle())
                 .map_err(|error| format!("Could not start the Agents workspace: {error}"))?;
             app.manage(agent);
+            let remote = remote::RemoteState::new(app.handle().clone());
+            let remote =
+                remote.map_err(|error| format!("Could not load remote settings: {error}"))?;
+            app.manage(remote);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -4072,10 +4127,11 @@ mod tests {
         assert!(page.contains("__arc_live_reload"));
         assert!(request(server.port, "/..%2Fsecret").starts_with("HTTP/1.1 403 Forbidden"));
         assert!(request(server.port, "/.env").starts_with("HTTP/1.1 403 Forbidden"));
+        assert!(request_with_host(server.port, "/", "evil.example")
+            .starts_with("HTTP/1.1 403 Forbidden"));
         assert!(
-            request_with_host(server.port, "/", "evil.example").starts_with("HTTP/1.1 403 Forbidden")
+            request_with_host(server.port, "/", "localhost:5500").starts_with("HTTP/1.1 200 OK")
         );
-        assert!(request_with_host(server.port, "/", "localhost:5500").starts_with("HTTP/1.1 200 OK"));
 
         let before = request(server.port, "/__arc_live_reload")
             .split("\r\n\r\n")

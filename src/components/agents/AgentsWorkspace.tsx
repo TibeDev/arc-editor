@@ -26,6 +26,9 @@ export default function AgentsWorkspace({
   sidebarHidden,
   onSidebarWidthChange,
   onSidebarHiddenChange,
+  stopProviderOnUnmount = true,
+  allowOpenInEditor = true,
+  addProjectMode = "pick",
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -37,6 +40,9 @@ export default function AgentsWorkspace({
   sidebarHidden: boolean;
   onSidebarWidthChange: (width: number) => void;
   onSidebarHiddenChange: (hidden: boolean) => void;
+  stopProviderOnUnmount?: boolean;
+  allowOpenInEditor?: boolean;
+  addProjectMode?: "pick" | "path";
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
@@ -123,10 +129,11 @@ export default function AgentsWorkspace({
     void store.ensureLoaded();
   }, []);
   useEffect(() => {
+    if (!stopProviderOnUnmount) return;
     return () => {
       void store.stopProvider();
     };
-  }, []);
+  }, [stopProviderOnUnmount]);
   const enabledProviders = state.providers.filter((provider) =>
     enabledProviderIds.includes(provider.id),
   );
@@ -195,7 +202,14 @@ export default function AgentsWorkspace({
             threads={state.threads}
             activeProjectId={state.activeProjectId}
             activeThreadId={state.activeThreadId}
-            onAddProject={() => void store.addProject()}
+            onAddProject={() => {
+              if (addProjectMode === "path") {
+                const path = window.prompt("Absolute project path");
+                if (path?.trim()) void store.addProject(path.trim());
+                return;
+              }
+              void store.addProject();
+            }}
             onSelectProject={(projectId) => void store.selectProject(projectId)}
             onRemoveProject={(projectId) => void store.removeProject(projectId)}
             onSetTrust={(projectId, trusted) =>
@@ -212,6 +226,7 @@ export default function AgentsWorkspace({
               void store.archiveThread(threadId, archived)
             }
             onHide={hideSidebar}
+            showOpenInEditor={allowOpenInEditor}
           />
         ) : null}
         {!narrow && (
