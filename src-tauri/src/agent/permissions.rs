@@ -32,6 +32,22 @@ pub fn supervised_ruleset() -> Value {
     )
 }
 
+/// OpenCode 2.x permission ruleset: `{ action, resource, effect }`.
+pub fn supervised_ruleset_v2() -> Value {
+    Value::Array(
+        SUPERVISED_ACTIONS
+            .iter()
+            .map(|action| {
+                json!({
+                    "action": action,
+                    "resource": "*",
+                    "effect": "ask",
+                })
+            })
+            .collect(),
+    )
+}
+
 pub fn validate_mode(mode: &str) -> Result<&str, String> {
     match mode {
         PERMISSION_MODE_SUPERVISED | PERMISSION_MODE_SMART | PERMISSION_MODE_YOLO => Ok(mode),

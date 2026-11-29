@@ -573,22 +573,14 @@ pub async fn agent_project_add(
     };
     state.projects.push(project.clone());
     save_projects(&state)?;
-    if let (Some(server), Some(stop), Some(sender)) = (
-        state
-            .server
-            .as_ref()
-            .map(|server| (server.port, server.password.clone())),
+    if let (Some(api), Some(stop), Some(sender)) = (
+        state.server.as_ref().map(|server| {
+            opencode::Api::new(server.port, &server.password, &server.version)
+        }),
         state.event_stop.clone(),
         state.event_sender.clone(),
     ) {
-        spawn_project_stream(
-            &mut state,
-            server.0,
-            &server.1,
-            &stop,
-            &sender,
-            project.path.clone(),
-        );
+        spawn_project_stream(&mut state, &api, &stop, &sender, project.path.clone());
     }
     events::emit(&app, events::NOTICE, json!({ "kind": "projects" }));
     Ok(project)
@@ -805,15 +797,14 @@ pub async fn agent_thread_create(
         remove_worktree(&project, &worktree);
         return Err(error);
     }
-    if let (Some(server), Some(stop), Some(sender)) = (
-        state
-            .server
-            .as_ref()
-            .map(|server| (server.port, server.password.clone())),
+    if let (Some(api), Some(stop), Some(sender)) = (
+        state.server.as_ref().map(|server| {
+            opencode::Api::new(server.port, &server.password, &server.version)
+        }),
         state.event_stop.clone(),
         state.event_sender.clone(),
     ) {
-        spawn_project_stream(&mut state, server.0, &server.1, &stop, &sender, worktree);
+        spawn_project_stream(&mut state, &api, &stop, &sender, worktree);
     }
     drop(state);
     events::emit(&app, events::THREAD_UPDATED, &result);
@@ -997,7 +988,8 @@ pub async fn agent_thread_delete(
         thread.native_session_id.as_deref(),
         working.as_deref(),
     ) {
-        let _ = opencode::delete_session(server.port, &server.password, working, native);
+        let api = opencode::Api::new(server.port, &server.password, &server.version);
+        let _ = opencode::delete_session(&api, working, native);
     }
     state.runs.retain(|_, run| run.thread_id != thread_id);
     state.items.remove(&thread_id);
@@ -1104,9 +1096,8 @@ fn start_provider(
         .cloned()
         .ok_or_else(|| "Provider instance not found.".to_string())?;
         if let Some(server) = state.server.as_ref() {
-            if server.instance_id == provider.id
-                && opencode::health(server.port, &server.password).is_ok()
-            {
+            let api = opencode::Api::new(server.port, &server.password, &server.version);
+            if server.instance_id == provider.id && opencode::health(&api).is_ok() {
                 return Ok(provider_status(&state));
             }
         }
@@ -1150,13 +1141,13 @@ fn start_opencode_provider(
     let binary = provider_process::resolve_binary("opencode", binary_path.as_deref())?;
     let password = random_hex(32);
     let server = provider_process::spawn(&instance_id, &binary, &password, processes)?;
-    if let Err(error) = opencode::health(server.port, &password) {
+    let api = opencode::Api::new(server.port, &password, &server.version);
+    if let Err(error) = opencode::health(&api) {
         let mut server = server;
         server.stop(processes);
         return Err(format!("OpenCode health check failed: {error}"));
     }
     let port = server.port;
-    let password_for_reader = password.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let (sender, receiver) = channel();
     let consumer_stop = stop.clone();
@@ -1179,11 +1170,11 @@ fn start_opencode_provider(
         .collect();
     directories.sort();
     directories.dedup();
+    let api_for_stream = api.clone();
     for directory in directories {
         spawn_project_stream(
             &mut state,
-            port,
-            &password_for_reader,
+            &api_for_stream,
             &stop,
             &sender,
             directory,
@@ -2200,8 +2191,8 @@ fn opencode_models_for_provider(
     let password = random_hex(32);
     let preview_id = format!("{}-preview-{}", provider.id, random_hex(8));
     let mut server = provider_process::spawn(&preview_id, &binary, &password, processes)?;
-    let result = opencode::health(server.port, &password)
-        .and_then(|_| opencode::models(server.port, &password));
+    let api = opencode::Api::new(server.port, &password, &server.version);
+    let result = opencode::health(&api).and_then(|_| opencode::models(&api));
     server.stop(processes);
     result
 }
@@ -2982,14 +2973,16 @@ fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessMan
     let mut state = manager.lock();
     stop_event_threads(&mut state);
     if let Some(server) = state.server.as_ref() {
-        let _ = opencode::request(
-            server.port,
-            &server.password,
-            "POST",
-            "/instance/dispose",
-            None,
-            Some(json!({})),
-        );
+        let api = opencode::Api::new(server.port, &server.password, &server.version);
+        if !api.v2() {
+            let _ = opencode::request(
+                &api,
+                "POST",
+                "/instance/dispose",
+                None,
+                Some(json!({})),
+            );
+        }
     }
     if let Some(mut server) = state.server.take() {
         server.stop(processes);
@@ -3048,13 +3041,12 @@ fn stop_project_stream(state: &mut AgentState, directory: &str) {
 
 fn spawn_project_stream(
     state: &mut AgentState,
-    port: u16,
-    password: &str,
+    api: &opencode::Api,
     stop: &Arc<AtomicBool>,
     sender: &Sender<StreamMessage>,
     directory: String,
 ) {
-    let password = password.to_string();
+    let api = api.clone();
     let stop = stop.clone();
     let project_stop = Arc::new(AtomicBool::new(false));
     state
@@ -3062,14 +3054,7 @@ fn spawn_project_stream(
         .insert(directory.clone(), project_stop.clone());
     let sender = sender.clone();
     let handle = thread::spawn(move || {
-        opencode::event_stream_loop(
-            port,
-            &password,
-            &stop,
-            &project_stop,
-            sender,
-            Some(&directory),
-        );
+        opencode::event_stream_loop(&api, &stop, &project_stop, sender, Some(&directory));
     });
     state.event_streams.push(handle);
 }
@@ -3142,8 +3127,8 @@ pub async fn agent_model_list(
     if let Some(client) = codex_client {
         return codex_models(&client);
     }
-    let (port, password) = server_connection(&state)?;
-    opencode::models(port, &password)
+    let api = opencode_api(&state)?;
+    opencode::models(&api)
 }
 
 #[tauri::command(async)]
@@ -3157,8 +3142,8 @@ pub async fn agent_agent_list(
             return Ok(Vec::new());
         }
     }
-    let (port, password) = server_connection(&state)?;
-    opencode::agents(port, &password)
+    let api = opencode_api(&state)?;
+    opencode::agents(&api)
 }
 
 #[tauri::command(async)]
@@ -3172,8 +3157,8 @@ pub async fn agent_command_list(
             return Ok(Vec::new());
         }
     }
-    let (port, password) = server_connection(&state)?;
-    opencode::commands(port, &password)
+    let api = opencode_api(&state)?;
+    opencode::commands(&api)
 }
 
 #[tauri::command(async)]
@@ -3187,17 +3172,21 @@ pub async fn agent_skill_list(
             return Ok(Vec::new());
         }
     }
-    let (port, password) = server_connection(&state)?;
-    opencode::skills(port, &password)
+    let api = opencode_api(&state)?;
+    opencode::skills(&api)
 }
 
-fn server_connection(state: &AgentManager) -> Result<(u16, String), String> {
+fn opencode_api(state: &AgentManager) -> Result<opencode::Api, String> {
     let state = state.lock();
     let server = state
         .server
         .as_ref()
         .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
-    Ok((server.port, server.password.clone()))
+    Ok(opencode::Api::new(
+        server.port,
+        &server.password,
+        &server.version,
+    ))
 }
 
 #[tauri::command(async)]
@@ -3232,7 +3221,7 @@ pub async fn agent_thread_send(
     if is_acp_driver(&driver) {
         return acp_send(&app, &state, thread_id, text, model);
     }
-    let (run_id, thread, project, port, password, seed) = {
+    let (run_id, thread, project, api, seed) = {
         let mut state = state.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -3245,12 +3234,12 @@ pub async fn agent_thread_send(
         }
         let project =
             thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
-        let (port, password) = {
+        let api = {
             let server = state
                 .server
                 .as_ref()
                 .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
-            (server.port, server.password.clone())
+            opencode::Api::new(server.port, &server.password, &server.version)
         };
         if model.is_some() && model != thread.model {
             state.threads[index].model = model.clone();
@@ -3309,9 +3298,9 @@ pub async fn agent_thread_send(
         events::emit(&app, events::THREAD_UPDATED, &thread);
         events::emit(&app, events::RUN_UPDATED, &run);
         events::emit(&app, events::ITEM_UPDATED, &local_user);
-        (run_id, thread, project, port, password, seed)
+        (run_id, thread, project, api, seed)
     };
-    if let Err(error) = opencode::health(port, &password) {
+    if let Err(error) = opencode::health(&api) {
         fail_run(
             &app,
             &state.inner,
@@ -3324,8 +3313,7 @@ pub async fn agent_thread_send(
     let mut native = thread.native_session_id.clone();
     if native.is_none() {
         match opencode::create_session(
-            port,
-            &password,
+            &api,
             &project,
             &thread.title,
             thread.model.as_ref(),
@@ -3349,8 +3337,7 @@ pub async fn agent_thread_send(
     let native = native.unwrap_or_default();
     let outgoing = handoff::compose(seed.as_ref(), &text);
     let message_id = match opencode::send_prompt(
-        port,
-        &password,
+        &api,
         &project,
         &native,
         &outgoing,
@@ -3491,7 +3478,7 @@ pub async fn agent_thread_interrupt(
             return acp_interrupt(&state, &thread_id);
         }
     }
-    let (thread, project, run_id, port, password) = {
+    let (thread, project, run_id, api) = {
         let state = state.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -3499,15 +3486,17 @@ pub async fn agent_thread_interrupt(
         let project =
             thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
         let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
-        let (port, password) = state
+        let api = state
             .server
             .as_ref()
-            .map(|server| (server.port, server.password.clone()))
+            .map(|server| {
+                opencode::Api::new(server.port, &server.password, &server.version)
+            })
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
-        (thread, project, run_id, port, password)
+        (thread, project, run_id, api)
     };
     if let Some(native) = thread.native_session_id.as_deref() {
-        let _ = opencode::abort(port, &password, &project, native);
+        let _ = opencode::abort(&api, &project, native);
     }
     if !run_id.is_empty() {
         let mut state = state.lock();
@@ -3648,7 +3637,7 @@ pub async fn agent_approval_respond(
         mark_approval_resolved(&app, &state, &approval_id, decision_value)?;
         return Ok(());
     }
-    let (approval, project, session, port, password) = {
+    let (approval, project, session, api) = {
         let state = state.lock();
         let approval = state
             .approvals
@@ -3661,21 +3650,22 @@ pub async fn agent_approval_respond(
             .find(|thread| thread.id == approval.thread_id)
             .ok_or_else(|| "Chat not found.".to_string())?;
         let project =
-            thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
+            thread_working_path(&state, thread).ok_or_else(|| "Project not found.".to_string())?;
         let session = thread
             .native_session_id
             .clone()
             .ok_or_else(|| "Provider session not found.".to_string())?;
-        let (port, password) = state
+        let api = state
             .server
             .as_ref()
-            .map(|server| (server.port, server.password.clone()))
+            .map(|server| {
+                opencode::Api::new(server.port, &server.password, &server.version)
+            })
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
-        (approval, project, session, port, password)
+        (approval, project, session, api)
     };
     opencode::reply_permission(
-        port,
-        &password,
+        &api,
         &project,
         &session,
         &approval.provider_request_id,
@@ -3750,23 +3740,31 @@ pub async fn agent_question_respond(
         }
         return Ok(());
     }
-    let (question, port, password) = {
+    let (question, api, session) = {
         let state = state.lock();
         let question = state
             .questions
             .get(&question_id)
             .cloned()
             .ok_or_else(|| "Question not found.".to_string())?;
-        let (port, password) = state
+        let session = state
+            .threads
+            .iter()
+            .find(|thread| thread.id == question.thread_id)
+            .and_then(|thread| thread.native_session_id.clone())
+            .ok_or_else(|| "Provider session not found.".to_string())?;
+        let api = state
             .server
             .as_ref()
-            .map(|server| (server.port, server.password.clone()))
+            .map(|server| {
+                opencode::Api::new(server.port, &server.password, &server.version)
+            })
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
-        (question, port, password)
+        (question, api, session)
     };
     opencode::reply_question(
-        port,
-        &password,
+        &api,
+        &session,
         &question.provider_request_id,
         answers.clone(),
     )?;
@@ -3820,21 +3818,29 @@ pub async fn agent_question_reject(
         }
         return Ok(());
     }
-    let (question, port, password) = {
+    let (question, api, session) = {
         let state = state.lock();
         let question = state
             .questions
             .get(&question_id)
             .cloned()
             .ok_or_else(|| "Question not found.".to_string())?;
-        let (port, password) = state
+        let session = state
+            .threads
+            .iter()
+            .find(|thread| thread.id == question.thread_id)
+            .and_then(|thread| thread.native_session_id.clone())
+            .ok_or_else(|| "Provider session not found.".to_string())?;
+        let api = state
             .server
             .as_ref()
-            .map(|server| (server.port, server.password.clone()))
+            .map(|server| {
+                opencode::Api::new(server.port, &server.password, &server.version)
+            })
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
-        (question, port, password)
+        (question, api, session)
     };
-    opencode::reject_question(port, &password, &question.provider_request_id)?;
+    opencode::reject_question(&api, &session, &question.provider_request_id)?;
     let mut state = state.lock();
     if let Some(question) = state.questions.get_mut(&question_id) {
         question.status = "rejected".to_string();
@@ -4426,16 +4432,12 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
                 if let Some(thread) = thread {
                     let session = thread.native_session_id.clone();
                     let project = thread_working_path(&state, &thread);
-                    let server = state
-                        .server
-                        .as_ref()
-                        .map(|server| (server.port, server.password.clone()));
-                    if let (Some(session), Some(project), Some((port, password))) =
-                        (session, project, server)
-                    {
+                    let api = state.server.as_ref().map(|server| {
+                        opencode::Api::new(server.port, &server.password, &server.version)
+                    });
+                    if let (Some(session), Some(project), Some(api)) = (session, project, api) {
                         if opencode::reply_permission(
-                            port,
-                            &password,
+                            &api,
                             &project,
                             &session,
                             &request_id,

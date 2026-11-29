@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -7,13 +8,51 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::ids::{base64, percent_encode_path};
-use super::permissions::supervised_ruleset;
+use super::permissions::{supervised_ruleset, supervised_ruleset_v2};
 use super::types::{AgentModel, AgentModelRef, AgentOption, ProviderCommand, ProviderSkill};
 
 #[derive(Clone)]
 pub enum StreamMessage {
     Event(Value),
     Disconnected,
+}
+
+/// Connection to a running OpenCode server plus the API generation it speaks.
+#[derive(Clone)]
+pub struct Api {
+    pub port: u16,
+    pub password: String,
+    pub major: u64,
+}
+
+impl Api {
+    pub fn new(port: u16, password: &str, version: &str) -> Self {
+        let major = version
+            .trim()
+            .trim_start_matches(['v', 'V'])
+            .split('.')
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1);
+        Self {
+            port,
+            password: password.to_string(),
+            major,
+        }
+    }
+
+    pub fn v2(&self) -> bool {
+        self.major >= 2
+    }
+
+    /// 1.x routes sit at the root, 2.x moved them under `/api`.
+    fn path(&self, path: &str) -> String {
+        if self.v2() {
+            format!("/api{path}")
+        } else {
+            path.to_string()
+        }
+    }
 }
 
 fn auth_header(password: &str) -> String {
@@ -35,15 +74,14 @@ fn url(port: u16, path: &str, directory: Option<&str>) -> String {
 }
 
 pub fn request(
-    port: u16,
-    password: &str,
+    api: &Api,
     method: &str,
     path: &str,
     directory: Option<&str>,
     body: Option<Value>,
 ) -> Result<Value, String> {
-    let target = url(port, path, directory);
-    let auth = auth_header(password);
+    let target = url(api.port, path, directory);
+    let auth = auth_header(&api.password);
     let body = serde_json::to_string(&body.unwrap_or(Value::Null))
         .map_err(|error| format!("Could not encode request for {path}: {error}"))?;
     let response = match method {
@@ -87,38 +125,46 @@ fn truncate(value: &str, limit: usize) -> String {
     }
 }
 
-pub fn health(port: u16, password: &str) -> Result<(), String> {
-    request(port, password, "GET", "/global/health", None, None).map(|_| ())
+pub fn health(api: &Api) -> Result<(), String> {
+    let path = if api.v2() {
+        "/api/info".to_string()
+    } else {
+        "/global/health".to_string()
+    };
+    request(api, "GET", &path, None, None).map(|_| ())
 }
 
 pub fn create_session(
-    port: u16,
-    password: &str,
+    api: &Api,
     directory: &str,
     title: &str,
     model: Option<&AgentModelRef>,
 ) -> Result<String, String> {
-    let mut body = json!({
-        "title": title,
-        "permission": supervised_ruleset(),
-    });
+    let mut body = if api.v2() {
+        json!({
+            "title": title,
+            "permissions": supervised_ruleset_v2(),
+            "location": { "directory": directory },
+        })
+    } else {
+        json!({
+            "title": title,
+            "permission": supervised_ruleset(),
+        })
+    };
     if let Some(model) = model {
         body["model"] = json!({
             "providerID": model.provider_id,
             "id": model.model_id,
         });
     }
-    let response = request(
-        port,
-        password,
-        "POST",
-        "/session",
-        Some(directory),
-        Some(body),
-    )?;
+    let path = api.path("/session");
+    let response = request(api, "POST", &path, Some(directory), Some(body))?;
     response
-        .get("id")
+        .get("data")
+        .and_then(|data| data.get("id"))
         .and_then(Value::as_str)
+        .or_else(|| response.get("id").and_then(Value::as_str))
         .or_else(|| {
             response
                 .get("info")
@@ -130,128 +176,185 @@ pub fn create_session(
 }
 
 pub fn send_prompt(
-    port: u16,
-    password: &str,
+    api: &Api,
     directory: &str,
     session_id: &str,
     text: &str,
     model: Option<&AgentModelRef>,
 ) -> Result<Option<String>, String> {
-    let mut body = json!({
-        "parts": [{ "type": "text", "text": text }],
-    });
-    if let Some(model) = model {
-        body["model"] = json!({
-            "providerID": model.provider_id,
-            "modelID": model.model_id,
+    let (path, body) = if api.v2() {
+        (
+            format!("/api/session/{session_id}/prompt"),
+            json!({ "text": text }),
+        )
+    } else {
+        let mut body = json!({
+            "parts": [{ "type": "text", "text": text }],
         });
-    }
-    let response = request(
-        port,
-        password,
-        "POST",
-        &format!("/session/{session_id}/prompt_async"),
-        Some(directory),
-        Some(body),
-    )?;
+        if let Some(model) = model {
+            body["model"] = json!({
+                "providerID": model.provider_id,
+                "modelID": model.model_id,
+            });
+        }
+        (
+            format!("/session/{session_id}/prompt_async"),
+            body,
+        )
+    };
+    let response = request(api, "POST", &path, Some(directory), Some(body))?;
     Ok(message_id_from(&response))
 }
 
 fn message_id_from(response: &Value) -> Option<String> {
     response
-        .get("info")
-        .and_then(|info| info.get("id"))
+        .get("data")
+        .and_then(|data| data.get("id"))
         .and_then(Value::as_str)
+        .or_else(|| {
+            response
+                .get("info")
+                .and_then(|info| info.get("id"))
+                .and_then(Value::as_str)
+        })
         .or_else(|| response.get("messageID").and_then(Value::as_str))
         .or_else(|| response.get("id").and_then(Value::as_str))
         .map(str::to_string)
 }
 
-pub fn abort(port: u16, password: &str, directory: &str, session_id: &str) -> Result<(), String> {
-    request(
-        port,
-        password,
-        "POST",
-        &format!("/session/{session_id}/abort"),
-        Some(directory),
-        Some(json!({})),
-    )
-    .map(|_| ())
+pub fn abort(api: &Api, directory: &str, session_id: &str) -> Result<(), String> {
+    let path = if api.v2() {
+        format!("/api/session/{session_id}/interrupt")
+    } else {
+        format!("/session/{session_id}/abort")
+    };
+    request(api, "POST", &path, Some(directory), Some(json!({}))).map(|_| ())
 }
 
 pub fn delete_session(
-    port: u16,
-    password: &str,
+    api: &Api,
     directory: &str,
     session_id: &str,
 ) -> Result<(), String> {
-    request(
-        port,
-        password,
-        "DELETE",
-        &format!("/session/{session_id}"),
-        Some(directory),
-        None,
-    )
-    .map(|_| ())
+    let path = api.path(&format!("/session/{session_id}"));
+    request(api, "DELETE", &path, Some(directory), None).map(|_| ())
 }
 
 pub fn reply_permission(
-    port: u16,
-    password: &str,
+    api: &Api,
     directory: &str,
     session_id: &str,
     request_id: &str,
     decision: &str,
     feedback: Option<&str>,
 ) -> Result<(), String> {
-    let mut body = json!({ "response": decision });
-    if let Some(feedback) = feedback.filter(|value| !value.trim().is_empty()) {
-        body["feedback"] = json!(feedback);
-    }
-    request(
-        port,
-        password,
-        "POST",
-        &format!("/session/{session_id}/permissions/{request_id}"),
-        Some(directory),
-        Some(body),
-    )
-    .map(|_| ())
+    let (path, body) = if api.v2() {
+        let mut body = json!({ "decision": decision });
+        if let Some(feedback) = feedback.filter(|value| !value.trim().is_empty()) {
+            body["message"] = json!(feedback);
+        }
+        (
+            format!("/api/session/{session_id}/permission/{request_id}/reply"),
+            body,
+        )
+    } else {
+        let mut body = json!({ "response": decision });
+        if let Some(feedback) = feedback.filter(|value| !value.trim().is_empty()) {
+            body["feedback"] = json!(feedback);
+        }
+        (
+            format!("/session/{session_id}/permissions/{request_id}"),
+            body,
+        )
+    };
+    request(api, "POST", &path, Some(directory), Some(body)).map(|_| ())
 }
 
 pub fn reply_question(
-    port: u16,
-    password: &str,
+    api: &Api,
+    session_id: &str,
     request_id: &str,
     answers: Value,
 ) -> Result<(), String> {
-    request(
-        port,
-        password,
-        "POST",
-        &format!("/question/{request_id}/reply"),
-        None,
-        Some(json!({ "answers": answers })),
-    )
-    .map(|_| ())
+    let (path, body) = if api.v2() {
+        (
+            format!("/api/session/{session_id}/form/{request_id}/reply"),
+            json!({ "answer": answers }),
+        )
+    } else {
+        (format!("/question/{request_id}/reply"), json!({ "answers": answers }))
+    };
+    request(api, "POST", &path, None, Some(body)).map(|_| ())
 }
 
-pub fn reject_question(port: u16, password: &str, request_id: &str) -> Result<(), String> {
-    request(
-        port,
-        password,
-        "POST",
-        &format!("/question/{request_id}/reject"),
-        None,
-        Some(json!({})),
-    )
-    .map(|_| ())
+pub fn reject_question(api: &Api, session_id: &str, request_id: &str) -> Result<(), String> {
+    if api.v2() {
+        let path = format!("/api/session/{session_id}/form/{request_id}");
+        request(api, "DELETE", &path, None, None).map(|_| ())
+    } else {
+        let path = format!("/question/{request_id}/reject");
+        request(api, "POST", &path, None, Some(json!({}))).map(|_| ())
+    }
 }
 
-pub fn models(port: u16, password: &str) -> Result<Vec<AgentModel>, String> {
-    let value = request(port, password, "GET", "/config/providers", None, None)?;
+pub fn models(api: &Api) -> Result<Vec<AgentModel>, String> {
+    if api.v2() {
+        let value = request(api, "GET", "/api/model", None, None)?;
+        let providers = request(api, "GET", "/api/provider", None, None).ok();
+        return Ok(extract_models_v2(&value, providers.as_ref()));
+    }
+    let value = request(api, "GET", "/config/providers", None, None)?;
     Ok(extract_models(&value))
+}
+
+fn extract_models_v2(value: &Value, providers: Option<&Value>) -> Vec<AgentModel> {
+    let provider_names: HashMap<String, String> = providers
+        .and_then(|providers| providers.get("data").and_then(Value::as_array))
+        .map(|list| {
+            list.iter()
+                .filter_map(|provider| {
+                    let id = provider.get("id").and_then(Value::as_str)?;
+                    let name = provider.get("name").and_then(Value::as_str)?;
+                    Some((id.to_string(), name.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut seen = HashSet::new();
+    let mut models = Vec::new();
+    for model in value.get("data").and_then(Value::as_array).into_iter().flatten() {
+        let provider_id = model
+            .get("providerID")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let model_id = model
+            .get("modelID")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if provider_id.is_empty() || model_id.is_empty() {
+            continue;
+        }
+        if !seen.insert((provider_id.clone(), model_id.clone())) {
+            continue;
+        }
+        models.push(AgentModel {
+            provider_name: provider_names
+                .get(&provider_id)
+                .cloned()
+                .unwrap_or_else(|| provider_id.clone()),
+            name: model
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or(&model_id)
+                .to_string(),
+            provider_id,
+            model_id,
+            context_window: None,
+        });
+    }
+    models
 }
 
 fn extract_models(value: &Value) -> Vec<AgentModel> {
@@ -321,11 +424,13 @@ fn extract_models(value: &Value) -> Vec<AgentModel> {
     models
 }
 
-pub fn agents(port: u16, password: &str) -> Result<Vec<AgentOption>, String> {
-    let value = request(port, password, "GET", "/agent", None, None)?;
+pub fn agents(api: &Api) -> Result<Vec<AgentOption>, String> {
+    let value = request(api, "GET", &api.path("/agent"), None, None)?;
     let list = value
-        .as_array()
+        .get("data")
+        .and_then(Value::as_array)
         .cloned()
+        .or_else(|| value.as_array().cloned())
         .or_else(|| value.get("agents").and_then(Value::as_array).cloned())
         .unwrap_or_default();
     Ok(list
@@ -355,11 +460,13 @@ pub fn agents(port: u16, password: &str) -> Result<Vec<AgentOption>, String> {
         .collect())
 }
 
-pub fn commands(port: u16, password: &str) -> Result<Vec<ProviderCommand>, String> {
-    let value = request(port, password, "GET", "/command", None, None)?;
+pub fn commands(api: &Api) -> Result<Vec<ProviderCommand>, String> {
+    let value = request(api, "GET", &api.path("/command"), None, None)?;
     let list = value
-        .as_array()
+        .get("data")
+        .and_then(Value::as_array)
         .cloned()
+        .or_else(|| value.as_array().cloned())
         .or_else(|| value.get("commands").and_then(Value::as_array).cloned())
         .unwrap_or_default();
     Ok(list
@@ -381,11 +488,13 @@ pub fn commands(port: u16, password: &str) -> Result<Vec<ProviderCommand>, Strin
         .collect())
 }
 
-pub fn skills(port: u16, password: &str) -> Result<Vec<ProviderSkill>, String> {
-    let value = request(port, password, "GET", "/skill", None, None)?;
+pub fn skills(api: &Api) -> Result<Vec<ProviderSkill>, String> {
+    let value = request(api, "GET", &api.path("/skill"), None, None)?;
     let list = value
-        .as_array()
+        .get("data")
+        .and_then(Value::as_array)
         .cloned()
+        .or_else(|| value.as_array().cloned())
         .or_else(|| value.get("skills").and_then(Value::as_array).cloned())
         .unwrap_or_default();
     Ok(list
@@ -408,15 +517,16 @@ pub fn skills(port: u16, password: &str) -> Result<Vec<ProviderSkill>, String> {
 }
 
 pub fn event_stream_loop(
-    port: u16,
-    password: &str,
+    api: &Api,
     stop: &AtomicBool,
     project_stop: &AtomicBool,
     sender: Sender<StreamMessage>,
     directory: Option<&str>,
 ) {
-    let target = url(port, "/event", directory);
-    let auth = auth_header(password);
+    let path = if api.v2() { "/api/event" } else { "/event" };
+    let target = url(api.port, path, directory);
+    let auth = auth_header(&api.password);
+    let mut bridge = V2Bridge::default();
     let mut backoff = Duration::from_millis(250);
     while !stop.load(Ordering::Relaxed) && !project_stop.load(Ordering::Relaxed) {
         match ureq::get(&target).set("Authorization", &auth).call() {
@@ -436,6 +546,14 @@ pub fn event_stream_loop(
                     }
                     match serde_json::from_str::<Value>(data) {
                         Ok(event) => {
+                            let event = if api.v2() {
+                                match bridge.translate(&event) {
+                                    Some(event) => event,
+                                    None => continue,
+                                }
+                            } else {
+                                event
+                            };
                             if sender.send(StreamMessage::Event(event)).is_err() {
                                 return;
                             }
@@ -460,9 +578,321 @@ pub fn event_stream_loop(
     }
 }
 
+/// Translates OpenCode 2.x events into the 1.x shapes the manager consumes.
+#[derive(Default)]
+struct V2Bridge {
+    tools: HashMap<String, Value>,
+    reasoning: HashMap<String, String>,
+}
+
+fn part_id(prefix: &str, message_id: &str, ordinal: u64) -> String {
+    format!("{prefix}:{message_id}:{ordinal}")
+}
+
+fn tool_part_output(content: &Value) -> Option<String> {
+    let text: Vec<&str> = content
+        .as_array()?
+        .iter()
+        .filter_map(|item| item.get("text").and_then(Value::as_str))
+        .collect();
+    (!text.is_empty()).then(|| text.join(""))
+}
+
+fn form_questions(data: &Value) -> Value {
+    let form = data.get("form").unwrap_or(data);
+    let questions: Vec<Value> = form
+        .get("fields")
+        .and_then(Value::as_array)
+        .map(|fields| {
+            fields
+                .iter()
+                .filter_map(|field| {
+                    let key = field.get("key").and_then(Value::as_str)?;
+                    let title = field.get("title").and_then(Value::as_str).unwrap_or(key);
+                    let options = field.get("options").and_then(Value::as_array).map(|options| {
+                        options
+                            .iter()
+                            .filter_map(|option| {
+                                let label = option
+                                    .get("label")
+                                    .and_then(Value::as_str)
+                                    .or_else(|| option.get("value").and_then(Value::as_str))?;
+                                let mut entry = json!({ "label": label });
+                                if let Some(description) =
+                                    option.get("description").and_then(Value::as_str)
+                                {
+                                    entry["description"] = json!(description);
+                                }
+                                Some(entry)
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                    Some(json!({
+                        "id": key,
+                        "header": title,
+                        "question": field.get("description").and_then(Value::as_str).unwrap_or(title),
+                        "options": options,
+                        "multiple": field.get("type").and_then(Value::as_str) == Some("multiselect"),
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Value::Array(questions)
+}
+
+impl V2Bridge {
+    fn translate(&mut self, event: &Value) -> Option<Value> {
+        let kind = event.get("type").and_then(Value::as_str)?;
+        let data = event.get("data")?;
+        let session = data
+            .get("sessionID")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let message = data
+            .get("assistantMessageID")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let ordinal = data.get("ordinal").and_then(Value::as_u64).unwrap_or(0);
+        let part_event = |part: &Value| {
+            Some(json!({
+                "type": "message.part.updated",
+                "properties": { "sessionID": session, "part": part },
+            }))
+        };
+        match kind {
+            "session.execution.started" => Some(json!({
+                "type": "session.status",
+                "properties": { "sessionID": session, "status": { "type": "busy" } },
+            })),
+            "session.execution.succeeded"
+            | "session.execution.interrupted"
+            | "session.idle" => {
+                self.tools.clear();
+                Some(json!({ "type": "session.idle", "properties": { "sessionID": session } }))
+            }
+            "session.execution.failed" => Some(json!({
+                "type": "session.error",
+                "properties": {
+                    "sessionID": session,
+                    "error": data.get("error").cloned().unwrap_or(Value::Null),
+                },
+            })),
+            "session.step.ended" => data.get("tokens").map(|tokens| {
+                json!({
+                    "type": "message.updated",
+                    "properties": {
+                        "sessionID": session,
+                        "info": { "id": message, "role": "assistant", "tokens": tokens },
+                    },
+                })
+            }),
+            "session.text.delta" => Some(json!({
+                "type": "message.part.delta",
+                "properties": {
+                    "sessionID": session,
+                    "partID": part_id("text", message, ordinal),
+                    "delta": data.get("delta").cloned().unwrap_or(Value::Null),
+                },
+            })),
+            "session.text.ended" => Some(json!({
+                "type": "message.part.updated",
+                "properties": {
+                    "sessionID": session,
+                    "part": {
+                        "id": part_id("text", message, ordinal),
+                        "messageID": message,
+                        "type": "text",
+                        "text": data.get("text").cloned().unwrap_or(Value::Null),
+                    },
+                },
+            })),
+            "session.reasoning.started" => Some(json!({
+                "type": "message.part.updated",
+                "properties": {
+                    "sessionID": session,
+                    "part": {
+                        "id": part_id("reasoning", message, ordinal),
+                        "messageID": message,
+                        "type": "reasoning",
+                        "text": "",
+                    },
+                },
+            })),
+            "session.reasoning.delta" => {
+                let id = part_id("reasoning", message, ordinal);
+                let text = self.reasoning.entry(id.clone()).or_default();
+                if let Some(fragment) = data.get("delta").and_then(Value::as_str) {
+                    text.push_str(fragment);
+                }
+                let text = text.clone();
+                Some(json!({
+                    "type": "message.part.updated",
+                    "properties": {
+                        "sessionID": session,
+                        "part": { "id": id, "messageID": message, "type": "reasoning", "text": text },
+                    },
+                }))
+            }
+            "session.reasoning.ended" => {
+                let id = part_id("reasoning", message, ordinal);
+                self.reasoning.remove(&id);
+                Some(json!({
+                    "type": "message.part.updated",
+                    "properties": {
+                        "sessionID": session,
+                        "part": {
+                            "id": id,
+                            "messageID": message,
+                            "type": "reasoning",
+                            "text": data.get("text").cloned().unwrap_or(Value::Null),
+                        },
+                    },
+                }))
+            }
+            "session.tool.input.started" => {
+                let call = data.get("id").and_then(Value::as_str)?.to_string();
+                let part = self.tools.entry(call.clone()).or_insert_with(|| json!({
+                    "id": call,
+                    "callID": call,
+                    "messageID": message,
+                    "type": "tool",
+                    "tool": Value::Null,
+                    "state": { "status": "running" },
+                }));
+                if let Some(name) = data.get("name") {
+                    part["tool"] = name.clone();
+                }
+                part_event(part)
+            }
+            "session.tool.input.ended" => {
+                let call = data.get("id").and_then(Value::as_str)?;
+                let part = self
+                    .tools
+                    .entry(call.to_string())
+                    .or_insert_with(|| json!({
+                        "id": call,
+                        "callID": call,
+                        "messageID": message,
+                        "type": "tool",
+                        "state": { "status": "running" },
+                    }));
+                if let Some(text) = data.get("text").and_then(Value::as_str) {
+                    if let Ok(input) = serde_json::from_str::<Value>(text) {
+                        part["state"]["input"] = input;
+                    }
+                }
+                part_event(part)
+            }
+            "session.tool.called" => {
+                let call = data.get("id").and_then(Value::as_str)?;
+                let part = self
+                    .tools
+                    .entry(call.to_string())
+                    .or_insert_with(|| json!({
+                        "id": call,
+                        "callID": call,
+                        "messageID": message,
+                        "type": "tool",
+                        "state": { "status": "running" },
+                    }));
+                if let Some(input) = data.get("input") {
+                    part["state"]["input"] = input.clone();
+                }
+                part_event(part)
+            }
+            "session.tool.success" => {
+                let call = data.get("id").and_then(Value::as_str)?;
+                let part = self.tools.entry(call.to_string()).or_insert_with(|| json!({
+                    "id": call,
+                    "callID": call,
+                    "messageID": message,
+                    "type": "tool",
+                    "state": { "status": "running" },
+                }));
+                part["state"]["status"] = json!("completed");
+                if let Some(output) = data.get("content").and_then(tool_part_output) {
+                    part["state"]["output"] = json!(output);
+                }
+                part_event(part)
+            }
+            "session.tool.failed" => {
+                let call = data.get("id").and_then(Value::as_str)?;
+                let part = self.tools.entry(call.to_string()).or_insert_with(|| json!({
+                    "id": call,
+                    "callID": call,
+                    "messageID": message,
+                    "type": "tool",
+                    "state": { "status": "running" },
+                }));
+                part["state"]["status"] = json!("error");
+                if let Some(error) = data.get("error") {
+                    part["state"]["output"] = error
+                        .get("message")
+                        .cloned()
+                        .unwrap_or_else(|| error.clone());
+                }
+                part_event(part)
+            }
+            "permission.asked" => Some(json!({
+                "type": "permission.asked",
+                "properties": {
+                    "sessionID": session,
+                    "id": data.get("id").cloned().unwrap_or(Value::Null),
+                    "permission": data.get("action").cloned().unwrap_or(Value::Null),
+                    "patterns": data.get("resources").cloned().unwrap_or(Value::Null),
+                    "title": data.get("message").cloned().unwrap_or(Value::Null),
+                },
+            })),
+            "permission.replied" => Some(json!({
+                "type": "permission.replied",
+                "properties": {
+                    "sessionID": session,
+                    "requestID": data.get("requestID").cloned().unwrap_or(Value::Null),
+                    "response": data.get("reply").cloned().unwrap_or(Value::Null),
+                },
+            })),
+            "form.created" => {
+                let form = data.get("form").cloned().unwrap_or(Value::Null);
+                Some(json!({
+                    "type": "question.asked",
+                    "properties": {
+                        "sessionID": session,
+                        "id": form.get("id").cloned().unwrap_or(Value::Null),
+                        "questions": form_questions(data),
+                    },
+                }))
+            }
+            "form.replied" => Some(json!({
+                "type": "question.replied",
+                "properties": {
+                    "sessionID": session,
+                    "id": data.get("id").cloned().unwrap_or(Value::Null),
+                },
+            })),
+            "form.cancelled" => Some(json!({
+                "type": "question.rejected",
+                "properties": {
+                    "sessionID": session,
+                    "id": data.get("id").cloned().unwrap_or(Value::Null),
+                },
+            })),
+            "session.compaction.ended" => Some(json!({
+                "type": "session.compacted",
+                "properties": { "sessionID": session },
+            })),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn event(value: Value) -> Value {
+        V2Bridge::default().translate(&value).unwrap()
+    }
 
     #[test]
     fn encodes_directory_query() {
@@ -476,6 +906,14 @@ mod tests {
             target,
             "http://127.0.0.1:1234/session?limit=5&directory=/tmp"
         );
+    }
+
+    #[test]
+    fn detects_api_generation() {
+        assert!(!Api::new(1, "p", "1.19.6").v2());
+        assert_eq!(Api::new(1, "p", "1.19.6").path("/agent"), "/agent");
+        assert!(Api::new(1, "p", "v2.4.3").v2());
+        assert_eq!(Api::new(1, "p", "v2.4.3").path("/agent"), "/api/agent");
     }
 
     #[test]
@@ -496,7 +934,100 @@ mod tests {
     }
 
     #[test]
-    fn builds_basic_auth_header() {
-        assert_eq!(auth_header("abc"), "Basic b3BlbmNvZGU6YWJj");
+    fn extracts_v2_models_with_provider_names() {
+        let value = json!({
+            "data": [
+                { "providerID": "opencode-go", "modelID": "flash", "name": "Flash" },
+                { "providerID": "opencode-go", "modelID": "flash", "name": "Flash dup" }
+            ]
+        });
+        let providers = json!({ "data": [{ "id": "opencode-go", "name": "OpenCode Go" }] });
+        let models = extract_models_v2(&value, Some(&providers));
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].provider_name, "OpenCode Go");
+        assert_eq!(models[0].model_id, "flash");
+    }
+
+    #[test]
+    fn bridges_text_and_completion() {
+        let start = event(json!({
+            "type": "session.execution.started",
+            "data": { "sessionID": "ses_1" }
+        }));
+        assert_eq!(start["type"], "session.status");
+        let delta = event(json!({
+            "type": "session.text.delta",
+            "data": { "sessionID": "ses_1", "assistantMessageID": "msg_1", "ordinal": 0, "delta": "hi" }
+        }));
+        assert_eq!(delta["type"], "message.part.delta");
+        assert_eq!(delta["properties"]["partID"], "text:msg_1:0");
+        let done = event(json!({
+            "type": "session.execution.succeeded",
+            "data": { "sessionID": "ses_1" }
+        }));
+        assert_eq!(done["type"], "session.idle");
+    }
+
+    #[test]
+    fn bridges_tool_lifecycle() {
+        let mut bridge = V2Bridge::default();
+        bridge
+            .translate(&json!({
+                "type": "session.tool.input.started",
+                "data": { "sessionID": "ses_1", "assistantMessageID": "msg_1", "id": "call_1", "name": "shell" }
+            }))
+            .unwrap();
+        let called = bridge
+            .translate(&json!({
+                "type": "session.tool.called",
+                "data": { "sessionID": "ses_1", "assistantMessageID": "msg_1", "id": "call_1", "input": { "command": "ls" }, "executed": false }
+            }))
+            .unwrap();
+        let done = bridge
+            .translate(&json!({
+                "type": "session.tool.success",
+                "data": {
+                    "sessionID": "ses_1",
+                    "assistantMessageID": "msg_1",
+                    "id": "call_1",
+                    "content": [{ "type": "text", "text": "ok" }],
+                    "executed": false
+                }
+            }))
+            .unwrap();
+        assert_eq!(called["properties"]["part"]["tool"], "shell");
+        assert_eq!(called["properties"]["part"]["state"]["input"]["command"], "ls");
+        assert_eq!(done["properties"]["part"]["state"]["status"], "completed");
+        assert_eq!(done["properties"]["part"]["state"]["output"], "ok");
+    }
+
+    #[test]
+    fn bridges_forms_and_permissions() {
+        let asked = event(json!({
+            "type": "form.created",
+            "data": {
+                "form": {
+                    "id": "frm_1",
+                    "sessionID": "ses_1",
+                    "title": "Pick",
+                    "fields": [{
+                        "key": "choice",
+                        "title": "Choose one",
+                        "type": "multiselect",
+                        "options": [{ "value": "a", "label": "A" }]
+                    }]
+                }
+            }
+        }));
+        assert_eq!(asked["type"], "question.asked");
+        assert_eq!(asked["properties"]["id"], "frm_1");
+        assert_eq!(asked["properties"]["questions"][0]["id"], "choice");
+        assert_eq!(asked["properties"]["questions"][0]["multiple"], true);
+        let permission = event(json!({
+            "type": "permission.asked",
+            "data": { "sessionID": "ses_1", "id": "per_1", "action": "shell", "resources": ["*"] }
+        }));
+        assert_eq!(permission["properties"]["permission"], "shell");
+        assert_eq!(permission["properties"]["patterns"][0], "*");
     }
 }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use super::ids::iso_now;
 
 const MIN_VERSION: (u64, u64, u64) = (1, 19, 5);
-const MAX_MAJOR: u64 = 2;
+const MAX_MAJOR: u64 = 3;
 
 #[allow(dead_code)]
 pub struct ServerHandle {
@@ -89,16 +89,21 @@ pub fn read_version(binary: &Path) -> Result<String, String> {
         ));
     }
     let raw = String::from_utf8_lossy(&output.stdout);
-    Ok(raw
-        .split_whitespace()
+    Ok(version_token(&raw).to_string())
+}
+
+fn version_token(raw: &str) -> &str {
+    raw.split_whitespace()
         .find(|part| {
-            part.chars()
-                .next()
-                .is_some_and(|value| value.is_ascii_digit())
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) if first.is_ascii_digit() => true,
+                Some('v' | 'V') => chars.next().is_some_and(|value| value.is_ascii_digit()),
+                _ => false,
+            }
         })
         .unwrap_or(raw.trim())
-        .trim_start_matches('v')
-        .to_string())
+        .trim_start_matches(['v', 'V'])
 }
 
 pub fn probe_version(binary: &Path) -> Result<String, String> {
@@ -117,7 +122,7 @@ pub fn validate_version(version: &str) -> Result<(), String> {
     }
     if parsed.0 >= MAX_MAJOR {
         return Err(format!(
-            "OpenCode {version} is not supported. Arc supports OpenCode 1.x."
+            "OpenCode {version} is not supported. Arc supports OpenCode 1.x and 2.x."
         ));
     }
     Ok(())
@@ -268,7 +273,17 @@ mod tests {
         assert!(validate_version("1.19.5").is_ok());
         assert!(validate_version("v1.20.0").is_ok());
         assert!(validate_version("1.18.9").is_err());
-        assert!(validate_version("2.0.0").is_err());
+        assert!(validate_version("2.0.0").is_ok());
+        assert!(validate_version("v2.4.3").is_ok());
+        assert!(validate_version("3.0.0").is_err());
+    }
+
+    #[test]
+    fn extracts_version_token_from_prefixed_output() {
+        assert_eq!(version_token("opencode v2.4.3"), "2.4.3");
+        assert_eq!(version_token("opencode v1.20.1\n"), "1.20.1");
+        assert_eq!(version_token("1.19.5\n"), "1.19.5");
+        assert_eq!(version_token("codex-cli 0.60.0"), "0.60.0");
     }
 
     #[test]
