@@ -1,4 +1,5 @@
-import { Minus, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Maximize2, Minimize2, Minus, X } from 'lucide-react';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -28,6 +29,31 @@ const resizeHandles: Array<{ direction: ResizeDirection; className: string }> = 
 ];
 
 export default function TitleBar() {
+  const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const window = getCurrentWindow();
+    let disposed = false;
+    const sync = () => {
+      void window.isFullscreen().then((value) => {
+        if (!disposed) setFullscreen(value);
+      });
+    };
+    sync();
+    const unlisten = Promise.all([
+      window.onResized(sync),
+      window.onFocusChanged(sync),
+    ]);
+    return () => {
+      disposed = true;
+      void unlisten.then(([onResized, onFocusChanged]) => {
+        onResized();
+        onFocusChanged();
+      });
+    };
+  }, []);
+
   return (
     <>
       <header className="titlebar" data-tauri-drag-region>
@@ -40,6 +66,17 @@ export default function TitleBar() {
             onClick={() => withWindow((window) => void window.minimize())}
           >
             <Minus size={14} />
+          </button>
+          <button
+            className="titlebar-button"
+            aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            aria-pressed={fullscreen}
+            onClick={() =>
+              withWindow((window) => void window.setFullscreen(!fullscreen))
+            }
+          >
+            {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
           <button
             className="titlebar-button titlebar-close"

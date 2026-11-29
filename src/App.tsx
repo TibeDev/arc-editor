@@ -3447,6 +3447,10 @@ function App() {
         ? await invoke<string | null>('workspace_pick')
         : path;
       if (!selected) return;
+      if (selected === workspace) {
+        setMessage('');
+        return;
+      }
       if (!(await requestWorkspaceAccess(selected))) {
         setMessage('Folder access declined.');
         return;
@@ -3461,6 +3465,9 @@ function App() {
       });
       setTerminals([]);
       setWorkspace(selected);
+      const hadAgentsTab = groups.some((group) =>
+        group.tabs.includes(AGENTS_TAB_KEY),
+      );
       setOpenFiles([]);
       fileContents.current.clear();
       lastDiskWrite.current.clear();
@@ -3472,7 +3479,13 @@ function App() {
             recursive: entry.entry.kind === 'directory',
           }).catch(() => undefined);
       setUndoStack([]);
-      setGroups([{ id: 'group-1', activePath: '', tabs: [] }]);
+      setGroups([
+        {
+          id: 'group-1',
+          activePath: hadAgentsTab ? AGENTS_TAB_KEY : '',
+          tabs: hadAgentsTab ? [AGENTS_TAB_KEY] : [],
+        },
+      ]);
       setLayout({ type: 'group', groupId: 'group-1' });
       setActiveGroupId('group-1');
       groupCounter.current = 1;
@@ -5442,6 +5455,10 @@ function App() {
         }
         onSidebarHiddenChange={(hidden) =>
           updateSettings({ agentSidebarHidden: hidden })
+        }
+        openInEditor={settings.agentOpenInEditor}
+        onOpenInEditorChange={(editor) =>
+          updateSettings({ agentOpenInEditor: editor })
         }
       />
     </Suspense>

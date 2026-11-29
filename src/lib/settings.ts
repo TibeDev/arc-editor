@@ -92,11 +92,12 @@ export type AppSettings = {
   agentEnabledProviderIds: string[];
   agentSidebarWidth: number;
   agentSidebarHidden: boolean;
+  agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
   agentConfirmDirtyFiles: boolean;
   agentNotifications: boolean;
 };
 
-export const APP_SETTINGS_VERSION = 9;
+export const APP_SETTINGS_VERSION = 10;
 
 export const GLASS_BLUR = 18;
 
@@ -192,6 +193,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentCommand: "",
   agentEnabledProviderIds: ["opencode-default"],
   agentSidebarWidth: 258,
+  agentOpenInEditor: "arc",
   agentSidebarHidden: false,
   agentConfirmDirtyFiles: true,
   agentNotifications: true,
@@ -387,6 +389,14 @@ export function loadSettings(): AppSettings {
       settings.agentSidebarWidth = DEFAULT_SETTINGS.agentSidebarWidth;
     }
     settings.agentSidebarWidth = Math.min(520, Math.max(200, settings.agentSidebarWidth));
+    if (
+      settings.agentOpenInEditor !== "arc" &&
+      settings.agentOpenInEditor !== "vscode" &&
+      settings.agentOpenInEditor !== "cursor" &&
+      settings.agentOpenInEditor !== "zed"
+    ) {
+      settings.agentOpenInEditor = DEFAULT_SETTINGS.agentOpenInEditor;
+    }
     if (typeof settings.agentSidebarHidden !== "boolean") {
       settings.agentSidebarHidden = DEFAULT_SETTINGS.agentSidebarHidden;
     }

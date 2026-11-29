@@ -1,35 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   ChevronDown,
   ChevronRight,
-  Code2,
-  GitBranch,
-  MoreHorizontal,
+  FolderPlus,
   PanelLeftClose,
   Pencil,
   Plus,
   Search,
-  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentProject,
+  AgentProviderInstance,
   AgentThreadSummary,
+  OpenInEditor,
 } from "../../lib/agents/types";
 import AgentStatusDot from "./AgentStatusDot";
+import ProviderIcon from "./ProviderIcon";
 
 export default function AgentSidebar({
   projects,
   threads,
+  providers,
   activeProjectId,
   activeThreadId,
   onAddProject,
   onSelectProject,
   onRemoveProject,
-  onSetTrust,
   onOpenProjectInEditor,
   onNewThread,
   onOpenThread,
@@ -37,58 +37,63 @@ export default function AgentSidebar({
   onRenameThread,
   onArchiveThread,
   onHide,
-  showOpenInEditor = true,
+  showHide = true,
+  openInEditor = "arc",
   onClose,
 }: {
   projects: AgentProject[];
   threads: AgentThreadSummary[];
+  providers: AgentProviderInstance[];
   activeProjectId: string | null;
   activeThreadId: string | null;
   onAddProject: () => void;
   onSelectProject: (projectId: string) => void;
   onRemoveProject: (projectId: string) => void;
-  onSetTrust: (projectId: string, trusted: boolean) => void;
-  onOpenProjectInEditor: (path: string) => void;
-  onNewThread: () => void;
+  onOpenProjectInEditor: (path: string, editor: OpenInEditor) => void;
+  onNewThread: (projectId: string) => void;
   onOpenThread: (threadId: string) => void;
   onDeleteThread: (threadId: string) => void;
   onRenameThread: (threadId: string, title: string) => void;
   onArchiveThread: (threadId: string, archived: boolean) => void;
-  onHide: () => void;
-  showOpenInEditor?: boolean;
+  onHide?: () => void;
+  showHide?: boolean;
+  openInEditor?: OpenInEditor;
   onClose?: () => void;
 }) {
-  const [showArchived, setShowArchived] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(activeProjectId ? [activeProjectId] : []),
+  );
+  const [archivedOpen, setArchivedOpen] = useState<Set<string>>(new Set());
   const [renamingId, setRenamingId] = useState("");
   const [renameValue, setRenameValue] = useState("");
-  const [menuId, setMenuId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    threadId: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
-  const menuTrigger = useRef<HTMLButtonElement | null>(null);
-  const activeProject = projects.find((project) => project.id === activeProjectId);
-  const chats = threads.filter((thread) => !thread.archivedAt);
-  const archived = threads.filter((thread) => thread.archivedAt);
-  const hasEmptyChat = chats.some((thread) => !thread.hasMessages);
   const search = query.trim().toLowerCase();
-  const visibleProjects = search
-    ? projects.filter((project) => project.name.toLowerCase().includes(search))
-    : projects;
-  const visibleChats = search
-    ? chats.filter((thread) => thread.title.toLowerCase().includes(search))
-    : chats;
 
   useEffect(() => {
-    if (!menuId) return;
+    if (activeProjectId) {
+      setExpanded((current) =>
+        current.has(activeProjectId)
+          ? current
+          : new Set(current).add(activeProjectId),
+      );
+    }
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       if (menuRef.current?.contains(target)) return;
-      if (target.closest("[data-thread-menu]")) return;
-      setMenuId(null);
+      setContextMenu(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      menuTrigger.current?.focus();
-      setMenuId(null);
+      if (event.key === "Escape") setContextMenu(null);
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -96,10 +101,20 @@ export default function AgentSidebar({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [menuId]);
+  }, [contextMenu]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, AgentThreadSummary[]>();
+    for (const thread of threads) {
+      const list = map.get(thread.projectId) ?? [];
+      list.push(thread);
+      map.set(thread.projectId, list);
+    }
+    return map;
+  }, [threads]);
 
   const startRename = (thread: AgentThreadSummary) => {
-    setMenuId(null);
+    setContextMenu(null);
     setRenamingId(thread.id);
     setRenameValue(thread.title);
   };
@@ -112,7 +127,7 @@ export default function AgentSidebar({
   };
 
   const confirmDeleteThread = async (thread: AgentThreadSummary) => {
-    setMenuId(null);
+    setContextMenu(null);
     const choice = await showArcDialog({
       title: "Delete chat?",
       message: thread.worktreePath
@@ -136,6 +151,15 @@ export default function AgentSidebar({
       ],
     });
     if (choice === "remove") onRemoveProject(project.id);
+  };
+
+  const toggleProject = (projectId: string) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
   };
 
   const renderThread = (thread: AgentThreadSummary) => {
@@ -164,10 +188,21 @@ export default function AgentSidebar({
         </li>
       );
     }
+    const provider = providers.find(
+      (entry) => entry.id === thread.providerInstanceId,
+    );
     return (
       <li
         key={thread.id}
         className={thread.id === activeThreadId ? "active" : ""}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setContextMenu({
+            threadId: thread.id,
+            x: Math.min(event.clientX, window.innerWidth - 200),
+            y: Math.min(event.clientY, window.innerHeight - 170),
+          });
+        }}
       >
         <button
           type="button"
@@ -178,34 +213,20 @@ export default function AgentSidebar({
         >
           <AgentStatusDot status={thread.uiStatus} />
           <span>{thread.title}</span>
+          <span className="agents-thread-provider" title={provider?.label}>
+            <ProviderIcon
+              driver={provider?.driver ?? "opencode"}
+              size={13}
+            />
+          </span>
         </button>
-        {showOpenInEditor && thread.worktreePath ? (
-          <button
-            type="button"
-            className="agents-icon-button"
-            title={`Open worktree\n${thread.worktreePath}`}
-            aria-label="Open worktree in editor"
-            onClick={() => onOpenProjectInEditor(thread.worktreePath!)}
+        {contextMenu?.threadId === thread.id ? (
+          <div
+            className="agents-row-menu agents-context-menu"
+            role="menu"
+            ref={menuRef}
+            style={{ left: contextMenu.x, top: contextMenu.y }}
           >
-            <GitBranch size={15} />
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="agents-icon-button"
-          data-thread-menu
-          aria-label="Chat actions"
-          aria-haspopup="menu"
-          aria-expanded={menuId === thread.id}
-          onClick={(event) => {
-            menuTrigger.current = event.currentTarget;
-            setMenuId((current) => (current === thread.id ? null : thread.id));
-          }}
-        >
-          <MoreHorizontal size={16} />
-        </button>
-        {menuId === thread.id ? (
-          <div className="agents-row-menu" role="menu" ref={menuRef}>
             <button
               type="button"
               role="menuitem"
@@ -217,13 +238,25 @@ export default function AgentSidebar({
               type="button"
               role="menuitem"
               onClick={() => {
-                setMenuId(null);
+                setContextMenu(null);
                 onArchiveThread(thread.id, !thread.archivedAt);
               }}
             >
               <Archive size={15} />
               {thread.archivedAt ? "Unarchive" : "Archive"}
             </button>
+            {thread.worktreePath ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setContextMenu(null);
+                  onOpenProjectInEditor(thread.worktreePath!, openInEditor);
+                }}
+              >
+                <FolderPlus size={15} /> Open worktree
+              </button>
+            ) : null}
             <button
               type="button"
               role="menuitem"
@@ -238,6 +271,15 @@ export default function AgentSidebar({
     );
   };
 
+  const visibleProjects = projects.filter((project) => {
+    if (!search) return true;
+    if (project.name.toLowerCase().includes(search)) return true;
+    return (grouped.get(project.id) ?? []).some(
+      (thread) =>
+        thread.hasMessages && thread.title.toLowerCase().includes(search),
+    );
+  });
+
   return (
     <aside className="agents-sidebar" aria-label="Agent projects and chats">
       <div className="agents-sidebar-top">
@@ -251,7 +293,7 @@ export default function AgentSidebar({
           >
             <X size={18} />
           </button>
-        ) : (
+        ) : showHide && onHide ? (
           <button
             type="button"
             className="agents-icon-button"
@@ -261,7 +303,7 @@ export default function AgentSidebar({
           >
             <PanelLeftClose size={18} />
           </button>
-        )}
+        ) : null}
       </div>
       <label className="agents-sidebar-search">
         <Search size={16} />
@@ -290,59 +332,146 @@ export default function AgentSidebar({
             className="agents-icon-button"
             title="Add project"
             aria-label="Add project"
-            onClick={onAddProject}
+            onClick={() => {
+              setContextMenu(null);
+              onAddProject();
+            }}
           >
             <Plus size={17} />
           </button>
         </header>
         <ul className="agents-project-list">
-          {visibleProjects.map((project) => (
-            <li
-              key={project.id}
-              className={project.id === activeProjectId ? "active" : ""}
-            >
-              <button
-                type="button"
-                className="agents-project-button"
-                onClick={() => onSelectProject(project.id)}
-                title={project.path}
-                aria-current={project.id === activeProjectId ? "true" : undefined}
+          {visibleProjects.map((project) => {
+            const projectThreads = grouped.get(project.id) ?? [];
+            const projectChats = projectThreads.filter(
+              (thread) =>
+                thread.hasMessages &&
+                (!thread.archivedAt || Boolean(search)) &&
+                (!search || thread.title.toLowerCase().includes(search)),
+            );
+            const archivedChats = projectThreads.filter(
+              (thread) =>
+                thread.archivedAt &&
+                (!search || thread.title.toLowerCase().includes(search)),
+            );
+            const isExpanded = search ? true : expanded.has(project.id);
+            const showArchived =
+              !search && archivedOpen.has(project.id);
+            return (
+              <li
+                key={project.id}
+                className={`agents-project-item${project.id === activeProjectId ? " active" : ""}`}
               >
-                <span>{project.name}</span>
-              </button>
-              {showOpenInEditor ? (
-                <button
-                  type="button"
-                  className="agents-icon-button"
-                  title="Open in editor"
-                  aria-label={`Open ${project.name} in editor`}
-                  onClick={() => onOpenProjectInEditor(project.path)}
-                >
-                  <Code2 size={15} />
-                </button>
-              ) : null}
-              {!project.trusted ? (
-                <button
-                  type="button"
-                  className="agents-icon-button"
-                  title="Trust project"
-                  aria-label={`Trust ${project.name}`}
-                  onClick={() => onSetTrust(project.id, true)}
-                >
-                  <ShieldCheck size={15} />
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="agents-icon-button"
-                title="Remove project"
-                aria-label={`Remove ${project.name}`}
-                onClick={() => void confirmRemoveProject(project)}
-              >
-                <Trash2 size={15} />
-              </button>
-            </li>
-          ))}
+                <div className="agents-project-row">
+                  <button
+                    type="button"
+                    className="agents-icon-button agents-project-chevron"
+                    aria-label={isExpanded ? "Collapse chats" : "Expand chats"}
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleProject(project.id)}
+                  >
+                    {isExpanded ? (
+                      <ChevronDown size={15} />
+                    ) : (
+                      <ChevronRight size={15} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="agents-project-button"
+                    onClick={() => {
+                      if (
+                        project.id === activeProjectId &&
+                        expanded.has(project.id)
+                      ) {
+                        toggleProject(project.id);
+                        return;
+                      }
+                      setExpanded((current) =>
+                        new Set(current).add(project.id),
+                      );
+                      onSelectProject(project.id);
+                    }}
+                    title={project.path}
+                    aria-current={
+                      project.id === activeProjectId ? "true" : undefined
+                    }
+                  >
+                    <span>{project.name}</span>
+                    {!project.trusted ? (
+                      <span className="agents-untrusted-pill">Untrusted</span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    className="agents-icon-button"
+                    aria-label={`New chat in ${project.name}`}
+                    title="New chat"
+                    onClick={() => onNewThread(project.id)}
+                  >
+                    <Plus size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="agents-icon-button agents-project-menu-button"
+                    aria-label={`Remove ${project.name}`}
+                    title="Remove project"
+                    onClick={() => void confirmRemoveProject(project)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+                {isExpanded ? (
+                  <>
+                    <ul className="agents-thread-list agents-thread-sublist">
+                      {projectChats.length ? (
+                        projectChats.map(renderThread)
+                      ) : (
+                        <li className="agents-empty-hint">
+                          {search ? "No matches." : "No chats yet."}
+                        </li>
+                      )}
+                    </ul>
+                    {!search ? (
+                      <>
+                        <button
+                          type="button"
+                          className="agents-archived-toggle"
+                          onClick={() =>
+                            setArchivedOpen((current) => {
+                              const next = new Set(current);
+                              if (next.has(project.id)) next.delete(project.id);
+                              else next.add(project.id);
+                              return next;
+                            })
+                          }
+                          aria-expanded={showArchived}
+                        >
+                          {showArchived ? (
+                            <ChevronDown size={15} />
+                          ) : (
+                            <ChevronRight size={15} />
+                          )}
+                          Archived ({archivedChats.length})
+                        </button>
+                        {showArchived ? (
+                          <ul className="agents-thread-list agents-thread-sublist">
+                            {archivedChats.length ? (
+                              archivedChats.map(renderThread)
+                            ) : (
+                              <li className="agents-empty-hint">
+                                No archived chats.
+                              </li>
+                            )}
+                          </ul>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+              </li>
+            );
+          })}
           {visibleProjects.length === 0 ? (
             <li className="agents-empty-hint">
               {projects.length === 0 ? "Add a project to begin." : "No matches."}
@@ -350,66 +479,6 @@ export default function AgentSidebar({
           ) : null}
         </ul>
       </section>
-
-      {activeProject ? (
-        <section className="agents-sidebar-section agents-thread-section">
-          <header>
-            <h2>Chats</h2>
-            <button
-              type="button"
-              className="agents-icon-button"
-              aria-label="New chat"
-              onClick={onNewThread}
-              disabled={hasEmptyChat}
-              title={
-                hasEmptyChat
-                  ? "Send a message in your empty chat first."
-                  : "New chat"
-              }
-            >
-              <Plus size={17} />
-            </button>
-          </header>
-          <ul className="agents-thread-list">
-            {visibleChats.length ? (
-              visibleChats.map(renderThread)
-            ) : (
-              <li className="agents-empty-hint">
-                {search
-                  ? "No matches."
-                  : threads.length === 0
-                    ? "No chats yet."
-                    : "No chats here."}
-              </li>
-            )}
-          </ul>
-
-          <header className="agents-archived-header">
-            <button
-              type="button"
-              className="agents-archived-toggle"
-              onClick={() => setShowArchived((value) => !value)}
-              aria-expanded={showArchived}
-            >
-              {showArchived ? (
-                <ChevronDown size={15} />
-              ) : (
-                <ChevronRight size={15} />
-              )}
-              Archived ({archived.length})
-            </button>
-          </header>
-          {showArchived ? (
-            <ul className="agents-thread-list">
-              {archived.length ? (
-                archived.map(renderThread)
-              ) : (
-                <li className="agents-empty-hint">No archived chats.</li>
-              )}
-            </ul>
-          ) : null}
-        </section>
-      ) : null}
     </aside>
   );
 }

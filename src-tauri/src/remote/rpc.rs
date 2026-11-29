@@ -21,7 +21,10 @@ fn scope_for(method: &str) -> &'static str {
         | "agent_model_list"
         | "agent_agent_list"
         | "agent_command_list"
-        | "agent_skill_list" => "agents:read",
+        | "agent_skill_list"
+        | "github_cli_status"
+        | "github_list_repos"
+        | "github_status" => "agents:read",
         "agent_project_add"
         | "agent_project_remove"
         | "agent_project_set_trust"
@@ -125,6 +128,70 @@ pub async fn dispatch(
             app.state::<AgentManager>()
         ))),
         "agent_project_add" => add_project(ctx, arg_str(&params, "path")?).await,
+        "github_status" => {
+            let root = arg_str(&params, "root")?;
+            let canonical = std::fs::canonicalize(root.trim())
+                .map_err(|error| format!("Could not resolve project path: {error}"))?;
+            if !project_path_allowed(ctx, &canonical) {
+                return Err(
+                    "Remote project paths must be inside the current workspace or an existing project."
+                        .to_string(),
+                );
+            }
+            value(crate::github_status(
+                canonical.to_string_lossy().into_owned(),
+            ))
+        }
+        "github_switch_branch" => {
+            let root = arg_str(&params, "root")?;
+            let canonical = std::fs::canonicalize(root.trim())
+                .map_err(|error| format!("Could not resolve project path: {error}"))?;
+            if !project_path_allowed(ctx, &canonical) {
+                return Err(
+                    "Remote project paths must be inside the current workspace or an existing project."
+                        .to_string(),
+                );
+            }
+            value(crate::github_switch_branch(
+                canonical.to_string_lossy().into_owned(),
+                arg_str(&params, "branch")?,
+            ))
+        }
+        "github_cli_status" => Ok(json!(crate::github_cli_status())),
+        "github_list_repos" => value(crate::github_list_repos()),
+        "github_clone_repo" => {
+            let root = ctx
+                .app
+                .state::<WorkspaceState>()
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+                .ok_or_else(|| "No workspace is open in Arc.".to_string())?;
+            let slug = arg_str(&params, "slug")?;
+            let cloned = crate::github_clone_repo(slug, Some(root.to_string_lossy().into_owned()))?;
+            let canonical = std::fs::canonicalize(&cloned)
+                .map_err(|error| format!("Could not resolve cloned path: {error}"))?;
+            if !canonical.starts_with(&root) {
+                return Err("Cloned repository is outside the workspace.".to_string());
+            }
+            add_project(ctx, canonical.to_string_lossy().into_owned()).await
+        }
+        "open_project_in_editor" => {
+            let path = arg_str(&params, "path")?;
+            let canonical = std::fs::canonicalize(path.trim())
+                .map_err(|error| format!("Could not resolve project path: {error}"))?;
+            if !project_path_allowed(ctx, &canonical) {
+                return Err(
+                    "Remote project paths must be inside the current workspace or an existing project."
+                        .to_string(),
+                );
+            }
+            value(crate::open_project_in_editor(
+                canonical.to_string_lossy().into_owned(),
+                arg_str(&params, "editor")?,
+            ))
+        }
         "agent_project_remove" => value(
             manager::agent_project_remove(
                 app.clone(),

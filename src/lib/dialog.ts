@@ -46,7 +46,7 @@ export function showArcDialog(options: {
     overlay.addEventListener("click", (event) => {
       if (event.target === overlay) close(null);
     });
-    document.body.append(overlay);
+    (document.querySelector(".app-shell") ?? document.body).append(overlay);
     actions.querySelector("button")?.focus();
   });
 }
@@ -103,7 +103,7 @@ export function showArcPrompt(options: {
     overlay.addEventListener("click", (event) => {
       if (event.target === overlay) close(null);
     });
-    document.body.append(overlay);
+    (document.querySelector(".app-shell") ?? document.body).append(overlay);
     input.focus();
     input.select();
   });
