@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -299,9 +299,18 @@ pub fn reject_question(api: &Api, session_id: &str, request_id: &str) -> Result<
 
 pub fn models(api: &Api) -> Result<Vec<AgentModel>, String> {
     if api.v2() {
-        let value = request(api, "GET", "/api/model", None, None)?;
+        // 2.x fills its model registry shortly after the server listens, so the
+        // first read can be empty. Poll briefly instead of returning [].
         let providers = request(api, "GET", "/api/provider", None, None).ok();
-        return Ok(extract_models_v2(&value, providers.as_ref()));
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let value = request(api, "GET", "/api/model", None, None)?;
+            let models = extract_models_v2(&value, providers.as_ref());
+            if !models.is_empty() || Instant::now() >= deadline {
+                return Ok(models);
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
     }
     let value = request(api, "GET", "/config/providers", None, None)?;
     Ok(extract_models(&value))

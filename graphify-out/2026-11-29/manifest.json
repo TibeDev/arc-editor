@@ -12,15 +12,15 @@
     "semantic_hash": "129d594b037d098b17e0b9b17d06289e"
   },
   "package.json": {
-    "mtime": 1795978191.8247247,
-    "seen": 1795983761.0093026,
-    "ast_hash": "59e0ddaa291aa0458a7b8f0a9660bac6",
+    "mtime": 1795984265.963098,
+    "seen": 1795984344.2265806,
+    "ast_hash": "4a5b111dfa37dc28af2b2d9c5b1269b0",
     "semantic_hash": ""
   },
   "src-tauri/Cargo.toml": {
-    "mtime": 1795978185.2642589,
-    "seen": 1795983761.0093038,
-    "ast_hash": "d3e1116929932798deeafe3e07f97e79",
+    "mtime": 1795984265.963098,
+    "seen": 1795984344.2265823,
+    "ast_hash": "e34e53bdb9807b6b0b59e85f12fcf0ea",
     "semantic_hash": ""
   },
   "src-tauri/build.rs": {
@@ -54,9 +54,9 @@
     "semantic_hash": "6f2e1c867c2abec81f26a88d0e3e3fa5"
   },
   "src-tauri/tauri.conf.json": {
-    "mtime": 1795978185.264387,
-    "seen": 1795983761.0093293,
-    "ast_hash": "adad1de63b7dd20c57cbaec2ff89aecf",
+    "mtime": 1795984265.963098,
+    "seen": 1795984344.2266092,
+    "ast_hash": "d14bccf3f26bb35c050e4a6eeb51da6a",
     "semantic_hash": ""
   },
   "src-tauri/tauri.linux.conf.json": {
@@ -222,9 +222,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1795978185.2638702,
-    "seen": 1795983761.009395,
-    "ast_hash": "6c44c773d29d2fc0d4288fd404a29c70",
+    "mtime": 1795984265.962098,
+    "seen": 1795984344.2266757,
+    "ast_hash": "255dc89e4f9f91f12a7b1210fcb8fdb0",
     "semantic_hash": ""
   },
   "index.html": {
@@ -294,9 +294,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/agent/manager.rs": {
-    "mtime": 1795978174.2265718,
-    "seen": 1795983761.0093122,
-    "ast_hash": "4ab01cdab6877193e657833c991d1885",
+    "mtime": 1795984204.799631,
+    "seen": 1795984344.2265904,
+    "ast_hash": "30f98ba8197b036d4666bfbd1f456502",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/mod.rs": {
@@ -306,21 +306,21 @@
     "semantic_hash": ""
   },
   "src-tauri/src/agent/opencode.rs": {
-    "mtime": 1795978174.2268836,
-    "seen": 1795983761.009314,
-    "ast_hash": "72a6344ccb7357813d84e1b811d56782",
+    "mtime": 1795984297.1868253,
+    "seen": 1795984344.2265923,
+    "ast_hash": "b0598599a4cfb48e5b51aca3b95c0f5d",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/permissions.rs": {
-    "mtime": 1795978174.2268836,
-    "seen": 1795983761.0093148,
-    "ast_hash": "7880cc12e09e18644c6e1240c2850cf4",
+    "mtime": 1795984155.5310597,
+    "seen": 1795984344.2265933,
+    "ast_hash": "db71bc00b87903083c0bde7ef1cb72e0",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/provider_process.rs": {
-    "mtime": 1795983746.7495737,
-    "seen": 1795983761.0093157,
-    "ast_hash": "c91b881bf36700696fbb49c8df522ef5",
+    "mtime": 1795984158.0980375,
+    "seen": 1795984344.226594,
+    "ast_hash": "81866aaa3adaf5a3152696ab68ac89f8",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/recovery.rs": {
@@ -366,9 +366,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/remote/mod.rs": {
-    "mtime": 1795979814.6665366,
-    "seen": 1795983761.0093253,
-    "ast_hash": "0d561596872c23fc4f2c62917b1559dd",
+    "mtime": 1795984265.963098,
+    "seen": 1795984344.2266047,
+    "ast_hash": "c349970594e0034df55df2d33ca43c3e",
     "semantic_hash": ""
   },
   "src-tauri/src/remote/rpc.rs": {
@@ -743,12 +743,6 @@
     "ast_hash": "277308b9faba496ae079ccf72de57b6d",
     "semantic_hash": ""
   },
-  "RELEASE_GUIDE.md": {
-    "mtime": 1795978112.6344397,
-    "seen": 1795983761.0093956,
-    "ast_hash": "aa3f4acdb437b23cd55fb1be02aba610",
-    "semantic_hash": ""
-  },
   "plans/audit-fixes.md": {
     "mtime": 1795978174.2255657,
     "seen": 1795983761.0094006,
@@ -762,9 +756,9 @@
     "semantic_hash": ""
   },
   "package-lock.json": {
-    "mtime": 1795978191.8267248,
-    "seen": 1795983761.0094135,
-    "ast_hash": "64aae6c190853bb749f4acd4d145375e",
+    "mtime": 1795984265.962098,
+    "seen": 1795984344.2266939,
+    "ast_hash": "4bce8287d3b2025ae74f6fcf8f34daea",
     "semantic_hash": ""
   }
 }
