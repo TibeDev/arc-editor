@@ -1,12 +1,12 @@
 # Graph Report - vdb-ide  (2026-11-29)
 
 ## Corpus Check
-- 99 files · ~152,751 words
+- 99 files · ~152,785 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 23 file(s) not represented in the graph (top: .css 19, (none) 2, .icns 1)
 
 ## Summary
-- 2052 nodes · 4620 edges · 95 communities (82 shown, 13 thin omitted)
+- 2053 nodes · 4621 edges · 92 communities (80 shown, 12 thin omitted)
 - Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 186 edges (avg confidence: 0.84)
 - Token cost: 0 input · 0 output
 
@@ -24,7 +24,7 @@
 - Plugin Hook Surface
 - Agent Kit Build Wizard
 - GitHub Panel and Terminal Output
-- ThemeColorPicker
+- AgentStore
 - Runtime State and Mutexes
 - Git and GitHub Commands
 - Theme and Font Settings
@@ -48,10 +48,11 @@
 - Plugin Socket and HTTP Bridge
 - WebPreview.tsx
 - types.rs
+- permissions.rs
 - package.json
 - MCP Bridge Client
 - Arc Remote Development Plan
-- auth.rs
+- recovery.rs
 - types.ts
 - Plugin Language Providers
 - Plugin Process and Language Server
@@ -64,7 +65,6 @@
 - Import Glob Types
 - Rust Entry and Migration
 - AppImage Installer Script
-- rpc.rs
 - Root TS References
 - Arc Tailscale Remote Access and Mobile Plan
 - react-markdown
@@ -72,7 +72,6 @@
 - jszip
 - Arc Binary Target
 - server.rs
-- AuthStore
 - Web View Panel Research
 - Should fix
 - AgentComposer.tsx
@@ -104,7 +103,6 @@
 - 4. Provider integration comparison
 - 9. Data models and state management
 - channel-pointer
-- parseManifest
 - agent/events.rs
 - arc-modern-theme-port.md
 - @tauri-apps/plugin-fs
@@ -118,20 +116,20 @@
 6. `App()` - 37 edges
 7. `dispatch()` - 34 edges
 8. `react` - 29 edges
-9. `Ctx` - 28 edges
-10. `ProcessManager` - 28 edges
+9. `ProcessManager` - 28 edges
+10. `Ctx` - 28 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Arc source` --references--> `AppSettings`  [INFERRED]
   research/ai-workspace-research.md → src/lib/settings.ts
 - `1.2 How the current editor project works` --references--> `requestWorkspaceAccess()`  [INFERRED]
   plans/remote-development-plan.md → src/App.tsx
-- `UI changes` --references--> `PluginPanel()`  [INFERRED]
-  plans/plugin-marketplace-plan.md → src/components/PluginPanel.tsx
 - `Install and update flow` --references--> `parseManifest()`  [INFERRED]
   plans/plugin-marketplace-plan.md → src/lib/pluginRuntime.ts
 - `9.4 Settings additions` --references--> `AppSettings`  [INFERRED]
   research/ai-workspace-research.md → src/lib/settings.ts
+- `UI changes` --references--> `PluginPanel()`  [INFERRED]
+  plans/plugin-marketplace-plan.md → src/components/PluginPanel.tsx
 
 ## Import Cycles
 - None detected.
@@ -140,11 +138,11 @@
 - **Arc Desktop App Icon Family (5 sizes, same artwork)** — src_tauri_icons_128x128_arc_app_icon_128, src_tauri_icons_128x128_2x_arc_app_icon_256, src_tauri_icons_32x32_arc_app_icon_32, src_tauri_icons_64x64_arc_app_icon_64, src_tauri_icons_icon_arc_app_icon_master [EXTRACTED 1.00]
 - **Arc Plugin Extension Pipeline** — arc_agent_kit_plugin_anatomy, arc_agent_kit_validation, plugin_api_namespaces, plugin_api_ui_contributions, agents_plugin_runtime [INFERRED 0.85]
 
-## Communities (95 total, 13 thin omitted)
+## Communities (92 total, 12 thin omitted)
 
 ### Community 0 - "Plugin Runtime Core"
 Cohesion: 0.02
-Nodes (88): ActivePlugin, arcMcpToken, authProviders, builtinIconLoaders, builtinManifestSources, builtinPluginSourceLoaders, configurationStore, contentProviders (+80 more)
+Nodes (89): ActivePlugin, arcMcpToken, authProviders, builtinIconLoaders, builtinManifestSources, builtinPluginSourceLoaders, configurationStore, contentProviders (+81 more)
 
 ### Community 1 - "Rust Backend Commands"
 Cohesion: 0.03
@@ -164,19 +162,19 @@ Nodes (14): steps, steps, GH_TOKEN, GITHUB_TOKEN, RELEASE_TAG, TAURI_SIGNING_PRI
 
 ### Community 5 - "Plugin Hook Surface"
 Cohesion: 0.06
-Nodes (41): addPluginLanguageProvider(), configurationEntries(), configurationStorageKey(), connectPluginSocket(), currentVisibility(), extensionOf(), getConfigurationValue(), joinNativePath() (+33 more)
+Nodes (45): Install and update flow, addPluginLanguageProvider(), assertSafePluginFile(), builtinPackages, configurationEntries(), configurationStorageKey(), connectPluginSocket(), currentVisibility() (+37 more)
 
 ### Community 6 - "Agent Kit Build Wizard"
-Cohesion: 0.12
-Nodes (30): BuildWizard, BuilderLaunch, BuildWizard(), COLOR_LABELS, META, MODES, QuestionId, artifactPath() (+22 more)
+Cohesion: 0.11
+Nodes (31): BuildWizard, BuilderLaunch, BuildWizard(), COLOR_LABELS, META, MODES, QuestionId, artifactPath() (+23 more)
 
 ### Community 7 - "GitHub Panel and Terminal Output"
-Cohesion: 0.10
-Nodes (19): GithubPanel, GithubChange, githubFailedWorkspaces, githubLoadedWorkspaces, GithubPanel(), githubPendingLoads, GithubStatus, githubStatusCache (+11 more)
+Cohesion: 0.11
+Nodes (16): GithubPanel, GithubChange, githubFailedWorkspaces, githubLoadedWorkspaces, GithubPanel(), githubPendingLoads, GithubStatus, githubStatusCache (+8 more)
 
-### Community 8 - "ThemeColorPicker"
-Cohesion: 0.60
-Nodes (5): hexWithRgb(), hsvFromRgb(), rgbFromHex(), rgbFromHsv(), ThemeColorPicker()
+### Community 8 - "AgentStore"
+Cohesion: 0.23
+Nodes (7): now_millis(), AgentStore, appends_and_reads_transcript_records(), keeps_store_under_its_root(), quarantines_a_corrupt_index(), temp_root(), writes_and_reloads_an_index_atomically()
 
 ### Community 9 - "Runtime State and Mutexes"
 Cohesion: 0.08
@@ -188,19 +186,19 @@ Nodes (31): describe_change(), external_command(), gh_command(), git_command(), 
 
 ### Community 11 - "Theme and Font Settings"
 Cohesion: 0.09
-Nodes (28): 9.4 Settings additions, ThemeMaker, terminalTheme(), sample, ThemeMaker(), ResizeDirection, resizeHandles, TitleBar() (+20 more)
+Nodes (29): 9.4 Settings additions, ThemeMaker, readVar(), Select(), SelectOption, sample, ThemeMaker(), ResizeDirection (+21 more)
 
 ### Community 12 - "Settings UI and Updater"
-Cohesion: 0.09
-Nodes (27): RemotePanel, SettingsPanel, editorFonts, fontAvailability, FontFamilySetting(), fontNameFromStack(), FontOption, fontStackFromName() (+19 more)
+Cohesion: 0.08
+Nodes (32): RemotePanel, SettingsPanel, editorFonts, fontAvailability, FontFamilySetting(), fontNameFromStack(), FontOption, fontStackFromName() (+24 more)
 
 ### Community 13 - "Tauri App Configuration"
 Cohesion: 0.08
 Nodes (24): app, security, windows, build, beforeBuildCommand, beforeDevCommand, devUrl, frontendDist (+16 more)
 
 ### Community 14 - "manager.rs"
-Cohesion: 0.06
-Nodes (126): spawn(), spawn(), emit(), iso_now(), new_id(), acp_content_text(), acp_interrupt(), acp_launch() (+118 more)
+Cohesion: 0.07
+Nodes (110): spawn(), emit(), iso_now(), new_id(), acp_content_text(), acp_interrupt(), acp_launch(), acp_reader() (+102 more)
 
 ### Community 15 - "dependencies"
 Cohesion: 0.11
@@ -212,7 +210,7 @@ Nodes (24): applyPluginWorkspaceEdit(), locationLabel(), normalizeLocation(), no
 
 ### Community 17 - "marketplace.ts"
 Cohesion: 0.07
-Nodes (44): Arc Plugin Marketplace Plan, Chosen design (v1), Client flow, Files touched in this repo, Goal, Open questions, Out of scope for v1, Phases (+36 more)
+Nodes (45): Arc Plugin Marketplace Plan, Chosen design (v1), Client flow, Files touched in this repo, Goal, Open questions, Out of scope for v1, Phases (+37 more)
 
 ### Community 18 - "File Watcher Runtime"
 Cohesion: 0.13
@@ -220,7 +218,7 @@ Nodes (19): build_local_server_filter(), build_watch_filter(), FsEvent, is_watch
 
 ### Community 19 - "remote/mod.rs"
 Cohesion: 0.05
-Nodes (72): SessionInfo, environment_id_survives_reload(), RemoteConfig, FORWARDED_EVENTS, start(), active_firewall(), address_rank(), allow_firewall() (+64 more)
+Nodes (71): environment_id_survives_reload(), RemoteConfig, FORWARDED_EVENTS, start(), active_firewall(), address_rank(), allow_firewall(), base_url() (+63 more)
 
 ### Community 20 - "App TS Config"
 Cohesion: 0.11
@@ -251,12 +249,12 @@ Cohesion: 0.12
 Nodes (20): acquire_connection_slot(), allowed_local_host(), bounds_concurrent_server_connections(), ConnectionSlot, create_local_http_server(), handle_local_request(), handle_plugin_http_connection(), HttpReply (+12 more)
 
 ### Community 27 - "opencode.rs"
-Cohesion: 0.06
-Nodes (46): base64(), civil_from_days(), encode_hex(), encodes_base64(), encodes_directory_paths(), formats_iso_timestamps(), iso_from_millis(), percent_encode_path() (+38 more)
+Cohesion: 0.09
+Nodes (34): base64(), civil_from_days(), encode_hex(), encodes_base64(), encodes_directory_paths(), formats_iso_timestamps(), iso_from_millis(), percent_encode_path() (+26 more)
 
 ### Community 28 - "TerminalView.tsx"
-Cohesion: 0.11
-Nodes (23): TerminalView, backgroundAlpha(), colorChannels(), isDark(), TerminalSession, TerminalSettings, TerminalView(), withCellAlpha() (+15 more)
+Cohesion: 0.12
+Nodes (23): TerminalView, backgroundAlpha(), colorChannels(), isDark(), TerminalSession, TerminalSettings, terminalTheme(), TerminalView() (+15 more)
 
 ### Community 29 - "Plugin Socket and HTTP Bridge"
 Cohesion: 0.19
@@ -267,8 +265,12 @@ Cohesion: 0.40
 Nodes (5): WebPreview, normalizeUrl(), PreviewTab, Props, WebPreview()
 
 ### Community 31 - "types.rs"
-Cohesion: 0.15
+Cohesion: 0.16
 Nodes (17): AgentApproval, AgentItem, AgentModel, AgentModelRef, AgentOption, AgentProject, AgentProviderInstance, AgentQuestion (+9 more)
+
+### Community 32 - "permissions.rs"
+Cohesion: 0.21
+Nodes (12): classifies_permission_modes(), has_token(), PERMISSION_MODE_SMART, PERMISSION_MODE_SUPERVISED, PERMISSION_MODE_YOLO, should_auto_approve(), SUPERVISED_ACTIONS, supervised_ruleset() (+4 more)
 
 ### Community 33 - "package.json"
 Cohesion: 0.13
@@ -282,9 +284,9 @@ Nodes (11): connectMcp(), createMcpHttpClient(), createMcpStdioClient(), disconn
 Cohesion: 0.04
 Nodes (46): 10. Verification Plan, 11. Decisions Summary, 12. Open Questions, 2.1 T3 Code architecture, 2.2 Lessons that apply to Arc, 2. Reference Analysis: T3 Code, 4.1 Phase 1: local network with a pairing link, 4.2 Pairing and session flow (+38 more)
 
-### Community 36 - "auth.rs"
-Cohesion: 0.17
-Nodes (9): ALL_SCOPES, constant_time_eq(), csrf_for(), hash_token(), hashes_tokens_and_derives_csrf(), PAIRING_MAX_PER_WINDOW, PAIRING_WINDOW_MS, StoredSession (+1 more)
+### Community 36 - "recovery.rs"
+Cohesion: 0.38
+Nodes (5): ACTIVE_RUN_STATES, repair_thread(), repairs_interrupted_runs_and_pending_approvals(), run(), thread()
 
 ### Community 37 - "types.ts"
 Cohesion: 0.14
@@ -322,10 +324,6 @@ Nodes (5): Arc App Icon 128x128@2x (256px), Arc App Icon 128x128, Arc App Icon 3
 Cohesion: 0.83
 Nodes (3): app_data_root(), main(), migrate_app_data()
 
-### Community 49 - "rpc.rs"
-Cohesion: 0.23
-Nodes (9): add_project(), arg_bool(), arg_str(), home_dir(), model_arg(), opt_str(), project_path_allowed(), scope_for() (+1 more)
-
 ### Community 51 - "Arc Tailscale Remote Access and Mobile Plan"
 Cohesion: 0.06
 Nodes (35): 10. Recommendation, 1. Why this fits Arc, 2.1 Remote server, 2.2 Remote web client, 2.3 Native app, 2.4 Gaps, 2. Current state, 3.1 Route model (+27 more)
@@ -339,12 +337,8 @@ Cohesion: 0.07
 Nodes (32): 1. Update `AgentSidebar.tsx`, 2. Update `AgentsWorkspace.tsx`, 3. Update `AgentsWorkspace.css`, 4. Desktop-specific decisions, Acceptance Criteria, Accessibility, Add project, Agents Chats and Projects Redesign (+24 more)
 
 ### Community 58 - "server.rs"
-Cohesion: 0.10
-Nodes (32): access(), allows_detected_magic_dns(), allows_tailnet_ip(), APP_ORIGINS, AppState, authorize(), bad_request(), bearer_token() (+24 more)
-
-### Community 59 - "AuthStore"
-Cohesion: 0.27
-Nodes (6): AuthStore, now_ms(), random_token(), Session, sessions_can_be_found_and_revoked(), store()
+Cohesion: 0.05
+Nodes (57): ALL_SCOPES, AuthStore, constant_time_eq(), csrf_for(), hash_token(), hashes_tokens_and_derives_csrf(), now_ms(), PAIRING_MAX_PER_WINDOW (+49 more)
 
 ### Community 60 - "Web View Panel Research"
 Cohesion: 0.06
@@ -359,7 +353,7 @@ Cohesion: 0.15
 Nodes (21): AgentBranchPicker(), BranchStatus, AgentComposer(), Attachment, fileName(), imageKey(), newAttachmentId(), pathsFromTransfer() (+13 more)
 
 ### Community 64 - "fs.rs"
-Cohesion: 0.19
+Cohesion: 0.15
 Nodes (16): Entry, FileMeta, IGNORED_NAMES, is_image(), list(), lists_without_hidden_or_ignored_entries(), MAX_IMAGE_BYTES, MAX_TEXT_BYTES (+8 more)
 
 ### Community 65 - "AgentTranscript.tsx"
@@ -375,12 +369,12 @@ Cohesion: 0.13
 Nodes (25): 3.5 Shared frontend transport abstraction, Frontend, react, @tauri-apps/api, AgentsWorkspace(), store, useAgentsStore(), invoke() (+17 more)
 
 ### Community 69 - "acp.rs"
-Cohesion: 0.09
-Nodes (8): AcpClient, INITIALIZE_TIMEOUT, REQUEST_TIMEOUT, response_result(), SpawnedAcp, CodexClient, REQUEST_TIMEOUT, SpawnedCodex
+Cohesion: 0.06
+Nodes (24): AcpClient, INITIALIZE_TIMEOUT, REQUEST_TIMEOUT, response_result(), SpawnedAcp, CodexClient, REQUEST_TIMEOUT, spawn() (+16 more)
 
 ### Community 70 - "store.rs"
-Cohesion: 0.07
-Nodes (24): now_millis(), ACTIVE_RUN_STATES, repair_thread(), repairs_interrupted_runs_and_pending_approvals(), run(), thread(), AgentRecord, Approval (+16 more)
+Cohesion: 0.10
+Nodes (12): AgentRecord, Approval, ApprovalResolved, ItemPatch, Question, QuestionResolved, Run, INDEX_VERSION (+4 more)
 
 ### Community 72 - "Channel"
 Cohesion: 0.15
@@ -462,32 +456,28 @@ Nodes (5): 9.1 Core types, 9.2 Persistence, 9.3 Frontend state, 9.5 Data ownersh
 Cohesion: 0.50
 Nodes (4): if, needs, runs-on, channel-pointer
 
-### Community 98 - "parseManifest"
-Cohesion: 0.50
-Nodes (4): Install and update flow, assertSafePluginFile(), builtinPackages, parseManifest()
-
 ### Community 99 - "agent/events.rs"
 Cohesion: 0.17
 Nodes (9): APPROVAL_REQUESTED, APPROVAL_RESOLVED, ITEM_UPDATED, NOTICE, PROVIDER_STATUS, QUESTION_REQUESTED, QUESTION_RESOLVED, RUN_UPDATED (+1 more)
 
 ## Knowledge Gaps
 - **27 isolated node(s):** `Disconnected`, `arc`, `Approval`, `ApprovalResolved`, `ItemPatch` (+22 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 754 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **13 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 755 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **12 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `AI Workspace Research: Multi-Agent Project Management for Arc Editor` connect `AI Workspace Research: Multi-Agent Project Management for Arc Editor` to `9. Data models and state management`, `7. Recommended UI/UX`, `3. T3 Code architecture analysis`, `6. Project and conversation management`, `8. Recommended technical architecture`, `13. Testing strategy`, `2. Existing Arc Editor architecture`, `5. Skills and MCP compatibility`, `12. Implementation roadmap`, `10. Security and performance considerations`, `14. Sources and references`, `4. Provider integration comparison`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+  _High betweenness centrality (0.041) - this node is a cross-community bridge._
 - **Are the 8 inferred relationships involving `usePluginRuntime()` (e.g. with `pluginCodeActions()` and `pluginConditionMatches()`) actually correct?**
   _`usePluginRuntime()` has 8 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `Disconnected`, `arc`, `Approval` to the rest of the system?**
   _27 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Plugin Runtime Core` be split into smaller, more focused modules?**
-  _Cohesion score 0.02271062271062271 - nodes in this community are weakly interconnected._
-- **Why does `react` connect `FileBrowser.tsx` to `Plugin Runtime Core`, `AgentTranscript.tsx`, `package.json`, `App Shell and Editor`, `types.ts`, `Agent Kit Build Wizard`, `GitHub Panel and Terminal Output`, `ThemeColorPicker`, `Theme and Font Settings`, `Settings UI and Updater`, `dependencies`, `marketplace.ts`, `WebPreview.tsx`, `TerminalView.tsx`, `AgentComposer.tsx`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+  _Cohesion score 0.022455805064500716 - nodes in this community are weakly interconnected._
+- **Why does `AppSettings` connect `Theme and Font Settings` to `Plugin Runtime Core`, `App Shell and Editor`, `Agent Kit Build Wizard`, `Settings UI and Updater`, `TerminalView.tsx`, `14. Sources and references`?**
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._
 - **Are the 39 inferred relationships involving `iso_now()` (e.g. with `spawn()` and `spawn()`) actually correct?**
   _`iso_now()` has 39 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Rust Backend Commands` be split into smaller, more focused modules?**

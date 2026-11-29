@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FolderTree, MessagesSquare } from "lucide-react";
-import AgentsWorkspace from "../components/agents/AgentsWorkspace";
+import { FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
+import AgentsWorkspace from "./agents/AgentsWorkspace";
+import { showArcDialog } from "../lib/dialog";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
-import { setTransport, listen } from "../lib/transport";
+import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
 import { establishSession, type Bootstrap } from "./session";
 import FileBrowser from "./files/FileBrowser";
@@ -11,10 +12,18 @@ import FileBrowser from "./files/FileBrowser";
 export default function RemoteApp() {
   const [session, setSession] = useState<Bootstrap | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"files" | "agents">("agents");
+  const [tab, setTab] = useState<"files" | "agents" | "settings">("agents");
   const [connection, setConnection] = useState<"open" | "closed">("open");
+  const [wide, setWide] = useState(() =>
+    window.matchMedia("(min-width: 1000px)").matches,
+  );
   const [sidebarWidth, setSidebarWidth] = useState(260);
-  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState(!wide);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const renameCancelRef = useRef(false);
   const wasClosed = useRef(false);
   const state = useAgentsStore();
 
@@ -32,6 +41,35 @@ export default function RemoteApp() {
     })();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1000px)");
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    const update = () => {
+      const viewport = window.visualViewport;
+      const height =
+        viewport && viewport.scale <= 1.01
+          ? viewport.height
+          : window.innerHeight;
+      document.documentElement.style.setProperty(
+        "--app-vh",
+        `${Math.round(height)}px`,
+      );
+    };
+    update();
+    window.visualViewport?.addEventListener("resize", update);
+    window.addEventListener("resize", update);
+    return () => {
+      window.visualViewport?.removeEventListener("resize", update);
+      window.removeEventListener("resize", update);
     };
   }, []);
 
@@ -79,15 +117,134 @@ export default function RemoteApp() {
     );
   }, [session]);
 
-  const insecureTailscale =
-    location.protocol === "http:" &&
-    location.hostname.endsWith(".ts.net");
+  const insecureTailscale = Boolean(
+    currentRoute && currentRoute.kind === "tailscale" && !currentRoute.secure,
+  );
 
   const pending =
     (state.detail?.approvals.filter((approval) => !approval.decision).length ??
       0) +
     (state.detail?.questions.filter((question) => question.status === "pending")
       .length ?? 0);
+
+  const panelOpen = tab === "agents" && !sidebarHidden;
+  const chatActive = tab === "agents" && (wide || sidebarHidden);
+
+  const activeProject = state.projects.find(
+    (project) => project.id === state.activeProjectId,
+  );
+  const activeThread = state.threads.find(
+    (thread) => thread.id === state.activeThreadId,
+  );
+  const workspaceName =
+    session?.workspace?.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  const title =
+    tab === "settings"
+      ? "Settings"
+      : tab === "files"
+        ? workspaceName || "Files"
+        : activeThread?.title || activeProject?.name || "Arc";
+  const subtitle =
+    tab === "settings"
+      ? "Settings"
+      : tab === "files"
+        ? "Files"
+        : activeThread
+          ? activeProject?.name || "Chat"
+          : "Chat";
+
+  const showAgents = () => {
+    setTab("agents");
+    setSidebarHidden(true);
+  };
+
+  const showFiles = () => {
+    setTab("files");
+    setSidebarHidden(true);
+  };
+
+  const showSettings = () => {
+    setTab("settings");
+    setSidebarHidden(true);
+  };
+
+  const toggleChats = () => {
+    if (tab !== "agents") {
+      setTab("agents");
+      setSidebarHidden(false);
+      return;
+    }
+    setSidebarHidden((hidden) => !hidden);
+  };
+
+  const disconnect = async () => {
+    if (!session || disconnecting) return;
+    setDisconnecting(true);
+    setDisconnectError("");
+    try {
+      const response = await fetch("/api/logout", {
+        method: "POST",
+        headers: { "x-arc-csrf": session.csrfToken },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!response.ok) throw new Error(`Arc returned ${response.status}.`);
+      location.assign("/");
+    } catch (cause) {
+      setDisconnectError(
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
+  const confirmDisconnect = async () => {
+    const choice = await showArcDialog({
+      title: "Disconnect from Arc?",
+      message: "This browser will be signed out of the remote session.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        {
+          label: "Disconnect",
+          value: "disconnect",
+          primary: true,
+          danger: true,
+        },
+      ],
+    });
+    if (choice === "disconnect") void disconnect();
+  };
+
+  const startRenameThread = () => {
+    if (!activeThread) return;
+    renameCancelRef.current = false;
+    setRenameValue(activeThread.title);
+    setRenaming(true);
+  };
+
+  const commitRenameThread = () => {
+    if (renameCancelRef.current) {
+      renameCancelRef.current = false;
+      setRenaming(false);
+      return;
+    }
+    const title = renameValue.trim();
+    const thread = activeThread;
+    setRenaming(false);
+    if (thread && title && title !== thread.title) {
+      void store.renameThread(thread.id, title);
+    }
+  };
+
+  const cancelRenameThread = () => {
+    renameCancelRef.current = true;
+    setRenaming(false);
+  };
+
+  useEffect(() => {
+    setRenaming(false);
+    renameCancelRef.current = false;
+  }, [activeThread?.id]);
 
   if (error) {
     return (
@@ -110,51 +267,116 @@ export default function RemoteApp() {
 
   return (
     <div className="remote-shell">
-      <header className="remote-titlebar">
-        <div className="remote-brand">
-          <strong>Arc</strong>
-          <span className="remote-workspace" title={session.workspace ?? ""}>
-            {session.workspace ?? "No workspace open"}
-          </span>
-          {currentRoute && (
-            <span className="remote-route">
-              {currentRoute.label}
-              {currentRoute.secure ? " · HTTPS" : ""}
-            </span>
+      <p className="remote-sr-only" aria-live="polite">
+        {title}, {subtitle}
+      </p>
+      <header className="remote-topbar">
+        <div className="remote-topbar-text">
+          {renaming && activeThread ? (
+            <input
+              className="remote-topbar-rename"
+              autoFocus
+              value={renameValue}
+              aria-label="Chat name"
+              enterKeyHint="done"
+              onChange={(event) => setRenameValue(event.target.value)}
+              onFocus={(event) => event.currentTarget.select()}
+              onBlur={commitRenameThread}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  cancelRenameThread();
+                }
+              }}
+            />
+          ) : (
+            <h1 className="remote-topbar-title">{title}</h1>
           )}
         </div>
-        <span className={`remote-connection ${connection}`}>
-          <i /> {connection === "open" ? "Connected" : "Reconnecting"}
-        </span>
+        {tab === "agents" && activeThread && !renaming ? (
+          <button
+            type="button"
+            className="remote-topbar-action"
+            aria-label="Rename chat"
+            title="Rename chat"
+            onClick={startRenameThread}
+          >
+            <Pencil size={18} />
+          </button>
+        ) : null}
       </header>
-      <nav className="remote-tabstrip">
-        <button
-          type="button"
-          className={`remote-tab ${tab === "agents" ? "active" : ""}`}
-          onClick={() => setTab("agents")}
-        >
-          <MessagesSquare size={14} /> Agents
-          {pending > 0 && <span className="remote-badge">{pending}</span>}
-        </button>
-        <button
-          type="button"
-          className={`remote-tab ${tab === "files" ? "active" : ""}`}
-          onClick={() => setTab("files")}
-        >
-          <FolderTree size={14} /> Files
-        </button>
-      </nav>
-      {connection === "closed" && (
-        <div className="remote-banner">Reconnecting to Arc…</div>
-      )}
-      {insecureTailscale && (
-        <div className="remote-banner">
-          HTTPS is recommended for full browser features on Tailscale.
-        </div>
-      )}
+      <div className="remote-banners">
+        {connection === "closed" && (
+          <div className="remote-banner" role="status">
+            Reconnecting to Arc…
+          </div>
+        )}
+        {insecureTailscale && (
+          <div className="remote-banner" role="status">
+            HTTPS is recommended for full browser features on Tailscale.
+          </div>
+        )}
+      </div>
       <main className="remote-main">
         {tab === "files" ? (
           <FileBrowser workspace={session.workspace} />
+        ) : tab === "settings" ? (
+          <section className="remote-settings remote-settings-page">
+            <div className="remote-settings-section">
+              <h2>Connection</h2>
+              <dl className="remote-settings-list">
+                <div className="remote-settings-row">
+                  <dt>Route</dt>
+                  <dd>
+                    {currentRoute?.label ?? "Unknown"} · {location.origin}
+                  </dd>
+                </div>
+                <div className="remote-settings-row">
+                  <dt>Workspace</dt>
+                  <dd>{session.workspace ?? "No folder open"}</dd>
+                </div>
+                <div className="remote-settings-row">
+                  <dt>Provider</dt>
+                  <dd>
+                    {state.status
+                      ? `${state.status.driver} · ${state.status.running ? "running" : "stopped"}`
+                      : session.providerStatus
+                        ? `${session.providerStatus.running ? "running" : "stopped"} · ${session.providerStatus.instanceId}`
+                        : "Not started"}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+            <div className="remote-settings-section">
+              <h2>Session</h2>
+              <dl className="remote-settings-list">
+                <div className="remote-settings-row">
+                  <dt>Arc version</dt>
+                  <dd>{session.version}</dd>
+                </div>
+                <div className="remote-settings-row">
+                  <dt>Environment</dt>
+                  <dd>{session.environmentId}</dd>
+                </div>
+              </dl>
+            </div>
+            {disconnectError && (
+              <div className="remote-error" role="alert">
+                {disconnectError}
+              </div>
+            )}
+            <button
+              type="button"
+              className="remote-settings-danger"
+              disabled={disconnecting}
+              onClick={() => void confirmDisconnect()}
+            >
+              {disconnecting ? "Disconnecting…" : "Disconnect this browser"}
+            </button>
+          </section>
         ) : (
           <AgentsWorkspace
             editorWorkspace={session.workspace ?? ""}
@@ -173,6 +395,53 @@ export default function RemoteApp() {
           />
         )}
       </main>
+      <nav className="remote-bottom-nav" aria-label="Arc navigation">
+        <button
+          type="button"
+          className={`remote-nav-item ${panelOpen && !wide ? "active" : ""}`}
+          onClick={toggleChats}
+          aria-label="Projects"
+          aria-expanded={panelOpen}
+          aria-current={panelOpen && !wide ? "page" : undefined}
+        >
+          <PanelLeft size={20} />
+          <span>Projects</span>
+        </button>
+        <button
+          type="button"
+          className={`remote-nav-item ${chatActive ? "active" : ""}`}
+          onClick={showAgents}
+          aria-label={pending ? `Chat, ${pending} pending` : "Chat"}
+          aria-current={chatActive ? "page" : undefined}
+        >
+          <MessagesSquare size={20} />
+          <span>Chat</span>
+          {pending > 0 && (
+            <span className="remote-nav-badge" aria-hidden="true">
+              {pending}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          className={`remote-nav-item ${tab === "files" ? "active" : ""}`}
+          onClick={showFiles}
+          aria-current={tab === "files" ? "page" : undefined}
+        >
+          <FolderTree size={20} />
+          <span>Files</span>
+        </button>
+        <button
+          type="button"
+          className={`remote-nav-item ${tab === "settings" ? "active" : ""}`}
+          onClick={showSettings}
+          aria-label="Settings"
+          aria-current={tab === "settings" ? "page" : undefined}
+        >
+          <Settings size={20} />
+          <span>Settings</span>
+        </button>
+      </nav>
     </div>
   );
 }
