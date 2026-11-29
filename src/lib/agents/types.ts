@@ -25,6 +25,11 @@ export type AgentUiStatus = "idle" | "working" | "needs-input" | "done" | "error
 
 export type AgentPermissionMode = "supervised" | "smart" | "yolo";
 
+export type AgentContextUsage = {
+  used: number;
+  size?: number;
+};
+
 export type AgentThread = {
   id: string;
   projectId: string;
@@ -34,11 +39,13 @@ export type AgentThread = {
   permissionMode: AgentPermissionMode;
   nativeSessionId?: string;
   worktreePath?: string;
+  handoffPending: boolean;
   uiStatus: AgentUiStatus;
   createdAt: string;
   updatedAt: string;
   lastVisitedAt?: string;
   archivedAt?: string;
+  contextUsage?: AgentContextUsage;
 };
 
 export type AgentThreadSummary = Pick<
@@ -128,6 +135,7 @@ export type AgentModel = {
   modelID: string;
   name: string;
   providerName: string;
+  contextWindow?: number;
 };
 
 export type AgentOption = {

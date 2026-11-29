@@ -361,6 +361,7 @@ export const store = {
             : thread,
         ),
       });
+      void store.ensureModels(detail.thread.providerInstanceId);
     } catch (error) {
       fail(error);
     }
@@ -398,6 +399,17 @@ export const store = {
       return;
     }
     await loadCatalog(providerId);
+  },
+  async loadProviderModels(providerId: string) {
+    if (!providerId || state.modelsByProvider[providerId]) return;
+    try {
+      const models = await agentsApi.models(providerId);
+      setState({
+        modelsByProvider: { ...state.modelsByProvider, [providerId]: models },
+      });
+    } catch (error) {
+      fail(error);
+    }
   },
   async renameThread(threadId: string, title: string) {
     try {

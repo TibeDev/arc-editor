@@ -33,6 +33,14 @@ pub struct AgentModelRef {
     pub model_id: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentContextUsage {
+    pub used: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentThread {
@@ -47,6 +55,8 @@ pub struct AgentThread {
     pub native_session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub handoff_pending: bool,
     pub ui_status: String,
     pub created_at: String,
     pub updated_at: String,
@@ -56,6 +66,8 @@ pub struct AgentThread {
     pub archived_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_usage: Option<AgentContextUsage>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -202,6 +214,8 @@ pub struct AgentModel {
     pub model_id: String,
     pub name: String,
     pub provider_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
 }
 
 #[derive(Serialize, Clone, Debug)]

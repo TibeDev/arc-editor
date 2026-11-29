@@ -310,6 +310,11 @@ fn extract_models(value: &Value) -> Vec<AgentModel> {
                 model_id,
                 name,
                 provider_name: provider_name.clone(),
+                context_window: model
+                    .get("limit")
+                    .and_then(|limit| limit.get("context"))
+                    .and_then(Value::as_u64)
+                    .filter(|context| *context > 0),
             });
         }
     }

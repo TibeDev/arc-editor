@@ -146,8 +146,6 @@ export default function AgentsWorkspace({
   const activeThread = state.threads.find(
     (thread) => thread.id === state.activeThreadId,
   );
-  const activeProviderId =
-    activeThread?.providerInstanceId || defaultProviderId;
   const conversationProviderId = state.detail?.thread.providerInstanceId;
   const baseProviders = enabledProviders.length
     ? enabledProviders
@@ -175,20 +173,6 @@ export default function AgentsWorkspace({
     }
     void store.addProject();
   };
-
-  useEffect(() => {
-    if (!state.loaded || !activeProviderId) return;
-    if (state.status?.running && state.status.instanceId === activeProviderId) {
-      void store.ensureModels(activeProviderId);
-      return;
-    }
-    void store.startProvider(activeProviderId);
-  }, [
-    state.loaded,
-    activeProviderId,
-    state.status?.instanceId,
-    state.status?.running,
-  ]);
 
   return (
     <main ref={pageRef} className="agents-workspace-page agents-workspace-embedded">
@@ -286,21 +270,13 @@ export default function AgentsWorkspace({
             projectPath={activeProject.path}
             providers={conversationProviders}
             status={state.status}
-            models={
-              state.modelsByProvider[state.detail.thread.providerInstanceId] ?? []
-            }
+            modelsByProvider={state.modelsByProvider}
             commands={state.commands}
             skills={state.skills}
             editorWorkspace={editorWorkspace}
             dirtyPaths={editorDirtyPaths}
             confirmDirtyFiles={confirmDirtyFiles}
             onSaveAllDirty={onSaveAllDirty}
-            onProviderChange={(providerId) =>
-              void store.setThreadProvider(
-                state.detail!.thread.id,
-                providerId,
-              )
-            }
           />
         ) : (
           <section className="agents-empty-conversation">

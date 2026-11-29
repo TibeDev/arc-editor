@@ -276,6 +276,7 @@ pub async fn dispatch(
         "agent_model_list" => value(
             manager::agent_model_list(
                 app.state::<AgentManager>(),
+                app.state::<ProcessManager>(),
                 arg_str(&params, "providerInstanceId")?,
             )
             .await,
