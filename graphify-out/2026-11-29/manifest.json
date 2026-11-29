@@ -17,30 +17,6 @@
     "ast_hash": "eac3f80d39ca6973b3807018d00fca92",
     "semantic_hash": ""
   },
-  "plugins/api-tester/main.js": {
-    "mtime": 1795950666.5211868,
-    "seen": 1795956788.1685226,
-    "ast_hash": "ee2764dd19a565c8e91747a38a38a618",
-    "semantic_hash": "ee2764dd19a565c8e91747a38a38a618"
-  },
-  "plugins/api-tester/plugin.json": {
-    "mtime": 1795950666.5218751,
-    "seen": 1795956788.1685243,
-    "ast_hash": "c00fc94f726023f47d7f83f7d36aaa19",
-    "semantic_hash": "c00fc94f726023f47d7f83f7d36aaa19"
-  },
-  "plugins/xampp/main.js": {
-    "mtime": 1794167958.5844712,
-    "seen": 1794780436.836358,
-    "ast_hash": "8fd982a38bc31ed98a4a6ffec74d8c5f",
-    "semantic_hash": "8fd982a38bc31ed98a4a6ffec74d8c5f"
-  },
-  "plugins/xampp/plugin.json": {
-    "mtime": 1794167958.58453,
-    "seen": 1794780436.836359,
-    "ast_hash": "8771c6a3e9592698ee8f48ff1fe47c0d",
-    "semantic_hash": "8771c6a3e9592698ee8f48ff1fe47c0d"
-  },
   "src-tauri/Cargo.toml": {
     "mtime": 1795950666.5221248,
     "seen": 1795956788.1685286,
@@ -90,9 +66,9 @@
     "semantic_hash": "9bbc0b0cef4964b4616900c0b66c76c4"
   },
   "src/App.tsx": {
-    "mtime": 1795950666.5248642,
-    "seen": 1795956788.168563,
-    "ast_hash": "6970a33371e3d73f2a483ed66619afa2",
+    "mtime": 1795959614.3064396,
+    "seen": 1795959633.3021588,
+    "ast_hash": "0be2ed106ba27960a8af07f11de8e21a",
     "semantic_hash": ""
   },
   "src/assets.d.ts": {
@@ -114,9 +90,9 @@
     "semantic_hash": ""
   },
   "src/components/PluginPanel.tsx": {
-    "mtime": 1795950666.5260725,
-    "seen": 1795956788.1685677,
-    "ast_hash": "4d20e98b1be9115e0728d960553e9e6c",
+    "mtime": 1795959724.364447,
+    "seen": 1795959749.3545299,
+    "ast_hash": "98f86b00fa19f678cd1882f535d9c041",
     "semantic_hash": ""
   },
   "src/components/Select.tsx": {
@@ -126,9 +102,9 @@
     "semantic_hash": "5f8b876f706b2b9dfe878cf7e89703e8"
   },
   "src/components/SettingsPanel.tsx": {
-    "mtime": 1795956969.0485182,
-    "seen": 1795956980.3931906,
-    "ast_hash": "443852351f8c22fe6eaa6cd6192b5b5f",
+    "mtime": 1795957147.2728539,
+    "seen": 1795957155.7272384,
+    "ast_hash": "d59d978b8c92ab37f06971184af78d19",
     "semantic_hash": ""
   },
   "src/components/TerminalView.tsx": {
@@ -168,9 +144,9 @@
     "semantic_hash": "d527e50a7bdd2f25d5932b3ddc298d35"
   },
   "src/lib/pluginRuntime.ts": {
-    "mtime": 1795950666.5288641,
-    "seen": 1795956788.1686034,
-    "ast_hash": "331ed34d649596e901aa2790d88783b0",
+    "mtime": 1795959719.6834893,
+    "seen": 1795959749.3545651,
+    "ast_hash": "963904c88ac6c805174f84d480a20b96",
     "semantic_hash": ""
   },
   "src/lib/settings.ts": {
@@ -228,27 +204,27 @@
     "semantic_hash": "2b53a1582350af4499bcc25559fe07eb"
   },
   "AGENTS.md": {
-    "mtime": 1795950666.5108645,
-    "seen": 1795956788.168624,
-    "ast_hash": "b9160c20402d809262837a9630d416b1",
+    "mtime": 1795959730.2683938,
+    "seen": 1795959749.354585,
+    "ast_hash": "6563d141f0a361ae07fad42651a4985a",
     "semantic_hash": ""
   },
   "ARC_AGENT_KIT.md": {
-    "mtime": 1795950666.5118644,
-    "seen": 1795956788.1686249,
-    "ast_hash": "3dec32d939d825bf7b63b33349295f13",
-    "semantic_hash": "3dec32d939d825bf7b63b33349295f13"
+    "mtime": 1795959730.906388,
+    "seen": 1795959749.354586,
+    "ast_hash": "48040f45a9f393e3e5d89d812ee4d178",
+    "semantic_hash": ""
   },
   "PLUGIN_API.md": {
-    "mtime": 1795950666.5118644,
-    "seen": 1795956788.1686258,
-    "ast_hash": "5db4d2e01942180ee48cb35c186e0188",
+    "mtime": 1795959333.1609523,
+    "seen": 1795959368.7150328,
+    "ast_hash": "802ce1604617cb2e1e3178027f9aae49",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1795950666.5118644,
-    "seen": 1795956788.1686273,
-    "ast_hash": "f75dc49b453070062602c102c460cbe6",
+    "mtime": 1795959728.2744117,
+    "seen": 1795959749.3545878,
+    "ast_hash": "c2e62f13375afb141dbf3f2b89dc2abf",
     "semantic_hash": ""
   },
   "index.html": {
@@ -546,9 +522,9 @@
     "semantic_hash": ""
   },
   "src/lib/marketplace.ts": {
-    "mtime": 1795950666.5284662,
-    "seen": 1795956788.1686025,
-    "ast_hash": "1d1d92b4fe06ef2238833779518fa08f",
+    "mtime": 1795959291.503321,
+    "seen": 1795959368.7150102,
+    "ast_hash": "e41de2c9b3db224a2dd5046337f1478e",
     "semantic_hash": ""
   },
   "src/lib/remote.ts": {

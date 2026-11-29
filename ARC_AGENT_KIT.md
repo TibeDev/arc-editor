@@ -34,16 +34,21 @@ The brief names the target type, ID, and artifact path. Use exactly that path.
   "name": "Hello World",
   "version": "1.0.0",
   "description": "A sample Arc plugin",
-  "main": "main.js"
+  "main": "main.js",
+  "icon": "icon.svg",
+  "tags": ["utility", "example"]
 }
 ```
 
 Manifest rules (enforced by Arc):
 
 - `id`: 2-64 chars, lowercase letters, numbers, dots, underscores, hyphens. Start with a letter or number.
-- `id` must not match a built-in plugin ID (`live-server`, `xampp`, `api-tester`).
+- `id` must not match a built-in plugin ID. Arc does not currently bundle built-in plugins.
 - `name`, `version`, `description`: non-empty strings.
 - `main`: exactly `"main.js"`.
+- `icon`: optional SVG, PNG, or WebP file in the plugin folder.
+- `iconGlyph` + `iconColor`: optional Nerd Font icon alternative. `iconGlyph` is 1–8 non-whitespace characters; `iconColor` is a hex color and requires `iconGlyph`.
+- `tags`: optional array of non-empty strings.
 - Plugin source must stay at or below 1 MB.
 
 `main.js`:

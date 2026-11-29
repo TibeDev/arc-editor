@@ -68,6 +68,7 @@
 }
 .plugin-content > .plugin-tabs,
 .plugin-content > .plugin-section-heading,
+.plugin-content > .plugin-filters,
 .plugin-content > .plugin-feedback,
 .plugin-content > .plugin-empty {
   flex: 0 0 auto;
@@ -128,6 +129,11 @@
   height: 100%;
   object-fit: contain;
   border-radius: var(--radius-sm);
+}
+.plugin-glyph {
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono Nerd Font", "Symbols Nerd Font", "JetBrains Mono", monospace;
+  font-size: 16px;
+  line-height: 1;
 }
 .plugin-marketplace-meta {
   display: flex;
@@ -299,7 +305,7 @@
   grid-auto-rows: 200px;
 }
 .plugin-view-list .plugin-card-list {
-  grid-auto-rows: 62px;
+  grid-auto-rows: minmax(62px, auto);
 }
 .plugin-view-grid .plugin-card {
   align-items: flex-start;
@@ -315,7 +321,7 @@
   display: -webkit-box;
   white-space: normal;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 .plugin-view-grid .plugin-card-actions {
@@ -385,4 +391,36 @@
   .plugin-card-details > span {
     white-space: normal;
   }
+}
+
+.plugin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: 10px;
+}
+.plugin-filter-button {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+.plugin-filter-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.plugin-filter-button.active {
+  border-color: var(--text);
+  background: var(--selected);
+  color: var(--text);
+}
+.plugin-filter-tag::before {
+  content: "#";
+  margin-right: 1px;
+  opacity: 0.6;
 }

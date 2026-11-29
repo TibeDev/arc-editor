@@ -23,15 +23,14 @@ import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
 import { compareVersions, fetchPluginFiles, type MarketplaceEntry } from "./marketplace";
 
-const builtinManifestSources: Record<string, string> = import.meta.env.PROD
-  ? import.meta.glob<string>(["../../plugins/*/plugin.json", "!../../plugins/api-tester/plugin.json"], { eager: true, query: "?raw", import: "default" })
-  : import.meta.glob<string>("../../plugins/*/plugin.json", { eager: true, query: "?raw", import: "default" });
-const builtinPluginSourceLoaders: Record<string, () => Promise<string>> = import.meta.env.PROD
-  ? import.meta.glob<string>(["../../plugins/*/main.js", "!../../plugins/api-tester/main.js"], { query: "?raw", import: "default" })
-  : import.meta.glob<string>("../../plugins/*/main.js", { query: "?raw", import: "default" });
+const builtinManifestSources: Record<string, string> = import.meta.glob<string>("../../plugins/*/plugin.json", { eager: true, query: "?raw", import: "default" });
+const builtinPluginSourceLoaders: Record<string, () => Promise<string>> = import.meta.glob<string>("../../plugins/*/main.js", { query: "?raw", import: "default" });
+const builtinIconLoaders: Record<string, () => Promise<string>> = import.meta.glob<string>("../../plugins/*/icon.svg", { query: "?raw", import: "default" });
 
 const disabledStorageKey = "arc.plugins.disabled";
 const builtinsSeededKey = "arc.plugins.builtinsSeeded";
+const prunedBuiltinsKey = "arc.plugins.prunedBuiltins";
+const removedBuiltinPluginIds = ["xampp", "api-tester"];
 
 export type PluginManifest = {
   id: string;
@@ -39,6 +38,10 @@ export type PluginManifest = {
   version: string;
   description: string;
   main: "main.js";
+  icon?: string;
+  iconGlyph?: string;
+  iconColor?: string;
+  tags?: string[];
 };
 
 export type InstalledPlugin = PluginManifest & { enabled: boolean; source?: string; builtin: boolean };
@@ -722,12 +725,41 @@ function parseManifest(value: unknown, allowBuiltin = false): PluginManifest {
   if (typeof manifest.version !== "string" || !manifest.version.trim()) throw new Error("Plugin version is required.");
   if (typeof manifest.description !== "string") throw new Error("Plugin description is required.");
   if (manifest.main !== "main.js") throw new Error('Plugin entry file must be "main.js".');
+  const icon = typeof manifest.icon === "string" ? manifest.icon.trim() : undefined;
+  if (icon !== undefined) {
+    assertSafePluginFile(icon);
+    if (!/\.(svg|png|webp)$/i.test(icon)) throw new Error("Plugin icon must be SVG, PNG, or WebP.");
+  }
+  const iconGlyph = typeof manifest.iconGlyph === "string" ? manifest.iconGlyph.trim() : undefined;
+  if (iconGlyph !== undefined) {
+    if (!iconGlyph || [...iconGlyph].length > 8 || /\s/.test(iconGlyph)) {
+      throw new Error("Plugin iconGlyph must be 1–8 non-whitespace characters.");
+    }
+  }
+  const iconColor = typeof manifest.iconColor === "string" ? manifest.iconColor.trim() : undefined;
+  if (iconColor !== undefined) {
+    if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(iconColor)) {
+      throw new Error("Plugin iconColor must be a hex color.");
+    }
+    if (iconGlyph === undefined) throw new Error("Plugin iconColor requires iconGlyph.");
+  }
+  const tags = manifest.tags === undefined
+    ? undefined
+    : Array.isArray(manifest.tags)
+      ? manifest.tags
+          .filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0)
+          .map((tag) => tag.trim())
+      : (() => { throw new Error("Plugin tags must be an array of strings."); })();
   return {
     id: manifest.id,
     name: manifest.name.trim(),
     version: manifest.version.trim(),
     description: manifest.description.trim(),
     main: "main.js",
+    ...(icon === undefined ? {} : { icon }),
+    ...(iconGlyph === undefined ? {} : { iconGlyph }),
+    ...(iconColor === undefined ? {} : { iconColor }),
+    ...(tags === undefined ? {} : { tags }),
   };
 }
 
@@ -736,12 +768,24 @@ const builtinPackages = Object.entries(builtinManifestSources).map(([manifestPat
   if (typeof builtinPluginSourceLoaders[sourcePath] !== "function") {
     throw new Error(`Built-in plugin is missing main.js: ${manifestPath}`);
   }
-  return { manifest: parseManifest(JSON.parse(manifestJson), true), sourcePath };
+  const manifest = parseManifest(JSON.parse(manifestJson), true);
+  const iconPath = manifest.icon ? manifestPath.replace(/plugin\.json$/, manifest.icon) : "";
+  if (iconPath && typeof builtinIconLoaders[iconPath] !== "function") {
+    throw new Error(`Built-in plugin is missing ${manifest.icon}: ${manifestPath}`);
+  }
+  return { manifest, sourcePath, iconPath };
 });
 
 async function loadBuiltinSource(sourcePath: string): Promise<string> {
   const loader = builtinPluginSourceLoaders[sourcePath];
   if (!loader) throw new Error(`Built-in plugin is missing main.js: ${sourcePath}`);
+  return loader();
+}
+
+async function loadBuiltinIcon(iconPath: string): Promise<string | undefined> {
+  if (!iconPath) return undefined;
+  const loader = builtinIconLoaders[iconPath];
+  if (!loader) throw new Error(`Built-in plugin is missing icon: ${iconPath}`);
   return loader();
 }
 
@@ -815,6 +859,12 @@ export function usePluginRuntime(
       try {
         const root = await join(await appDataDir(), "plugins");
         await mkdir(root, { recursive: true });
+        if (localStorage.getItem(prunedBuiltinsKey) !== "true") {
+          for (const id of removedBuiltinPluginIds) {
+            await remove(await join(root, id), { recursive: true }).catch(() => undefined);
+          }
+          localStorage.setItem(prunedBuiltinsKey, "true");
+        }
         pluginDirectoryRef.current = root;
         if (!cancelled) setPluginDirectory(root);
         const seedBuiltins = localStorage.getItem(builtinsSeededKey) !== "true";
@@ -825,16 +875,17 @@ export function usePluginRuntime(
             try {
               const installed = JSON.parse(
                 await readTextFile(await join(folder, "plugin.json")),
-              ) as { version?: unknown };
+              );
               needsWrite =
-                installed?.version !== builtin.manifest.version ||
-                !(await exists(await join(folder, "main.js")));
+                JSON.stringify(installed) !== JSON.stringify(builtin.manifest) ||
+                !(await exists(await join(folder, "main.js"))) ||
+                (!!builtin.manifest.icon && !(await exists(await join(folder, builtin.manifest.icon))));
             } catch {
               needsWrite = true;
             }
           }
           if (needsWrite) {
-            await writePluginFiles(folder, builtin.manifest, await loadBuiltinSource(builtin.sourcePath));
+            await writePluginFiles(folder, builtin.manifest, await loadBuiltinSource(builtin.sourcePath), await loadBuiltinIcon(builtin.iconPath));
           }
         }
         if (seedBuiltins) localStorage.setItem(builtinsSeededKey, "true");
@@ -2677,7 +2728,7 @@ export function usePluginRuntime(
     const folder = await join(root, id);
     if (await exists(folder)) return;
     const source = await loadBuiltinSource(builtin.sourcePath);
-    await writePluginFiles(folder, builtin.manifest, source);
+    await writePluginFiles(folder, builtin.manifest, source, await loadBuiltinIcon(builtin.iconPath));
     const disabled = readDisabledIds();
     disabled.delete(id);
     localStorage.setItem(disabledStorageKey, JSON.stringify([...disabled]));
@@ -2785,10 +2836,13 @@ function parentDirectoryPath(path: string): string {
   return index < 0 ? path : path.slice(0, index);
 }
 
-async function writePluginFiles(folder: string, manifest: PluginManifest, source: string) {
+async function writePluginFiles(folder: string, manifest: PluginManifest, source: string, iconSource?: string) {
   await mkdir(folder, { recursive: true });
   await writeTextFile(await join(folder, "plugin.json"), JSON.stringify(manifest, null, 2));
   await writeTextFile(await join(folder, manifest.main), source);
+  if (iconSource !== undefined && manifest.icon) {
+    await writeTextFile(await join(folder, manifest.icon), iconSource);
+  }
 }
 
 function assertSafePluginFile(path: string) {

@@ -148,6 +148,7 @@ import {
   type UpdateChannel,
 } from './lib/settings';
 import type { UpdateDownloadEvent, UpdateInfo } from './lib/updater';
+import { fetchPluginFiles, type MarketplaceEntry } from './lib/marketplace';
 import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
@@ -2340,6 +2341,35 @@ function App() {
     } catch (error) {
       setMessage(`Could not save theme: ${String(error)}`);
     }
+  };
+
+  const installMarketplaceTheme = async (entry: MarketplaceEntry) => {
+    const files = await fetchPluginFiles(entry);
+    const themeBytes = files.get('theme.json');
+    if (!themeBytes) throw new Error('Theme package is missing theme.json.');
+    const theme = normalizeThemeDefinition(JSON.parse(new TextDecoder().decode(themeBytes)));
+    if (!theme) throw new Error('Theme package contains an invalid theme.json.');
+    if (theme.id !== entry.id) throw new Error('Theme ID does not match the marketplace entry.');
+    if (BUILTIN_THEMES.some((builtin) => builtin.id === theme.id)) {
+      throw new Error(`“${theme.name}” uses an ID reserved by a built-in theme.`);
+    }
+    const replacing = themes.some((existing) => existing.id === theme.id);
+    if (!window.confirm(`${replacing ? 'Replace' : 'Install'} theme “${theme.name}”?`)) return;
+    if (isTauri()) {
+      const themePath = await join(await appDataDir(), 'themes', theme.id);
+      await mkdir(themePath, { recursive: true });
+      await writeTextFile(await join(themePath, 'theme.json'), JSON.stringify(theme, null, 2));
+    } else {
+      localStorage.setItem(`arc.theme.${theme.id}`, JSON.stringify(theme));
+    }
+    setThemes((current) =>
+      current.some((existing) => existing.id === theme.id)
+        ? current.map((existing) => (existing.id === theme.id ? theme : existing))
+        : [...current, theme],
+    );
+    setCustomThemeIds((current) => new Set([...current, theme.id]));
+    updateSettings({ selectedTheme: theme.id });
+    setMessage(`Installed and enabled theme: ${theme.name}`);
   };
 
   const createTheme = async (theme: ThemeDefinition, name: string) => {
@@ -5487,6 +5517,13 @@ function App() {
             onInstallPlugin={pluginRuntime.importFromArchive}
             onInstallBuiltin={pluginRuntime.installBuiltin}
             onInstallMarketplace={pluginRuntime.installFromMarketplace}
+            onInstallTheme={installMarketplaceTheme}
+            installedThemeIds={themes.map((theme) => theme.id)}
+            themes={themes}
+            customThemeIds={customThemeIds}
+            selectedThemeId={settings.selectedTheme}
+            onSelectTheme={(id) => updateSettings({ selectedTheme: id })}
+            onDeleteTheme={deleteTheme}
             onTogglePlugin={pluginRuntime.setEnabled}
             onUninstallPlugin={pluginRuntime.uninstall}
             onOpenPanel={openPluginView}

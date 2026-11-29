@@ -1,10 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactElement } from "react";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft, BookOpen, Check, Download, ExternalLink, FolderOpen, LayoutGrid, List, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Download, ExternalLink, FolderOpen, LayoutGrid, List, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
+import { readFile } from "@tauri-apps/plugin-fs";
 import pluginApiMarkdown from "../../PLUGIN_API.md?raw";
-import type { InstalledPlugin, PluginPanelContribution } from "../lib/pluginRuntime";
-import { compareVersions, fetchPluginIcon, fetchRegistryIndex, type MarketplaceEntry, type MarketplaceIndex } from "../lib/marketplace";
+import type { InstalledPlugin, PluginManifest, PluginPanelContribution } from "../lib/pluginRuntime";
+import type { ThemeDefinition } from "../lib/settings";
+import { compareVersions, fetchPluginIcon, fetchRegistryIndex, toDataUrl, type MarketplaceEntry, type MarketplaceIndex } from "../lib/marketplace";
 import "../styles/controls.css";
 import "./PluginPanel.css";
 import "./PluginPanel.docs.css";
@@ -21,6 +23,10 @@ const PluginDocs = lazy(async () => {
   };
 });
 
+function PluginIcon({ image, glyph, color, fallback }: { image?: string; glyph?: string; color?: string; fallback: ReactElement }) {
+  return <div className="plugin-card-icon">{image ? <img src={image} alt="" /> : glyph ? <span className="plugin-glyph" aria-hidden="true" style={color ? { color } : undefined}>{glyph}</span> : fallback}</div>;
+}
+
 export default function PluginPanel({
   plugins,
   pluginDirectory,
@@ -29,17 +35,31 @@ export default function PluginPanel({
   onInstallPlugin,
   onInstallBuiltin,
   onInstallMarketplace,
+  onInstallTheme,
+  installedThemeIds,
+  themes,
+  customThemeIds,
+  selectedThemeId,
+  onSelectTheme,
+  onDeleteTheme,
   onTogglePlugin,
   onUninstallPlugin,
   onOpenPanel,
 }: {
   plugins: InstalledPlugin[];
   pluginDirectory: string;
-  availableBuiltins: { id: string; name: string; version: string; description: string; main: "main.js" }[];
+  availableBuiltins: PluginManifest[];
   panels: PluginPanelContribution[];
   onInstallPlugin: () => Promise<void>;
   onInstallBuiltin: (id: string) => Promise<void>;
   onInstallMarketplace: (entry: MarketplaceEntry) => Promise<unknown>;
+  onInstallTheme: (entry: MarketplaceEntry) => Promise<unknown>;
+  installedThemeIds: string[];
+  themes: ThemeDefinition[];
+  customThemeIds: Set<string>;
+  selectedThemeId: string;
+  onSelectTheme: (id: string) => void;
+  onDeleteTheme: (id: string) => Promise<unknown>;
   onTogglePlugin: (id: string, enabled: boolean) => void;
   onUninstallPlugin: (id: string) => Promise<void>;
   onOpenPanel: (id: string) => void;
@@ -56,14 +76,27 @@ export default function PluginPanel({
   const [marketplaceError, setMarketplaceError] = useState("");
   const [marketplaceBusy, setMarketplaceBusy] = useState<string[]>([]);
   const [icons, setIcons] = useState<Record<string, string>>({});
+  const [pluginIcons, setPluginIcons] = useState<Record<string, string>>({});
+  const [typeFilter, setTypeFilter] = useState<"all" | "plugin" | "theme">("all");
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
   const query = search.trim().toLowerCase();
   const matchesSearch = (fields: string[]) => !query || fields.some((field) => field.toLowerCase().includes(query));
-  const visiblePlugins = plugins.filter((plugin) => matchesSearch([plugin.name, plugin.description, plugin.id]));
-  const visibleBuiltins = availableBuiltins.filter((plugin) => matchesSearch([plugin.name, plugin.description, plugin.id]));
+  const matchesTag = (tags: string[] | undefined) =>
+    tagFilter.length === 0 || (tags ?? []).some((tag) => tagFilter.some((selected) => selected.toLowerCase() === tag.toLowerCase()));
+  const visiblePlugins = typeFilter !== "theme" ? plugins.filter((plugin) => matchesTag(plugin.tags) && matchesSearch([plugin.name, plugin.description, plugin.id, ...(plugin.tags ?? [])])) : [];
+  const visibleBuiltins = typeFilter !== "theme" ? availableBuiltins.filter((plugin) => matchesTag(plugin.tags) && matchesSearch([plugin.name, plugin.description, plugin.id, ...(plugin.tags ?? [])])) : [];
+  const visibleThemes = typeFilter !== "plugin" ? themes.filter((theme) => matchesSearch([theme.name, theme.id])) : [];
   const builtinIds = new Set([...plugins.filter((plugin) => plugin.builtin).map((plugin) => plugin.id), ...availableBuiltins.map((plugin) => plugin.id)]);
   const visibleMarketplace = (marketplace?.plugins ?? [])
     .filter((entry) => !builtinIds.has(entry.id))
+    .filter((entry) => typeFilter === "all" || entry.type === typeFilter)
+    .filter((entry) => matchesTag(entry.tags))
     .filter((entry) => matchesSearch([entry.name, entry.description, entry.id, entry.author ?? "", ...(entry.tags ?? [])]));
+  const installedTags = [...new Set([...plugins.flatMap((plugin) => plugin.tags ?? []), ...availableBuiltins.flatMap((plugin) => plugin.tags ?? [])])];
+  const marketplaceTags = [...new Set((marketplace?.plugins ?? [])
+    .filter((entry) => typeFilter === "all" || entry.type === typeFilter)
+    .flatMap((entry) => entry.tags ?? []))];
+  const activeTags = tab === "installed" ? installedTags : marketplaceTags;
   const updatedLabel = marketplace?.generatedAt
     ? new Date(marketplace.generatedAt).toLocaleString()
     : marketplaceSavedAt
@@ -106,6 +139,23 @@ export default function PluginPanel({
     return () => { cancelled = true; };
   }, [marketplace]);
 
+  useEffect(() => {
+    if (!pluginDirectory) return;
+    let cancelled = false;
+    for (const plugin of plugins) {
+      if (!plugin.icon || pluginIcons[plugin.id]) continue;
+      void (async () => {
+        try {
+          const bytes = await readFile(await join(pluginDirectory, plugin.id, plugin.icon!));
+          if (!cancelled) setPluginIcons((current) => ({ ...current, [plugin.id]: toDataUrl(bytes, plugin.icon!) }));
+        } catch {
+          // Missing or unreadable icons fall back to the default glyph.
+        }
+      })();
+    }
+    return () => { cancelled = true; };
+  }, [plugins, pluginDirectory]);
+
   const install = async () => {
     setBusy(true);
     setError("");
@@ -131,6 +181,18 @@ export default function PluginPanel({
     }
   };
 
+  const removeTheme = async (id: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await onDeleteTheme(id);
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const installBuiltin = async (id: string) => {
     setBusy(true);
     setError("");
@@ -147,7 +209,8 @@ export default function PluginPanel({
     setMarketplaceBusy((current) => [...current, entry.id]);
     setError("");
     try {
-      await onInstallMarketplace(entry);
+      if (entry.type === "theme") await onInstallTheme(entry);
+      else await onInstallMarketplace(entry);
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -216,25 +279,32 @@ export default function PluginPanel({
       <article className="plugin-docs-markdown"><Suspense fallback={null}><PluginDocs /></Suspense></article>
     </main> : <section className={`plugin-content plugin-view-${view}`}>
       <div className="plugin-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "installed"} className={`plugin-tab${tab === "installed" ? " active" : ""}`} onClick={() => setTab("installed")}>Installed</button>
-        <button role="tab" aria-selected={tab === "marketplace"} className={`plugin-tab${tab === "marketplace" ? " active" : ""}`} onClick={() => setTab("marketplace")}>Marketplace</button>
+        <button role="tab" aria-selected={tab === "installed"} className={`plugin-tab${tab === "installed" ? " active" : ""}`} onClick={() => { setTab("installed"); setTypeFilter("all"); setTagFilter([]); }}>Installed</button>
+        <button role="tab" aria-selected={tab === "marketplace"} className={`plugin-tab${tab === "marketplace" ? " active" : ""}`} onClick={() => { setTab("marketplace"); setTypeFilter("all"); setTagFilter([]); }}>Marketplace</button>
       </div>
-
       {tab === "installed" ? <>
         <div className="plugin-section-heading">
-          <h2>Plugins</h2><span>{visiblePlugins.length + visibleBuiltins.length}</span>
+          <h2>Installed</h2><span>{visiblePlugins.length + visibleBuiltins.length + visibleThemes.length}</span>
           <div className="plugin-section-tools">
-            {searchField("Search plugins")}
+            {searchField("Search installed")}
             {viewSwitch}
           </div>
         </div>
+        <div className="plugin-filters">
+          <button className={`plugin-filter-button${typeFilter === "all" ? " active" : ""}`} onClick={() => { setTypeFilter("all"); setTagFilter([]); }}>All</button>
+          <button className={`plugin-filter-button${typeFilter === "plugin" ? " active" : ""}`} onClick={() => { setTypeFilter("plugin"); setTagFilter([]); }}>Plugins</button>
+          <button className={`plugin-filter-button${typeFilter === "theme" ? " active" : ""}`} onClick={() => { setTypeFilter("theme"); setTagFilter([]); }}>Themes</button>
+          {activeTags.map((tag) => <button key={tag} className={`plugin-filter-button plugin-filter-tag${tagFilter.includes(tag) ? " active" : ""}`} onClick={() => setTagFilter((current) => current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag])}>{tag}</button>)}
+        </div>
         <div className="plugin-card-list">
-        {visiblePlugins.length || visibleBuiltins.length ? <>
+        {visiblePlugins.length || visibleBuiltins.length || visibleThemes.length ? <>
           {visiblePlugins.map((plugin) => {
             const panel = panels.find((candidate) => candidate.pluginId === plugin.id);
             return <article className="plugin-card" key={plugin.id}>
-              <div className="plugin-card-icon"><Puzzle size={16} /></div>
-              <div className="plugin-card-details"><strong>{plugin.name}<small>{plugin.builtin ? "Built-in" : plugin.version}</small></strong><span>{plugin.description || plugin.id}</span></div>
+              <PluginIcon image={pluginIcons[plugin.id]} glyph={plugin.iconGlyph} color={plugin.iconColor} fallback={<Puzzle size={16} />} />
+              <div className="plugin-card-details"><strong>{plugin.name}<small>{plugin.builtin ? "Built-in" : plugin.version}</small></strong><span>{plugin.description || plugin.id}</span>
+                {plugin.tags?.length ? <div className="plugin-marketplace-meta">{plugin.tags.map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}</div> : null}
+              </div>
               <div className="plugin-card-actions">
                 {panel && <button className="icon-button" title={`Open ${panel.title} panel`} aria-label={`Open ${panel.title} panel`} onClick={() => onOpenPanel(panel.id)}><SquareArrowOutUpRight size={14} /></button>}
                 <button className={`plugin-toggle-button${plugin.enabled ? " enabled" : ""}`} title={plugin.enabled ? "Disable plugin" : "Enable plugin"} disabled={busy} onClick={() => onTogglePlugin(plugin.id, !plugin.enabled)}>{plugin.enabled ? "Enabled" : "Disabled"}</button>
@@ -244,11 +314,27 @@ export default function PluginPanel({
             </article>;
           })}
           {visibleBuiltins.map((plugin) => <article className="plugin-card" key={plugin.id}>
-            <div className="plugin-card-icon"><Plug size={16} /></div>
-            <div className="plugin-card-details"><strong>{plugin.name}<small>Included</small></strong><span>{plugin.description}</span></div>
+            <PluginIcon glyph={plugin.iconGlyph} color={plugin.iconColor} fallback={<Plug size={16} />} />
+            <div className="plugin-card-details"><strong>{plugin.name}<small>Included</small></strong><span>{plugin.description}</span>
+              {plugin.tags?.length ? <div className="plugin-marketplace-meta">{plugin.tags.map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}</div> : null}
+            </div>
             <div className="plugin-card-actions"><button className="action-button action-button--secondary" disabled={busy} onClick={() => void installBuiltin(plugin.id)}>Install</button></div>
           </article>)}
-        </> : <div className="plugin-empty">{query ? `No plugins match "${search.trim()}".` : "No plugins installed yet."}</div>}
+          {visibleThemes.map((theme) => {
+            const custom = customThemeIds.has(theme.id);
+            const enabled = selectedThemeId === theme.id;
+            return <article className="plugin-card" key={`theme-${theme.id}`}>
+              <PluginIcon fallback={<Palette size={16} />} />
+              <div className="plugin-card-details"><strong>{theme.name}<small>{custom ? "Theme" : "Built-in theme"}</small></strong><span>Editor color theme</span>
+                <div className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</div>
+              </div>
+              <div className="plugin-card-actions">
+                <button className={`plugin-toggle-button${enabled ? " enabled" : ""}`} title={enabled ? `${theme.name} is enabled` : `Enable ${theme.name}`} disabled={busy} onClick={() => onSelectTheme(theme.id)}>{enabled ? "Enabled" : "Disabled"}</button>
+                {custom && <button className="icon-button plugin-uninstall" title={`Delete ${theme.name}`} aria-label={`Delete ${theme.name}`} disabled={busy} onClick={() => void removeTheme(theme.id)}><Trash2 size={14} /></button>}
+              </div>
+            </article>;
+          })}
+        </> : <div className="plugin-empty">{query || tagFilter.length || typeFilter !== "all" ? "No entries match the current filters." : "Nothing installed yet."}</div>}
         </div>
       </> : <>
         <div className="plugin-section-heading">
@@ -260,17 +346,25 @@ export default function PluginPanel({
             {viewSwitch}
           </div>
         </div>
+        <div className="plugin-filters">
+          <button className={`plugin-filter-button${typeFilter === "all" ? " active" : ""}`} onClick={() => { setTypeFilter("all"); setTagFilter([]); }}>All</button>
+          <button className={`plugin-filter-button${typeFilter === "plugin" ? " active" : ""}`} onClick={() => { setTypeFilter("plugin"); setTagFilter([]); }}>Plugins</button>
+          <button className={`plugin-filter-button${typeFilter === "theme" ? " active" : ""}`} onClick={() => { setTypeFilter("theme"); setTagFilter([]); }}>Themes</button>
+          {activeTags.map((tag) => <button key={tag} className={`plugin-filter-button plugin-filter-tag${tagFilter.includes(tag) ? " active" : ""}`} onClick={() => setTagFilter((current) => current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag])}>{tag}</button>)}
+        </div>
         {marketplaceError && <div className="plugin-feedback error">{marketplaceError}</div>}
         {marketplaceStale && <div className="plugin-feedback plugin-marketplace-stale">Offline — showing the last cached marketplace index.</div>}
         {marketplaceLoading && !marketplace ? <div className="plugin-empty">Loading marketplace…</div> : <div className="plugin-card-list">
           {visibleMarketplace.length ? visibleMarketplace.map((entry) => {
-            const installed = plugins.find((plugin) => plugin.id === entry.id);
-            const state = !installed ? "install" : compareVersions(installed.version, entry.version) < 0 ? "update" : "installed";
+            const installedPlugin = entry.type === "plugin" ? plugins.find((plugin) => plugin.id === entry.id) : undefined;
+            const state = entry.type === "theme"
+              ? (installedThemeIds.includes(entry.id) ? "installed" : "install")
+              : !installedPlugin ? "install" : compareVersions(installedPlugin.version, entry.version) < 0 ? "update" : "installed";
             const entryBusy = marketplaceBusy.includes(entry.id);
-            return <article className="plugin-card" key={entry.id}>
-              <div className="plugin-card-icon">{icons[entry.id] ? <img src={icons[entry.id]} alt="" /> : <Puzzle size={16} />}</div>
+            return <article className="plugin-card" key={`${entry.type}-${entry.id}`}>
+              <PluginIcon image={icons[entry.id]} glyph={entry.iconGlyph} color={entry.iconColor} fallback={entry.type === "theme" ? <Palette size={16} /> : <Puzzle size={16} />} />
               <div className="plugin-card-details">
-                <strong>{entry.name}<small>v{entry.version}</small></strong>
+                <strong>{entry.name}<small>{entry.type === "theme" ? "Theme" : "Plugin"} v{entry.version}</small></strong>
                 <span>{entry.description}</span>
                 <div className="plugin-marketplace-meta">
                   {entry.author && <small>by {entry.author}</small>}
@@ -284,7 +378,7 @@ export default function PluginPanel({
                 </button>
               </div>
             </article>;
-          }) : <div className="plugin-empty">{query ? `No plugins match "${search.trim()}".` : marketplace ? "No marketplace plugins available." : ""}</div>}
+          }) : <div className="plugin-empty">{query || tagFilter.length || typeFilter !== "all" ? "No marketplace entries match the current filters." : marketplace ? "No marketplace entries available." : ""}</div>}
         </div>}
       </>}
     </section>}

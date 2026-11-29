@@ -13,8 +13,11 @@ const MAX_TOTAL_BYTES = 5 * 1024 * 1024;
 
 export type MarketplaceFile = { path: string; size: number; sha256: string };
 
+export type MarketplaceEntryType = "plugin" | "theme";
+
 export type MarketplaceEntry = {
   id: string;
+  type: MarketplaceEntryType;
   name: string;
   version: string;
   description: string;
@@ -23,6 +26,8 @@ export type MarketplaceEntry = {
   path: string;
   tags?: string[];
   icon?: string;
+  iconGlyph?: string;
+  iconColor?: string;
   files: MarketplaceFile[];
 };
 
@@ -86,14 +91,18 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
   const entry = asRecord(value, label);
   const id = requiredString(entry.id, `${label}.id`);
   if (!ID_PATTERN.test(id)) throw new Error(`${label}.id is not a valid plugin ID.`);
+  const type = entry.type === undefined ? "plugin" : entry.type;
+  if (type !== "plugin" && type !== "theme") throw new Error(`${label}.type must be "plugin" or "theme".`);
   const name = requiredString(entry.name, `${label}.name`);
   const version = requiredString(entry.version, `${label}.version`);
   const description = requiredString(entry.description, `${label}.description`);
   const path = requiredString(entry.path, `${label}.path`);
-  if (path !== `plugins/${id}`) throw new Error(`${label}.path must be "plugins/${id}".`);
+  if (path !== `${type === "theme" ? "themes" : "plugins"}/${id}`) {
+    throw new Error(`${label}.path must be "${type === "theme" ? "themes" : "plugins"}/${id}".`);
+  }
 
   const rawFiles = entry.files;
-  if (!Array.isArray(rawFiles) || rawFiles.length === 0) throw new Error(`${label}.files must list the plugin files.`);
+  if (!Array.isArray(rawFiles) || rawFiles.length === 0) throw new Error(`${label}.files must list the files.`);
   if (rawFiles.length > MAX_FILES) throw new Error(`${label} exceeds the ${MAX_FILES} file limit.`);
   const files = rawFiles.map((file, index) => validateFile(file, `${label}.files[${index}]`));
   const paths = new Set<string>();
@@ -103,15 +112,31 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
     paths.add(file.path);
     total += file.size;
   }
-  if (total > MAX_TOTAL_BYTES) throw new Error(`${label} exceeds the 5 MB plugin size limit.`);
-  if (!paths.has("plugin.json")) throw new Error(`${label} is missing plugin.json.`);
-  if (!paths.has("main.js")) throw new Error(`${label} is missing main.js.`);
+  if (total > MAX_TOTAL_BYTES) throw new Error(`${label} exceeds the 5 MB package size limit.`);
+  if (type === "theme") {
+    if (!paths.has("theme.json")) throw new Error(`${label} is missing theme.json.`);
+  } else {
+    if (!paths.has("plugin.json")) throw new Error(`${label} is missing plugin.json.`);
+    if (!paths.has("main.js")) throw new Error(`${label} is missing main.js.`);
+  }
 
   const icon = optionalString(entry.icon, `${label}.icon`);
   if (icon !== undefined) {
     assertSafePath(icon, `${label}.icon`);
     if (!ICON_PATTERN.test(icon)) throw new Error(`${label}.icon must be SVG, PNG, or WebP.`);
     if (!paths.has(icon)) throw new Error(`${label}.icon must be listed in files.`);
+  }
+
+  const iconGlyph = optionalString(entry.iconGlyph, `${label}.iconGlyph`)?.trim();
+  if (iconGlyph !== undefined && (!iconGlyph || [...iconGlyph].length > 8 || /\s/.test(iconGlyph))) {
+    throw new Error(`${label}.iconGlyph must be 1–8 non-whitespace characters.`);
+  }
+  const iconColor = optionalString(entry.iconColor, `${label}.iconColor`)?.trim();
+  if (iconColor !== undefined) {
+    if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(iconColor)) {
+      throw new Error(`${label}.iconColor must be a hex color.`);
+    }
+    if (!iconGlyph) throw new Error(`${label}.iconColor requires iconGlyph.`);
   }
 
   const repository = optionalString(entry.repository, `${label}.repository`);
@@ -124,6 +149,7 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
 
   return {
     id,
+    type,
     name,
     version,
     description,
@@ -132,6 +158,8 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
     ...(author === undefined ? {} : { author }),
     ...(repository === undefined ? {} : { repository }),
     ...(icon === undefined ? {} : { icon }),
+    ...(iconGlyph === undefined ? {} : { iconGlyph }),
+    ...(iconColor === undefined ? {} : { iconColor }),
     ...(tags === undefined ? {} : { tags }),
   };
 }
@@ -208,7 +236,7 @@ export async function fetchPluginFiles(entry: MarketplaceEntry): Promise<Map<str
 
 const iconCache = new Map<string, string>();
 
-function toDataUrl(bytes: Uint8Array, path: string): string {
+export function toDataUrl(bytes: Uint8Array, path: string): string {
   const extension = path.split(".").pop()?.toLowerCase();
   const type = extension === "svg" ? "image/svg+xml" : extension === "png" ? "image/png" : "image/webp";
   let binary = "";

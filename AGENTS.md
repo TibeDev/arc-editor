@@ -30,7 +30,7 @@ src-tauri/               Rust backend (Tauri 2)
   src/agent/             Rust AgentManager, OpenCode adapter, persistence, recovery, permissions
   src/main.rs            Entry: NVIDIA/Wayland workaround + app-data migration
   capabilities/          Tauri permission scopes
-plugins/                 Built-in plugins (xampp; api-tester is dev-only)
+plugins/                 Built-in plugin sources (none currently bundled)
 research/                Design research notes (currently webview-panel.md)
 graphify-out/            Knowledge graph output
 install-appimage.sh      Linux AppImage installer + launcher entry
@@ -102,7 +102,7 @@ There is **no frontend test runner**; `npm run build` doubles as the typecheck g
 - **`App.tsx` is deliberately a monolith.** Follow the existing pattern; don't split it or introduce a state library unless asked.
 - **Frontend reads/writes files directly via `@tauri-apps/plugin-fs`**, not custom commands. Custom Rust commands exist only for what plugin-fs can't do (PTY, git/gh, HTTP servers, watcher, child processes, secrets, blur, gating).
 - **Tauri capability scopes are security-relevant.** `src-tauri/capabilities/default.json` restricts fs access to `$HOME`, `$DOCUMENT`, `$DOWNLOAD`, `$APPDATA` and allows opening URLs only for `http://127.0.0.1:*`, `github.com`, `cli.github.com`, `git-scm.com`. Update scopes deliberately; don't widen them casually. CSP is `null` (plugin system needs broad JS).
-- **Built-in plugins are bundled raw**: files under `plugins/*/main.js` are self-contained ES modules (no bare package imports), read as strings at build time and executed in the plugin runtime. Keep them dependency-free. The production glob excludes `plugins/api-tester`.
+- **Built-in plugins are bundled raw**: files under `plugins/*/main.js` are self-contained ES modules (no bare package imports), read as strings at build time and executed in the plugin runtime. Keep them dependency-free.
 - **Plugin ZIP import lives in `lib/pluginRuntime.ts`.** It uses JSZip, accepts `plugin.json`/`main.js` at the ZIP root or inside one folder, and must reject imports missing either file. Startup loading also rejects installed plugins with no `main.js`. Preserve both checks.
 - **Agents state lives in Rust, not React.** `AgentManager` owns projects, threads, runs, transcripts, approvals, and the OpenCode provider process. App data lives under `$APPDATA/dev.arc.ide/agent/` as JSON indexes plus per-thread JSONL. Do not put agent projects, threads, or messages in settings or `localStorage`. `App.tsx` opens Agents as an editor tab (`internal:agents`) from the footer toolbar, the command palette, or Ctrl+Shift+A. Provider switching requires a new thread.
 - **Agents support OpenCode, Codex, Claude, Cursor, Grok, Antigravity, Muse Code, and Pi behind one manager.** `src/agent/opencode.rs` pins the OpenCode 1.x legacy `/session` surface (`>=1.19.5, <2.0.0`, loopback, Basic auth). `src/agent/codex.rs` speaks the Codex `app-server` JSON-RPC protocol over stdio. `src/agent/acp.rs` speaks ACP v1 JSON-RPC over stdio; `acp_launch` in `manager.rs` maps each ACP driver to its command (`claude`, `cursor-agent acp`, `grok agent stdio`, `agy acp`, `muse acp` with `MUSE_EXPERIMENTAL_ACP=on`, `npx pi-acp`). ACP providers need each provider's own CLI login (the `npx` fallbacks also need Node). One provider process runs at a time. Supervised mode maps to native provider approvals; it is not a sandbox. Keep prompts, passwords, and environment values out of logs and JSON files.
@@ -113,7 +113,7 @@ There is **no frontend test runner**; `npm run build` doubles as the typecheck g
 - **Versions must stay in sync** across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml` — the release workflow enforces this on tags.
 - **The updater** uses signed GitHub releases. Stable tags point at `releases/latest`; hyphenated pre-release tags publish to a `beta` release pointer. Do not change endpoints without updating `tauri.conf.json` and the release workflow.
 - `dist/`, `src-tauri/remote-dist/`, `src-tauri/target/`, `src-tauri/gen/` are build artifacts (gitignored). Don't edit.
-- Linux-only features (XAMPP plugin, `plugin_process_is_running`, native background blur) are gated at runtime; don't assume cross-platform.
+- Linux-only features (`plugin_process_is_running`, native background blur) are gated at runtime; don't assume cross-platform.
 
 ## Docs in the repo
 
