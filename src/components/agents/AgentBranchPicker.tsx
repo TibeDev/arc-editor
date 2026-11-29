@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, ChevronDown, GitBranch } from "lucide-react";
+import { Check, GitBranch } from "lucide-react";
 import usePopoverMaxHeight from "./usePopoverMaxHeight";
 
 type BranchStatus = {
@@ -87,7 +87,6 @@ export default function AgentBranchPicker({ root }: { root: string }) {
       >
         <GitBranch size={13} />
         <span>{status.branch || "No branch"}</span>
-        <ChevronDown size={12} />
       </button>
       {open ? (
         <div

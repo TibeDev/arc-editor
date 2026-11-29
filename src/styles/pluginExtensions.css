@@ -33,13 +33,12 @@
 }
 .arc-plugin-overlay {
   position: fixed;
-  inset: 0;
+  inset: var(--titlebar-height, 0px) 0 0;
   z-index: var(--z-plugin-overlay, 120);
   display: grid;
   place-items: center;
   padding: 24px;
-  background: #000a;
-  backdrop-filter: var(--glass-overlay-filter);
+  background: #0007;
 }
 .arc-plugin-modal {
   width: min(560px, 94vw);
@@ -48,10 +47,10 @@
   flex-direction: column;
   gap: 10px;
   padding: 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--app-border, var(--line));
   border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: 0 20px 70px #000b;
+  background: var(--app-raised, var(--panel));
+  box-shadow: 0 20px 70px color-mix(in srgb, var(--app-canvas, #111315) 60%, #000);
 }
 .arc-plugin-modal > label {
   color: var(--text);
@@ -80,26 +79,26 @@
   gap: 12px;
 }
 .arc-dialog-title {
-  color: var(--text);
+  color: var(--app-text, var(--text));
   font-size: var(--font-lg);
   font-weight: 600;
 }
 .arc-dialog-message {
-  color: var(--text);
+  color: var(--app-secondary, var(--text));
   line-height: 1.5;
 }
 .arc-dialog-input {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--line, #343a42);
+  border: 1px solid var(--app-border, var(--line, #343a42));
   border-radius: var(--radius-md, 6px);
-  background: var(--panel, #1d2227);
-  color: var(--text);
+  background: var(--app-input, var(--panel, #1d2227));
+  color: var(--app-text, var(--text));
   font: inherit;
 }
 
 .arc-dialog-input:focus {
-  outline: 1px solid var(--accent, #5e6ad2);
+  outline: 1px solid var(--app-accent, var(--accent, #5e6ad2));
   outline-offset: 0;
 }
 
@@ -109,7 +108,7 @@
   gap: 8px;
 }
 .arc-dialog-danger {
-  color: var(--ai-danger, #e06c75);
+  color: var(--app-error, var(--ai-danger, #e06c75));
 }
 .arc-plugin-pick-list {
   min-height: 0;

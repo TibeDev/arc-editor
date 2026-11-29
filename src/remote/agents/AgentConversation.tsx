@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentModel,
   AgentModelRef,
+  AgentProject,
   AgentProviderInstance,
   AgentThreadDetail,
   ProviderCommand,
@@ -10,6 +12,7 @@ import type {
   ProviderStatus,
 } from "../../lib/agents/types";
 import { store } from "../../lib/agents/store";
+import { ensureProjectTrusted } from "../../lib/agents/trust";
 import AgentApprovalCard from "./AgentApprovalCard";
 import AgentComposer from "./AgentComposer";
 import AgentQuestionCard from "./AgentQuestionCard";
@@ -28,8 +31,12 @@ function formatWorked(startedAt: string, endedAt: string): string {
 
 export default function AgentConversation({
   detail,
+  project,
+  projectName,
   projectPath,
   providers,
+  sidebarOpen = true,
+  onToggleSidebar,
   status,
   modelsByProvider,
   commands,
@@ -40,8 +47,12 @@ export default function AgentConversation({
   onSaveAllDirty,
 }: {
   detail: AgentThreadDetail;
+  project: AgentProject;
+  projectName: string;
   projectPath: string;
   providers: AgentProviderInstance[];
+  sidebarOpen?: boolean;
+  onToggleSidebar?: () => void;
   status: ProviderStatus | null;
   modelsByProvider: Record<string, AgentModel[]>;
   commands: ProviderCommand[];
@@ -128,6 +139,7 @@ export default function AgentConversation({
   })();
 
   const send = async (text: string) => {
+    if (!(await ensureProjectTrusted(project))) return;
     if (
       confirmDirtyFiles &&
       dirtyPaths.length > 0 &&
@@ -162,6 +174,20 @@ export default function AgentConversation({
 
   return (
     <section className="agents-conversation" aria-label="Conversation">
+      <div className="agents-chat-topbar">
+        {onToggleSidebar ? (
+          <button
+            type="button"
+            className="agents-icon-button agents-chat-sidebar-toggle"
+            aria-label={sidebarOpen ? "Hide projects" : "Show projects"}
+            title={sidebarOpen ? "Hide projects" : "Show projects"}
+            onClick={onToggleSidebar}
+          >
+            {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+          </button>
+        ) : null}
+        <span className="agents-chat-topbar-title">{projectName}</span>
+      </div>
       <AgentTranscript
         items={detail.items}
         activity={

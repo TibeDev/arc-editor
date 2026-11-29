@@ -187,6 +187,16 @@ impl AgentStore {
         Ok(records)
     }
 
+    pub fn thread_has_user_item(&self, thread_id: &str) -> bool {
+        self.read_records(thread_id)
+            .map(|records| {
+                records.iter().any(|record| {
+                    matches!(record, AgentRecord::Item { item } if item.kind == "user")
+                })
+            })
+            .unwrap_or(false)
+    }
+
     pub fn delete_thread_file(&self, thread_id: &str) -> Result<(), String> {
         let path = self.thread_path(thread_id)?;
         if path.exists() {
@@ -269,6 +279,31 @@ mod tests {
         assert_eq!(records.len(), 2);
         assert!(matches!(records[0], AgentRecord::Run { .. }));
         assert!(store.thread_path("../evil").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn detects_user_items_in_transcripts() {
+        let root = temp_root("has-user");
+        let store = AgentStore::new(root.clone()).unwrap();
+        let item = AgentItem {
+            id: "item-1".into(),
+            run_id: "run-1".into(),
+            kind: "user".into(),
+            text: Some("hello".into()),
+            reasoning: None,
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+        };
+        store
+            .append_record("thread-1", &AgentRecord::Item { item })
+            .unwrap();
+        assert!(store.thread_has_user_item("thread-1"));
+        assert!(!store.thread_has_user_item("thread-2"));
         fs::remove_dir_all(root).unwrap();
     }
 

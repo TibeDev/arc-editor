@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, Search } from "lucide-react";
 import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
 import ProviderIcon from "./ProviderIcon";
 import usePopoverMaxHeight from "./usePopoverMaxHeight";
@@ -69,7 +69,6 @@ export default function AgentModelPicker({
       >
         <ProviderIcon driver={provider?.driver ?? "opencode"} />
         <span>{selected?.name || fallbackName || "Select model"}</span>
-        <ChevronDown size={12} />
       </button>
       {open ? (
         <div

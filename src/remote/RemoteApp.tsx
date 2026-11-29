@@ -127,8 +127,8 @@ export default function RemoteApp() {
     (state.detail?.questions.filter((question) => question.status === "pending")
       .length ?? 0);
 
-  const panelOpen = tab === "agents" && !sidebarHidden;
   const chatActive = tab === "agents" && (wide || sidebarHidden);
+  const panelOpen = tab === "agents" && !wide && !sidebarHidden;
 
   const activeProject = state.projects.find(
     (project) => project.id === state.activeProjectId,
@@ -382,31 +382,32 @@ export default function RemoteApp() {
             editorWorkspace={session.workspace ?? ""}
             editorDirtyPaths={[]}
             confirmDirtyFiles={false}
-            onOpenProjectInEditor={() => undefined}
             onSaveAllDirty={async () => true}
             enabledProviderIds={enabledProviderIds}
             sidebarWidth={sidebarWidth}
             sidebarHidden={sidebarHidden}
             onSidebarWidthChange={setSidebarWidth}
             onSidebarHiddenChange={setSidebarHidden}
+            showSidebarToggle={wide}
             stopProviderOnUnmount={false}
-            allowOpenInEditor={false}
             addProjectMode="path"
           />
         )}
       </main>
       <nav className="remote-bottom-nav" aria-label="Arc navigation">
-        <button
-          type="button"
-          className={`remote-nav-item ${panelOpen && !wide ? "active" : ""}`}
-          onClick={toggleChats}
-          aria-label="Projects"
-          aria-expanded={panelOpen}
-          aria-current={panelOpen && !wide ? "page" : undefined}
-        >
-          <PanelLeft size={20} />
-          <span>Projects</span>
-        </button>
+        {!wide ? (
+          <button
+            type="button"
+            className={`remote-nav-item ${panelOpen ? "active" : ""}`}
+            onClick={toggleChats}
+            aria-label="Projects"
+            aria-expanded={panelOpen}
+            aria-current={panelOpen ? "page" : undefined}
+          >
+            <PanelLeft size={20} />
+            <span>Projects</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className={`remote-nav-item ${chatActive ? "active" : ""}`}

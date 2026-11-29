@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
-  ChevronDown,
   Flame,
   Shield,
   Sparkles,
@@ -66,7 +65,6 @@ export default function AgentModePicker({
       >
         <SelectedIcon size={13} />
         <span>{selected.label}</span>
-        <ChevronDown size={12} />
       </button>
       {open ? (
         <div

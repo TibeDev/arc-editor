@@ -82,6 +82,8 @@ pub struct AgentThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
     pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_visited_at: Option<String>,
     pub archived_at: Option<String>,
     pub pinned_at: Option<String>,
     pub has_messages: bool,
@@ -98,6 +100,7 @@ impl From<&AgentThread> for AgentThreadSummary {
             ui_status: thread.ui_status.clone(),
             worktree_path: thread.worktree_path.clone(),
             updated_at: thread.updated_at.clone(),
+            last_visited_at: thread.last_visited_at.clone(),
             archived_at: thread.archived_at.clone(),
             pinned_at: thread.pinned_at.clone(),
             has_messages: false,

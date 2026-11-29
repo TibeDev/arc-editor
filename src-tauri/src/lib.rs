@@ -227,6 +227,23 @@ struct GithubChange {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct GithubCliStatus {
+    git_installed: bool,
+    gh_installed: bool,
+    authenticated: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GithubRepo {
+    name_with_owner: String,
+    description: Option<String>,
+    is_private: bool,
+    updated_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct GithubStatus {
     platform: String,
     git_installed: bool,
@@ -2610,6 +2627,157 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+fn editor_program(editor: &str) -> Option<(&'static str, &'static str)> {
+    match editor {
+        "vscode" => Some(("code", "VS Code")),
+        "cursor" => Some(("cursor", "Cursor")),
+        "zed" => Some(("zed", "Zed")),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+fn open_project_in_editor(path: String, editor: String) -> Result<(), String> {
+    let (program, label) =
+        editor_program(&editor).ok_or_else(|| "Unsupported editor.".to_string())?;
+    let path = PathBuf::from(path)
+        .canonicalize()
+        .map_err(|error| format!("Could not access project: {error}"))?;
+    if !path.is_dir() {
+        return Err("Editor target is not a folder.".to_string());
+    }
+    let mut child = external_command(program)
+        .arg(&path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| format!("{label} is not installed on this computer."))?;
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+fn clone_target(parent: &Path, name: &str) -> Result<PathBuf, String> {
+    let target = parent.join(name);
+    if target.exists() {
+        return Err(format!("{} already exists.", target.display()));
+    }
+    Ok(target)
+}
+
+fn validate_repo_slug(slug: &str) -> Result<(&str, &str), String> {
+    let (owner, name) = slug
+        .split_once('/')
+        .ok_or_else(|| "Repository slug must be owner/name.".to_string())?;
+    let valid = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-'))
+    };
+    if !valid(owner) || !valid(name) {
+        return Err("Repository slug must be owner/name.".to_string());
+    }
+    Ok((owner, name))
+}
+
+#[tauri::command(async)]
+fn github_cli_status() -> GithubCliStatus {
+    let git_installed = find_executable("git").is_some();
+    let gh_installed = find_executable("gh").is_some();
+    let authenticated = gh_installed
+        && gh_command()
+            .args(["auth", "status"])
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+    GithubCliStatus {
+        git_installed,
+        gh_installed,
+        authenticated,
+    }
+}
+
+#[tauri::command(async)]
+fn github_list_repos() -> Result<Vec<GithubRepo>, String> {
+    if find_executable("gh").is_none() {
+        return Err("GitHub CLI is not installed.".to_string());
+    }
+    let output = gh_command()
+        .args([
+            "repo",
+            "list",
+            "--limit",
+            "200",
+            "--json",
+            "nameWithOwner,description,isPrivate,updatedAt",
+        ])
+        .output()
+        .map_err(|error| format!("Could not run GitHub CLI: {error}"))?;
+    if !output.status.success() {
+        return Err(output_message(&output));
+    }
+    let entries: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Could not read repository list: {error}"))?;
+    let mut repos: Vec<GithubRepo> = entries
+        .into_iter()
+        .filter_map(|entry| {
+            Some(GithubRepo {
+                name_with_owner: entry.get("nameWithOwner")?.as_str()?.to_string(),
+                description: entry
+                    .get("description")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string),
+                is_private: entry.get("isPrivate").and_then(|value| value.as_bool())?,
+                updated_at: entry.get("updatedAt")?.as_str()?.to_string(),
+            })
+        })
+        .collect();
+    repos.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    Ok(repos)
+}
+
+#[tauri::command(async)]
+fn github_clone_repo(slug: String, parent: Option<String>) -> Result<String, String> {
+    let (_, name) = validate_repo_slug(&slug)?;
+    let parent = match parent {
+        Some(path) => PathBuf::from(path),
+        None => PathBuf::from(
+            env::var_os("HOME").ok_or_else(|| "Could not find home folder.".to_string())?,
+        ),
+    };
+    let parent = parent
+        .canonicalize()
+        .map_err(|error| format!("Could not access clone folder: {error}"))?;
+    if !parent.is_dir() {
+        return Err("Clone folder is not a folder.".to_string());
+    }
+    let target = clone_target(&parent, name)?;
+    let output = gh_command()
+        .args(["repo", "clone", &slug])
+        .arg(&target)
+        .output()
+        .map_err(|error| format!("Could not run GitHub CLI: {error}"))?;
+    if !output.status.success() {
+        if target.is_dir()
+            && fs::read_dir(&target)
+                .map(|mut d| d.next().is_none())
+                .unwrap_or(false)
+        {
+            let _ = fs::remove_dir(&target);
+        }
+        return Err(output_message(&output));
+    }
+    target
+        .canonicalize()
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|error| format!("Could not access cloned repository: {error}"))
+}
+
 fn start_local_server(
     app: &tauri::AppHandle,
     state: &State<'_, LocalHttpServerState>,
@@ -3999,6 +4167,10 @@ pub fn run() {
             preview_server_stop,
             preview_frame_check,
             open_external_url,
+            open_project_in_editor,
+            github_cli_status,
+            github_list_repos,
+            github_clone_repo,
             updater_check,
             updater_install,
             agent::manager::agent_project_list,
@@ -4497,6 +4669,30 @@ mod tests {
         assert!(workspace_trash_source(None, &workspace.join("src/app.ts")).is_err());
         assert!(workspace_trash_source(Some(&workspace), &workspace).is_err());
         assert!(workspace_trash_source(Some(&workspace), &outside.join("secret.txt")).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn validates_repo_slugs_and_editor_programs() {
+        assert_eq!(validate_repo_slug("owner/name").unwrap(), ("owner", "name"));
+        assert!(validate_repo_slug("owner").is_err());
+        assert!(validate_repo_slug("owner/name/extra").is_err());
+        assert!(validate_repo_slug("../name").is_err());
+        assert!(validate_repo_slug("owner/..").is_err());
+        assert_eq!(editor_program("vscode"), Some(("code", "VS Code")));
+        assert_eq!(editor_program("cursor"), Some(("cursor", "Cursor")));
+        assert_eq!(editor_program("zed"), Some(("zed", "Zed")));
+        assert_eq!(editor_program("arc"), None);
+        assert_eq!(editor_program("sh"), None);
+        let root = std::env::temp_dir().join(format!(
+            "arc-clone-target-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        assert_eq!(clone_target(&root, "repo").unwrap(), root.join("repo"));
+        fs::create_dir_all(root.join("repo")).unwrap();
+        assert!(clone_target(&root, "repo").is_err());
         let _ = fs::remove_dir_all(root);
     }
 

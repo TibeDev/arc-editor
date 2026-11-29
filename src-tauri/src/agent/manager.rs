@@ -692,7 +692,9 @@ pub fn agent_thread_list(
                 .items
                 .get(&thread.id)
                 .map(|items| items.iter().any(|item| item.kind == "user"))
-                .unwrap_or(false);
+                .unwrap_or(false)
+                || (!state.loaded_threads.contains(&thread.id)
+                    && state.store.thread_has_user_item(&thread.id));
             summary
         })
         .collect();
@@ -3199,6 +3201,24 @@ pub async fn agent_thread_send(
 ) -> Result<String, String> {
     if text.trim().is_empty() {
         return Err("A message is required.".to_string());
+    }
+    {
+        let mut state = state.lock();
+        if let Some(index) = thread_index(&state, &thread_id) {
+            ensure_thread_loaded(&mut state, &thread_id);
+            let has_user = state
+                .items
+                .get(&thread_id)
+                .map(|items| items.iter().any(|item| item.kind == "user"))
+                .unwrap_or(false);
+            if !has_user {
+                let title: String = text.trim().chars().take(120).collect();
+                state.threads[index].title = title;
+                save_threads(&state)?;
+                let thread = state.threads[index].clone();
+                events::emit(&app, events::THREAD_UPDATED, &thread);
+            }
+        }
     }
     let driver = {
         let state = state.lock();
