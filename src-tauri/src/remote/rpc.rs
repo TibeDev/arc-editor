@@ -7,7 +7,7 @@ use crate::remote::Ctx;
 use crate::WorkspaceState;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tauri::Manager;
 
 fn scope_for(method: &str) -> &'static str {
@@ -66,18 +66,16 @@ fn value<T: Serialize>(result: Result<T, String>) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|error| error.to_string())
 }
 
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
+fn path_allowed(canonical: &Path, workspace: Option<&Path>, projects: &[String]) -> bool {
+    if workspace.is_some_and(|workspace| canonical.starts_with(workspace)) {
+        return true;
+    }
+    projects
+        .iter()
+        .any(|project| Path::new(project) == canonical)
 }
 
 fn project_path_allowed(ctx: &Ctx, canonical: &Path) -> bool {
-    if let Some(home) = home_dir() {
-        if canonical.starts_with(&home) {
-            return true;
-        }
-    }
     let workspace = ctx
         .app
         .state::<WorkspaceState>()
@@ -85,15 +83,11 @@ fn project_path_allowed(ctx: &Ctx, canonical: &Path) -> bool {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    if let Some(workspace) = workspace {
-        if canonical.starts_with(&workspace) {
-            return true;
-        }
-    }
-    let projects = manager::agent_project_list(ctx.app.state::<AgentManager>());
-    projects
-        .iter()
-        .any(|project| Path::new(&project.path) == canonical)
+    let projects: Vec<String> = manager::agent_project_list(ctx.app.state::<AgentManager>())
+        .into_iter()
+        .map(|project| project.path)
+        .collect();
+    path_allowed(canonical, workspace.as_deref(), &projects)
 }
 
 async fn add_project(ctx: &Ctx, path: String) -> Result<Value, String> {
@@ -101,7 +95,7 @@ async fn add_project(ctx: &Ctx, path: String) -> Result<Value, String> {
         .map_err(|error| format!("Could not resolve project path: {error}"))?;
     if !project_path_allowed(ctx, &canonical) {
         return Err(
-            "Remote project paths must be inside your home folder or the current workspace."
+            "Remote project paths must be inside the current workspace or an existing project."
                 .to_string(),
         );
     }
@@ -338,4 +332,36 @@ pub async fn dispatch(
 
 pub fn csrf_ok(token: &str, header: &str) -> bool {
     auth::constant_time_eq(&auth::csrf_for(token), header)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restricts_remote_project_paths() {
+        let workspace = Path::new("/work/arc");
+        let projects = vec!["/projects/app".to_string()];
+        assert!(path_allowed(
+            Path::new("/work/arc/src"),
+            Some(workspace),
+            &[]
+        ));
+        assert!(path_allowed(
+            Path::new("/projects/app"),
+            Some(workspace),
+            &projects
+        ));
+        assert!(!path_allowed(
+            Path::new("/projects/other"),
+            Some(workspace),
+            &projects
+        ));
+        assert!(!path_allowed(
+            Path::new("/home/user/secret"),
+            Some(workspace),
+            &projects
+        ));
+        assert!(!path_allowed(Path::new("/home/user/secret"), None, &[]));
+    }
 }

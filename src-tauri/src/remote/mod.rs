@@ -414,11 +414,14 @@ async fn start_server(ctx: &Arc<Ctx>) -> Result<u16, String> {
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
     let router = server::router(ctx.clone());
     tokio::spawn(async move {
-        let _ = axum::serve(listener, router)
-            .with_graceful_shutdown(async {
-                let _ = shutdown_rx.await;
-            })
-            .await;
+        let _ = axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
+            let _ = shutdown_rx.await;
+        })
+        .await;
     });
     *lock(&ctx.server) = Some(ServerHandle {
         shutdown: Some(shutdown_tx),

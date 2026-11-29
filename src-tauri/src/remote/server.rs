@@ -2,7 +2,7 @@ use crate::remote::{
     auth, config::RemoteConfig, fs as workspace_fs, rpc, tailscale::TailscaleInfo, ws, Ctx,
     WorkspaceState,
 };
-use axum::extract::{Query, Request, State, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, Query, Request, State, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -10,8 +10,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -213,13 +213,15 @@ fn session_cookie(token: &str, headers: &HeaderMap) -> String {
         .map(|value| value.eq_ignore_ascii_case("https"))
         .unwrap_or(false);
     format!(
-        "arc_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000{}",
+        "arc_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{}",
+        auth::SESSION_TTL_SECONDS,
         if secure { "; Secure" } else { "" }
     )
 }
 
 async fn access(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
@@ -234,7 +236,7 @@ async fn access(
         .auth
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .rate_limit_ok()
+        .rate_limit_ok(&peer.ip().to_string())
     {
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -478,21 +480,46 @@ fn content_type(path: &Path) -> &'static str {
     }
 }
 
-async fn static_asset(State(state): State<AppState>, uri: Uri) -> Response {
-    if uri.path().starts_with("/api/") {
-        return (StatusCode::NOT_FOUND, "Not found.").into_response();
+fn resolve_static_asset(root: &Path, uri_path: &str) -> Option<PathBuf> {
+    if uri_path.starts_with("/api/") {
+        return None;
     }
-    let root = dist_root(&state.ctx);
-    let relative = uri.path().trim_start_matches('/');
+    let relative = uri_path.strip_prefix('/').unwrap_or(uri_path);
     let relative = if relative.is_empty() {
         "index.html"
     } else {
         relative
     };
-    let mut candidate = root.join(relative);
-    if !candidate.is_file() {
-        candidate = root.join("index.html");
+    if relative.contains('\0') {
+        return None;
     }
+    let path = Path::new(relative);
+    if path.is_absolute()
+        || !path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    let canonical_root = root.canonicalize().ok()?;
+    let joined = canonical_root.join(relative);
+    let candidate = match joined.canonicalize() {
+        Ok(candidate) if candidate.starts_with(&canonical_root) => candidate,
+        Ok(_) => return None,
+        Err(_) => canonical_root.join("index.html").canonicalize().ok()?,
+    };
+    if candidate.is_file() {
+        return Some(candidate);
+    }
+    let index = canonical_root.join("index.html").canonicalize().ok()?;
+    index.starts_with(&canonical_root).then_some(index)
+}
+
+async fn static_asset(State(state): State<AppState>, uri: Uri) -> Response {
+    let root = dist_root(&state.ctx);
+    let Some(candidate) = resolve_static_asset(&root, uri.path()) else {
+        return (StatusCode::NOT_FOUND, "Not found.").into_response();
+    };
     let Ok(body) = std::fs::read(&candidate) else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -571,5 +598,64 @@ mod tests {
         assert!(!host_is_allowed("arc.example.com", &config, &info()));
         config.public_host = Some("arc.example.com".to_string());
         assert!(host_is_allowed("arc.example.com", &config, &info()));
+    }
+
+    fn static_root(label: &str) -> PathBuf {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "arc-static-{label}-{}-{suffix}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::write(root.join("index.html"), "index").unwrap();
+        std::fs::write(root.join("assets/app.js"), "app").unwrap();
+        std::fs::write(root.join("secret.txt"), "secret").unwrap();
+        root
+    }
+
+    #[test]
+    fn serves_a_file_under_the_static_root() {
+        let root = static_root("file");
+        let resolved = resolve_static_asset(&root, "/assets/app.js").expect("asset");
+        assert_eq!(resolved, root.join("assets/app.js").canonicalize().unwrap());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn falls_back_to_index_for_a_missing_asset() {
+        let root = static_root("missing");
+        let resolved = resolve_static_asset(&root, "/missing.js").expect("index");
+        assert_eq!(resolved, root.join("index.html").canonicalize().unwrap());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_static_traversal() {
+        let root = static_root("traversal");
+        assert!(resolve_static_asset(&root, "/../secret.txt").is_none());
+        assert!(resolve_static_asset(&root, "/assets/../../secret.txt").is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_absolute_static_paths() {
+        let root = static_root("absolute");
+        assert!(resolve_static_asset(&root, "//etc/passwd").is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_static_symlinks_that_leave_the_root() {
+        let root = static_root("symlink");
+        let outside = static_root("symlink-outside");
+        std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("link.txt")).unwrap();
+        assert!(resolve_static_asset(&root, "/link.txt").is_none());
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(outside);
     }
 }

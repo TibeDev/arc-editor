@@ -372,6 +372,9 @@
 .settings-main .setting-error {
   color: #e08a8a;
 }
+.settings-main .setting-warning {
+  color: #d8b46a;
+}
 .settings-main .font-family-input {
   width: 100%;
   outline: none;

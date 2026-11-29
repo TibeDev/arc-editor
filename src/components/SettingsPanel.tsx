@@ -598,6 +598,7 @@ export default function SettingsPanel({
                   <input type="number" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
                 </label>
                 <div className="setting-note">{remoteStatus?.running ? "Server is running." : "Server is stopped. Start it from the Remote Development panel."}</div>
+                {remoteStatus?.running && !remoteStatus.tailscaleEnabled && <div className="setting-note setting-warning">This link uses plain HTTP. Any device on the network can read the link token. Use Tailscale or a trusted network.</div>}
                 <label className="setting-toggle">
                   <span><strong>Start automatically</strong><small>Start the remote server whenever Arc opens.</small></span>
                   <input type="checkbox" checked={remoteStatus?.autoStart ?? false} disabled={!remoteStatus || remoteBusy} onChange={(event) => void setRemoteAutoStart(event.target.checked)} />

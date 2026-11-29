@@ -2,9 +2,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::config::write_private_file;
 
 pub const ALL_SCOPES: [&str; 4] = [
     "files:read",
@@ -15,6 +18,9 @@ pub const ALL_SCOPES: [&str; 4] = [
 
 const PAIRING_WINDOW_MS: u64 = 60 * 1000;
 const PAIRING_MAX_PER_WINDOW: usize = 10;
+const PAIRING_MAX_GLOBAL_PER_WINDOW: usize = 100;
+pub const SESSION_TTL_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+pub const SESSION_TTL_SECONDS: u64 = 30 * 24 * 60 * 60;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,7 +44,8 @@ struct Session {
 
 pub struct AuthStore {
     sessions: Vec<Session>,
-    attempts: Vec<u64>,
+    attempts: HashMap<String, Vec<u64>>,
+    global_attempts: Vec<u64>,
     path: PathBuf,
 }
 
@@ -93,10 +100,14 @@ pub fn constant_time_eq(left: &str, right: &str) -> bool {
     diff == 0
 }
 
+fn is_expired(session: &Session, now: u64) -> bool {
+    now.saturating_sub(session.created_at) >= SESSION_TTL_MS
+}
+
 impl AuthStore {
     pub fn load(dir: &Path) -> Self {
         let path = dir.join("remote-sessions.json");
-        let sessions = fs::read_to_string(&path)
+        let sessions: Vec<Session> = fs::read_to_string(&path)
             .ok()
             .and_then(|body| serde_json::from_str::<Vec<StoredSession>>(&body).ok())
             .unwrap_or_default()
@@ -110,11 +121,19 @@ impl AuthStore {
                 last_seen_at: entry.last_seen_at,
             })
             .collect();
-        Self {
+        let mut store = Self {
             sessions,
-            attempts: Vec::new(),
+            attempts: HashMap::new(),
+            global_attempts: Vec::new(),
             path,
+        };
+        let before = store.sessions.len();
+        let now = now_ms();
+        store.sessions.retain(|session| !is_expired(session, now));
+        if store.sessions.len() < before {
+            store.save();
         }
+        store
     }
 
     fn save(&self) {
@@ -130,23 +149,30 @@ impl AuthStore {
                 last_seen_at: entry.last_seen_at,
             })
             .collect();
-        if let Some(parent) = self.path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
         if let Ok(body) = serde_json::to_string_pretty(&stored) {
-            let _ = fs::write(&self.path, body);
+            let _ = write_private_file(&self.path, body.as_bytes());
         }
     }
 
-    pub fn rate_limit_ok(&mut self) -> bool {
-        let now = now_ms();
-        self.attempts
+    pub fn rate_limit_ok(&mut self, client: &str) -> bool {
+        self.rate_limit_ok_at(client, now_ms())
+    }
+
+    fn rate_limit_ok_at(&mut self, client: &str, now: u64) -> bool {
+        self.global_attempts
             .retain(|at| now.saturating_sub(*at) < PAIRING_WINDOW_MS);
-        if self.attempts.len() >= PAIRING_MAX_PER_WINDOW {
+        if self.global_attempts.len() >= PAIRING_MAX_GLOBAL_PER_WINDOW {
             return false;
         }
-        self.attempts.push(now);
-        true
+        let attempts = self.attempts.entry(client.to_string()).or_default();
+        attempts.retain(|at| now.saturating_sub(*at) < PAIRING_WINDOW_MS);
+        let allowed = attempts.len() < PAIRING_MAX_PER_WINDOW;
+        if allowed {
+            attempts.push(now);
+            self.global_attempts.push(now);
+        }
+        self.attempts.retain(|_, attempts| !attempts.is_empty());
+        allowed
     }
 
     pub fn create_session(&mut self, label: &str) -> String {
@@ -165,14 +191,23 @@ impl AuthStore {
     }
 
     pub fn find(&mut self, token: &str) -> Option<SessionInfo> {
+        self.find_at(token, now_ms())
+    }
+
+    fn find_at(&mut self, token: &str, now: u64) -> Option<SessionInfo> {
         let hash = hash_token(token);
-        let now = now_ms();
-        let session = self
+        let index = self
             .sessions
-            .iter_mut()
-            .find(|entry| constant_time_eq(&entry.hash, &hash))?;
-        let should_save = now.saturating_sub(session.last_seen_at) > 60_000;
-        session.last_seen_at = now;
+            .iter()
+            .position(|entry| constant_time_eq(&entry.hash, &hash))?;
+        if is_expired(&self.sessions[index], now) {
+            self.sessions.remove(index);
+            self.save();
+            return None;
+        }
+        let should_save = now.saturating_sub(self.sessions[index].last_seen_at) > 60_000;
+        self.sessions[index].last_seen_at = now;
+        let session = &self.sessions[index];
         let info = SessionInfo {
             id: session.id.clone(),
             label: session.label.clone(),
@@ -245,5 +280,63 @@ mod tests {
         assert!(store.find(&token).is_none());
         store.revoke_all();
         assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn distinguishes_expired_and_live_sessions() {
+        let mut store = store();
+        let token = store.create_session("Test browser");
+        let now = now_ms();
+        store.sessions[0].created_at = now - SESSION_TTL_MS - 1;
+        assert!(store.find_at(&token, now).is_none());
+        assert!(store.list().is_empty());
+
+        let token = store.create_session("Second browser");
+        store.sessions[0].created_at = now - SESSION_TTL_MS + 1000;
+        assert!(store.find_at(&token, now).is_some());
+        assert_eq!(store.list().len(), 1);
+    }
+
+    #[test]
+    fn pruning_expired_sessions_persists_across_reload() {
+        let dir = std::env::temp_dir().join(format!("arc-remote-auth-{}", random_token()));
+        let mut store = AuthStore::load(&dir);
+        let token = store.create_session("Test browser");
+        store.sessions[0].created_at = now_ms() - SESSION_TTL_MS - 1;
+        store.save();
+        let mut reloaded = AuthStore::load(&dir);
+        assert!(reloaded.find(&token).is_none());
+        assert!(reloaded.list().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn limits_pairing_per_client_and_globally() {
+        let mut per_client = store();
+        let now = now_ms();
+        for _ in 0..PAIRING_MAX_PER_WINDOW {
+            assert!(per_client.rate_limit_ok_at("10.0.0.1", now));
+        }
+        assert!(!per_client.rate_limit_ok_at("10.0.0.1", now));
+        assert!(per_client.rate_limit_ok_at("10.0.0.2", now));
+
+        let mut global_store = store();
+        for index in 0..PAIRING_MAX_GLOBAL_PER_WINDOW {
+            let client = format!("10.1.0.{index}");
+            assert!(global_store.rate_limit_ok_at(&client, now));
+        }
+        assert!(!global_store.rate_limit_ok_at("10.2.0.1", now));
+    }
+
+    #[test]
+    fn pairing_window_drops_old_attempts() {
+        let mut store = store();
+        let now = now_ms();
+        for _ in 0..PAIRING_MAX_PER_WINDOW {
+            assert!(store.rate_limit_ok_at("10.0.0.1", now));
+        }
+        assert!(!store.rate_limit_ok_at("10.0.0.1", now));
+        assert!(store.rate_limit_ok_at("10.0.0.1", now + PAIRING_WINDOW_MS));
+        assert!(store.attempts.values().all(|attempts| !attempts.is_empty()));
     }
 }
