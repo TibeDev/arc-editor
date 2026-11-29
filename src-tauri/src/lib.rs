@@ -45,7 +45,7 @@ struct PluginProcess {
 }
 
 #[derive(Default)]
-struct PluginSocketState(Mutex<HashMap<String, PluginSocketConnection>>);
+struct PluginSocketState(Mutex<HashMap<String, Arc<Mutex<PluginSocketConnection>>>>);
 
 enum PluginSocketConnection {
     Tcp(TcpStream),
@@ -193,6 +193,7 @@ struct LocalHttpServer {
 #[derive(Default)]
 struct TerminalSessions {
     active: HashMap<String, Arc<TerminalProcess>>,
+    starting: HashSet<String>,
     closed: VecDeque<String>,
 }
 
@@ -286,88 +287,144 @@ fn terminal_spawn(
     cwd: Option<String>,
     command: Option<String>,
 ) -> Result<(), String> {
-    let mut sessions = state.0.lock().map_err(|error| error.to_string())?;
-    if sessions.closed.iter().any(|closed| closed == &id) {
-        return Err("Terminal session is closed".to_string());
-    }
-    if sessions.active.contains_key(&id) {
-        return Ok(());
+    {
+        let mut sessions = state.0.lock().map_err(|error| error.to_string())?;
+        if sessions.closed.iter().any(|closed| closed == &id) {
+            return Err("Terminal session is closed".to_string());
+        }
+        if sessions.active.contains_key(&id) || sessions.starting.contains(&id) {
+            return Ok(());
+        }
+        sessions.starting.insert(id.clone());
     }
 
-    let pty = native_pty_system();
-    let pair = pty
-        .openpty(PtySize {
-            rows: 24,
-            cols: 80,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|error| error.to_string())?;
-    #[cfg(target_os = "windows")]
-    let shell = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
-    #[cfg(not(target_os = "windows"))]
-    let shell = CommandBuilder::new_default_prog().get_shell();
-    let mut command_builder = CommandBuilder::new(&shell);
-    #[cfg(target_os = "windows")]
-    command_builder.arg("/Q");
-    #[cfg(not(target_os = "windows"))]
-    command_builder.arg("-i");
-    command_builder.env("TERM", "xterm-256color");
-    command_builder.env("COLORTERM", "truecolor");
-    #[cfg(target_os = "linux")]
-    for (key, value) in appimage_env() {
-        match value {
-            Some(value) => {
-                command_builder.env(key, value);
-            }
-            None => {
-                command_builder.env_remove(key);
+    let spawned = (|| -> Result<(Arc<TerminalProcess>, Box<dyn Read + Send>), String> {
+        let pty = native_pty_system();
+        let pair = pty
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|error| error.to_string())?;
+        #[cfg(target_os = "windows")]
+        let shell = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+        #[cfg(not(target_os = "windows"))]
+        let shell = CommandBuilder::new_default_prog().get_shell();
+        let mut command_builder = CommandBuilder::new(&shell);
+        #[cfg(target_os = "windows")]
+        command_builder.arg("/Q");
+        #[cfg(not(target_os = "windows"))]
+        command_builder.arg("-i");
+        command_builder.env("TERM", "xterm-256color");
+        command_builder.env("COLORTERM", "truecolor");
+        #[cfg(target_os = "linux")]
+        for (key, value) in appimage_env() {
+            match value {
+                Some(value) => {
+                    command_builder.env(key, value);
+                }
+                None => {
+                    command_builder.env_remove(key);
+                }
             }
         }
-    }
-    if let Some(directory) = cwd.filter(|path| !path.is_empty()) {
-        command_builder.cwd(directory);
-    }
-    let mut child = pair
-        .slave
-        .spawn_command(command_builder)
-        .map_err(|error| error.to_string())?;
-    drop(pair.slave);
-    let managed = child
-        .process_id()
-        .and_then(|pid| processes.register(format!("terminal:{id}"), pid));
-    if child.process_id().is_some() && managed.is_none() {
-        let _ = child.kill();
-        return Err("Application is shutting down.".to_string());
-    }
-    let reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|error| error.to_string())?;
-    let writer = pair
-        .master
-        .take_writer()
-        .map_err(|error| error.to_string())?;
-    let process = Arc::new(TerminalProcess {
-        master: Mutex::new(pair.master),
-        writer: Mutex::new(writer),
-        child: Mutex::new(child),
-        managed,
-    });
-    sessions.active.insert(id.clone(), process);
-    if let Some(command) = command.filter(|command| !command.trim().is_empty()) {
-        let process = sessions
-            .active
-            .get(&id)
-            .expect("terminal process was inserted");
-        let mut writer = process.writer.lock().map_err(|error| error.to_string())?;
-        writer
-            .write_all(format!("{}\r", command.trim()).as_bytes())
+        if let Some(directory) = cwd.filter(|path| !path.is_empty()) {
+            command_builder.cwd(directory);
+        }
+        let mut child = pair
+            .slave
+            .spawn_command(command_builder)
             .map_err(|error| error.to_string())?;
+        drop(pair.slave);
+        let managed = child
+            .process_id()
+            .and_then(|pid| processes.register(format!("terminal:{id}"), pid));
+        if child.process_id().is_some() && managed.is_none() {
+            let _ = child.kill();
+            return Err("Application is shutting down.".to_string());
+        }
+        let reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|error| error.to_string())?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|error| error.to_string())?;
+        let process = Arc::new(TerminalProcess {
+            master: Mutex::new(pair.master),
+            writer: Mutex::new(writer),
+            child: Mutex::new(child),
+            managed,
+        });
+        Ok((process, reader))
+    })();
+
+    let (process, reader) = match spawned {
+        Ok(spawned) => spawned,
+        Err(error) => {
+            if let Ok(mut sessions) = state.0.lock() {
+                sessions.starting.remove(&id);
+            }
+            return Err(error);
+        }
+    };
+
+    {
+        let mut sessions = match state.0.lock() {
+            Ok(sessions) => sessions,
+            Err(error) => {
+                terminate_terminal(&process, &processes);
+                return Err(error.to_string());
+            }
+        };
+        sessions.starting.remove(&id);
+        if sessions.closed.iter().any(|closed| closed == &id) {
+            drop(sessions);
+            terminate_terminal(&process, &processes);
+            return Err("Terminal session is closed".to_string());
+        }
+        if sessions.active.contains_key(&id) {
+            drop(sessions);
+            terminate_terminal(&process, &processes);
+            return Ok(());
+        }
+        sessions.active.insert(id.clone(), process.clone());
+    }
+
+    if let Some(command) = command.filter(|command| !command.trim().is_empty()) {
+        let result = process
+            .writer
+            .lock()
+            .map_err(|error| error.to_string())
+            .and_then(|mut writer| {
+                writer
+                    .write_all(format!("{}\r", command.trim()).as_bytes())
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = result {
+            if let Ok(mut sessions) = state.0.lock() {
+                sessions.active.remove(&id);
+            }
+            terminate_terminal(&process, &processes);
+            return Err(error);
+        }
     }
 
     std::thread::spawn(move || read_terminal_output(app, id, reader));
     Ok(())
+}
+
+fn terminate_terminal(process: &TerminalProcess, processes: &process::ProcessManager) {
+    if let Some(managed) = process.managed {
+        processes.stop(managed, Duration::ZERO);
+    }
+    if let Ok(mut child) = process.child.lock() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 fn read_terminal_output(app: tauri::AppHandle, id: String, mut reader: Box<dyn Read + Send>) {
@@ -1260,7 +1317,7 @@ fn plugin_socket_connect(
         .0
         .lock()
         .map_err(|error| error.to_string())?
-        .insert(id.clone(), connection);
+        .insert(id.clone(), Arc::new(Mutex::new(connection)));
     let read_id = id.clone();
     std::thread::spawn(move || {
         let mut reader = reader;
@@ -1305,11 +1362,15 @@ fn plugin_socket_write(
     id: String,
     data: Vec<u8>,
 ) -> Result<(), String> {
-    let mut sockets = state.0.lock().map_err(|error| error.to_string())?;
-    let socket = sockets
-        .get_mut(&id)
+    let socket = state
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .get(&id)
+        .cloned()
         .ok_or_else(|| "Socket is not connected.".to_string())?;
-    match socket {
+    let mut socket = socket.lock().map_err(|error| error.to_string())?;
+    match &mut *socket {
         PluginSocketConnection::Tcp(stream) => {
             stream.write_all(&data).map_err(|error| error.to_string())
         }
@@ -1332,17 +1393,19 @@ fn plugin_socket_close(state: State<'_, PluginSocketState>, id: String) -> Resul
         .map_err(|error| error.to_string())?
         .remove(&id);
     if let Some(socket) = socket {
-        match socket {
-            PluginSocketConnection::Tcp(stream) => {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-            #[cfg(unix)]
-            PluginSocketConnection::Unix(stream) => {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-            #[cfg(windows)]
-            PluginSocketConnection::Pipe(file) => {
-                let _ = file;
+        if let Ok(mut socket) = socket.lock() {
+            match &mut *socket {
+                PluginSocketConnection::Tcp(stream) => {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }
+                #[cfg(unix)]
+                PluginSocketConnection::Unix(stream) => {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }
+                #[cfg(windows)]
+                PluginSocketConnection::Pipe(file) => {
+                    let _ = file;
+                }
             }
         }
     }
@@ -1666,12 +1729,20 @@ fn plugin_trash_path(app: tauri::AppHandle, path: String) -> Result<(), String> 
     if !source.exists() {
         return Err(format!("Path does not exist: {path}"));
     }
+    let workspace = app
+        .state::<WorkspaceState>()
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let source = workspace_trash_source(workspace.as_deref(), &source)?;
     let cache = app
         .path()
         .app_cache_dir()
         .map_err(|error| error.to_string())?;
     let trash = cache.join("plugin-trash");
     fs::create_dir_all(&trash).map_err(|error| error.to_string())?;
+    prune_plugin_trash(&trash, now_millis());
     let name = source
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -1687,6 +1758,51 @@ fn plugin_trash_path(app: tauri::AppHandle, path: String) -> Result<(), String> 
         }
     }
     Ok(())
+}
+
+const PLUGIN_TRASH_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+
+fn workspace_trash_source(workspace: Option<&Path>, source: &Path) -> Result<PathBuf, String> {
+    let workspace = workspace.ok_or("Open a workspace before deleting files.")?;
+    let workspace = workspace
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve workspace: {error}"))?;
+    let source = source
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve path: {error}"))?;
+    if source == workspace {
+        return Err("Cannot delete the workspace root.".to_string());
+    }
+    if !source.starts_with(&workspace) {
+        return Err("Path is outside the workspace.".to_string());
+    }
+    Ok(source)
+}
+
+fn prune_plugin_trash(trash: &Path, now: u64) {
+    let Ok(entries) = fs::read_dir(trash) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
+        let Ok(modified) = modified.duration_since(std::time::UNIX_EPOCH) else {
+            continue;
+        };
+        let modified = modified.as_millis() as u64;
+        if now.saturating_sub(modified) > PLUGIN_TRASH_RETENTION_MS {
+            let path = entry.path();
+            if metadata.is_dir() {
+                let _ = fs::remove_dir_all(&path);
+            } else {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
 }
 
 fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
@@ -3703,6 +3819,20 @@ fn update_endpoint(channel: &str) -> Result<&'static str, String> {
     }
 }
 
+fn update_is_newer(current: &str, update: &str, allow_downgrade: bool) -> bool {
+    let (Ok(current), Ok(update)) = (
+        semver::Version::parse(current),
+        semver::Version::parse(update),
+    ) else {
+        return false;
+    };
+    if allow_downgrade {
+        update != current
+    } else {
+        update > current
+    }
+}
+
 #[tauri::command]
 async fn updater_check(
     app: tauri::AppHandle,
@@ -3726,7 +3856,11 @@ async fn updater_check(
         .endpoints(vec![endpoint])
         .map_err(|error| error.to_string())?
         .version_comparator(move |current, update| {
-            update.version > current || (allow_downgrade && update.version != current)
+            update_is_newer(
+                &current.to_string(),
+                &update.version.to_string(),
+                allow_downgrade,
+            )
         })
         .build()
         .map_err(|error| error.to_string())?
@@ -4326,5 +4460,73 @@ mod tests {
             serde_json::to_value(UpdateDownloadEvent::Finished).unwrap(),
             serde_json::json!({ "event": "finished" })
         );
+    }
+
+    #[test]
+    fn compares_update_versions_semantically() {
+        assert!(update_is_newer("0.1.9", "0.1.10", false));
+        assert!(!update_is_newer("0.1.10", "0.1.9", false));
+        assert!(!update_is_newer("0.1.4", "0.1.4-beta.4", false));
+        assert!(!update_is_newer("0.1.4", "0.1.4", false));
+        assert!(!update_is_newer("0.1.4", "0.1.4", true));
+        assert!(update_is_newer("0.2.0", "0.1.0", true));
+        assert!(!update_is_newer("0.2.0", "0.1.0", false));
+        assert!(!update_is_newer("bad", "0.1.4", true));
+    }
+
+    #[test]
+    fn plugin_trash_stays_inside_the_workspace() {
+        let root = std::env::temp_dir().join(format!(
+            "arc-trash-scope-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        let workspace = root.join("workspace");
+        let outside = root.join("outside");
+        fs::create_dir_all(workspace.join("src")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(workspace.join("src/app.ts"), "a").unwrap();
+        fs::write(outside.join("secret.txt"), "s").unwrap();
+
+        let allowed =
+            workspace_trash_source(Some(&workspace), &workspace.join("src/app.ts")).unwrap();
+        assert_eq!(
+            allowed,
+            workspace.join("src/app.ts").canonicalize().unwrap()
+        );
+        assert!(workspace_trash_source(None, &workspace.join("src/app.ts")).is_err());
+        assert!(workspace_trash_source(Some(&workspace), &workspace).is_err());
+        assert!(workspace_trash_source(Some(&workspace), &outside.join("secret.txt")).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn plugin_trash_prunes_entries_older_than_seven_days() {
+        let root = std::env::temp_dir().join(format!(
+            "arc-trash-prune-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        let trash = root.join("plugin-trash");
+        fs::create_dir_all(&trash).unwrap();
+        let old = trash.join("old.txt");
+        let fresh = trash.join("fresh.txt");
+        fs::write(&old, "old").unwrap();
+        fs::write(&fresh, "fresh").unwrap();
+        let now = std::time::SystemTime::now();
+        let old_time = now - std::time::Duration::from_millis(PLUGIN_TRASH_RETENTION_MS + 1000);
+        let file = fs::OpenOptions::new().write(true).open(&old).unwrap();
+        file.set_times(fs::FileTimes::new().set_modified(old_time))
+            .unwrap();
+        drop(file);
+        prune_plugin_trash(
+            &trash,
+            now.duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64,
+        );
+        assert!(!old.exists());
+        assert!(fresh.exists());
+        let _ = fs::remove_dir_all(root);
     }
 }

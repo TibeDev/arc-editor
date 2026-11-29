@@ -525,7 +525,7 @@ export default function BuildWizard({
                   <code>{theme.colors[key]}</code>
                   <ThemeColorPicker
                     label={COLOR_LABELS[key] ?? key}
-                    value={theme.colors[key]}
+                    value={theme.colors[key] ?? ""}
                     disabled={theme.autoColors}
                     onChange={(value) => {
                       setTheme((current) => ({

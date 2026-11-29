@@ -635,15 +635,20 @@ pub async fn agent_project_remove(
             .retain(|_, question| question.thread_id != *thread_id);
         let _ = state.store.delete_thread_file(thread_id);
     }
-    if let Some(project) = project_path_value {
-        stop_project_stream(&mut state, &project);
-        for worktree in worktrees {
-            stop_project_stream(&mut state, &worktree);
-            remove_worktree(&project, &worktree);
+    if let Some(project) = project_path_value.as_deref() {
+        stop_project_stream(&mut state, project);
+        for worktree in &worktrees {
+            stop_project_stream(&mut state, worktree);
         }
     }
     save_projects(&state)?;
     save_threads(&state)?;
+    drop(state);
+    if let Some(project) = project_path_value {
+        for worktree in worktrees {
+            remove_worktree(&project, &worktree);
+        }
+    }
     events::emit(&app, events::NOTICE, json!({ "kind": "projects" }));
     Ok(())
 }
@@ -711,7 +716,8 @@ pub async fn agent_thread_create(
     provider_instance_id: String,
     model: Option<AgentModelRef>,
 ) -> Result<AgentThread, String> {
-    let mut state = state.lock();
+    let manager = state;
+    let mut state = manager.lock();
     if !project_trusted(&state, &project_id) {
         return Err("Grant trust to this project before creating a chat.".to_string());
     }
@@ -743,13 +749,8 @@ pub async fn agent_thread_create(
         .iter()
         .filter(|thread| thread.project_id == project_id && thread.archived_at.is_none())
         .count();
-    let worktree_path = if existing_chats > 0 {
-        project_path(&state, &project_id).and_then(|project| {
-            create_worktree(&project, &state.store.root().join("worktrees"), &thread_id)
-        })
-    } else {
-        None
-    };
+    let project = project_path(&state, &project_id);
+    let worktree_root = state.store.root().join("worktrees");
     let thread = AgentThread {
         id: thread_id,
         project_id,
@@ -758,7 +759,7 @@ pub async fn agent_thread_create(
         model,
         permission_mode: PERMISSION_MODE_SUPERVISED.to_string(),
         native_session_id: None,
-        worktree_path,
+        worktree_path: None,
         handoff_pending: false,
         ui_status: "idle".to_string(),
         created_at: now.clone(),
@@ -775,28 +776,48 @@ pub async fn agent_thread_create(
         state.threads.retain(|entry| entry.id != thread.id);
         state.items.remove(&thread.id);
         state.loaded_threads.remove(&thread.id);
-        if let (Some(project), Some(worktree)) = (
-            project_path(&state, &thread.project_id),
-            thread.worktree_path.as_deref(),
-        ) {
-            remove_worktree(&project, worktree);
-        }
         return Err(error);
     }
-    if let Some(worktree) = thread.worktree_path.clone() {
-        if let (Some(server), Some(stop), Some(sender)) = (
-            state
-                .server
-                .as_ref()
-                .map(|server| (server.port, server.password.clone())),
-            state.event_stop.clone(),
-            state.event_sender.clone(),
-        ) {
-            spawn_project_stream(&mut state, server.0, &server.1, &stop, &sender, worktree);
-        }
+    drop(state);
+    let Some(project) = project else {
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+        return Ok(thread);
+    };
+    if existing_chats == 0 {
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+        return Ok(thread);
     }
-    events::emit(&app, events::THREAD_UPDATED, &thread);
-    Ok(thread)
+    let Some(worktree) = create_worktree(&project, &worktree_root, &thread.id) else {
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+        return Ok(thread);
+    };
+    let mut state = manager.lock();
+    let Some(index) = state.threads.iter().position(|entry| entry.id == thread.id) else {
+        drop(state);
+        remove_worktree(&project, &worktree);
+        return Err("Chat was removed while creating its worktree.".to_string());
+    };
+    state.threads[index].worktree_path = Some(worktree.clone());
+    let result = state.threads[index].clone();
+    if let Err(error) = save_threads(&state) {
+        state.threads[index].worktree_path = None;
+        drop(state);
+        remove_worktree(&project, &worktree);
+        return Err(error);
+    }
+    if let (Some(server), Some(stop), Some(sender)) = (
+        state
+            .server
+            .as_ref()
+            .map(|server| (server.port, server.password.clone())),
+        state.event_stop.clone(),
+        state.event_sender.clone(),
+    ) {
+        spawn_project_stream(&mut state, server.0, &server.1, &stop, &sender, worktree);
+    }
+    drop(state);
+    events::emit(&app, events::THREAD_UPDATED, &result);
+    Ok(result)
 }
 
 #[tauri::command(async)]
@@ -970,13 +991,13 @@ pub async fn agent_thread_delete(
         return Err("Stop the running agent before deleting this chat.".to_string());
     }
     let thread = state.threads.remove(index);
-    let project = thread_working_path(&state, &thread);
-    if let (Some(server), Some(native), Some(project)) = (
+    let working = thread_working_path(&state, &thread);
+    if let (Some(server), Some(native), Some(working)) = (
         state.server.as_ref(),
         thread.native_session_id.as_deref(),
-        project,
+        working.as_deref(),
     ) {
-        let _ = opencode::delete_session(server.port, &server.password, &project, native);
+        let _ = opencode::delete_session(server.port, &server.password, working, native);
     }
     state.runs.retain(|_, run| run.thread_id != thread_id);
     state.items.remove(&thread_id);
@@ -993,13 +1014,16 @@ pub async fn agent_thread_delete(
         .questions
         .retain(|_, question| question.thread_id != thread_id);
     let _ = state.store.delete_thread_file(&thread_id);
-    if let Some(worktree) = thread.worktree_path.as_deref() {
+    let project = project_path(&state, &thread.project_id);
+    let worktree = thread.worktree_path.clone();
+    if let Some(worktree) = worktree.as_deref() {
         stop_project_stream(&mut state, worktree);
-        if let Some(project) = project_path(&state, &thread.project_id) {
-            remove_worktree(&project, worktree);
-        }
     }
     save_threads(&state)?;
+    drop(state);
+    if let (Some(project), Some(worktree)) = (project, worktree) {
+        remove_worktree(&project, &worktree);
+    }
     events::emit(&app, events::NOTICE, json!({ "kind": "threads" }));
     Ok(())
 }

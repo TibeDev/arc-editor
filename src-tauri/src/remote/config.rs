@@ -1,6 +1,48 @@
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::Path;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static PRIVATE_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn temp_path(path: &Path) -> PathBuf {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("file");
+    parent.join(format!(
+        ".{name}.tmp-{}-{}",
+        std::process::id(),
+        PRIVATE_FILE_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+pub(crate) fn write_private_file(path: &Path, body: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let temp = temp_path(path);
+    let result = (|| {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp)?;
+        file.write_all(body)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -41,9 +83,9 @@ impl RemoteConfig {
     }
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {
-        fs::create_dir_all(dir).map_err(|error| error.to_string())?;
         let body = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
-        fs::write(dir.join("remote.json"), body).map_err(|error| error.to_string())
+        write_private_file(&dir.join("remote.json"), body.as_bytes())
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -61,6 +103,28 @@ mod tests {
         config.save(&dir).unwrap();
         let loaded = RemoteConfig::load(&dir);
         assert_eq!(loaded.environment_id.as_deref(), Some("env-123"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writes_config_with_private_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("arc-remote-config-mode-{}", std::process::id()));
+        let path = dir.join("remote.json");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, "{}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        RemoteConfig::default().save(&dir).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -127,12 +127,6 @@ impl AgentStore {
                 .and_then(|_| file.sync_all())
                 .map_err(|error| format!("Could not write {name}: {error}"))?;
         }
-        #[cfg(windows)]
-        {
-            if target.exists() {
-                let _ = fs::remove_file(&target);
-            }
-        }
         fs::rename(&temp, &target).map_err(|error| format!("Could not replace {name}: {error}"))?;
         Ok(())
     }
@@ -164,7 +158,7 @@ impl AgentStore {
             .map_err(|error| format!("Could not open transcript: {error}"))?;
         file.write_all(line.as_bytes())
             .and_then(|_| file.write_all(b"\n"))
-            .and_then(|_| file.flush())
+            .and_then(|_| file.sync_data())
             .map_err(|error| format!("Could not append transcript: {error}"))?;
         Ok(())
     }
@@ -275,6 +269,45 @@ mod tests {
         assert_eq!(records.len(), 2);
         assert!(matches!(records[0], AgentRecord::Run { .. }));
         assert!(store.thread_path("../evil").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn overwrites_an_index_without_predelete() {
+        let root = temp_root("overwrite");
+        let store = AgentStore::new(root.clone()).unwrap();
+        let first = ProjectsIndex {
+            version: INDEX_VERSION,
+            projects: vec![sample_project()],
+        };
+        store.write_index("projects.json", &first).unwrap();
+        let second = ProjectsIndex {
+            version: INDEX_VERSION,
+            projects: Vec::new(),
+        };
+        store.write_index("projects.json", &second).unwrap();
+        let loaded: ProjectsIndex = store.load_index("projects.json").unwrap().unwrap();
+        assert!(loaded.projects.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn transcript_survives_reload() {
+        let root = temp_root("reload");
+        let store = AgentStore::new(root.clone()).unwrap();
+        store
+            .append_record(
+                "thread-1",
+                &AgentRecord::ItemPatch {
+                    id: "item-1".into(),
+                    patch: serde_json::json!({ "text": "durable" }),
+                },
+            )
+            .unwrap();
+        drop(store);
+        let reloaded = AgentStore::new(root.clone()).unwrap();
+        let records = reloaded.read_records("thread-1").unwrap();
+        assert_eq!(records.len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -71,6 +71,8 @@ If Tailscale is running, Settings also shows a Tailscale link that works anywher
 
 Treat the access link like a password. Anyone with it can read the current workspace and control agents that run commands as your OS user. Use **Reset link** if it leaks; this revokes every device. Do not port-forward Arc to the public internet.
 
+The default link uses plain HTTP. Any device on the same network can read the link token. Use Tailscale or a trusted network.
+
 ## Plugins, themes, and AI builds
 
 Arc provides HTML-tag and PHP completion. Prettier formatting supports HTML, SVG, Vue, CSS, SCSS, JavaScript, TypeScript, JSON, Markdown, and YAML.
