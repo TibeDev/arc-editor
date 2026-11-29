@@ -37,6 +37,7 @@
 }
 
 .agents-workspace-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -47,17 +48,102 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 12px;
+  gap: 16px;
+  padding: 14px;
   overflow-y: auto;
   border-right: 1px solid var(--app-border, #2a2d31);
   background: var(--app-surface, #151719);
+  box-shadow: inset -1px 0 0 var(--app-highlight, rgb(255 255 255 / 0.08));
 }
 
-.agents-sidebar-heading {
+.agents-sidebar-top {
   display: flex;
-  justify-content: flex-end;
-  margin: -4px -4px 0 0;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.agents-sidebar-top > span {
+  flex: 1;
+}
+
+.agents-sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--app-border, #2a2d31);
+  border-radius: 10px;
+  background: var(--app-input, #1c1c1f);
+  color: var(--app-muted, #747980);
+}
+
+.agents-sidebar-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-text, #d5d9e0);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+
+.agents-sidebar-search:focus-within {
+  border-color: var(--app-accent, #5e6ad2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent, #5e6ad2) 22%, transparent);
+}
+
+.agents-sidebar-search button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-muted, #747980);
+}
+
+.agents-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: rgb(0 0 0 / 0.5);
+}
+
+.agents-row-menu {
+  position: absolute;
+  top: 100%;
+  right: 8px;
+  z-index: 6;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  border: 1px solid var(--app-border, #2a2d31);
+  border-radius: 10px;
+  background: var(--app-raised, #1b1e21);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.55);
+}
+
+.agents-row-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text, #d5d9e0);
+  text-align: left;
+  font-size: 15px;
+}
+
+.agents-row-menu button:hover {
+  background: var(--app-selected, #292d32);
 }
 
 .agents-sidebar-resizer {
@@ -87,35 +173,48 @@
 }
 
 .agents-show-sidebar {
-  order: -1;
-  width: 30px;
-  flex: 0 0 30px;
-  align-self: stretch;
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+  width: 32px;
+  height: 32px;
   display: grid;
-  place-items: start center;
-  padding-top: 8px;
-  border-right: 1px solid var(--app-border, #2a2d31);
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--app-border, #2a2d31);
+  border-radius: 6px;
   background: var(--app-surface, #151719);
-  color: var(--app-muted, #747980);
+  color: var(--app-secondary, #a6abb2);
 }
 
 .agents-show-sidebar:hover {
+  background: var(--app-hover, #202326);
   color: var(--app-text, #d5d9e0);
+}
+
+.agents-workspace-body-sidebar-hidden .agents-transcript {
+  padding-top: 48px;
+}
+
+.agents-workspace-body-sidebar-hidden .agents-empty-conversation {
+  padding-top: 48px;
 }
 
 .agents-sidebar-section header {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .agents-sidebar-section header h2 {
   flex: 1;
   margin: 0;
-  font-size: 10px;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   color: var(--app-muted, #747980);
 }
 
@@ -141,6 +240,18 @@
   cursor: not-allowed;
 }
 
+.agents-sidebar .agents-icon-button {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 6px;
+}
+
+.agents-sidebar .agents-icon-button:hover:not(:disabled) {
+  background: var(--app-selected, #292d32);
+  color: var(--app-text, #d5d9e0);
+}
+
 .agents-provider-select {
   width: 100%;
   margin-bottom: 7px;
@@ -153,15 +264,16 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .agents-project-list li,
 .agents-thread-list li {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: var(--radius-sm, 4px);
+  border-radius: 6px;
 }
 
 .agents-project-list li:hover,
@@ -178,15 +290,17 @@
 .agents-thread-button {
   flex: 1;
   min-width: 0;
+  min-height: 48px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 7px;
-  border-radius: var(--radius-sm, 4px);
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 6px;
   background: transparent;
   color: var(--app-secondary, #a6abb2);
   text-align: left;
-  font-size: 11px;
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .agents-project-button:hover,
@@ -205,7 +319,7 @@
 }
 
 .agents-thread-button {
-  padding-left: 4px;
+  padding-left: 8px;
   gap: 9px;
 }
 
@@ -216,28 +330,28 @@
 
 .agents-thread-button small {
   color: var(--app-muted, #747980);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .agents-thread-rename-input {
   flex: 1;
   min-width: 0;
-  height: 24px;
+  height: 48px;
   margin: 1px 0;
-  padding: 2px 6px;
+  padding: 4px 9px;
   border: 1px solid var(--app-accent, #5e6ad2);
-  border-radius: var(--radius-sm, 4px);
+  border-radius: 6px;
   outline: 0;
-  background: var(--app-raised, #1b1e21);
+  background: var(--app-input, #1c1c1f);
   color: var(--app-text, #d5d9e0);
   font: inherit;
-  font-size: 11px;
+  font-size: 16px;
 }
 
 .agents-empty-hint {
-  padding: 6px;
+  padding: 8px;
   color: var(--app-muted, #747980);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .agents-archived-header {
@@ -247,14 +361,15 @@
 .agents-archived-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  min-height: 44px;
   padding: 2px 0;
   background: transparent;
   color: var(--app-muted, #747980);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
 }
 
 .agents-archived-toggle:hover {
@@ -325,6 +440,29 @@
   max-width: 100%;
   font-size: 12px;
   line-height: 1.6;
+}
+
+.agents-message-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.agents-message-action {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-muted, #747980);
+  font-size: 12px;
+}
+
+.agents-message-action:hover {
+  background: var(--app-selected, #292d32);
+  color: var(--app-text, #d5d9e0);
 }
 
 .agents-markdown > :first-child {
@@ -1081,14 +1219,14 @@
 
 .agents-empty-conversation h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 17px;
   color: var(--app-text, #d5d9e0);
 }
 
 .agents-empty-conversation p {
   max-width: 440px;
   margin: 0;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.6;
   color: var(--app-muted, #747980);
 }
@@ -1136,8 +1274,8 @@
 @container agents (max-width: 760px) {
   .agents-sidebar {
     flex-basis: min(var(--agents-sidebar-width, 258px), 45%, 220px);
-    padding: 8px;
-    gap: 10px;
+    padding: 14px;
+    gap: 16px;
   }
 
   .agents-sidebar-resizer {
@@ -1229,13 +1367,9 @@
 }
 
 @container agents (max-width: 520px) {
-  .agents-icon-button {
-    width: 20px;
-  }
-
   .agents-thread-button {
-    gap: 6px;
-    padding-left: 2px;
+    gap: 7px;
+    padding-left: 6px;
   }
 }
 
@@ -1251,39 +1385,9 @@
     width: 100%;
     flex-basis: auto;
     border-right: 0;
-    padding: 12px;
-  }
-
-  .agents-show-sidebar {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    z-index: 4;
-    order: 0;
-    width: 28px;
-    height: 28px;
-    flex: 0 0 auto;
-    align-self: auto;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 1px solid var(--app-border, #2a2d31);
-    border-radius: 6px;
-    background: var(--app-surface, #151719);
-    color: var(--app-text, #d5d9e0);
-  }
-
-  .agents-show-sidebar:hover {
-    background: var(--app-hover, #202326);
-    color: var(--app-text, #d5d9e0);
-  }
-
-  .agents-workspace-body-sidebar-hidden .agents-transcript {
-    padding-top: 44px;
-  }
-
-  .agents-workspace-body-sidebar-hidden .agents-empty-conversation {
-    padding-top: 48px;
+    padding: 14px;
+    gap: 16px;
+    box-shadow: none;
   }
 }
 

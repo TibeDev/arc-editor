@@ -1,4 +1,5 @@
-import { AlertTriangle, Info, Wrench } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Check, Copy, Info, Wrench } from "lucide-react";
 import type {
   AgentApproval,
   AgentItem,
@@ -9,6 +10,7 @@ import AgentApprovalCard from "./AgentApprovalCard";
 import AgentMarkdown from "./AgentMarkdown";
 import AgentQuestionCard from "./AgentQuestionCard";
 import AgentStatusDot from "./AgentStatusDot";
+import { copyText } from "../../lib/agents/sanitize";
 
 function formatValue(value: unknown): string {
   if (value === undefined) return "";
@@ -42,6 +44,30 @@ function ToolItem({ item }: { item: AgentItem }) {
         </details>
       ) : null}
     </article>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      className="agents-message-action"
+      aria-label={copied ? "Copied" : "Copy response"}
+      onClick={() => {
+        void copyText(text)
+          .then(() => setCopied(true))
+          .catch(() => undefined);
+      }}
+    >
+      {copied ? <Check size={14} /> : <Copy size={14} />}
+      {copied ? "Copied" : "Copy"}
+    </button>
   );
 }
 
@@ -93,6 +119,11 @@ export default function AgentTranscript({
                 </details>
               ) : null}
               {item.text ? <AgentMarkdown text={item.text} /> : null}
+              {item.text ? (
+                <div className="agents-message-actions">
+                  <CopyButton text={item.text} />
+                </div>
+              ) : null}
             </article>
           );
         }

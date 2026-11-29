@@ -4,9 +4,10 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import { MessagesSquare, PanelLeftOpen, X } from "lucide-react";
+import { MessagesSquare, PanelLeftOpen, Plus, X } from "lucide-react";
 import { store } from "../../lib/agents/store";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
+import { showArcPrompt } from "../../lib/dialog";
 import "../../styles/controls.css";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
@@ -162,6 +163,19 @@ export default function AgentsWorkspace({
         ]
       : baseProviders;
 
+  const addProject = async () => {
+    if (addProjectMode === "path") {
+      const path = await showArcPrompt({
+        title: "Add project",
+        placeholder: "/absolute/path/to/project",
+        confirmLabel: "Add",
+      });
+      if (path) void store.addProject(path);
+      return;
+    }
+    void store.addProject();
+  };
+
   useEffect(() => {
     if (!state.loaded || !activeProviderId) return;
     if (state.status?.running && state.status.instanceId === activeProviderId) {
@@ -196,28 +210,37 @@ export default function AgentsWorkspace({
         className={`agents-workspace-body ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
         style={{ "--agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
       >
+        {narrow && sidebarOpen && !collapsedDuringDrag ? (
+          <div
+            className="agents-scrim"
+            aria-hidden="true"
+            onClick={hideSidebar}
+          />
+        ) : null}
         {sidebarOpen && !collapsedDuringDrag ? (
           <AgentSidebar
             projects={state.projects}
             threads={state.threads}
             activeProjectId={state.activeProjectId}
             activeThreadId={state.activeThreadId}
-            onAddProject={() => {
-              if (addProjectMode === "path") {
-                const path = window.prompt("Absolute project path");
-                if (path?.trim()) void store.addProject(path.trim());
-                return;
-              }
-              void store.addProject();
+            onAddProject={() => void addProject()}
+            onSelectProject={(projectId) => {
+              void store.selectProject(projectId);
+              if (narrow) setNarrowSidebarOpen(false);
             }}
-            onSelectProject={(projectId) => void store.selectProject(projectId)}
             onRemoveProject={(projectId) => void store.removeProject(projectId)}
             onSetTrust={(projectId, trusted) =>
               void store.setTrust(projectId, trusted)
             }
             onOpenProjectInEditor={onOpenProjectInEditor}
-            onNewThread={() => void store.createThread(defaultProviderId)}
-            onOpenThread={(threadId) => void store.openThread(threadId)}
+            onNewThread={() => {
+              void store.createThread(defaultProviderId);
+              if (narrow) setNarrowSidebarOpen(false);
+            }}
+            onOpenThread={(threadId) => {
+              void store.openThread(threadId);
+              if (narrow) setNarrowSidebarOpen(false);
+            }}
             onDeleteThread={(threadId) => void store.deleteThread(threadId)}
             onRenameThread={(threadId, title) =>
               void store.renameThread(threadId, title)
@@ -227,6 +250,7 @@ export default function AgentsWorkspace({
             }
             onHide={hideSidebar}
             showOpenInEditor={allowOpenInEditor}
+            onClose={narrow ? hideSidebar : undefined}
           />
         ) : null}
         {!narrow && (
@@ -246,7 +270,7 @@ export default function AgentsWorkspace({
         {!sidebarOpen || collapsedDuringDrag ? (
           <button
             type="button"
-            className={`agents-show-sidebar ${narrow ? "agents-show-sidebar-overlay" : ""}`}
+            className="agents-show-sidebar"
             title="Show projects and chats"
             aria-label="Show projects and chats"
             onClick={showSidebar}
@@ -280,7 +304,7 @@ export default function AgentsWorkspace({
           />
         ) : (
           <section className="agents-empty-conversation">
-            <MessagesSquare size={28} />
+            <MessagesSquare size={32} />
             <h2>
               {!enabledProviders.length
                 ? "Enable a provider"
@@ -293,7 +317,22 @@ export default function AgentsWorkspace({
                 ? "Enable an AI provider in Settings before starting a chat."
                 : "Chats are stored by Arc in app data. Skills and MCP configuration stay provider-native. Arc does not sandbox the agent."}
             </p>
-
+            {enabledProviders.length ? (
+              <button
+                type="button"
+                className="action-button"
+                onClick={() => {
+                  if (activeProject) {
+                    void store.createThread(defaultProviderId);
+                  } else {
+                    void addProject();
+                  }
+                }}
+              >
+                <Plus size={16} />
+                {activeProject ? "Start a chat" : "Add a project"}
+              </button>
+            ) : null}
           </section>
         )}
       </div>

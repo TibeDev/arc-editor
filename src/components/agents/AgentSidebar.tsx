@@ -1,16 +1,20 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Archive,
   ChevronDown,
   ChevronRight,
   Code2,
   GitBranch,
+  MoreHorizontal,
   PanelLeftClose,
   Pencil,
   Plus,
+  Search,
   ShieldCheck,
   Trash2,
+  X,
 } from "lucide-react";
+import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentProject,
   AgentThreadSummary,
@@ -34,6 +38,7 @@ export default function AgentSidebar({
   onArchiveThread,
   onHide,
   showOpenInEditor = true,
+  onClose,
 }: {
   projects: AgentProject[];
   threads: AgentThreadSummary[];
@@ -51,16 +56,50 @@ export default function AgentSidebar({
   onArchiveThread: (threadId: string, archived: boolean) => void;
   onHide: () => void;
   showOpenInEditor?: boolean;
+  onClose?: () => void;
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const [renamingId, setRenamingId] = useState("");
   const [renameValue, setRenameValue] = useState("");
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement | null>(null);
   const activeProject = projects.find((project) => project.id === activeProjectId);
   const chats = threads.filter((thread) => !thread.archivedAt);
   const archived = threads.filter((thread) => thread.archivedAt);
   const hasEmptyChat = chats.some((thread) => !thread.hasMessages);
+  const search = query.trim().toLowerCase();
+  const visibleProjects = search
+    ? projects.filter((project) => project.name.toLowerCase().includes(search))
+    : projects;
+  const visibleChats = search
+    ? chats.filter((thread) => thread.title.toLowerCase().includes(search))
+    : chats;
+
+  useEffect(() => {
+    if (!menuId) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (menuRef.current?.contains(target)) return;
+      if (target.closest("[data-thread-menu]")) return;
+      setMenuId(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      menuTrigger.current?.focus();
+      setMenuId(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuId]);
 
   const startRename = (thread: AgentThreadSummary) => {
+    setMenuId(null);
     setRenamingId(thread.id);
     setRenameValue(thread.title);
   };
@@ -70,6 +109,33 @@ export default function AgentSidebar({
     setRenamingId("");
     setRenameValue("");
     if (title && title !== thread.title) onRenameThread(thread.id, title);
+  };
+
+  const confirmDeleteThread = async (thread: AgentThreadSummary) => {
+    setMenuId(null);
+    const choice = await showArcDialog({
+      title: "Delete chat?",
+      message: thread.worktreePath
+        ? `Delete "${thread.title}"? Its worktree changes will be discarded.`
+        : `Delete "${thread.title}"?`,
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Delete", value: "delete", primary: true, danger: true },
+      ],
+    });
+    if (choice === "delete") onDeleteThread(thread.id);
+  };
+
+  const confirmRemoveProject = async (project: AgentProject) => {
+    const choice = await showArcDialog({
+      title: "Remove project?",
+      message: `Remove ${project.name} from Arc? Its chats, transcripts, and worktree changes will be deleted.`,
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Remove", value: "remove", primary: true, danger: true },
+      ],
+    });
+    if (choice === "remove") onRemoveProject(project.id);
   };
 
   const renderThread = (thread: AgentThreadSummary) => {
@@ -99,83 +165,123 @@ export default function AgentSidebar({
       );
     }
     return (
-    <li
-      key={thread.id}
-      className={thread.id === activeThreadId ? "active" : ""}
-    >
-      <button
-        type="button"
-        className="agents-thread-button"
-        onClick={() => onOpenThread(thread.id)}
-        title={thread.worktreePath}
+      <li
+        key={thread.id}
+        className={thread.id === activeThreadId ? "active" : ""}
       >
-        <AgentStatusDot status={thread.uiStatus} />
-        <span>{thread.title}</span>
-      </button>
-      {showOpenInEditor && thread.worktreePath ? (
+        <button
+          type="button"
+          className="agents-thread-button"
+          onClick={() => onOpenThread(thread.id)}
+          title={thread.worktreePath}
+          aria-current={thread.id === activeThreadId ? "true" : undefined}
+        >
+          <AgentStatusDot status={thread.uiStatus} />
+          <span>{thread.title}</span>
+        </button>
+        {showOpenInEditor && thread.worktreePath ? (
+          <button
+            type="button"
+            className="agents-icon-button"
+            title={`Open worktree\n${thread.worktreePath}`}
+            aria-label="Open worktree in editor"
+            onClick={() => onOpenProjectInEditor(thread.worktreePath!)}
+          >
+            <GitBranch size={15} />
+          </button>
+        ) : null}
         <button
           type="button"
           className="agents-icon-button"
-          title={`Open worktree\n${thread.worktreePath}`}
-          aria-label="Open worktree in editor"
-          onClick={() => onOpenProjectInEditor(thread.worktreePath!)}
+          data-thread-menu
+          aria-label="Chat actions"
+          aria-haspopup="menu"
+          aria-expanded={menuId === thread.id}
+          onClick={(event) => {
+            menuTrigger.current = event.currentTarget;
+            setMenuId((current) => (current === thread.id ? null : thread.id));
+          }}
         >
-          <GitBranch size={13} />
+          <MoreHorizontal size={16} />
         </button>
-      ) : null}
-      <button
-        type="button"
-        className="agents-icon-button"
-        title="Rename chat"
-        aria-label="Rename chat"
-        onClick={() => startRename(thread)}
-      >
-        <Pencil size={13} />
-      </button>
-      <button
-        type="button"
-        className="agents-icon-button"
-        title={thread.archivedAt ? "Unarchive" : "Archive"}
-        aria-label={thread.archivedAt ? "Unarchive chat" : "Archive chat"}
-        onClick={() => onArchiveThread(thread.id, !thread.archivedAt)}
-      >
-        <Archive size={13} />
-      </button>
-      <button
-        type="button"
-        className="agents-icon-button"
-        title="Delete chat"
-        aria-label="Delete chat"
-        onClick={() => {
-          if (
-            window.confirm(
-              thread.worktreePath
-                ? `Delete "${thread.title}"? Its worktree changes will be discarded.`
-                : `Delete "${thread.title}"?`,
-            )
-          )
-            onDeleteThread(thread.id);
-        }}
-      >
-        <Trash2 size={13} />
-      </button>
-    </li>
+        {menuId === thread.id ? (
+          <div className="agents-row-menu" role="menu" ref={menuRef}>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => startRename(thread)}
+            >
+              <Pencil size={15} /> Rename
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuId(null);
+                onArchiveThread(thread.id, !thread.archivedAt);
+              }}
+            >
+              <Archive size={15} />
+              {thread.archivedAt ? "Unarchive" : "Archive"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="agents-danger"
+              onClick={() => void confirmDeleteThread(thread)}
+            >
+              <Trash2 size={15} /> Delete
+            </button>
+          </div>
+        ) : null}
+      </li>
     );
   };
 
   return (
     <aside className="agents-sidebar" aria-label="Agent projects and chats">
-      <div className="agents-sidebar-heading">
-        <button
-          type="button"
-          className="agents-icon-button"
-          title="Hide projects and chats"
-          aria-label="Hide projects and chats"
-          onClick={onHide}
-        >
-          <PanelLeftClose size={15} />
-        </button>
+      <div className="agents-sidebar-top">
+        <span>Workspace</span>
+        {onClose ? (
+          <button
+            type="button"
+            className="agents-icon-button"
+            aria-label="Close projects and chats"
+            onClick={onClose}
+          >
+            <X size={18} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="agents-icon-button"
+            title="Hide projects and chats"
+            aria-label="Hide projects and chats"
+            onClick={onHide}
+          >
+            <PanelLeftClose size={18} />
+          </button>
+        )}
       </div>
+      <label className="agents-sidebar-search">
+        <Search size={16} />
+        <input
+          type="search"
+          value={query}
+          placeholder="Search projects and chats"
+          aria-label="Search projects and chats"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {query ? (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => setQuery("")}
+          >
+            <X size={15} />
+          </button>
+        ) : null}
+      </label>
       <section className="agents-sidebar-section">
         <header>
           <h2>Projects</h2>
@@ -186,11 +292,11 @@ export default function AgentSidebar({
             aria-label="Add project"
             onClick={onAddProject}
           >
-            <Plus size={15} />
+            <Plus size={17} />
           </button>
         </header>
         <ul className="agents-project-list">
-          {projects.map((project) => (
+          {visibleProjects.map((project) => (
             <li
               key={project.id}
               className={project.id === activeProjectId ? "active" : ""}
@@ -200,6 +306,7 @@ export default function AgentSidebar({
                 className="agents-project-button"
                 onClick={() => onSelectProject(project.id)}
                 title={project.path}
+                aria-current={project.id === activeProjectId ? "true" : undefined}
               >
                 <span>{project.name}</span>
               </button>
@@ -211,7 +318,7 @@ export default function AgentSidebar({
                   aria-label={`Open ${project.name} in editor`}
                   onClick={() => onOpenProjectInEditor(project.path)}
                 >
-                  <Code2 size={13} />
+                  <Code2 size={15} />
                 </button>
               ) : null}
               {!project.trusted ? (
@@ -222,7 +329,7 @@ export default function AgentSidebar({
                   aria-label={`Trust ${project.name}`}
                   onClick={() => onSetTrust(project.id, true)}
                 >
-                  <ShieldCheck size={13} />
+                  <ShieldCheck size={15} />
                 </button>
               ) : null}
               <button
@@ -230,21 +337,16 @@ export default function AgentSidebar({
                 className="agents-icon-button"
                 title="Remove project"
                 aria-label={`Remove ${project.name}`}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Remove ${project.name} from Arc? Its chats, transcripts, and worktree changes will be deleted.`,
-                    )
-                  )
-                    onRemoveProject(project.id);
-                }}
+                onClick={() => void confirmRemoveProject(project)}
               >
-                <Trash2 size={13} />
+                <Trash2 size={15} />
               </button>
             </li>
           ))}
-          {projects.length === 0 ? (
-            <li className="agents-empty-hint">Add a project to begin.</li>
+          {visibleProjects.length === 0 ? (
+            <li className="agents-empty-hint">
+              {projects.length === 0 ? "Add a project to begin." : "No matches."}
+            </li>
           ) : null}
         </ul>
       </section>
@@ -265,15 +367,19 @@ export default function AgentSidebar({
                   : "New chat"
               }
             >
-              <Plus size={15} />
+              <Plus size={17} />
             </button>
           </header>
           <ul className="agents-thread-list">
-            {chats.length ? (
-              chats.map(renderThread)
+            {visibleChats.length ? (
+              visibleChats.map(renderThread)
             ) : (
               <li className="agents-empty-hint">
-                {threads.length === 0 ? "No chats yet." : "No chats here."}
+                {search
+                  ? "No matches."
+                  : threads.length === 0
+                    ? "No chats yet."
+                    : "No chats here."}
               </li>
             )}
           </ul>
@@ -286,9 +392,9 @@ export default function AgentSidebar({
               aria-expanded={showArchived}
             >
               {showArchived ? (
-                <ChevronDown size={13} />
+                <ChevronDown size={15} />
               ) : (
-                <ChevronRight size={13} />
+                <ChevronRight size={15} />
               )}
               Archived ({archived.length})
             </button>
