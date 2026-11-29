@@ -89,6 +89,7 @@ import {
   Globe,
   FolderPlus,
   MessagesSquare,
+  MonitorSmartphone,
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
@@ -155,6 +156,7 @@ const TerminalView = lazy(() => import('./components/TerminalView'));
 const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
 const GithubPanel = lazy(() => import('./components/GithubPanel'));
 const PluginPanel = lazy(() => import('./components/PluginPanel'));
+const RemotePanel = lazy(() => import('./components/RemotePanel'));
 const ThemeMaker = lazy(() => import('./components/ThemeMaker'));
 const BuildWizard = lazy(() => import('./components/BuildWizard'));
 const AgentsWorkspace = lazy(() => import('./components/agents/AgentsWorkspace'));
@@ -208,6 +210,7 @@ type UndoBatch = { workspace: string; entries: DeletedEntry[] };
 const GITHUB_TAB_KEY = 'internal:github';
 const AGENTS_TAB_KEY = 'internal:agents';
 const PLUGIN_TAB_KEY = 'internal:plugins';
+const REMOTE_TAB_KEY = 'internal:remote';
 const PLUGIN_VIEW_PREFIX = 'internal:plugin-view:';
 const BUILDER_TAB_KEY = 'internal:builder';
 const PREVIEW_PREFIX = 'internal:preview:';
@@ -1034,6 +1037,7 @@ function EditorPane({
   onConflictReload,
   onConflictKeep,
   pluginPanel,
+  remotePanel,
   builderPanel,
   agentsPanel,
   pluginViews,
@@ -1066,6 +1070,7 @@ function EditorPane({
   onConflictReload?: (path: string) => void;
   onConflictKeep?: (path: string) => void;
   pluginPanel: ReactNode;
+  remotePanel: ReactNode;
   builderPanel: ReactNode;
   agentsPanel: ReactNode;
   pluginViews: PluginPanelContribution[];
@@ -1408,6 +1413,7 @@ function EditorPane({
           github: key === GITHUB_TAB_KEY,
           agents: key === AGENTS_TAB_KEY,
           plugins: key === PLUGIN_TAB_KEY,
+          remote: key === REMOTE_TAB_KEY,
           builder: key === BUILDER_TAB_KEY,
           pluginView: pluginViewsByKey.get(key),
           preview: previewsByKey.get(key),
@@ -1419,6 +1425,7 @@ function EditorPane({
             entry.github ||
             entry.agents ||
             entry.plugins ||
+            entry.remote ||
             entry.builder ||
             entry.pluginView ||
             entry.preview,
@@ -1495,6 +1502,7 @@ function EditorPane({
             github,
             agents,
             plugins,
+            remote,
             builder,
             pluginView,
             preview,
@@ -1517,6 +1525,8 @@ function EditorPane({
                 <MessagesSquare size={14} className="file-icon" />
               ) : builder ? (
                 <WandSparkles size={14} className="file-icon" />
+              ) : remote ? (
+                <MonitorSmartphone size={14} className="file-icon" />
               ) : plugins || pluginView ? (
                 <Puzzle size={14} className="file-icon" />
               ) : preview ? (
@@ -1535,7 +1545,9 @@ function EditorPane({
                       ? 'Agents'
                       : plugins
                         ? 'Plugins'
-                        : builder
+                        : remote
+                          ? 'Remote'
+                          : builder
                           ? 'Build'
                           : pluginView
                             ? pluginView.title
@@ -1580,6 +1592,7 @@ function EditorPane({
         </Suspense>
       )}
       {group.activePath === PLUGIN_TAB_KEY && pluginPanel}
+      {group.activePath === REMOTE_TAB_KEY && remotePanel}
       {pluginViewsByKey.has(group.activePath) && (
         <PluginViewHost panel={pluginViewsByKey.get(group.activePath)!} />
       )}
@@ -1623,6 +1636,7 @@ function EditorPane({
         group.activePath !== GITHUB_TAB_KEY &&
         group.activePath !== AGENTS_TAB_KEY &&
         group.activePath !== PLUGIN_TAB_KEY &&
+        group.activePath !== REMOTE_TAB_KEY &&
         group.activePath !== BUILDER_TAB_KEY &&
         !pluginViewsByKey.has(group.activePath) &&
         !previewsByKey.has(group.activePath) && (
@@ -2880,6 +2894,26 @@ function App() {
     setMessage('');
   };
 
+  const openRemotePanel = () => {
+    const targetGroupId = activeGroupId;
+    setGroups((current) =>
+      current.map((group) =>
+        group.id === targetGroupId
+          ? {
+              ...group,
+              activePath: REMOTE_TAB_KEY,
+              tabs: group.tabs.includes(REMOTE_TAB_KEY)
+                ? group.tabs
+                : [...group.tabs, REMOTE_TAB_KEY],
+            }
+          : group,
+      ),
+    );
+    setSettingsOpen(false);
+    setThemeMakerOpen(false);
+    setMessage('');
+  };
+
   const openPluginPanel = () => {
     const targetGroupId = activeGroupId;
     setGroups((current) =>
@@ -3363,6 +3397,7 @@ function App() {
           return;
         }
         await refreshWorkspace(previousWorkspace);
+        void invoke('workspace_set_current', { root: previousWorkspace });
         setWorkspace(previousWorkspace);
         setMessage('');
       } catch {
@@ -3389,6 +3424,7 @@ function App() {
       if (!(await saveDirtyRef.current())) return;
       await refreshWorkspace(selected);
       localStorage.setItem('arc.lastWorkspace', selected);
+      void invoke('workspace_set_current', { root: selected });
       terminals.forEach((terminal) => {
         forgetTerminalOutput(terminal.id);
         void invoke('terminal_close', { id: terminal.id });
@@ -3913,6 +3949,7 @@ function App() {
       path === GITHUB_TAB_KEY ||
       path === AGENTS_TAB_KEY ||
       path === PLUGIN_TAB_KEY ||
+      path === REMOTE_TAB_KEY ||
       path === BUILDER_TAB_KEY ||
       path.startsWith(PREVIEW_PREFIX)
     ) {
@@ -5258,6 +5295,7 @@ function App() {
     { id: 'open-plugins', title: 'Open Plugins', run: openPluginPanel },
     { id: 'open-builder', title: 'Create Plugin or Theme', run: openBuilderPanel },
     { id: 'open-github', title: 'Open GitHub', run: openGithubPanel },
+    { id: 'open-remote', title: 'Open Remote Development', run: openRemotePanel },
     {
       id: 'open-preview',
       title: 'Open Web Preview',
@@ -5434,6 +5472,11 @@ function App() {
         </Suspense>
       }
       agentsPanel={agentsPanel}
+      remotePanel={
+        <Suspense fallback={<div className="editor-empty" />}>
+          <RemotePanel />
+        </Suspense>
+      }
       pluginPanel={
         <Suspense fallback={<div className="editor-empty" />}>
           <PluginPanel
@@ -5572,6 +5615,21 @@ function App() {
           {...toolbarDragProps('github')}
         >
           <Github size={15} />
+        </button>
+      ),
+    },
+    {
+      id: 'remote',
+      node: (
+        <button
+          className={toolbarButtonClass('remote')}
+          data-toolbar-id="remote"
+          aria-label="Open Remote Development"
+          title="Open Remote Development"
+          onClick={openRemotePanel}
+          {...toolbarDragProps('remote')}
+        >
+          <MonitorSmartphone size={15} />
         </button>
       ),
     },

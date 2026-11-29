@@ -39,6 +39,7 @@
       "icons/icon.ico"
     ],
     "targets": "all",
+    "resources": ["remote-dist"],
     "createUpdaterArtifacts": true
   },
   "plugins": {

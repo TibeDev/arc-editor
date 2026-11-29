@@ -33,6 +33,7 @@ export default function AgentSidebar({
   onRenameThread,
   onArchiveThread,
   onHide,
+  showOpenInEditor = true,
 }: {
   projects: AgentProject[];
   threads: AgentThreadSummary[];
@@ -49,6 +50,7 @@ export default function AgentSidebar({
   onRenameThread: (threadId: string, title: string) => void;
   onArchiveThread: (threadId: string, archived: boolean) => void;
   onHide: () => void;
+  showOpenInEditor?: boolean;
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const [renamingId, setRenamingId] = useState("");
@@ -110,7 +112,7 @@ export default function AgentSidebar({
         <AgentStatusDot status={thread.uiStatus} />
         <span>{thread.title}</span>
       </button>
-      {thread.worktreePath ? (
+      {showOpenInEditor && thread.worktreePath ? (
         <button
           type="button"
           className="agents-icon-button"
@@ -201,15 +203,17 @@ export default function AgentSidebar({
               >
                 <span>{project.name}</span>
               </button>
-              <button
-                type="button"
-                className="agents-icon-button"
-                title="Open in editor"
-                aria-label={`Open ${project.name} in editor`}
-                onClick={() => onOpenProjectInEditor(project.path)}
-              >
-                <Code2 size={13} />
-              </button>
+              {showOpenInEditor ? (
+                <button
+                  type="button"
+                  className="agents-icon-button"
+                  title="Open in editor"
+                  aria-label={`Open ${project.name} in editor`}
+                  onClick={() => onOpenProjectInEditor(project.path)}
+                >
+                  <Code2 size={13} />
+                </button>
+              ) : null}
               {!project.trusted ? (
                 <button
                   type="button"

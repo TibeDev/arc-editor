@@ -179,6 +179,8 @@ export default function AgentComposer({
   const skipBeforeInputRef = useRef(false);
   const pickingFilesRef = useRef(false);
   const insertFilesRef = useRef<(paths: string[]) => void>(() => undefined);
+  const hasTauri =
+    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
   const hints = useMemo(() => {
     const trimmed = value.trimStart();
@@ -428,6 +430,7 @@ export default function AgentComposer({
   }, []);
 
   useEffect(() => {
+    if (!hasTauri) return;
     let unlisten: (() => void) | undefined;
     let disposed = false;
     void getCurrentWebview()
@@ -468,6 +471,7 @@ export default function AgentComposer({
   };
 
   const pickFiles = async () => {
+    if (!hasTauri) return;
     if (pickingFilesRef.current) return;
     pickingFilesRef.current = true;
     try {
@@ -701,15 +705,17 @@ export default function AgentComposer({
           }}
         />
         <div className="agents-composer-toolbar">
-          <button
-            type="button"
-            className="agents-icon-button"
-            title="Attach files"
-            aria-label="Attach files"
-            onClick={() => void pickFiles()}
-          >
-            <Paperclip size={15} />
-          </button>
+          {hasTauri && (
+            <button
+              type="button"
+              className="agents-icon-button"
+              title="Attach files"
+              aria-label="Attach files"
+              onClick={() => void pickFiles()}
+            >
+              <Paperclip size={15} />
+            </button>
+          )}
           <div className="agents-composer-controls">
             <AgentBranchPicker root={projectPath} />
             <AgentModePicker

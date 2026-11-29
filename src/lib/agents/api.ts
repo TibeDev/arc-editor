@@ -1,5 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { invoke, listen } from "../transport";
 import type {
   AgentApproval,
   AgentItem,
@@ -117,12 +116,12 @@ export type AgentsEventHandlers = {
 export async function subscribeAgents(
   handlers: AgentsEventHandlers,
 ): Promise<() => void> {
-  const unlisteners: UnlistenFn[] = [];
+  const unlisteners: (() => void)[] = [];
   const add = async <T,>(
     name: string,
     callback: (payload: T) => void,
   ): Promise<void> => {
-    unlisteners.push(await listen<T>(name, (event) => callback(event.payload)));
+    unlisteners.push(await listen<T>(name, callback));
   };
   if (handlers.onThread) await add("agent://thread-updated", handlers.onThread);
   if (handlers.onRun) await add("agent://run-updated", handlers.onRun);

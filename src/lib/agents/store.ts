@@ -291,11 +291,11 @@ export const store = {
     await store.refreshThreads();
     if (state.activeThreadId) await store.openThread(state.activeThreadId);
   },
-  async addProject() {
+  async addProject(path?: string) {
     try {
-      const path = await agentsApi.pickProject();
-      if (!path) return;
-      const project = await agentsApi.addProject(path);
+      const selected = path ?? (await agentsApi.pickProject());
+      if (!selected) return;
+      const project = await agentsApi.addProject(selected);
       await store.refreshProjects();
       await store.selectProject(project.id);
       setState({ error: "" });
