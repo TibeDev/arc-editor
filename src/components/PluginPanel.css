@@ -86,8 +86,8 @@
   overflow-wrap: anywhere;
 }
 .plugin-feedback.error {
-  background: #321e20;
-  color: #f0aaaa;
+  background: color-mix(in srgb, var(--error, #e06c75) 16%, var(--panel));
+  color: color-mix(in srgb, var(--error, #e06c75) 55%, var(--text));
 }
 .plugin-card {
   min-height: 62px;
@@ -213,7 +213,7 @@
   min-width: 18px;
   padding: 2px 5px;
   border-radius: 10px;
-  background: #292d31;
+  background: var(--hover);
   color: var(--subtle);
   font-size: var(--font-xs);
   text-align: center;
@@ -333,7 +333,7 @@
   margin: 0;
 }
 .plugin-docs-content {
-  scrollbar-color: #424850 transparent;
+  scrollbar-color: var(--line) transparent;
   scrollbar-width: thin;
 }
 .plugin-toggle-button {

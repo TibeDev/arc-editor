@@ -168,7 +168,7 @@
   padding: 0 31px 0 8px;
   border-color: transparent;
   border-radius: var(--radius-sm);
-  background-color: #26292d;
+  background-color: color-mix(in srgb, var(--text) 7%, var(--bg));
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='m3 4.5 3 3 3-3' stroke='%23999fa8' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-position: right 9px center;
   background-repeat: no-repeat;
@@ -182,12 +182,12 @@
 }
 
 .github-field .arc-select-trigger:hover:not(:disabled) {
-  border-color: #555b64;
+  border-color: var(--muted);
 }
 
 .github-field .arc-select-trigger:focus-visible {
-  border-color: #626a75;
-  outline: 2px solid #8798aa;
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
   outline-offset: 2px;
 }
 

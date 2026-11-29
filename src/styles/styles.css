@@ -117,14 +117,14 @@ input:focus-visible {
   display: grid;
   place-items: center;
   background: transparent;
-  color: #8a9098;
+  color: var(--muted);
   border: 0;
 }
 .titlebar-button:hover {
-  color: #e6e9ed;
+  color: var(--text);
 }
 .titlebar-button.titlebar-close:hover {
-  color: #ff9a9a;
+  color: var(--error);
 }
 .window-resize-handle {
   position: fixed;
@@ -373,7 +373,7 @@ input:focus-visible {
   padding: 0 9px;
   border-right: 1px solid var(--line);
   background: transparent;
-  color: #8f959c;
+  color: var(--subtle);
   text-align: left;
   font-size: var(--font-sm);
   cursor: grab;
@@ -383,7 +383,7 @@ input:focus-visible {
 }
 .editor-tab.active {
   background: var(--bg);
-  color: #e0e3e7;
+  color: var(--text);
 }
 .tab-name {
   overflow: hidden;
@@ -396,7 +396,7 @@ input:focus-visible {
   display: grid;
   place-items: center;
   margin-left: auto;
-  color: #828890;
+  color: var(--muted);
   opacity: 0;
   cursor: pointer;
 }
@@ -405,12 +405,12 @@ input:focus-visible {
   opacity: 1;
 }
 .tab-close:hover {
-  background: #303439;
-  color: #fff;
+  background: var(--hover);
+  color: var(--text);
 }
 .dirty-dot {
   flex: 0 0 auto;
-  color: #c4c8ce;
+  color: var(--secondary-text);
   margin-left: auto;
 }
 .editor-tab .dirty-dot + .tab-close {

@@ -57,7 +57,7 @@
   padding: 5px 9px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
-  color: #e0a0a0;
+  color: var(--error, #e0a0a0);
   font-size: var(--font-sm);
 }
 .web-preview-stage {

@@ -66,8 +66,8 @@
     "semantic_hash": "9bbc0b0cef4964b4616900c0b66c76c4"
   },
   "src/App.tsx": {
-    "mtime": 1795959614.3064396,
-    "seen": 1795959633.3021588,
+    "mtime": 1795959966.1552548,
+    "seen": 1795960547.5408733,
     "ast_hash": "0be2ed106ba27960a8af07f11de8e21a",
     "semantic_hash": ""
   },
@@ -90,9 +90,9 @@
     "semantic_hash": ""
   },
   "src/components/PluginPanel.tsx": {
-    "mtime": 1795959724.364447,
-    "seen": 1795959749.3545299,
-    "ast_hash": "98f86b00fa19f678cd1882f535d9c041",
+    "mtime": 1795959966.1552548,
+    "seen": 1795960547.540877,
+    "ast_hash": "6bede7fc9e343004ba550a044327a08d",
     "semantic_hash": ""
   },
   "src/components/Select.tsx": {
@@ -144,15 +144,15 @@
     "semantic_hash": "d527e50a7bdd2f25d5932b3ddc298d35"
   },
   "src/lib/pluginRuntime.ts": {
-    "mtime": 1795959768.1920507,
-    "seen": 1795959784.7660756,
+    "mtime": 1795959966.1562548,
+    "seen": 1795960547.5409064,
     "ast_hash": "5813147c13c24675cd7d55c9ab0df19d",
     "semantic_hash": ""
   },
   "src/lib/settings.ts": {
-    "mtime": 1795950666.5288641,
-    "seen": 1795956788.1686058,
-    "ast_hash": "2563adb5032d701b5d1b85eaf1076046",
+    "mtime": 1795960402.9092696,
+    "seen": 1795960547.5409083,
+    "ast_hash": "03ab05424c8f9b2ff01214b1c9ea1736",
     "semantic_hash": ""
   },
   "src/lib/terminalOutput.ts": {
@@ -204,26 +204,26 @@
     "semantic_hash": "2b53a1582350af4499bcc25559fe07eb"
   },
   "AGENTS.md": {
-    "mtime": 1795959730.2683938,
-    "seen": 1795959749.354585,
+    "mtime": 1795959966.145615,
+    "seen": 1795960547.5409234,
     "ast_hash": "6563d141f0a361ae07fad42651a4985a",
     "semantic_hash": ""
   },
   "ARC_AGENT_KIT.md": {
-    "mtime": 1795959730.906388,
-    "seen": 1795959749.354586,
+    "mtime": 1795959966.145615,
+    "seen": 1795960547.540924,
     "ast_hash": "48040f45a9f393e3e5d89d812ee4d178",
     "semantic_hash": ""
   },
   "PLUGIN_API.md": {
-    "mtime": 1795959333.1609523,
-    "seen": 1795959368.7150328,
+    "mtime": 1795959966.145615,
+    "seen": 1795960547.5409298,
     "ast_hash": "802ce1604617cb2e1e3178027f9aae49",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1795959728.2744117,
-    "seen": 1795959749.3545878,
+    "mtime": 1795959966.145615,
+    "seen": 1795960547.5409307,
     "ast_hash": "c2e62f13375afb141dbf3f2b89dc2abf",
     "semantic_hash": ""
   },
@@ -522,8 +522,8 @@
     "semantic_hash": ""
   },
   "src/lib/marketplace.ts": {
-    "mtime": 1795959291.503321,
-    "seen": 1795959368.7150102,
+    "mtime": 1795959966.1552548,
+    "seen": 1795960547.5409057,
     "ast_hash": "e41de2c9b3db224a2dd5046337f1478e",
     "semantic_hash": ""
   },

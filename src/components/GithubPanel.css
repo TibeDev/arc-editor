@@ -77,14 +77,14 @@
   overflow-wrap: anywhere;
 }
 .github-feedback.error {
-  background: #321e20;
-  color: #f0aaaa;
+  background: color-mix(in srgb, var(--error, #e06c75) 16%, var(--panel));
+  color: color-mix(in srgb, var(--error, #e06c75) 55%, var(--text));
 }
 .github-feedback.success {
   width: min(760px, calc(100% - 36px));
   margin: 12px auto 0;
-  background: #1b2d23;
-  color: #a8d8b7;
+  background: color-mix(in srgb, var(--string, #98c379) 14%, var(--panel));
+  color: color-mix(in srgb, var(--string, #98c379) 55%, var(--text));
 }
 .github-unavailable {
   min-height: 220px;
@@ -166,7 +166,7 @@
 .github-create-branch input:focus,
 .github-commit-section input:focus,
 .github-commit-section textarea:focus {
-  border-color: #626a75;
+  border-color: var(--muted);
 }
 .publish-card {
   align-items: stretch;
@@ -251,7 +251,7 @@
   min-width: 18px;
   padding: 2px 5px;
   border-radius: 10px;
-  background: #292d31;
+  background: var(--hover);
   color: var(--subtle);
   font-size: var(--font-xs);
   text-align: center;
@@ -295,19 +295,19 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-xs);
-  background: #292d31;
-  color: #c4c8ce;
+  background: var(--hover);
+  color: var(--subtle);
   font-size: var(--font-xs);
   font-weight: 700;
 }
 .github-change-status.added,
 .github-change-status.untracked {
-  background: #1e3327;
-  color: #8fd3a5;
+  background: color-mix(in srgb, var(--string, #98c379) 14%, var(--panel));
+  color: color-mix(in srgb, var(--string, #98c379) 55%, var(--text));
 }
 .github-change-status.deleted {
-  background: #382325;
-  color: #df9292;
+  background: color-mix(in srgb, var(--error, #e06c75) 16%, var(--panel));
+  color: color-mix(in srgb, var(--error, #e06c75) 55%, var(--text));
 }
 .github-change-path {
   min-width: 0;

@@ -7,23 +7,30 @@
   gap: 7px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: #363b42;
-  color: var(--text);
+  background: var(--app-raised, #363b42);
+  color: var(--app-text, var(--text));
   font: inherit;
   font-size: var(--font-md);
   font-weight: 600;
   white-space: nowrap;
 }
 .action-button:hover:not(:disabled) {
-  background: #424850;
+  background: var(--app-selected, #424850);
+}
+.action-button--primary:not(:disabled) {
+  background: var(--app-accent, #5e6ad2);
+  color: var(--app-accent-text, #fff);
+}
+.action-button--primary:hover:not(:disabled) {
+  background: var(--app-accent-strong, var(--app-accent, #5e6ad2));
 }
 .action-button--secondary {
-  background: var(--hover);
-  color: var(--subtle);
+  background: var(--app-hover, var(--hover));
+  color: var(--app-secondary, var(--subtle));
 }
 .action-button--secondary:hover:not(:disabled) {
-  background: #292d31;
-  color: var(--text);
+  background: var(--app-selected, #292d31);
+  color: var(--app-text, var(--text));
 }
 .action-button:disabled {
   cursor: not-allowed;
@@ -48,7 +55,7 @@
 }
 .icon-button:hover:not(:disabled) {
   border-color: var(--line);
-  background: #222529;
+  background: var(--app-hover, #222529);
   color: var(--text);
 }
 .icon-button:disabled {
