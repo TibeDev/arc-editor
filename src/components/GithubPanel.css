@@ -1,0 +1,375 @@
+.github-panel {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--font-lg);
+}
+.github-header {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.github-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.github-heading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+}
+.github-heading > svg {
+  flex: 0 0 auto;
+  color: var(--subtle);
+}
+.github-heading div {
+  display: grid;
+  gap: 2px;
+}
+.github-heading strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-lg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.github-heading span {
+  max-width: 360px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.github-loading {
+  height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--subtle);
+}
+.github-spin {
+  animation: github-spin 1s linear infinite;
+}
+@keyframes github-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.github-feedback {
+  margin: 12px 18px 0;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.github-feedback.error {
+  background: color-mix(in srgb, var(--error, #e06c75) 16%, var(--panel));
+  color: color-mix(in srgb, var(--error, #e06c75) 55%, var(--text));
+}
+.github-feedback.success {
+  width: min(760px, calc(100% - 36px));
+  margin: 12px auto 0;
+  background: color-mix(in srgb, var(--string, #98c379) 14%, var(--panel));
+  color: color-mix(in srgb, var(--string, #98c379) 55%, var(--text));
+}
+.github-unavailable {
+  min-height: 220px;
+  flex: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  color: var(--subtle);
+  font-size: var(--font-lg);
+}
+.github-setup-card {
+  width: min(460px, calc(100% - 36px));
+  margin: 55px auto;
+  padding: 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 13px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--panel);
+  text-align: center;
+}
+.github-setup-icon {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--subtle);
+}
+.github-setup-card h2 {
+  margin: 3px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.github-setup-card p {
+  max-width: 370px;
+  margin: 0 0 5px;
+  color: var(--subtle);
+  line-height: 1.65;
+}
+.github-help {
+  max-width: 340px;
+  color: var(--muted);
+  font-size: var(--font-sm);
+  line-height: 1.6;
+}
+.github-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  color: var(--subtle);
+  font-size: var(--font-sm);
+  text-align: left;
+}
+.github-field input,
+.github-identity-card input,
+.github-create-branch input,
+.github-commit-section input,
+.github-commit-section textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  outline: 0;
+  background: color-mix(in srgb, var(--text) 7%, var(--bg));
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-md);
+}
+.github-field input:focus,
+.github-identity-card input:focus,
+.github-create-branch input:focus,
+.github-commit-section input:focus,
+.github-commit-section textarea:focus {
+  border-color: var(--muted);
+}
+.publish-card {
+  align-items: stretch;
+  text-align: left;
+}
+.publish-card .github-setup-icon {
+  align-self: center;
+}
+.publish-card h2,
+.publish-card p {
+  text-align: center;
+}
+.publish-card .action-button {
+  align-self: stretch;
+  margin-top: 3px;
+}
+.github-identity-card {
+  width: min(460px, calc(100% - 36px));
+  margin: 18px auto;
+  padding: 15px;
+  display: grid;
+  gap: 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+.github-identity-card > strong {
+  font-size: var(--font-md);
+}
+.github-identity-card > span {
+  color: var(--muted);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.github-identity-card .action-button {
+  justify-self: start;
+}
+.github-section,
+.github-commit-section,
+.github-sync-row {
+  width: min(760px, calc(100% - 36px));
+  margin-left: auto;
+  margin-right: auto;
+}
+.github-section {
+  margin-top: 16px;
+}
+.github-branch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 0.65fr);
+  align-items: end;
+  gap: 10px;
+}
+.github-create-branch {
+  min-width: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text) 7%, var(--bg));
+}
+.github-create-branch input {
+  height: 28px;
+  border: 0;
+  background: transparent;
+}
+.github-create-branch .icon-button {
+  flex: 0 0 28px;
+}
+.github-section-heading {
+  height: 31px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.github-section-heading strong {
+  font-size: var(--font-md);
+}
+.github-section-heading > span {
+  min-width: 18px;
+  padding: 2px 5px;
+  border-radius: 10px;
+  background: var(--hover);
+  color: var(--subtle);
+  font-size: var(--font-xs);
+  text-align: center;
+}
+.github-text-button {
+  margin-left: auto;
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--subtle);
+  font: inherit;
+  font-size: var(--font-sm);
+}
+.github-text-button:hover:not(:disabled) {
+  color: var(--text);
+}
+.github-text-button:disabled {
+  opacity: 0.4;
+}
+.github-change-list {
+  max-height: 270px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.github-change {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 40%);
+  cursor: pointer;
+}
+.github-change:hover {
+  background: color-mix(in srgb, var(--panel), transparent 20%);
+}
+.github-change-status {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-xs);
+  background: var(--hover);
+  color: var(--subtle);
+  font-size: var(--font-xs);
+  font-weight: 700;
+}
+.github-change-status.added,
+.github-change-status.untracked {
+  background: color-mix(in srgb, var(--string, #98c379) 14%, var(--panel));
+  color: color-mix(in srgb, var(--string, #98c379) 55%, var(--text));
+}
+.github-change-status.deleted {
+  background: color-mix(in srgb, var(--error, #e06c75) 16%, var(--panel));
+  color: color-mix(in srgb, var(--error, #e06c75) 55%, var(--text));
+}
+.github-change-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.github-change-kind {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--font-xs);
+}
+.github-empty-changes {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: var(--font-md);
+}
+.github-commit-section {
+  margin-top: 15px;
+  display: grid;
+  gap: var(--space-md);
+}
+.github-commit-section textarea {
+  min-height: 55px;
+  max-height: 140px;
+  resize: none;
+  overflow-x: hidden;
+  line-height: 1.5;
+}
+.github-commit-button {
+  width: 100%;
+}
+.github-sync-row {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+}
+.app-shell.editor-glass-enabled .github-setup-card,
+.app-shell.editor-glass-enabled .github-identity-card {
+  backdrop-filter: var(--glass-surface-filter);
+  -webkit-backdrop-filter: var(--glass-surface-filter);
+}
+@media (max-width: 600px) {
+  .github-branch-row {
+    grid-template-columns: 1fr;
+  }
+  .github-feedback.success {
+    width: calc(100% - 24px);
+  }
+  .github-setup-card {
+    margin-top: 28px;
+    padding: 22px;
+  }
+  .github-section,
+  .github-commit-section,
+  .github-sync-row {
+    width: calc(100% - 24px);
+  }
+}
+

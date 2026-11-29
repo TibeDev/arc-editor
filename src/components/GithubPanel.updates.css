@@ -1,0 +1,45 @@
+.github-incoming-banner {
+  width: min(760px, calc(100% - 36px));
+  min-height: 44px;
+  margin: 12px auto 0;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid color-mix(in srgb, var(--string, #98c379) 45%, var(--panel));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--string, #98c379) 14%, var(--panel));
+  color: color-mix(in srgb, var(--string, #98c379) 55%, var(--text));
+  font-size: var(--font-sm);
+}
+.github-incoming-banner > svg {
+  flex: 0 0 auto;
+}
+.github-incoming-banner > span {
+  flex: 1;
+  line-height: 1.5;
+}
+.github-incoming-banner strong {
+  font-weight: 700;
+}
+.github-incoming-banner .action-button {
+  min-height: 26px;
+  padding: 0 9px;
+  border-color: color-mix(in srgb, var(--string, #98c379) 45%, var(--panel));
+  background: color-mix(in srgb, var(--string, #98c379) 20%, var(--panel));
+  color: var(--text);
+  font-size: var(--font-sm);
+}
+.github-incoming-banner .action-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--string, #98c379) 30%, var(--panel));
+}
+
+@media (max-width: 600px) {
+  .github-incoming-banner {
+    width: calc(100% - 24px);
+    flex-wrap: wrap;
+  }
+  .github-incoming-banner .action-button {
+    margin-left: auto;
+  }
+}

@@ -1,0 +1,4865 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::process::ProcessManager;
+
+use super::acp::{self, AcpClient};
+use super::codex::{self, CodexClient};
+use super::events;
+use super::handoff;
+use super::ids::{iso_now, new_id, random_hex};
+use super::opencode::{self, StreamMessage};
+use super::permissions::{self, PERMISSION_MODE_SUPERVISED};
+use super::provider_process::{self, ServerHandle};
+use super::recovery;
+use super::store::{
+    AgentRecord, AgentStore, ProjectsIndex, ProvidersIndex, ThreadsIndex, INDEX_VERSION,
+};
+use super::types::*;
+
+const ACTIVE_RUN_STATES: [&str; 3] = ["starting", "running", "waiting"];
+
+pub struct AgentManager {
+    inner: Arc<Mutex<AgentState>>,
+    provider_lock: Mutex<()>,
+}
+
+pub(crate) struct AgentState {
+    store: AgentStore,
+    projects: Vec<AgentProject>,
+    providers: Vec<AgentProviderInstance>,
+    threads: Vec<AgentThread>,
+    runs: HashMap<String, AgentRun>,
+    items: HashMap<String, Vec<AgentItem>>,
+    approvals: HashMap<String, AgentApproval>,
+    questions: HashMap<String, AgentQuestion>,
+    user_message_ids: HashSet<String>,
+    loaded_threads: HashSet<String>,
+    server: Option<ServerHandle>,
+    codex: Option<CodexRuntime>,
+    active_provider: Option<String>,
+    codex_requests: HashMap<String, Value>,
+    codex_questions: HashMap<String, Value>,
+    codex_turns: HashMap<String, (String, String)>,
+    codex_loaded_threads: HashSet<String>,
+    acp: Option<AcpRuntime>,
+    acp_sessions: HashMap<String, String>,
+    acp_requests: HashMap<String, AcpApprovalRequest>,
+    event_stop: Option<Arc<AtomicBool>>,
+    event_sender: Option<Sender<StreamMessage>>,
+    event_streams: Vec<JoinHandle<()>>,
+    event_project_stops: HashMap<String, Arc<AtomicBool>>,
+    consumer_thread: Option<JoinHandle<()>>,
+    restart_attempts: Vec<u64>,
+    warnings: Vec<String>,
+}
+
+struct CodexRuntime {
+    client: CodexClient,
+    child: Child,
+    reader: JoinHandle<()>,
+    version: String,
+    binary: String,
+    managed_id: Option<u64>,
+    started_at: String,
+}
+
+struct AcpRuntime {
+    client: AcpClient,
+    child: Child,
+    reader: JoinHandle<()>,
+    version: String,
+    binary: String,
+    managed_id: Option<u64>,
+    started_at: String,
+    models: Vec<AgentModel>,
+}
+
+struct AcpApprovalRequest {
+    raw_id: Value,
+    options: Vec<Value>,
+}
+
+impl AgentManager {
+    fn lock(&self) -> MutexGuard<'_, AgentState> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+fn active_run(status: &str) -> bool {
+    ACTIVE_RUN_STATES.contains(&status)
+}
+
+fn trim_items(items: &mut Vec<AgentItem>) {
+    if items.len() > 2000 {
+        let excess = items.len() - 2000;
+        items.drain(0..excess);
+    }
+}
+
+fn fold_records(state: &mut AgentState, thread_id: &str, records: Vec<AgentRecord>) {
+    let mut items = state.items.remove(thread_id).unwrap_or_default();
+    for record in records {
+        match record {
+            AgentRecord::Run { run } => {
+                state.runs.insert(run.id.clone(), run);
+            }
+            AgentRecord::Item { item } => {
+                if let Some(existing) = items.iter_mut().find(|entry| entry.id == item.id) {
+                    *existing = item;
+                } else {
+                    items.push(item);
+                }
+            }
+            AgentRecord::ItemPatch { id, patch } => {
+                if let Some(item) = items.iter_mut().find(|entry| entry.id == id) {
+                    if let (Ok(mut value), Value::Object(patch)) =
+                        (serde_json::to_value(&*item), patch)
+                    {
+                        if let Value::Object(map) = &mut value {
+                            for (key, entry) in patch {
+                                map.insert(key, entry);
+                            }
+                        }
+                        if let Ok(updated) = serde_json::from_value(value) {
+                            *item = updated;
+                        }
+                    }
+                }
+            }
+            AgentRecord::Approval { approval } => {
+                state.approvals.insert(approval.id.clone(), approval);
+            }
+            AgentRecord::ApprovalResolved {
+                approval_id,
+                decision,
+            } => {
+                if let Some(approval) = state.approvals.get_mut(&approval_id) {
+                    approval.decision = Some(decision);
+                    approval.resolved_at = Some(iso_now());
+                }
+            }
+            AgentRecord::Question { question } => {
+                state.questions.insert(question.id.clone(), question);
+            }
+            AgentRecord::QuestionResolved {
+                question_id,
+                status,
+            } => {
+                if let Some(question) = state.questions.get_mut(&question_id) {
+                    question.status = status;
+                }
+            }
+        }
+    }
+    trim_items(&mut items);
+    state.items.insert(thread_id.to_string(), items);
+    state.loaded_threads.insert(thread_id.to_string());
+}
+
+fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) {
+    if state.loaded_threads.contains(thread_id) {
+        return;
+    }
+    match state.store.read_records(thread_id) {
+        Ok(records) => fold_records(state, thread_id, records),
+        Err(error) => {
+            state.warnings.push(error);
+            state.loaded_threads.insert(thread_id.to_string());
+            state.items.entry(thread_id.to_string()).or_default();
+        }
+    }
+}
+
+fn save_projects(state: &AgentState) -> Result<(), String> {
+    state.store.write_index(
+        "projects.json",
+        &ProjectsIndex {
+            version: INDEX_VERSION,
+            projects: state.projects.clone(),
+        },
+    )
+}
+
+fn save_providers(state: &AgentState) -> Result<(), String> {
+    state.store.write_index(
+        "providers.json",
+        &ProvidersIndex {
+            version: INDEX_VERSION,
+            providers: state.providers.clone(),
+        },
+    )
+}
+
+fn save_threads(state: &AgentState) -> Result<(), String> {
+    state.store.write_index(
+        "threads.json",
+        &ThreadsIndex {
+            version: INDEX_VERSION,
+            threads: state.threads.clone(),
+        },
+    )
+}
+
+impl AgentManager {
+    pub fn new(app: &AppHandle) -> Result<Self, String> {
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|error| format!("Could not resolve app data directory: {error}"))?;
+        let store = AgentStore::new(data_dir.join("agent"))?;
+        let mut warnings = Vec::new();
+
+        let projects = match store.load_index::<ProjectsIndex>("projects.json") {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => index.projects,
+            Ok(Some(index)) => {
+                return Err(format!(
+                    "Agent project index uses unsupported version {}.",
+                    index.version
+                ))
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                warnings.push(error);
+                Vec::new()
+            }
+        };
+        let mut providers = match store.load_index::<ProvidersIndex>("providers.json") {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => index.providers,
+            Ok(Some(index)) => {
+                return Err(format!(
+                    "Agent provider index uses unsupported version {}.",
+                    index.version
+                ))
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                warnings.push(error);
+                Vec::new()
+            }
+        };
+        let threads = match store.load_index::<ThreadsIndex>("threads.json") {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => index.threads,
+            Ok(Some(index)) => {
+                return Err(format!(
+                    "Agent thread index uses unsupported version {}.",
+                    index.version
+                ))
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                warnings.push(error);
+                Vec::new()
+            }
+        };
+
+        for (driver, id, label) in [
+            ("opencode", "opencode-default", "OpenCode"),
+            ("codex", "codex-default", "Codex"),
+            ("claude", "claude-default", "Claude"),
+            ("cursor", "cursor-default", "Cursor"),
+            ("grok", "grok-default", "Grok"),
+            ("antigravity", "antigravity-default", "Antigravity"),
+            ("muse-code", "muse-code-default", "Muse Code"),
+            ("pi", "pi-default", "Pi"),
+        ] {
+            if !providers.iter().any(|provider| provider.driver == driver) {
+                providers.push(AgentProviderInstance {
+                    id: id.to_string(),
+                    driver: driver.to_string(),
+                    label: label.to_string(),
+                    binary_path: None,
+                    config_dir: None,
+                    created_at: iso_now(),
+                });
+            }
+        }
+
+        let mut state = AgentState {
+            store,
+            projects,
+            providers,
+            threads,
+            runs: HashMap::new(),
+            items: HashMap::new(),
+            approvals: HashMap::new(),
+            questions: HashMap::new(),
+            user_message_ids: HashSet::new(),
+            loaded_threads: HashSet::new(),
+            server: None,
+            codex: None,
+            active_provider: None,
+            codex_requests: HashMap::new(),
+            codex_questions: HashMap::new(),
+            codex_turns: HashMap::new(),
+            codex_loaded_threads: HashSet::new(),
+            acp: None,
+            acp_sessions: HashMap::new(),
+            acp_requests: HashMap::new(),
+            event_stop: None,
+            event_sender: None,
+            event_streams: Vec::new(),
+            event_project_stops: HashMap::new(),
+            consumer_thread: None,
+            restart_attempts: Vec::new(),
+            warnings,
+        };
+        if let Err(error) = save_providers(&state) {
+            state.warnings.push(error);
+        }
+        let mut pins_cleared = false;
+        for thread in &mut state.threads {
+            if thread.pinned_at.take().is_some() {
+                pins_cleared = true;
+            }
+        }
+        if pins_cleared {
+            save_threads(&state)?;
+        }
+        repair_all(&mut state)?;
+        for warning in &state.warnings {
+            eprintln!("[agent] warning={warning}");
+        }
+        Ok(Self {
+            inner: Arc::new(Mutex::new(state)),
+            provider_lock: Mutex::new(()),
+        })
+    }
+}
+
+fn repair_all(state: &mut AgentState) -> Result<(), String> {
+    let thread_ids: Vec<String> = state
+        .threads
+        .iter()
+        .map(|thread| thread.id.clone())
+        .collect();
+    let mut records: Vec<(String, Vec<AgentRecord>)> = Vec::new();
+    for thread_id in &thread_ids {
+        ensure_thread_loaded(state, thread_id);
+    }
+    for thread in &mut state.threads {
+        let thread_records =
+            recovery::repair_thread(thread, &mut state.runs, &mut state.approvals, &iso_now());
+        if !thread_records.is_empty() {
+            records.push((thread.id.clone(), thread_records));
+        }
+    }
+    for (thread_id, thread_records) in records {
+        for record in thread_records {
+            state.store.append_record(&thread_id, &record)?;
+        }
+    }
+    save_threads(state)
+}
+
+fn project_path(state: &AgentState, project_id: &str) -> Option<String> {
+    state
+        .projects
+        .iter()
+        .find(|project| project.id == project_id)
+        .map(|project| project.path.clone())
+}
+
+fn thread_working_path(state: &AgentState, thread: &AgentThread) -> Option<String> {
+    if let Some(path) = thread.worktree_path.as_deref() {
+        return Path::new(path).is_dir().then(|| path.to_string());
+    }
+    project_path(state, &thread.project_id)
+}
+
+fn create_worktree(project: &str, root: &Path, thread_id: &str) -> Option<String> {
+    let inside = Command::new("git")
+        .arg("-C")
+        .arg(project)
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .output()
+        .ok()?;
+    if !inside.status.success() || String::from_utf8_lossy(&inside.stdout).trim() != "true" {
+        return None;
+    }
+    fs::create_dir_all(root).ok()?;
+    let path = root.join(thread_id);
+    let path_string = path.to_string_lossy().into_owned();
+    let created = Command::new("git")
+        .arg("-C")
+        .arg(project)
+        .args(["worktree", "add", "--detach", &path_string, "HEAD"])
+        .output()
+        .ok()?;
+    if !created.status.success() {
+        let _ = Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(["worktree", "remove", "--force", &path_string])
+            .output();
+        return None;
+    }
+    Some(path_string)
+}
+
+fn remove_worktree(project: &str, path: &str) {
+    if !Path::new(path).exists() {
+        return;
+    }
+    let _ = Command::new("git")
+        .arg("-C")
+        .arg(project)
+        .args(["worktree", "remove", "--force", path])
+        .output();
+    let _ = Command::new("git")
+        .arg("-C")
+        .arg(project)
+        .args(["worktree", "prune"])
+        .output();
+}
+
+fn project_trusted(state: &AgentState, project_id: &str) -> bool {
+    state
+        .projects
+        .iter()
+        .find(|project| project.id == project_id)
+        .map(|project| project.trusted)
+        .unwrap_or(false)
+}
+
+fn thread_index(state: &AgentState, thread_id: &str) -> Option<usize> {
+    state
+        .threads
+        .iter()
+        .position(|thread| thread.id == thread_id)
+}
+
+fn active_run_id(state: &AgentState, thread_id: &str) -> Option<String> {
+    state
+        .runs
+        .values()
+        .filter(|run| run.thread_id == thread_id && active_run(run.status.as_str()))
+        .max_by_key(|run| run.started_at.clone())
+        .map(|run| run.id.clone())
+}
+
+fn provider_status(state: &AgentState) -> ProviderStatus {
+    let active_id = state
+        .active_provider
+        .clone()
+        .or_else(|| state.providers.first().map(|provider| provider.id.clone()))
+        .unwrap_or_default();
+    let driver = state
+        .providers
+        .iter()
+        .find(|provider| provider.id == active_id)
+        .map(|provider| provider.driver.clone())
+        .unwrap_or_else(|| "opencode".to_string());
+    let (running, version, binary, started_at) = if let Some(acp) = state.acp.as_ref() {
+        (
+            true,
+            Some(acp.version.clone()),
+            Some(acp.binary.clone()),
+            Some(acp.started_at.clone()),
+        )
+    } else if let Some(codex) = state.codex.as_ref() {
+        (
+            true,
+            Some(codex.version.clone()),
+            Some(codex.binary.clone()),
+            Some(codex.started_at.clone()),
+        )
+    } else if let Some(server) = state.server.as_ref() {
+        (
+            true,
+            Some(server.version.clone()),
+            Some(server.binary.clone()),
+            Some(server.started_at.clone()),
+        )
+    } else {
+        (false, None, None, None)
+    };
+    ProviderStatus {
+        instance_id: active_id,
+        driver,
+        running,
+        version,
+        binary_path: binary,
+        error: None,
+        active_runs: state
+            .runs
+            .values()
+            .filter(|run| active_run(run.status.as_str()))
+            .count(),
+        started_at,
+    }
+}
+
+fn status_payload(state: &AgentState, error: Option<String>) -> ProviderStatus {
+    let mut status = provider_status(state);
+    status.error = error;
+    status
+}
+
+#[tauri::command]
+pub fn agent_project_list(state: State<'_, AgentManager>) -> Vec<AgentProject> {
+    state.lock().projects.clone()
+}
+
+#[tauri::command(async)]
+pub async fn agent_project_pick(app: AppHandle) -> Result<Option<String>, String> {
+    let dialog = app.dialog().file().set_title("Add project to Agents");
+    let folder = if let Some(window) = app.get_webview_window("main") {
+        dialog.set_parent(&window).blocking_pick_folder()
+    } else {
+        dialog.blocking_pick_folder()
+    };
+    folder
+        .map(|folder| {
+            folder
+                .into_path()
+                .map(|path| path.to_string_lossy().into_owned())
+                .map_err(|error| error.to_string())
+        })
+        .transpose()
+}
+
+#[tauri::command(async)]
+pub async fn agent_project_add(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    path: String,
+) -> Result<AgentProject, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("A project path is required.".to_string());
+    }
+    let canonical = fs::canonicalize(trimmed)
+        .map_err(|error| format!("Could not resolve project path: {error}"))?;
+    if !canonical.is_dir() {
+        return Err("The selected path is not a directory.".to_string());
+    }
+    let canonical_path = canonical.to_string_lossy().into_owned();
+    let mut state = state.lock();
+    if let Some(existing) = state
+        .projects
+        .iter()
+        .find(|project| project.path == canonical_path)
+    {
+        return Ok(existing.clone());
+    }
+    let name = canonical
+        .file_name()
+        .map(|value| value.to_string_lossy().into_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| canonical_path.clone());
+    let now = iso_now();
+    let project = AgentProject {
+        id: new_id("project"),
+        path: canonical_path,
+        name,
+        trusted: false,
+        created_at: now.clone(),
+        updated_at: now,
+    };
+    state.projects.push(project.clone());
+    save_projects(&state)?;
+    if let (Some(server), Some(stop), Some(sender)) = (
+        state
+            .server
+            .as_ref()
+            .map(|server| (server.port, server.password.clone())),
+        state.event_stop.clone(),
+        state.event_sender.clone(),
+    ) {
+        spawn_project_stream(
+            &mut state,
+            server.0,
+            &server.1,
+            &stop,
+            &sender,
+            project.path.clone(),
+        );
+    }
+    events::emit(&app, events::NOTICE, json!({ "kind": "projects" }));
+    Ok(project)
+}
+
+#[tauri::command(async)]
+pub async fn agent_project_remove(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    project_id: String,
+) -> Result<(), String> {
+    let mut state = state.lock();
+    let project_path_value = project_path(&state, &project_id);
+    let thread_ids: Vec<String> = state
+        .threads
+        .iter()
+        .filter(|thread| thread.project_id == project_id)
+        .map(|thread| thread.id.clone())
+        .collect();
+    let worktrees: Vec<String> = state
+        .threads
+        .iter()
+        .filter(|thread| thread.project_id == project_id)
+        .filter_map(|thread| thread.worktree_path.clone())
+        .collect();
+    let has_active = state
+        .runs
+        .values()
+        .any(|run| thread_ids.contains(&run.thread_id) && active_run(run.status.as_str()));
+    if has_active {
+        return Err("Stop the running agent before removing this project.".to_string());
+    }
+    state.projects.retain(|project| project.id != project_id);
+    for thread_id in &thread_ids {
+        state.threads.retain(|thread| thread.id != *thread_id);
+        state.runs.retain(|_, run| run.thread_id != *thread_id);
+        state.items.remove(thread_id);
+        state.loaded_threads.remove(thread_id);
+        state
+            .approvals
+            .retain(|_, approval| approval.thread_id != *thread_id);
+        state
+            .questions
+            .retain(|_, question| question.thread_id != *thread_id);
+        let _ = state.store.delete_thread_file(thread_id);
+    }
+    if let Some(project) = project_path_value.as_deref() {
+        stop_project_stream(&mut state, project);
+        for worktree in &worktrees {
+            stop_project_stream(&mut state, worktree);
+        }
+    }
+    save_projects(&state)?;
+    save_threads(&state)?;
+    drop(state);
+    if let Some(project) = project_path_value {
+        for worktree in worktrees {
+            remove_worktree(&project, &worktree);
+        }
+    }
+    events::emit(&app, events::NOTICE, json!({ "kind": "projects" }));
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub async fn agent_project_set_trust(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    project_id: String,
+    trusted: bool,
+) -> Result<AgentProject, String> {
+    let mut state = state.lock();
+    let project = state
+        .projects
+        .iter_mut()
+        .find(|project| project.id == project_id)
+        .ok_or_else(|| "Project not found.".to_string())?;
+    project.trusted = trusted;
+    project.updated_at = iso_now();
+    let result = project.clone();
+    save_projects(&state)?;
+    events::emit(&app, events::NOTICE, json!({ "kind": "projects" }));
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn agent_provider_list(state: State<'_, AgentManager>) -> Vec<AgentProviderInstance> {
+    state.lock().providers.clone()
+}
+
+#[tauri::command]
+pub fn agent_thread_list(
+    state: State<'_, AgentManager>,
+    project_id: Option<String>,
+) -> Vec<AgentThreadSummary> {
+    let state = state.lock();
+    let mut threads: Vec<AgentThreadSummary> = state
+        .threads
+        .iter()
+        .filter(|thread| {
+            project_id
+                .as_ref()
+                .map(|id| thread.project_id == *id)
+                .unwrap_or(true)
+        })
+        .map(|thread| {
+            let mut summary = AgentThreadSummary::from(thread);
+            summary.has_messages = state
+                .items
+                .get(&thread.id)
+                .map(|items| items.iter().any(|item| item.kind == "user"))
+                .unwrap_or(false);
+            summary
+        })
+        .collect();
+    threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    threads
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_create(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    project_id: String,
+    provider_instance_id: String,
+    model: Option<AgentModelRef>,
+) -> Result<AgentThread, String> {
+    let manager = state;
+    let mut state = manager.lock();
+    if !project_trusted(&state, &project_id) {
+        return Err("Grant trust to this project before creating a chat.".to_string());
+    }
+    if !state
+        .providers
+        .iter()
+        .any(|provider| provider.id == provider_instance_id)
+    {
+        return Err("Provider instance not found.".to_string());
+    }
+    let has_empty_chat = state
+        .threads
+        .iter()
+        .filter(|thread| thread.project_id == project_id)
+        .any(|thread| {
+            state
+                .items
+                .get(&thread.id)
+                .map(|items| !items.iter().any(|item| item.kind == "user"))
+                .unwrap_or(true)
+        });
+    if has_empty_chat {
+        return Err("Send a message in your empty chat before creating a new one.".to_string());
+    }
+    let now = iso_now();
+    let thread_id = new_id("thread");
+    let existing_chats = state
+        .threads
+        .iter()
+        .filter(|thread| thread.project_id == project_id && thread.archived_at.is_none())
+        .count();
+    let project = project_path(&state, &project_id);
+    let worktree_root = state.store.root().join("worktrees");
+    let thread = AgentThread {
+        id: thread_id,
+        project_id,
+        provider_instance_id,
+        title: "New chat".to_string(),
+        model,
+        permission_mode: PERMISSION_MODE_SUPERVISED.to_string(),
+        native_session_id: None,
+        worktree_path: None,
+        handoff_pending: false,
+        ui_status: "idle".to_string(),
+        created_at: now.clone(),
+        updated_at: now,
+        last_visited_at: None,
+        archived_at: None,
+        pinned_at: None,
+        context_usage: None,
+    };
+    state.threads.push(thread.clone());
+    state.items.insert(thread.id.clone(), Vec::new());
+    state.loaded_threads.insert(thread.id.clone());
+    if let Err(error) = save_threads(&state) {
+        state.threads.retain(|entry| entry.id != thread.id);
+        state.items.remove(&thread.id);
+        state.loaded_threads.remove(&thread.id);
+        return Err(error);
+    }
+    drop(state);
+    let Some(project) = project else {
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+        return Ok(thread);
+    };
+    if existing_chats == 0 {
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+        return Ok(thread);
+    }
+    let Some(worktree) = create_worktree(&project, &worktree_root, &thread.id) else {
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+        return Ok(thread);
+    };
+    let mut state = manager.lock();
+    let Some(index) = state.threads.iter().position(|entry| entry.id == thread.id) else {
+        drop(state);
+        remove_worktree(&project, &worktree);
+        return Err("Chat was removed while creating its worktree.".to_string());
+    };
+    state.threads[index].worktree_path = Some(worktree.clone());
+    let result = state.threads[index].clone();
+    if let Err(error) = save_threads(&state) {
+        state.threads[index].worktree_path = None;
+        drop(state);
+        remove_worktree(&project, &worktree);
+        return Err(error);
+    }
+    if let (Some(server), Some(stop), Some(sender)) = (
+        state
+            .server
+            .as_ref()
+            .map(|server| (server.port, server.password.clone())),
+        state.event_stop.clone(),
+        state.event_sender.clone(),
+    ) {
+        spawn_project_stream(&mut state, server.0, &server.1, &stop, &sender, worktree);
+    }
+    drop(state);
+    events::emit(&app, events::THREAD_UPDATED, &result);
+    Ok(result)
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_open(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<AgentThreadDetail, String> {
+    let mut state = state.lock();
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    ensure_thread_loaded(&mut state, &thread_id);
+    let now = iso_now();
+    state.threads[index].last_visited_at = Some(now);
+    save_threads(&state)?;
+    let thread = state.threads[index].clone();
+    let mut runs: Vec<AgentRun> = state
+        .runs
+        .values()
+        .filter(|run| run.thread_id == thread_id)
+        .cloned()
+        .collect();
+    runs.sort_by(|a, b| a.started_at.cmp(&b.started_at));
+    let items = state.items.get(&thread_id).cloned().unwrap_or_default();
+    let mut approvals: Vec<AgentApproval> = state
+        .approvals
+        .values()
+        .filter(|approval| approval.thread_id == thread_id)
+        .cloned()
+        .collect();
+    approvals.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    let mut questions: Vec<AgentQuestion> = state
+        .questions
+        .values()
+        .filter(|question| question.thread_id == thread_id)
+        .cloned()
+        .collect();
+    questions.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    events::emit(&app, events::THREAD_UPDATED, &thread);
+    Ok(AgentThreadDetail {
+        thread,
+        runs,
+        items,
+        approvals,
+        questions,
+    })
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_rename(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    title: String,
+) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("A chat title is required.".to_string());
+    }
+    let mut state = state.lock();
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    state.threads[index].title = title.chars().take(120).collect();
+    state.threads[index].updated_at = iso_now();
+    let thread = state.threads[index].clone();
+    save_threads(&state)?;
+    events::emit(&app, events::THREAD_UPDATED, &thread);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_set_provider(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    provider_instance_id: String,
+) -> Result<AgentThread, String> {
+    let mut state = state.lock();
+    if !state
+        .providers
+        .iter()
+        .any(|provider| provider.id == provider_instance_id)
+    {
+        return Err("Provider instance not found.".to_string());
+    }
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    if state.threads[index].provider_instance_id == provider_instance_id {
+        return Ok(state.threads[index].clone());
+    }
+    if active_run_id(&state, &thread_id).is_some() {
+        return Err("Stop the running agent before switching providers.".to_string());
+    }
+    state.threads[index].provider_instance_id = provider_instance_id.clone();
+    state.threads[index].native_session_id = None;
+    state.threads[index].model = None;
+    state.threads[index].handoff_pending = true;
+    state.threads[index].ui_status = "idle".to_string();
+    state.threads[index].context_usage = None;
+    state.threads[index].updated_at = iso_now();
+    state.codex_loaded_threads.remove(&thread_id);
+    state.acp_sessions.remove(&thread_id);
+    let thread = state.threads[index].clone();
+    save_threads(&state)?;
+    events::emit(&app, events::THREAD_UPDATED, &thread);
+    Ok(thread)
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_set_model(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    model: Option<AgentModelRef>,
+) -> Result<AgentThread, String> {
+    let mut state = state.lock();
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    state.threads[index].model = model;
+    state.threads[index].updated_at = iso_now();
+    let thread = state.threads[index].clone();
+    save_threads(&state)?;
+    events::emit(&app, events::THREAD_UPDATED, &thread);
+    Ok(thread)
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_set_permission_mode(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    mode: String,
+) -> Result<AgentThread, String> {
+    let mode = permissions::validate_mode(&mode)?.to_string();
+    let mut state = state.lock();
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    state.threads[index].permission_mode = mode;
+    state.threads[index].updated_at = iso_now();
+    let thread = state.threads[index].clone();
+    save_threads(&state)?;
+    events::emit(&app, events::THREAD_UPDATED, &thread);
+    Ok(thread)
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_archive(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    archived: bool,
+) -> Result<(), String> {
+    let mut state = state.lock();
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    state.threads[index].archived_at = archived.then(iso_now);
+    state.threads[index].updated_at = iso_now();
+    let thread = state.threads[index].clone();
+    save_threads(&state)?;
+    events::emit(&app, events::THREAD_UPDATED, &thread);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_delete(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<(), String> {
+    let mut state = state.lock();
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    if state
+        .runs
+        .values()
+        .any(|run| run.thread_id == thread_id && active_run(run.status.as_str()))
+    {
+        return Err("Stop the running agent before deleting this chat.".to_string());
+    }
+    let thread = state.threads.remove(index);
+    let working = thread_working_path(&state, &thread);
+    if let (Some(server), Some(native), Some(working)) = (
+        state.server.as_ref(),
+        thread.native_session_id.as_deref(),
+        working.as_deref(),
+    ) {
+        let _ = opencode::delete_session(server.port, &server.password, working, native);
+    }
+    state.runs.retain(|_, run| run.thread_id != thread_id);
+    state.items.remove(&thread_id);
+    state.loaded_threads.remove(&thread_id);
+    state.acp_sessions.remove(&thread_id);
+    let approval_ids: HashSet<String> = state.approvals.keys().cloned().collect();
+    state
+        .acp_requests
+        .retain(|approval_id, _| approval_ids.contains(approval_id));
+    state
+        .approvals
+        .retain(|_, approval| approval.thread_id != thread_id);
+    state
+        .questions
+        .retain(|_, question| question.thread_id != thread_id);
+    let _ = state.store.delete_thread_file(&thread_id);
+    let project = project_path(&state, &thread.project_id);
+    let worktree = thread.worktree_path.clone();
+    if let Some(worktree) = worktree.as_deref() {
+        stop_project_stream(&mut state, worktree);
+    }
+    save_threads(&state)?;
+    drop(state);
+    if let (Some(project), Some(worktree)) = (project, worktree) {
+        remove_worktree(&project, &worktree);
+    }
+    events::emit(&app, events::NOTICE, json!({ "kind": "threads" }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn agent_provider_status(state: State<'_, AgentManager>) -> ProviderStatus {
+    provider_status(&state.lock())
+}
+
+#[tauri::command(async)]
+pub async fn agent_provider_start(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    processes: State<'_, ProcessManager>,
+    provider_instance_id: Option<String>,
+) -> Result<ProviderStatus, String> {
+    let _guard = state
+        .provider_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    start_provider(&app, &state, &processes, provider_instance_id.as_deref())
+}
+
+#[tauri::command(async)]
+pub async fn agent_provider_stop(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    processes: State<'_, ProcessManager>,
+) -> Result<ProviderStatus, String> {
+    let _guard = state
+        .provider_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    stop_provider(&app, &state, &processes);
+    Ok(status_payload(&state.lock(), None))
+}
+
+#[tauri::command(async)]
+pub async fn agent_provider_restart(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    processes: State<'_, ProcessManager>,
+    provider_instance_id: Option<String>,
+) -> Result<ProviderStatus, String> {
+    let _guard = state
+        .provider_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    {
+        let mut state = state.lock();
+        let now = super::ids::now_millis();
+        state
+            .restart_attempts
+            .retain(|stamp| now.saturating_sub(*stamp) < 60_000);
+        if state.restart_attempts.len() >= 3 {
+            return Err(
+                "The provider was restarted too often. Wait a minute and try again.".to_string(),
+            );
+        }
+        state.restart_attempts.push(now);
+    }
+    stop_provider(&app, &state, &processes);
+    start_provider(&app, &state, &processes, provider_instance_id.as_deref())
+}
+
+fn start_provider(
+    app: &AppHandle,
+    manager: &AgentManager,
+    processes: &ProcessManager,
+    requested: Option<&str>,
+) -> Result<ProviderStatus, String> {
+    let provider = {
+        let state = manager.lock();
+        let provider = match requested {
+            Some(id) => state.providers.iter().find(|provider| provider.id == id),
+            None => state.providers.first(),
+        }
+        .cloned()
+        .ok_or_else(|| "Provider instance not found.".to_string())?;
+        if let Some(server) = state.server.as_ref() {
+            if server.instance_id == provider.id
+                && opencode::health(server.port, &server.password).is_ok()
+            {
+                return Ok(provider_status(&state));
+            }
+        }
+        if state.codex.is_some() && state.active_provider.as_deref() == Some(provider.id.as_str()) {
+            return Ok(provider_status(&state));
+        }
+        if state.acp.is_some() && state.active_provider.as_deref() == Some(provider.id.as_str()) {
+            return Ok(provider_status(&state));
+        }
+        provider
+    };
+    stop_provider(app, manager, processes);
+    {
+        let mut state = manager.lock();
+        state.active_provider = Some(provider.id.clone());
+    }
+    if provider.driver == "codex" {
+        return start_codex_provider(app, manager, processes, &provider);
+    }
+    if is_acp_driver(&provider.driver) {
+        return start_acp_provider(app, manager, processes, &provider);
+    }
+    start_opencode_provider(app, manager, processes, &provider)
+}
+
+fn is_acp_driver(driver: &str) -> bool {
+    matches!(
+        driver,
+        "claude" | "cursor" | "grok" | "antigravity" | "muse-code" | "pi"
+    )
+}
+
+fn start_opencode_provider(
+    app: &AppHandle,
+    manager: &AgentManager,
+    processes: &ProcessManager,
+    provider: &AgentProviderInstance,
+) -> Result<ProviderStatus, String> {
+    let instance_id = provider.id.clone();
+    let binary_path = provider.binary_path.clone();
+    let binary = provider_process::resolve_binary("opencode", binary_path.as_deref())?;
+    let password = random_hex(32);
+    let server = provider_process::spawn(&instance_id, &binary, &password, processes)?;
+    if let Err(error) = opencode::health(server.port, &password) {
+        let mut server = server;
+        server.stop(processes);
+        return Err(format!("OpenCode health check failed: {error}"));
+    }
+    let port = server.port;
+    let password_for_reader = password.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (sender, receiver) = channel();
+    let consumer_stop = stop.clone();
+    let inner = manager.inner.clone();
+    let consumer_app = app.clone();
+    let consumer_thread = thread::spawn(move || {
+        consume_events(consumer_app, inner, receiver, consumer_stop, port);
+    });
+    let mut state = manager.lock();
+    if let Some(old_stop) = state.event_stop.replace(stop.clone()) {
+        old_stop.store(true, Ordering::Relaxed);
+    }
+    state.event_sender = Some(sender.clone());
+    state.event_streams.clear();
+    state.event_project_stops.clear();
+    let mut directories: Vec<String> = state
+        .projects
+        .iter()
+        .map(|project| project.path.clone())
+        .collect();
+    directories.sort();
+    directories.dedup();
+    for directory in directories {
+        spawn_project_stream(
+            &mut state,
+            port,
+            &password_for_reader,
+            &stop,
+            &sender,
+            directory,
+        );
+    }
+    state.server = Some(server);
+    state.consumer_thread = Some(consumer_thread);
+    let status = provider_status(&state);
+    if let Some(server) = state.server.as_ref() {
+        eprintln!(
+            "[agent] event=provider_started port={} pid={} version={}",
+            server.port, server.pid, server.version
+        );
+    }
+    events::emit(app, events::PROVIDER_STATUS, &status);
+    Ok(status)
+}
+
+fn start_codex_provider(
+    app: &AppHandle,
+    manager: &AgentManager,
+    processes: &ProcessManager,
+    provider: &AgentProviderInstance,
+) -> Result<ProviderStatus, String> {
+    let binary = provider_process::resolve_binary("codex", provider.binary_path.as_deref())?;
+    let codex::SpawnedCodex {
+        client,
+        child,
+        stdout,
+        version,
+        binary,
+        pid,
+        managed_id,
+        started_at,
+    } = codex::spawn(&binary, processes)?;
+    let reader_client = client.clone();
+    let reader_app = app.clone();
+    let inner = manager.inner.clone();
+    let reader = thread::spawn(move || {
+        codex_reader(reader_app, inner, reader_client, stdout);
+    });
+    if let Err(error) = client.request(
+        "initialize",
+        json!({
+            "clientInfo": { "name": "arc", "title": "Arc", "version": "0.1.4" }
+        }),
+    ) {
+        if let Some(managed) = managed_id {
+            processes.stop(managed, Duration::from_millis(200));
+        }
+        let mut child = child;
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Codex handshake failed: {error}"));
+    }
+    let _ = client.notify("initialized", json!({}));
+    let mut state = manager.lock();
+    state.codex = Some(CodexRuntime {
+        client,
+        child,
+        reader,
+        version: version.clone(),
+        binary: binary.clone(),
+        managed_id,
+        started_at,
+    });
+    state.active_provider = Some(provider.id.clone());
+    state.codex_loaded_threads.clear();
+    state.codex_turns.clear();
+    state.codex_requests.clear();
+    state.codex_questions.clear();
+    eprintln!("[agent] event=provider_started driver=codex pid={pid} version={version}");
+    let status = provider_status(&state);
+    events::emit(app, events::PROVIDER_STATUS, &status);
+    Ok(status)
+}
+
+fn codex_reader(
+    app: AppHandle,
+    inner: Arc<Mutex<AgentState>>,
+    client: CodexClient,
+    stdout: std::process::ChildStdout,
+) {
+    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if value.get("method").and_then(Value::as_str).is_some() {
+            if value.get("id").is_some() {
+                handle_codex_request(&app, &inner, &client, &value);
+            } else {
+                handle_codex_notification(&app, &inner, &value);
+            }
+        } else {
+            client.dispatch_response(&value);
+        }
+    }
+    mark_codex_down(&app, &inner);
+}
+
+fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(mut runtime) = state.codex.take() {
+        let _ = runtime.child.wait();
+    }
+    state.codex_loaded_threads.clear();
+    state.codex_turns.clear();
+    let now = iso_now();
+    let run_ids: Vec<String> = state
+        .runs
+        .values()
+        .filter(|run| active_run(run.status.as_str()))
+        .map(|run| run.id.clone())
+        .collect();
+    for run_id in run_ids {
+        if let Some(run) = state.runs.get_mut(&run_id) {
+            run.status = "failed".to_string();
+            run.ended_at = Some(now.clone());
+            run.error = Some("The Codex provider disconnected.".to_string());
+            let run = run.clone();
+            let _ = state
+                .store
+                .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
+            events::emit(app, events::RUN_UPDATED, &run);
+        }
+    }
+    let status = status_payload(&state, Some("The Codex provider disconnected.".to_string()));
+    events::emit(app, events::PROVIDER_STATUS, &status);
+}
+
+fn codex_thread_id(state: &AgentState, native: &str) -> Option<String> {
+    thread_for_session(state, native)
+}
+
+fn handle_codex_request(
+    app: &AppHandle,
+    inner: &Arc<Mutex<AgentState>>,
+    client: &CodexClient,
+    value: &Value,
+) {
+    let method = value.get("method").and_then(Value::as_str).unwrap_or("");
+    let params = value.get("params").cloned().unwrap_or(Value::Null);
+    let raw_id = value.get("id").cloned().unwrap_or(Value::Null);
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(thread_id) = params
+        .get("threadId")
+        .and_then(Value::as_str)
+        .and_then(|native| codex_thread_id(&state, native))
+    else {
+        let _ = client.reply(
+            &raw_id,
+            json!({ "decision": "decline", "error": "Unknown thread." }),
+        );
+        return;
+    };
+    let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
+    let run_id = state
+        .codex_turns
+        .get(turn_id)
+        .map(|(_, run)| run.clone())
+        .or_else(|| active_run_id(&state, &thread_id))
+        .unwrap_or_default();
+    let mode = state
+        .threads
+        .iter()
+        .find(|thread| thread.id == thread_id)
+        .map(|thread| thread.permission_mode.clone())
+        .unwrap_or_else(|| PERMISSION_MODE_SUPERVISED.to_string());
+    match method {
+        "item/commandExecution/requestApproval" => {
+            let command = params
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or("command")
+                .to_string();
+            let cwd = params.get("cwd").and_then(Value::as_str).unwrap_or("");
+            if permissions::should_auto_approve(&mode, "command", &command) {
+                let _ = client.reply(&raw_id, json!({ "decision": "accept" }));
+                set_thread_ui(&mut state, &thread_id, "working");
+                return;
+            }
+            let approval = AgentApproval {
+                id: new_id("approval"),
+                thread_id: thread_id.clone(),
+                run_id,
+                provider_request_id: raw_id.to_string(),
+                title: "Approve command".to_string(),
+                detail: if cwd.is_empty() {
+                    command.clone()
+                } else {
+                    format!("{command}\n\ncwd: {cwd}")
+                },
+                action: Some("command".to_string()),
+                resources: Some(vec![command]),
+                decision: None,
+                created_at: iso_now(),
+                resolved_at: None,
+            };
+            state.codex_requests.insert(approval.id.clone(), raw_id);
+            state
+                .approvals
+                .insert(approval.id.clone(), approval.clone());
+            let _ = state.store.append_record(
+                &thread_id,
+                &AgentRecord::Approval {
+                    approval: approval.clone(),
+                },
+            );
+            set_thread_ui(&mut state, &thread_id, "needs-input");
+            let _ = save_threads(&state);
+            events::emit(app, events::APPROVAL_REQUESTED, &approval);
+        }
+        "item/fileChange/requestApproval" | "applyPatchApproval" => {
+            let reason = params
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("Codex wants to change files.");
+            if permissions::should_auto_approve(&mode, "fileChange", reason) {
+                let _ = client.reply(&raw_id, json!({ "decision": "accept" }));
+                set_thread_ui(&mut state, &thread_id, "working");
+                return;
+            }
+            let approval = AgentApproval {
+                id: new_id("approval"),
+                thread_id: thread_id.clone(),
+                run_id,
+                provider_request_id: raw_id.to_string(),
+                title: "Approve file changes".to_string(),
+                detail: reason.to_string(),
+                action: Some("fileChange".to_string()),
+                resources: None,
+                decision: None,
+                created_at: iso_now(),
+                resolved_at: None,
+            };
+            state.codex_requests.insert(approval.id.clone(), raw_id);
+            state
+                .approvals
+                .insert(approval.id.clone(), approval.clone());
+            let _ = state.store.append_record(
+                &thread_id,
+                &AgentRecord::Approval {
+                    approval: approval.clone(),
+                },
+            );
+            set_thread_ui(&mut state, &thread_id, "needs-input");
+            let _ = save_threads(&state);
+            events::emit(app, events::APPROVAL_REQUESTED, &approval);
+        }
+        "item/tool/requestUserInput" => {
+            let questions = params
+                .get("questions")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let prompts: Vec<AgentQuestionPrompt> = questions
+                .into_iter()
+                .filter_map(|question| {
+                    let id = question.get("id").and_then(Value::as_str)?.to_string();
+                    let options =
+                        question
+                            .get("options")
+                            .and_then(Value::as_array)
+                            .map(|options| {
+                                options
+                                    .iter()
+                                    .filter_map(|option| {
+                                        let label = option.get("label").and_then(Value::as_str)?;
+                                        Some(AgentQuestionOption {
+                                            label: label.to_string(),
+                                            description: option
+                                                .get("description")
+                                                .and_then(Value::as_str)
+                                                .map(str::to_string),
+                                        })
+                                    })
+                                    .collect()
+                            });
+                    Some(AgentQuestionPrompt {
+                        id,
+                        header: question
+                            .get("header")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Question")
+                            .to_string(),
+                        question: question
+                            .get("question")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        options,
+                        multiple: None,
+                    })
+                })
+                .collect();
+            if prompts.is_empty() {
+                let _ = client.reply(&raw_id, json!({ "answers": {} }));
+                return;
+            }
+            let question = AgentQuestion {
+                id: new_id("question"),
+                thread_id: thread_id.clone(),
+                run_id,
+                provider_request_id: raw_id.to_string(),
+                questions: prompts,
+                answers: None,
+                status: "pending".to_string(),
+                created_at: iso_now(),
+            };
+            state.codex_questions.insert(question.id.clone(), raw_id);
+            state
+                .questions
+                .insert(question.id.clone(), question.clone());
+            let _ = state.store.append_record(
+                &thread_id,
+                &AgentRecord::Question {
+                    question: question.clone(),
+                },
+            );
+            set_thread_ui(&mut state, &thread_id, "needs-input");
+            let _ = save_threads(&state);
+            events::emit(app, events::QUESTION_REQUESTED, &question);
+        }
+        _ => {
+            let _ = client.reply(
+                &raw_id,
+                json!({ "error": format!("Arc does not handle {method}.") }),
+            );
+        }
+    }
+}
+
+fn handle_codex_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, value: &Value) {
+    let method = value.get("method").and_then(Value::as_str).unwrap_or("");
+    let params = value.get("params").cloned().unwrap_or(Value::Null);
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(native) = params
+        .get("threadId")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    else {
+        return;
+    };
+    let Some(thread_id) = codex_thread_id(&state, &native) else {
+        return;
+    };
+    ensure_thread_loaded(&mut state, &thread_id);
+    let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
+    let run_id = state
+        .codex_turns
+        .get(turn_id)
+        .map(|(_, run)| run.clone())
+        .or_else(|| active_run_id(&state, &thread_id))
+        .unwrap_or_default();
+    match method {
+        "thread/tokenUsage/updated" => {
+            if let Some(usage) = params.get("tokenUsage").and_then(codex_context_usage) {
+                set_thread_context_usage(app, &mut state, &thread_id, usage);
+            }
+        }
+        "thread/status/changed" => {
+            let status = params
+                .get("status")
+                .and_then(|status| status.get("type"))
+                .and_then(Value::as_str);
+            match status {
+                Some("active") => set_thread_ui(&mut state, &thread_id, "working"),
+                Some("idle") => {
+                    if active_run_id(&state, &thread_id).is_none() {
+                        set_thread_ui(&mut state, &thread_id, "idle");
+                    }
+                }
+                Some("systemError") => set_thread_ui(&mut state, &thread_id, "error"),
+                _ => {}
+            }
+        }
+        "turn/started" => {
+            if let Some(id) = params
+                .get("turn")
+                .and_then(|turn| turn.get("id"))
+                .and_then(Value::as_str)
+            {
+                state
+                    .codex_turns
+                    .insert(id.to_string(), (thread_id.clone(), run_id.clone()));
+            }
+            if let Some(run) = state.runs.get_mut(&run_id) {
+                run.status = "running".to_string();
+                let run = run.clone();
+                let _ = state
+                    .store
+                    .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
+                events::emit(app, events::RUN_UPDATED, &run);
+            }
+            set_thread_ui(&mut state, &thread_id, "working");
+        }
+        "turn/completed" => {
+            let turn = params.get("turn").cloned().unwrap_or(Value::Null);
+            let status = turn
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("completed");
+            let error = turn
+                .get("error")
+                .and_then(|error| error.get("message"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let (run_status, ui) = match status {
+                "completed" => ("completed", "idle"),
+                "interrupted" => ("stopped", "idle"),
+                _ => ("failed", "error"),
+            };
+            if let Some(run) = state.runs.get_mut(&run_id) {
+                run.status = run_status.to_string();
+                run.ended_at = Some(iso_now());
+                run.error = error.clone();
+                let run = run.clone();
+                let _ = state
+                    .store
+                    .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
+                events::emit(app, events::RUN_UPDATED, &run);
+            }
+            set_thread_ui(&mut state, &thread_id, ui);
+            state.codex_turns.remove(turn_id);
+            let _ = save_threads(&state);
+            if let Some(index) = thread_index(&state, &thread_id) {
+                let thread = state.threads[index].clone();
+                events::emit(app, events::THREAD_UPDATED, &thread);
+            }
+        }
+        "item/agentMessage/delta" => {
+            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                let item_id = params
+                    .get("itemId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("assistant");
+                append_codex_text(app, &mut state, &thread_id, &run_id, item_id, delta, false);
+            }
+        }
+        "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
+            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                let item_id = params
+                    .get("itemId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("reasoning");
+                append_codex_text(app, &mut state, &thread_id, &run_id, item_id, delta, true);
+            }
+        }
+        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                let item_id = params
+                    .get("itemId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("tool");
+                append_codex_output(app, &mut state, &thread_id, item_id, delta);
+            }
+        }
+        "item/started" | "item/completed" => {
+            if let Some(item) = params.get("item") {
+                if let Some(mapped) = codex_item(item, &run_id) {
+                    upsert_part_item(app, &mut state, &thread_id, mapped);
+                }
+            }
+        }
+        "error" => {
+            let message = params
+                .get("error")
+                .and_then(|error| error.get("message"))
+                .and_then(Value::as_str)
+                .unwrap_or("Codex reported an error.")
+                .to_string();
+            finish_run(app, &mut state, &thread_id, "failed", Some(message));
+        }
+        "serverRequest/resolved" => {
+            let request_id = params.get("requestId").cloned().unwrap_or(Value::Null);
+            let approval_id = state
+                .codex_requests
+                .iter()
+                .find(|(_, raw)| *raw == &request_id)
+                .map(|(id, _)| id.clone());
+            if let Some(approval_id) = approval_id {
+                if let Some(approval) = state.approvals.get_mut(&approval_id) {
+                    approval.decision = Some("expired".to_string());
+                    approval.resolved_at = Some(iso_now());
+                    let approval = approval.clone();
+                    let _ = state.store.append_record(
+                        &thread_id,
+                        &AgentRecord::ApprovalResolved {
+                            approval_id: approval.id.clone(),
+                            decision: "expired".to_string(),
+                        },
+                    );
+                    state.codex_requests.remove(&approval.id);
+                    events::emit(app, events::APPROVAL_RESOLVED, &approval);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn append_codex_text(
+    app: &AppHandle,
+    state: &mut AgentState,
+    thread_id: &str,
+    run_id: &str,
+    item_id: &str,
+    delta: &str,
+    reasoning: bool,
+) {
+    let items = state.items.entry(thread_id.to_string()).or_default();
+    let index = match items.iter().position(|item| item.id == item_id) {
+        Some(index) => index,
+        None => {
+            items.push(AgentItem {
+                id: item_id.to_string(),
+                run_id: run_id.to_string(),
+                kind: "assistant".to_string(),
+                text: Some(String::new()),
+                reasoning: None,
+                name: None,
+                input: None,
+                output: None,
+                status: None,
+                message: None,
+                created_at: iso_now(),
+            });
+            items.len() - 1
+        }
+    };
+    if reasoning {
+        items[index]
+            .reasoning
+            .get_or_insert_with(String::new)
+            .push_str(delta);
+    } else {
+        items[index]
+            .text
+            .get_or_insert_with(String::new)
+            .push_str(delta);
+    }
+    let stored = items[index].clone();
+    trim_items(items);
+    let _ = state.store.append_record(
+        thread_id,
+        &AgentRecord::Item {
+            item: stored.clone(),
+        },
+    );
+    events::emit(app, events::ITEM_UPDATED, &stored);
+}
+
+fn append_codex_output(
+    app: &AppHandle,
+    state: &mut AgentState,
+    thread_id: &str,
+    item_id: &str,
+    delta: &str,
+) {
+    let items = state.items.entry(thread_id.to_string()).or_default();
+    let Some(item) = items.iter_mut().find(|item| item.id == item_id) else {
+        return;
+    };
+    let mut output = item
+        .output
+        .as_ref()
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    output.push_str(delta);
+    item.output = Some(Value::String(output));
+    let stored = item.clone();
+    trim_items(items);
+    let _ = state.store.append_record(
+        thread_id,
+        &AgentRecord::Item {
+            item: stored.clone(),
+        },
+    );
+    events::emit(app, events::ITEM_UPDATED, &stored);
+}
+
+fn codex_item(item: &Value, run_id: &str) -> Option<AgentItem> {
+    let id = item.get("id").and_then(Value::as_str)?.to_string();
+    let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+    let status = match item
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("completed")
+    {
+        "inProgress" | "running" => "running",
+        "failed" => "failed",
+        _ => "success",
+    };
+    match kind {
+        "userMessage" => None,
+        "agentMessage" => Some(AgentItem {
+            id,
+            run_id: run_id.to_string(),
+            kind: "assistant".to_string(),
+            text: item.get("text").and_then(Value::as_str).map(str::to_string),
+            reasoning: None,
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            created_at: iso_now(),
+        }),
+        "reasoning" => Some(AgentItem {
+            id,
+            run_id: run_id.to_string(),
+            kind: "assistant".to_string(),
+            text: None,
+            reasoning: item.get("text").and_then(Value::as_str).map(str::to_string),
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            created_at: iso_now(),
+        }),
+        "commandExecution" => Some(AgentItem {
+            id,
+            run_id: run_id.to_string(),
+            kind: "tool".to_string(),
+            text: None,
+            reasoning: None,
+            name: Some("command".to_string()),
+            input: Some(json!({
+                "command": item.get("command").cloned().unwrap_or(Value::Null),
+                "cwd": item.get("cwd").cloned().unwrap_or(Value::Null),
+            })),
+            output: item
+                .get("aggregatedOutput")
+                .cloned()
+                .filter(|value| !value.is_null()),
+            status: Some(status.to_string()),
+            message: None,
+            created_at: iso_now(),
+        }),
+        "fileChange" => Some(AgentItem {
+            id,
+            run_id: run_id.to_string(),
+            kind: "tool".to_string(),
+            text: None,
+            reasoning: None,
+            name: Some("fileChange".to_string()),
+            input: item.get("changes").cloned(),
+            output: None,
+            status: Some(status.to_string()),
+            message: None,
+            created_at: iso_now(),
+        }),
+        "mcpToolCall" | "functionCall" | "webSearch" => Some(AgentItem {
+            id,
+            run_id: run_id.to_string(),
+            kind: "tool".to_string(),
+            text: None,
+            reasoning: None,
+            name: Some(kind.to_string()),
+            input: item.get("arguments").cloned(),
+            output: item.get("result").cloned(),
+            status: Some(status.to_string()),
+            message: None,
+            created_at: iso_now(),
+        }),
+        _ => None,
+    }
+}
+
+fn codex_send(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
+    text: String,
+    model: Option<AgentModelRef>,
+) -> Result<String, String> {
+    let (run_id, thread, project, client, native, loaded, seed) = {
+        let mut state = manager.lock();
+        let index =
+            thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+        let thread = state.threads[index].clone();
+        if !project_trusted(&state, &thread.project_id) {
+            return Err("Grant trust to this project before sending a message.".to_string());
+        }
+        if active_run_id(&state, &thread_id).is_some() {
+            return Err("This chat already has a running request. Stop it first.".to_string());
+        }
+        let provider = state
+            .providers
+            .iter()
+            .find(|provider| provider.id == thread.provider_instance_id)
+            .cloned()
+            .ok_or_else(|| "Provider instance not found.".to_string())?;
+        if provider.driver != "codex" {
+            return Err("This chat does not use Codex.".to_string());
+        }
+        if state.active_provider.as_deref() != Some(provider.id.as_str()) {
+            return Err("Start the Codex provider before sending.".to_string());
+        }
+        let client = state
+            .codex
+            .as_ref()
+            .map(|runtime| runtime.client.clone())
+            .ok_or_else(|| "Codex is not running. Start it first.".to_string())?;
+        let project =
+            thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
+        if model.is_some() && model != thread.model {
+            state.threads[index].model = model.clone();
+        }
+        let now = iso_now();
+        let run = AgentRun {
+            id: new_id("run"),
+            thread_id: thread_id.clone(),
+            status: "starting".to_string(),
+            started_at: now.clone(),
+            ended_at: None,
+            error: None,
+        };
+        let run_id = run.id.clone();
+        state.runs.insert(run.id.clone(), run.clone());
+        state.threads[index].ui_status = "working".to_string();
+        state.threads[index].updated_at = now;
+        ensure_thread_loaded(&mut state, &thread_id);
+        state
+            .store
+            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() })?;
+        let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
+        let user_item = AgentItem {
+            id: new_id("user"),
+            run_id: run_id.clone(),
+            kind: "user".to_string(),
+            text: Some(text.clone()),
+            reasoning: None,
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            created_at: iso_now(),
+        };
+        state
+            .items
+            .entry(thread_id.clone())
+            .or_default()
+            .push(user_item.clone());
+        state.store.append_record(
+            &thread_id,
+            &AgentRecord::Item {
+                item: user_item.clone(),
+            },
+        )?;
+        let thread = state.threads[index].clone();
+        save_threads(&state)?;
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+        events::emit(&app, events::RUN_UPDATED, &run);
+        events::emit(&app, events::ITEM_UPDATED, &user_item);
+        let loaded = state.codex_loaded_threads.contains(&thread.id);
+        (
+            run_id,
+            thread,
+            project,
+            client,
+            state.threads[index].native_session_id.clone(),
+            loaded,
+            seed,
+        )
+    };
+    let native = match native {
+        Some(native) if loaded => native,
+        Some(native) => {
+            if let Err(error) = client.request("thread/resume", json!({ "threadId": native })) {
+                fail_run(
+                    &app,
+                    &manager.inner,
+                    &thread_id,
+                    &run_id,
+                    &format!("Could not resume Codex thread: {error}"),
+                );
+                return Err(error);
+            }
+            let mut state = manager.lock();
+            state.codex_loaded_threads.insert(native.clone());
+            native
+        }
+        None => {
+            let mut body = json!({
+                "cwd": project,
+                "approvalPolicy": "on-request",
+                "sandbox": "workspace-write",
+            });
+            if let Some(model) = thread.model.as_ref() {
+                body["model"] = json!(model.model_id);
+            }
+            match client.request("thread/start", body) {
+                Ok(response) => {
+                    let id = response
+                        .get("thread")
+                        .and_then(|thread| thread.get("id"))
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| "Codex did not return a thread id.".to_string())?
+                        .to_string();
+                    let mut state = manager.lock();
+                    if let Some(index) = thread_index(&state, &thread_id) {
+                        state.threads[index].native_session_id = Some(id.clone());
+                        let _ = save_threads(&state);
+                        let thread = state.threads[index].clone();
+                        events::emit(&app, events::THREAD_UPDATED, &thread);
+                    }
+                    state.codex_loaded_threads.insert(id.clone());
+                    id
+                }
+                Err(error) => {
+                    fail_run(&app, &manager.inner, &thread_id, &run_id, &error);
+                    return Err(error);
+                }
+            }
+        }
+    };
+    let outgoing = handoff::compose(seed.as_ref(), &text);
+    let response = match client.request(
+        "turn/start",
+        json!({
+            "threadId": native,
+            "input": [{ "type": "text", "text": outgoing }],
+        }),
+    ) {
+        Ok(response) => response,
+        Err(error) => {
+            fail_run(&app, &manager.inner, &thread_id, &run_id, &error);
+            return Err(error);
+        }
+    };
+    let turn_id = response
+        .get("turn")
+        .and_then(|turn| turn.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let mut state = manager.lock();
+    clear_handoff_pending(app, &mut state, &thread_id);
+    if !turn_id.is_empty() {
+        state
+            .codex_turns
+            .insert(turn_id.clone(), (thread_id.clone(), run_id.clone()));
+    }
+    if let Some(run) = state.runs.get_mut(&run_id) {
+        run.status = "running".to_string();
+        let run = run.clone();
+        let _ = state
+            .store
+            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
+        events::emit(&app, events::RUN_UPDATED, &run);
+    }
+    save_threads(&state)?;
+    Ok(run_id)
+}
+
+fn codex_interrupt(app: &AppHandle, manager: &AgentManager, thread_id: &str) -> Result<(), String> {
+    let (client, native, turn_id, run_id) = {
+        let state = manager.lock();
+        let thread = state
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .ok_or_else(|| "Chat not found.".to_string())?;
+        let client = state
+            .codex
+            .as_ref()
+            .map(|runtime| runtime.client.clone())
+            .ok_or_else(|| "Codex is not running.".to_string())?;
+        let native = thread
+            .native_session_id
+            .clone()
+            .ok_or_else(|| "Codex thread not found.".to_string())?;
+        let run_id = active_run_id(&state, thread_id).unwrap_or_default();
+        let turn_id = state
+            .codex_turns
+            .iter()
+            .find(|(_, (thread, run))| thread == thread_id && run == &run_id)
+            .map(|(turn, _)| turn.clone())
+            .unwrap_or_default();
+        (client, native, turn_id, run_id)
+    };
+    if !turn_id.is_empty() {
+        let _ = client.request(
+            "turn/interrupt",
+            json!({ "threadId": native, "turnId": turn_id }),
+        );
+    }
+    let mut state = manager.lock();
+    if let Some(run) = state.runs.get_mut(&run_id) {
+        run.status = "stopped".to_string();
+        run.ended_at = Some(iso_now());
+        let run = run.clone();
+        let _ = state
+            .store
+            .append_record(thread_id, &AgentRecord::Run { run: run.clone() });
+        events::emit(app, events::RUN_UPDATED, &run);
+    }
+    state.codex_turns.remove(&turn_id);
+    set_thread_ui(&mut state, thread_id, "idle");
+    let _ = save_threads(&state);
+    Ok(())
+}
+
+fn codex_models(client: &CodexClient) -> Result<Vec<AgentModel>, String> {
+    let response = client.request("model/list", json!({ "limit": 100 }))?;
+    let models = response
+        .get("data")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Ok(models
+        .into_iter()
+        .filter(|model| {
+            !model
+                .get("hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        })
+        .filter_map(|model| {
+            let id = model
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| model.get("model").and_then(Value::as_str))?
+                .to_string();
+            let name = model
+                .get("displayName")
+                .and_then(Value::as_str)
+                .unwrap_or(&id)
+                .to_string();
+            Some(AgentModel {
+                provider_id: "codex".to_string(),
+                model_id: id,
+                name,
+                provider_name: "Codex".to_string(),
+                context_window: None,
+            })
+        })
+        .collect())
+}
+
+fn acp_models(provider_id: &str, provider_name: &str, response: &Value) -> Vec<AgentModel> {
+    let available = response
+        .pointer("/models/availableModels")
+        .and_then(Value::as_array)
+        .cloned()
+        .or_else(|| {
+            response
+                .get("configOptions")
+                .and_then(Value::as_array)
+                .and_then(|options| {
+                    options
+                        .iter()
+                        .find(|option| option.get("id").and_then(Value::as_str) == Some("model"))
+                })
+                .and_then(|option| option.get("options"))
+                .and_then(Value::as_array)
+                .cloned()
+        })
+        .unwrap_or_default();
+    available
+        .into_iter()
+        .filter_map(|model| {
+            let id = model
+                .get("modelId")
+                .or_else(|| model.get("value"))
+                .and_then(Value::as_str)?
+                .to_string();
+            let name = model
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or(&id)
+                .to_string();
+            Some(AgentModel {
+                provider_id: provider_id.to_string(),
+                model_id: id,
+                name,
+                provider_name: provider_name.to_string(),
+                context_window: None,
+            })
+        })
+        .collect()
+}
+
+fn cache_acp_models(state: &mut AgentState, provider_id: &str, response: &Value) {
+    let provider_name = state
+        .providers
+        .iter()
+        .find(|provider| provider.id == provider_id)
+        .map(|provider| provider.label.clone())
+        .unwrap_or_else(|| "ACP".to_string());
+    let models = acp_models(provider_id, &provider_name, response);
+    if let Some(runtime) = state.acp.as_mut() {
+        if !models.is_empty() {
+            runtime.models = models;
+        }
+    }
+}
+
+fn opencode_models_for_provider(
+    provider: &AgentProviderInstance,
+    processes: &ProcessManager,
+) -> Result<Vec<AgentModel>, String> {
+    let binary = provider_process::resolve_binary("opencode", provider.binary_path.as_deref())?;
+    let password = random_hex(32);
+    let preview_id = format!("{}-preview-{}", provider.id, random_hex(8));
+    let mut server = provider_process::spawn(&preview_id, &binary, &password, processes)?;
+    let result = opencode::health(server.port, &password)
+        .and_then(|_| opencode::models(server.port, &password));
+    server.stop(processes);
+    result
+}
+
+fn acp_models_for_provider(
+    provider: &AgentProviderInstance,
+    processes: &ProcessManager,
+) -> Result<Vec<AgentModel>, String> {
+    let (binary, args, env, _) = acp_launch(&provider.driver, provider.binary_path.as_deref())?;
+    let acp::SpawnedAcp {
+        client,
+        mut child,
+        stdout,
+        managed_id,
+        ..
+    } = acp::spawn(&binary, &args, &env, processes)?;
+    let reader_client = client.clone();
+    let reader = thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let Ok(value) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if value.get("method").is_none() {
+                reader_client.dispatch_response(&value);
+            }
+        }
+        reader_client.fail_pending();
+    });
+    let result = client.initialize().and_then(|_| {
+        let response = client.request(
+            "session/new",
+            json!({
+                "cwd": std::env::temp_dir().to_string_lossy(),
+                "mcpServers": [],
+            }),
+        )?;
+        if let Some(session) = response.get("sessionId").and_then(Value::as_str) {
+            let _ = client.notify("session/close", json!({ "sessionId": session }));
+        }
+        Ok(acp_models(&provider.id, &provider.label, &response))
+    });
+    client.fail_pending();
+    if let Some(managed) = managed_id {
+        processes.stop(managed, Duration::from_millis(200));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = reader.join();
+    result
+}
+
+fn acp_launch(
+    driver: &str,
+    binary_path: Option<&str>,
+) -> Result<
+    (
+        std::path::PathBuf,
+        Vec<String>,
+        Vec<(String, String)>,
+        String,
+    ),
+    String,
+> {
+    let resolve = |name: &str| provider_process::resolve_binary(name, binary_path);
+    match driver {
+        "cursor" => Ok((
+            resolve("cursor-agent")?,
+            vec!["acp".to_string()],
+            Vec::new(),
+            "cursor-agent".to_string(),
+        )),
+        "grok" => match resolve("grok") {
+            Ok(path) => Ok((
+                path,
+                vec!["agent".to_string(), "stdio".to_string()],
+                Vec::new(),
+                "grok".to_string(),
+            )),
+            Err(_) => {
+                let npx = provider_process::resolve_binary("npx", None)?;
+                Ok((
+                    npx,
+                    vec![
+                        "--yes".to_string(),
+                        "@xai-official/grok".to_string(),
+                        "agent".to_string(),
+                        "stdio".to_string(),
+                    ],
+                    Vec::new(),
+                    "npx @xai-official/grok agent stdio".to_string(),
+                ))
+            }
+        },
+        "antigravity" => Ok((
+            resolve("agy")?,
+            vec!["acp".to_string()],
+            Vec::new(),
+            "agy".to_string(),
+        )),
+        "muse-code" => Ok((
+            resolve("muse")?,
+            vec!["acp".to_string()],
+            vec![("MUSE_EXPERIMENTAL_ACP".to_string(), "on".to_string())],
+            "muse".to_string(),
+        )),
+        "pi" => {
+            let npx = provider_process::resolve_binary("npx", None)?;
+            Ok((
+                npx,
+                vec!["--yes".to_string(), "pi-acp".to_string()],
+                Vec::new(),
+                "npx pi-acp".to_string(),
+            ))
+        }
+        _ => match provider_process::resolve_binary("claude-agent-acp", binary_path) {
+            Ok(path) => Ok((path, Vec::new(), Vec::new(), "claude-agent-acp".to_string())),
+            Err(_) => {
+                let npx = provider_process::resolve_binary("npx", None)?;
+                Ok((
+                    npx,
+                    vec![
+                        "--yes".to_string(),
+                        "@agentclientprotocol/claude-agent-acp".to_string(),
+                    ],
+                    Vec::new(),
+                    "npx @agentclientprotocol/claude-agent-acp".to_string(),
+                ))
+            }
+        },
+    }
+}
+
+fn start_acp_provider(
+    app: &AppHandle,
+    manager: &AgentManager,
+    processes: &ProcessManager,
+    provider: &AgentProviderInstance,
+) -> Result<ProviderStatus, String> {
+    let (binary, args, env, display) =
+        acp_launch(&provider.driver, provider.binary_path.as_deref())?;
+    let acp::SpawnedAcp {
+        client,
+        child,
+        stdout,
+        version,
+        managed_id,
+        started_at,
+    } = acp::spawn(&binary, &args, &env, processes)?;
+    let reader_app = app.clone();
+    let inner = manager.inner.clone();
+    let reader_client = client.clone();
+    let reader = thread::spawn(move || {
+        acp_reader(reader_app, inner, reader_client, stdout);
+    });
+    if let Err(error) = client.initialize() {
+        client.fail_pending();
+        if let Some(managed) = managed_id {
+            processes.stop(managed, Duration::from_millis(200));
+        }
+        let mut child = child;
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("{} ACP handshake failed: {error}", provider.label));
+    }
+    let mut state = manager.lock();
+    state.acp = Some(AcpRuntime {
+        client,
+        child,
+        reader,
+        version: version.clone(),
+        binary: display.clone(),
+        managed_id,
+        started_at,
+        models: Vec::new(),
+    });
+    state.active_provider = Some(provider.id.clone());
+    state.acp_sessions.clear();
+    state.acp_requests.clear();
+    let status = provider_status(&state);
+    events::emit(app, events::PROVIDER_STATUS, &status);
+    Ok(status)
+}
+
+fn acp_reader(
+    app: AppHandle,
+    inner: Arc<Mutex<AgentState>>,
+    client: AcpClient,
+    stdout: std::process::ChildStdout,
+) {
+    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if value.get("method").and_then(Value::as_str).is_some() {
+            if value.get("id").is_some() {
+                handle_acp_request(&app, &inner, &client, &value);
+            } else {
+                handle_acp_notification(&app, &inner, &value);
+            }
+        } else {
+            client.dispatch_response(&value);
+        }
+    }
+    client.fail_pending();
+    mark_acp_down(&app, &inner);
+}
+
+fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(mut runtime) = state.acp.take() {
+        let _ = runtime.child.wait();
+    }
+    state.acp_sessions.clear();
+    state.acp_requests.clear();
+    let now = iso_now();
+    let run_ids: Vec<String> = state
+        .runs
+        .values()
+        .filter(|run| active_run(run.status.as_str()))
+        .map(|run| run.id.clone())
+        .collect();
+    for run_id in run_ids {
+        if let Some(run) = state.runs.get_mut(&run_id) {
+            run.status = "failed".to_string();
+            run.ended_at = Some(now.clone());
+            run.error = Some("The ACP provider disconnected.".to_string());
+            let run = run.clone();
+            let _ = state
+                .store
+                .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
+            events::emit(app, events::RUN_UPDATED, &run);
+        }
+    }
+    let status = status_payload(&state, Some("The ACP provider disconnected.".to_string()));
+    events::emit(app, events::PROVIDER_STATUS, &status);
+}
+
+fn handle_acp_request(
+    app: &AppHandle,
+    inner: &Arc<Mutex<AgentState>>,
+    client: &AcpClient,
+    value: &Value,
+) {
+    let method = value.get("method").and_then(Value::as_str).unwrap_or("");
+    let Some(raw_id) = value.get("id").cloned() else {
+        return;
+    };
+    if method != "session/request_permission" {
+        let _ = client.reply_error(&raw_id, -32601, "Method not supported by Arc.");
+        return;
+    }
+    let params = value.get("params").cloned().unwrap_or(Value::Null);
+    let session_id = params
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(thread_id) = acp_thread_for_session(&state, &session_id) else {
+        let _ = client.reply(&raw_id, json!({ "outcome": { "outcome": "cancelled" } }));
+        return;
+    };
+    let tool = params.get("toolCall").cloned().unwrap_or(Value::Null);
+    let title = tool
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|title| !title.is_empty())
+        .unwrap_or("Permission required")
+        .to_string();
+    let detail = tool
+        .get("name")
+        .and_then(Value::as_str)
+        .or_else(|| tool.get("kind").and_then(Value::as_str))
+        .unwrap_or("Tool call")
+        .to_string();
+    let options = params
+        .get("options")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mode = state
+        .threads
+        .iter()
+        .find(|thread| thread.id == thread_id)
+        .map(|thread| thread.permission_mode.clone())
+        .unwrap_or_else(|| PERMISSION_MODE_SUPERVISED.to_string());
+    if permissions::should_auto_approve(&mode, &detail, &title) {
+        let chosen = options
+            .iter()
+            .find(|option| option.get("kind").and_then(Value::as_str) == Some("allow_once"))
+            .or_else(|| {
+                options.iter().find(|option| {
+                    option.get("kind").and_then(Value::as_str) == Some("allow_always")
+                })
+            })
+            .and_then(|option| option.get("optionId").and_then(Value::as_str));
+        if let Some(option_id) = chosen {
+            let _ = client.reply(
+                &raw_id,
+                json!({ "outcome": { "outcome": "selected", "optionId": option_id } }),
+            );
+            set_thread_ui(&mut state, &thread_id, "working");
+            return;
+        }
+    }
+    let approval = AgentApproval {
+        id: new_id("approval"),
+        thread_id: thread_id.clone(),
+        run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+        provider_request_id: raw_id.to_string(),
+        title,
+        detail,
+        action: tool.get("name").and_then(Value::as_str).map(str::to_string),
+        resources: tool
+            .get("locations")
+            .and_then(Value::as_array)
+            .map(|locations| {
+                locations
+                    .iter()
+                    .filter_map(|location| {
+                        location
+                            .get("path")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .collect()
+            }),
+        decision: None,
+        created_at: iso_now(),
+        resolved_at: None,
+    };
+    state
+        .approvals
+        .insert(approval.id.clone(), approval.clone());
+    state
+        .acp_requests
+        .insert(approval.id.clone(), AcpApprovalRequest { raw_id, options });
+    let _ = state.store.append_record(
+        &thread_id,
+        &AgentRecord::Approval {
+            approval: approval.clone(),
+        },
+    );
+    if let Some(index) = thread_index(&state, &thread_id) {
+        state.threads[index].ui_status = "needs-input".to_string();
+        let thread = state.threads[index].clone();
+        let _ = save_threads(&state);
+        events::emit(app, events::THREAD_UPDATED, &thread);
+    }
+    events::emit(app, events::APPROVAL_REQUESTED, &approval);
+}
+
+fn acp_thread_for_session(state: &AgentState, session_id: &str) -> Option<String> {
+    acp_session_thread(&state.acp_sessions, session_id)
+}
+
+fn acp_session_thread(sessions: &HashMap<String, String>, session_id: &str) -> Option<String> {
+    sessions
+        .iter()
+        .find_map(|(thread_id, session)| (session == session_id).then(|| thread_id.clone()))
+}
+
+fn handle_acp_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, value: &Value) {
+    let method = value.get("method").and_then(Value::as_str).unwrap_or("");
+    if method != "session/update" {
+        return;
+    }
+    let params = value.get("params").cloned().unwrap_or(Value::Null);
+    let Some(session_id) = params.get("sessionId").and_then(Value::as_str) else {
+        return;
+    };
+    let Some(update) = params.get("update") else {
+        return;
+    };
+    let kind = update
+        .get("sessionUpdate")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(thread_id) = acp_thread_for_session(&state, session_id) else {
+        return;
+    };
+    let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+    match kind {
+        "usage_update" => {
+            if let Some(usage) = acp_context_usage(update) {
+                set_thread_context_usage(app, &mut state, &thread_id, usage);
+            }
+        }
+        "agent_message_chunk" => {
+            if let Some(text) = update
+                .get("content")
+                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
+                .and_then(|content| content.get("text"))
+                .and_then(Value::as_str)
+            {
+                let item_id = update
+                    .get("messageId")
+                    .and_then(Value::as_str)
+                    .map(|id| format!("acp-{id}"))
+                    .unwrap_or_else(|| format!("acp-{run_id}-message"));
+                append_codex_text(app, &mut state, &thread_id, &run_id, &item_id, text, false);
+            }
+        }
+        "agent_thought_chunk" => {
+            if let Some(text) = update
+                .get("content")
+                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
+                .and_then(|content| content.get("text"))
+                .and_then(Value::as_str)
+            {
+                let item_id = update
+                    .get("messageId")
+                    .and_then(Value::as_str)
+                    .map(|id| format!("acp-{id}-thought"))
+                    .unwrap_or_else(|| format!("acp-{run_id}-thought"));
+                append_codex_text(app, &mut state, &thread_id, &run_id, &item_id, text, true);
+            }
+        }
+        "tool_call" => {
+            if let Some(item) = acp_tool_item(update, &run_id) {
+                upsert_part_item(app, &mut state, &thread_id, item);
+            }
+        }
+        "tool_call_update" => {
+            let Some(tool_id) = update.get("toolCallId").and_then(Value::as_str) else {
+                return;
+            };
+            let item_id = tool_id.to_string();
+            let existing = state
+                .items
+                .get(&thread_id)
+                .and_then(|items| items.iter().find(|item| item.id == item_id))
+                .cloned();
+            let mut item = existing.unwrap_or_else(|| AgentItem {
+                id: item_id.clone(),
+                run_id: run_id.clone(),
+                kind: "tool".to_string(),
+                text: None,
+                reasoning: None,
+                name: Some("tool".to_string()),
+                input: None,
+                output: None,
+                status: Some("running".to_string()),
+                message: None,
+                created_at: iso_now(),
+            });
+            if let Some(title) = update.get("title").and_then(Value::as_str) {
+                item.name = Some(title.to_string());
+            } else if let Some(name) = update.get("name").and_then(Value::as_str) {
+                item.name = Some(name.to_string());
+            }
+            if let Some(status) = update.get("status").and_then(Value::as_str) {
+                item.status = Some(acp_tool_status(status).to_string());
+            }
+            if let Some(raw_input) = update.get("rawInput").filter(|value| !value.is_null()) {
+                item.input = Some(raw_input.clone());
+            }
+            if let Some(raw_output) = update.get("rawOutput").filter(|value| !value.is_null()) {
+                item.output = Some(raw_output.clone());
+            }
+            if let Some(text) = update.get("content").and_then(acp_content_text) {
+                item.output = Some(Value::String(text));
+            }
+            upsert_part_item(app, &mut state, &thread_id, item);
+        }
+        "plan" => {
+            let text = update
+                .get("entries")
+                .and_then(Value::as_array)
+                .map(|entries| {
+                    entries
+                        .iter()
+                        .filter_map(|entry| {
+                            entry.get("content").and_then(Value::as_str).map(|content| {
+                                let status = entry
+                                    .get("status")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("pending");
+                                format!("[{status}] {content}")
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            if !text.is_empty() {
+                upsert_part_item(
+                    app,
+                    &mut state,
+                    &thread_id,
+                    AgentItem {
+                        id: format!("acp-{run_id}-plan"),
+                        run_id: run_id.clone(),
+                        kind: "info".to_string(),
+                        text: Some(text),
+                        reasoning: None,
+                        name: None,
+                        input: None,
+                        output: None,
+                        status: None,
+                        message: None,
+                        created_at: iso_now(),
+                    },
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn acp_tool_status(status: &str) -> &'static str {
+    match status {
+        "pending" | "in_progress" => "running",
+        "failed" => "failed",
+        _ => "success",
+    }
+}
+
+fn acp_content_text(content: &Value) -> Option<String> {
+    let entries = content.as_array()?;
+    let text = entries
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .get("content")
+                .or_else(|| entry.get("text").map(|_| entry))
+                .and_then(|inner| {
+                    if inner.get("type").and_then(Value::as_str) == Some("text") {
+                        inner.get("text").and_then(Value::as_str)
+                    } else {
+                        None
+                    }
+                })
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!text.is_empty()).then_some(text)
+}
+
+fn acp_tool_item(item: &Value, run_id: &str) -> Option<AgentItem> {
+    let id = item.get("toolCallId").and_then(Value::as_str)?.to_string();
+    let name = item
+        .get("title")
+        .and_then(Value::as_str)
+        .or_else(|| item.get("name").and_then(Value::as_str))
+        .unwrap_or("tool")
+        .to_string();
+    Some(AgentItem {
+        id,
+        run_id: run_id.to_string(),
+        kind: "tool".to_string(),
+        text: None,
+        reasoning: None,
+        name: Some(name),
+        input: item
+            .get("rawInput")
+            .cloned()
+            .filter(|value| !value.is_null()),
+        output: item
+            .get("rawOutput")
+            .cloned()
+            .filter(|value| !value.is_null()),
+        status: Some(
+            acp_tool_status(
+                item.get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("pending"),
+            )
+            .to_string(),
+        ),
+        message: None,
+        created_at: iso_now(),
+    })
+}
+
+fn acp_send(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
+    text: String,
+    model: Option<AgentModelRef>,
+) -> Result<String, String> {
+    let (run_id, thread, project, client, session, seed) = {
+        let mut state = manager.lock();
+        let index =
+            thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+        let thread = state.threads[index].clone();
+        if !project_trusted(&state, &thread.project_id) {
+            return Err("Grant trust to this project before sending a message.".to_string());
+        }
+        if active_run_id(&state, &thread_id).is_some() {
+            return Err("This chat already has a running request. Stop it first.".to_string());
+        }
+        let provider = state
+            .providers
+            .iter()
+            .find(|provider| provider.id == thread.provider_instance_id)
+            .cloned()
+            .ok_or_else(|| "Provider instance not found.".to_string())?;
+        if !is_acp_driver(&provider.driver) {
+            return Err("This chat does not use an ACP provider.".to_string());
+        }
+        if state.active_provider.as_deref() != Some(provider.id.as_str()) {
+            return Err(format!(
+                "Start the {} provider before sending.",
+                provider.label
+            ));
+        }
+        let client = state
+            .acp
+            .as_ref()
+            .map(|runtime| runtime.client.clone())
+            .ok_or_else(|| "The ACP provider is not running. Start it first.".to_string())?;
+        let project =
+            thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
+        if model.is_some() && model != thread.model {
+            state.threads[index].model = model.clone();
+        }
+        let now = iso_now();
+        let run = AgentRun {
+            id: new_id("run"),
+            thread_id: thread_id.clone(),
+            status: "starting".to_string(),
+            started_at: now.clone(),
+            ended_at: None,
+            error: None,
+        };
+        let run_id = run.id.clone();
+        state.runs.insert(run.id.clone(), run.clone());
+        state.threads[index].ui_status = "working".to_string();
+        state.threads[index].updated_at = now;
+        ensure_thread_loaded(&mut state, &thread_id);
+        state
+            .store
+            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() })?;
+        let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
+        let user_item = AgentItem {
+            id: new_id("user"),
+            run_id: run_id.clone(),
+            kind: "user".to_string(),
+            text: Some(text.clone()),
+            reasoning: None,
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            created_at: iso_now(),
+        };
+        state
+            .items
+            .entry(thread_id.clone())
+            .or_default()
+            .push(user_item.clone());
+        state.store.append_record(
+            &thread_id,
+            &AgentRecord::Item {
+                item: user_item.clone(),
+            },
+        )?;
+        let thread = state.threads[index].clone();
+        save_threads(&state)?;
+        events::emit(app, events::THREAD_UPDATED, &thread);
+        events::emit(app, events::RUN_UPDATED, &run);
+        events::emit(app, events::ITEM_UPDATED, &user_item);
+        let session = state.acp_sessions.get(&thread_id).cloned();
+        (run_id, thread, project, client, session, seed)
+    };
+    let session = match session {
+        Some(session) => session,
+        None => {
+            let response =
+                match client.request("session/new", json!({ "cwd": project, "mcpServers": [] })) {
+                    Ok(response) => response,
+                    Err(error) => {
+                        fail_run(&app, &manager.inner, &thread_id, &run_id, &error);
+                        return Err(error);
+                    }
+                };
+            let Some(session) = response
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+            else {
+                let error = "The ACP provider did not return a session id.".to_string();
+                fail_run(&app, &manager.inner, &thread_id, &run_id, &error);
+                return Err(error);
+            };
+            let mut state = manager.lock();
+            state
+                .acp_sessions
+                .insert(thread_id.clone(), session.clone());
+            cache_acp_models(&mut state, &thread.provider_instance_id, &response);
+            if let Some(index) = thread_index(&state, &thread_id) {
+                state.threads[index].native_session_id = Some(session.clone());
+                let _ = save_threads(&state);
+                let thread = state.threads[index].clone();
+                events::emit(&app, events::THREAD_UPDATED, &thread);
+            }
+            session
+        }
+    };
+    if let Some(model) = thread.model.as_ref() {
+        if model.model_id != "default" {
+            let _ = client.request(
+                "session/set_config_option",
+                json!({
+                    "sessionId": session,
+                    "configId": "model",
+                    "value": model.model_id,
+                }),
+            );
+        }
+    }
+    let inner = manager.inner.clone();
+    let prompt_app = app.clone();
+    let prompt_client = client.clone();
+    let prompt_thread = thread_id.clone();
+    let prompt_run = run_id.clone();
+    let prompt_session = session.clone();
+    let outgoing = handoff::compose(seed.as_ref(), &text);
+    thread::spawn(move || {
+        let result = prompt_client.request_wait(
+            "session/prompt",
+            json!({
+                "sessionId": prompt_session,
+                "prompt": [{ "type": "text", "text": outgoing }],
+            }),
+        );
+        match result {
+            Ok(response) => {
+                let stopped =
+                    response.get("stopReason").and_then(Value::as_str) == Some("cancelled");
+                let mut state = inner
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                clear_handoff_pending(&prompt_app, &mut state, &prompt_thread);
+                if stopped {
+                    finish_run(&prompt_app, &mut state, &prompt_thread, "stopped", None);
+                } else {
+                    finish_run(&prompt_app, &mut state, &prompt_thread, "completed", None);
+                }
+            }
+            Err(error) => {
+                fail_run(&prompt_app, &inner, &prompt_thread, &prompt_run, &error);
+            }
+        }
+    });
+    Ok(run_id)
+}
+
+fn acp_interrupt(manager: &AgentManager, thread_id: &str) -> Result<(), String> {
+    let (client, session) = {
+        let state = manager.lock();
+        let client = state
+            .acp
+            .as_ref()
+            .map(|runtime| runtime.client.clone())
+            .ok_or_else(|| "The ACP provider is not running.".to_string())?;
+        let session = state
+            .acp_sessions
+            .get(thread_id)
+            .cloned()
+            .ok_or_else(|| "The ACP session was not found.".to_string())?;
+        (client, session)
+    };
+    client.notify("session/cancel", json!({ "sessionId": session }))
+}
+
+fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessManager) {
+    let mut state = manager.lock();
+    stop_event_threads(&mut state);
+    if let Some(server) = state.server.as_ref() {
+        let _ = opencode::request(
+            server.port,
+            &server.password,
+            "POST",
+            "/instance/dispose",
+            None,
+            Some(json!({})),
+        );
+    }
+    if let Some(mut server) = state.server.take() {
+        server.stop(processes);
+    }
+    if let Some(mut runtime) = state.codex.take() {
+        if let Some(managed) = runtime.managed_id {
+            processes.stop(managed, Duration::from_millis(500));
+        } else {
+            let _ = runtime.child.kill();
+        }
+        let _ = runtime.child.wait();
+        let _ = runtime.reader;
+    }
+    state.codex_loaded_threads.clear();
+    state.codex_turns.clear();
+    state.codex_requests.clear();
+    state.codex_questions.clear();
+    if let Some(mut runtime) = state.acp.take() {
+        runtime.client.fail_pending();
+        if let Some(managed) = runtime.managed_id {
+            processes.stop(managed, Duration::from_millis(500));
+        } else {
+            let _ = runtime.child.kill();
+        }
+        let _ = runtime.child.wait();
+        let _ = runtime.reader;
+    }
+    state.acp_sessions.clear();
+    state.acp_requests.clear();
+    for run in state.runs.values_mut() {
+        if active_run(run.status.as_str()) {
+            run.status = "stopped".to_string();
+            run.ended_at = Some(iso_now());
+            run.error = Some("The provider was stopped.".to_string());
+        }
+    }
+    let status = status_payload(&state, None);
+    events::emit(app, events::PROVIDER_STATUS, &status);
+}
+
+fn stop_event_threads(state: &mut AgentState) {
+    if let Some(stop) = state.event_stop.take() {
+        stop.store(true, Ordering::Relaxed);
+    }
+    state.event_sender = None;
+    state.event_streams.clear();
+    state.event_project_stops.clear();
+    state.consumer_thread.take();
+}
+
+fn stop_project_stream(state: &mut AgentState, directory: &str) {
+    if let Some(stop) = state.event_project_stops.remove(directory) {
+        stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn spawn_project_stream(
+    state: &mut AgentState,
+    port: u16,
+    password: &str,
+    stop: &Arc<AtomicBool>,
+    sender: &Sender<StreamMessage>,
+    directory: String,
+) {
+    let password = password.to_string();
+    let stop = stop.clone();
+    let project_stop = Arc::new(AtomicBool::new(false));
+    state
+        .event_project_stops
+        .insert(directory.clone(), project_stop.clone());
+    let sender = sender.clone();
+    let handle = thread::spawn(move || {
+        opencode::event_stream_loop(
+            port,
+            &password,
+            &stop,
+            &project_stop,
+            sender,
+            Some(&directory),
+        );
+    });
+    state.event_streams.push(handle);
+}
+
+#[tauri::command(async)]
+pub async fn agent_model_list(
+    state: State<'_, AgentManager>,
+    processes: State<'_, ProcessManager>,
+    provider_instance_id: String,
+) -> Result<Vec<AgentModel>, String> {
+    let (active_provider_id, codex_client, acp, requested_provider) = {
+        let state = state.lock();
+        let requested_provider = state
+            .providers
+            .iter()
+            .find(|provider| provider.id == provider_instance_id)
+            .cloned();
+        let acp = state.acp.as_ref().and_then(|runtime| {
+            let provider_id = state.active_provider.clone()?;
+            let provider = state
+                .providers
+                .iter()
+                .find(|provider| provider.id == provider_id)?
+                .clone();
+            Some((runtime.client.clone(), provider, runtime.models.clone()))
+        });
+        (
+            state.active_provider.clone(),
+            state.codex.as_ref().map(|runtime| runtime.client.clone()),
+            acp,
+            requested_provider,
+        )
+    };
+    if let Some(provider) = requested_provider {
+        if active_provider_id.as_deref() != Some(provider.id.as_str()) {
+            if is_acp_driver(&provider.driver) {
+                return acp_models_for_provider(&provider, &processes);
+            }
+            if provider.driver == "opencode" {
+                return opencode_models_for_provider(&provider, &processes);
+            }
+            return Ok(Vec::new());
+        }
+    }
+    if let Some((client, provider, models)) = acp {
+        if !models.is_empty() {
+            return Ok(models);
+        }
+        let response = client.request(
+            "session/new",
+            json!({
+                "cwd": std::env::temp_dir().to_string_lossy(),
+                "mcpServers": [],
+            }),
+        )?;
+        let models = acp_models(&provider.id, &provider.label, &response);
+        if let Some(session) = response.get("sessionId").and_then(Value::as_str) {
+            let _ = client.notify("session/close", json!({ "sessionId": session }));
+        }
+        if !models.is_empty() {
+            let mut state = state.lock();
+            if state.active_provider.as_deref() == Some(provider.id.as_str()) {
+                if let Some(runtime) = state.acp.as_mut() {
+                    runtime.models = models.clone();
+                }
+            }
+        }
+        return Ok(models);
+    }
+    if let Some(client) = codex_client {
+        return codex_models(&client);
+    }
+    let (port, password) = server_connection(&state)?;
+    opencode::models(port, &password)
+}
+
+#[tauri::command(async)]
+pub async fn agent_agent_list(
+    state: State<'_, AgentManager>,
+    _provider_instance_id: String,
+) -> Result<Vec<AgentOption>, String> {
+    {
+        let state = state.lock();
+        if state.codex.is_some() || state.acp.is_some() {
+            return Ok(Vec::new());
+        }
+    }
+    let (port, password) = server_connection(&state)?;
+    opencode::agents(port, &password)
+}
+
+#[tauri::command(async)]
+pub async fn agent_command_list(
+    state: State<'_, AgentManager>,
+    _provider_instance_id: String,
+) -> Result<Vec<ProviderCommand>, String> {
+    {
+        let state = state.lock();
+        if state.codex.is_some() || state.acp.is_some() {
+            return Ok(Vec::new());
+        }
+    }
+    let (port, password) = server_connection(&state)?;
+    opencode::commands(port, &password)
+}
+
+#[tauri::command(async)]
+pub async fn agent_skill_list(
+    state: State<'_, AgentManager>,
+    _provider_instance_id: String,
+) -> Result<Vec<ProviderSkill>, String> {
+    {
+        let state = state.lock();
+        if state.codex.is_some() || state.acp.is_some() {
+            return Ok(Vec::new());
+        }
+    }
+    let (port, password) = server_connection(&state)?;
+    opencode::skills(port, &password)
+}
+
+fn server_connection(state: &AgentManager) -> Result<(u16, String), String> {
+    let state = state.lock();
+    let server = state
+        .server
+        .as_ref()
+        .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
+    Ok((server.port, server.password.clone()))
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_send(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    text: String,
+    model: Option<AgentModelRef>,
+) -> Result<String, String> {
+    if text.trim().is_empty() {
+        return Err("A message is required.".to_string());
+    }
+    let driver = {
+        let state = state.lock();
+        state
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .and_then(|thread| {
+                state
+                    .providers
+                    .iter()
+                    .find(|provider| provider.id == thread.provider_instance_id)
+            })
+            .map(|provider| provider.driver.clone())
+            .ok_or_else(|| "Chat not found.".to_string())?
+    };
+    if driver == "codex" {
+        return codex_send(&app, &state, thread_id, text, model);
+    }
+    if is_acp_driver(&driver) {
+        return acp_send(&app, &state, thread_id, text, model);
+    }
+    let (run_id, thread, project, port, password, seed) = {
+        let mut state = state.lock();
+        let index =
+            thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+        let thread = state.threads[index].clone();
+        if !project_trusted(&state, &thread.project_id) {
+            return Err("Grant trust to this project before sending a message.".to_string());
+        }
+        if active_run_id(&state, &thread_id).is_some() {
+            return Err("This chat already has a running request. Stop it first.".to_string());
+        }
+        let project =
+            thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
+        let (port, password) = {
+            let server = state
+                .server
+                .as_ref()
+                .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
+            (server.port, server.password.clone())
+        };
+        if model.is_some() && model != thread.model {
+            state.threads[index].model = model.clone();
+        }
+        let now = iso_now();
+        let run = AgentRun {
+            id: new_id("run"),
+            thread_id: thread_id.clone(),
+            status: "starting".to_string(),
+            started_at: now.clone(),
+            ended_at: None,
+            error: None,
+        };
+        let run_id = run.id.clone();
+        state.runs.insert(run.id.clone(), run.clone());
+        state.threads[index].ui_status = "working".to_string();
+        state.threads[index].updated_at = now;
+        ensure_thread_loaded(&mut state, &thread_id);
+        if let Err(error) = state
+            .store
+            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() })
+        {
+            state.runs.remove(&run_id);
+            state.threads[index].ui_status = "error".to_string();
+            return Err(error);
+        }
+        let seed = {
+            let label = state
+                .providers
+                .iter()
+                .find(|provider| provider.id == thread.provider_instance_id)
+                .map(|provider| provider.label.clone())
+                .unwrap_or_default();
+            build_pending_handoff(&state, &thread_id, &project, &label)
+        };
+        save_threads(&state)?;
+        let thread = state.threads[index].clone();
+        let local_user = AgentItem {
+            id: new_id("local"),
+            run_id: run_id.clone(),
+            kind: "user".to_string(),
+            text: Some(text.clone()),
+            reasoning: None,
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            created_at: iso_now(),
+        };
+        state
+            .items
+            .entry(thread_id.clone())
+            .or_default()
+            .push(local_user.clone());
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+        events::emit(&app, events::RUN_UPDATED, &run);
+        events::emit(&app, events::ITEM_UPDATED, &local_user);
+        (run_id, thread, project, port, password, seed)
+    };
+    if let Err(error) = opencode::health(port, &password) {
+        fail_run(
+            &app,
+            &state.inner,
+            &thread_id,
+            &run_id,
+            &format!("OpenCode is unavailable: {error}"),
+        );
+        return Err(error);
+    }
+    let mut native = thread.native_session_id.clone();
+    if native.is_none() {
+        match opencode::create_session(
+            port,
+            &password,
+            &project,
+            &thread.title,
+            thread.model.as_ref(),
+        ) {
+            Ok(session) => {
+                native = Some(session.clone());
+                let mut state = state.lock();
+                if let Some(index) = thread_index(&state, &thread_id) {
+                    state.threads[index].native_session_id = Some(session);
+                    save_threads(&state)?;
+                    let thread = state.threads[index].clone();
+                    events::emit(&app, events::THREAD_UPDATED, &thread);
+                }
+            }
+            Err(error) => {
+                fail_run(&app, &state.inner, &thread_id, &run_id, &error);
+                return Err(error);
+            }
+        }
+    }
+    let native = native.unwrap_or_default();
+    let outgoing = handoff::compose(seed.as_ref(), &text);
+    let message_id = match opencode::send_prompt(
+        port,
+        &password,
+        &project,
+        &native,
+        &outgoing,
+        thread.model.as_ref(),
+    ) {
+        Ok(id) => id,
+        Err(error) => {
+            fail_run(&app, &state.inner, &thread_id, &run_id, &error);
+            return Err(error);
+        }
+    };
+    let mut state = state.lock();
+    clear_handoff_pending(&app, &mut state, &thread_id);
+    if let Some(run) = state.runs.get_mut(&run_id) {
+        run.status = "running".to_string();
+    }
+    let _ = message_id;
+    if let Some(run) = state.runs.get(&run_id).cloned() {
+        state
+            .store
+            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() })?;
+        events::emit(&app, events::RUN_UPDATED, &run);
+    }
+    save_threads(&state)?;
+    Ok(run_id)
+}
+
+fn build_pending_handoff(
+    state: &AgentState,
+    thread_id: &str,
+    project: &str,
+    provider_label: &str,
+) -> Option<handoff::Handoff> {
+    if !state
+        .threads
+        .iter()
+        .any(|thread| thread.id == thread_id && thread.handoff_pending)
+    {
+        return None;
+    }
+    let items = state.items.get(thread_id)?;
+    let log_path = state
+        .store
+        .thread_path(thread_id)
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned());
+    handoff::build(items, project, provider_label, log_path.as_deref())
+}
+
+fn clear_handoff_pending(app: &AppHandle, state: &mut AgentState, thread_id: &str) {
+    let Some(index) = thread_index(state, thread_id) else {
+        return;
+    };
+    if !state.threads[index].handoff_pending {
+        return;
+    }
+    state.threads[index].handoff_pending = false;
+    let _ = save_threads(state);
+    let thread = state.threads[index].clone();
+    events::emit(app, events::THREAD_UPDATED, &thread);
+}
+
+fn fail_run(
+    app: &AppHandle,
+    inner: &Arc<Mutex<AgentState>>,
+    thread_id: &str,
+    run_id: &str,
+    error: &str,
+) {
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(run) = state.runs.get_mut(run_id) {
+        run.status = "failed".to_string();
+        run.ended_at = Some(iso_now());
+        run.error = Some(error.to_string());
+        let run = run.clone();
+        let _ = state
+            .store
+            .append_record(thread_id, &AgentRecord::Run { run: run.clone() });
+        events::emit(app, events::RUN_UPDATED, &run);
+    }
+    if let Some(index) = thread_index(&state, thread_id) {
+        state.threads[index].ui_status = "error".to_string();
+        state.threads[index].updated_at = iso_now();
+        let thread = state.threads[index].clone();
+        let _ = save_threads(&state);
+        events::emit(app, events::THREAD_UPDATED, &thread);
+    }
+    let item = AgentItem {
+        id: new_id("error"),
+        run_id: run_id.to_string(),
+        kind: "error".to_string(),
+        text: None,
+        reasoning: None,
+        name: None,
+        input: None,
+        output: None,
+        status: None,
+        message: Some(error.to_string()),
+        created_at: iso_now(),
+    };
+    state
+        .items
+        .entry(thread_id.to_string())
+        .or_default()
+        .push(item.clone());
+    let _ = state
+        .store
+        .append_record(thread_id, &AgentRecord::Item { item: item.clone() });
+    events::emit(app, events::ITEM_UPDATED, &item);
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_interrupt(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<(), String> {
+    {
+        let manager = state.lock();
+        let driver = manager
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .and_then(|thread| {
+                manager
+                    .providers
+                    .iter()
+                    .find(|provider| provider.id == thread.provider_instance_id)
+            })
+            .map(|provider| provider.driver.clone());
+        drop(manager);
+        if driver.as_deref() == Some("codex") {
+            return codex_interrupt(&app, &state, &thread_id);
+        }
+        if driver.as_deref().is_some_and(is_acp_driver) {
+            return acp_interrupt(&state, &thread_id);
+        }
+    }
+    let (thread, project, run_id, port, password) = {
+        let state = state.lock();
+        let index =
+            thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+        let thread = state.threads[index].clone();
+        let project =
+            thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
+        let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+        let (port, password) = state
+            .server
+            .as_ref()
+            .map(|server| (server.port, server.password.clone()))
+            .ok_or_else(|| "OpenCode is not running.".to_string())?;
+        (thread, project, run_id, port, password)
+    };
+    if let Some(native) = thread.native_session_id.as_deref() {
+        let _ = opencode::abort(port, &password, &project, native);
+    }
+    if !run_id.is_empty() {
+        let mut state = state.lock();
+        if let Some(run) = state.runs.get_mut(&run_id) {
+            run.status = "stopped".to_string();
+            run.ended_at = Some(iso_now());
+            let run = run.clone();
+            let _ = state
+                .store
+                .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
+            events::emit(&app, events::RUN_UPDATED, &run);
+        }
+        if let Some(index) = thread_index(&state, &thread_id) {
+            state.threads[index].ui_status = "idle".to_string();
+            state.threads[index].updated_at = iso_now();
+            let thread = state.threads[index].clone();
+            let _ = save_threads(&state);
+            events::emit(&app, events::THREAD_UPDATED, &thread);
+        }
+    }
+    Ok(())
+}
+
+fn mark_approval_resolved(
+    app: &AppHandle,
+    manager: &AgentManager,
+    approval_id: &str,
+    decision: &str,
+) -> Result<(), String> {
+    let mut state = manager.lock();
+    state.acp_requests.remove(approval_id);
+    let Some(approval) = state.approvals.get_mut(approval_id) else {
+        return Ok(());
+    };
+    approval.decision = Some(decision.to_string());
+    approval.resolved_at = Some(iso_now());
+    let approval = approval.clone();
+    state.store.append_record(
+        &approval.thread_id,
+        &AgentRecord::ApprovalResolved {
+            approval_id: approval.id.clone(),
+            decision: decision.to_string(),
+        },
+    )?;
+    if let Some(index) = thread_index(&state, &approval.thread_id) {
+        state.threads[index].ui_status = "working".to_string();
+        let thread = state.threads[index].clone();
+        let _ = save_threads(&state);
+        events::emit(app, events::THREAD_UPDATED, &thread);
+    }
+    events::emit(app, events::APPROVAL_RESOLVED, &approval);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub async fn agent_approval_respond(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    approval_id: String,
+    decision: String,
+    feedback: Option<String>,
+) -> Result<(), String> {
+    let decision_value = permissions::validate_decision(&decision)?;
+    let codex_reply = {
+        let state = state.lock();
+        state.codex.as_ref().and_then(|runtime| {
+            state
+                .codex_requests
+                .get(&approval_id)
+                .map(|raw| (runtime.client.clone(), raw.clone()))
+        })
+    };
+    if let Some((client, raw_id)) = codex_reply {
+        let mapped = match decision_value {
+            "once" => "accept",
+            "always" => "acceptForSession",
+            _ => "decline",
+        };
+        client.reply(&raw_id, json!({ "decision": mapped }))?;
+        let mut state = state.lock();
+        state.codex_requests.remove(&approval_id);
+        if let Some(approval) = state.approvals.get_mut(&approval_id) {
+            approval.decision = Some(decision_value.to_string());
+            approval.resolved_at = Some(iso_now());
+            let approval = approval.clone();
+            state.store.append_record(
+                &approval.thread_id,
+                &AgentRecord::ApprovalResolved {
+                    approval_id: approval.id.clone(),
+                    decision: decision_value.to_string(),
+                },
+            )?;
+            events::emit(&app, events::APPROVAL_RESOLVED, &approval);
+        }
+        return Ok(());
+    }
+    let acp_reply = {
+        let state = state.lock();
+        state.acp.as_ref().and_then(|runtime| {
+            state.acp_requests.get(&approval_id).map(|request| {
+                (
+                    runtime.client.clone(),
+                    request.raw_id.clone(),
+                    request.options.clone(),
+                )
+            })
+        })
+    };
+    if let Some((client, raw_id, options)) = acp_reply {
+        let wanted = match decision_value {
+            "once" => "allow_once",
+            "always" => "allow_always",
+            _ => "reject_once",
+        };
+        let chosen = options
+            .iter()
+            .find(|option| option.get("kind").and_then(Value::as_str) == Some(wanted))
+            .or_else(|| {
+                if decision_value == "reject" {
+                    options.iter().find(|option| {
+                        option
+                            .get("kind")
+                            .and_then(Value::as_str)
+                            .is_some_and(|kind| kind.starts_with("reject"))
+                    })
+                } else {
+                    None
+                }
+            })
+            .and_then(|option| option.get("optionId").and_then(Value::as_str));
+        let outcome = match chosen {
+            Some(option_id) => json!({
+                "outcome": { "outcome": "selected", "optionId": option_id }
+            }),
+            None => json!({ "outcome": { "outcome": "cancelled" } }),
+        };
+        client.reply(&raw_id, outcome)?;
+        mark_approval_resolved(&app, &state, &approval_id, decision_value)?;
+        return Ok(());
+    }
+    let (approval, project, session, port, password) = {
+        let state = state.lock();
+        let approval = state
+            .approvals
+            .get(&approval_id)
+            .cloned()
+            .ok_or_else(|| "Approval not found.".to_string())?;
+        let thread = state
+            .threads
+            .iter()
+            .find(|thread| thread.id == approval.thread_id)
+            .ok_or_else(|| "Chat not found.".to_string())?;
+        let project =
+            thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
+        let session = thread
+            .native_session_id
+            .clone()
+            .ok_or_else(|| "Provider session not found.".to_string())?;
+        let (port, password) = state
+            .server
+            .as_ref()
+            .map(|server| (server.port, server.password.clone()))
+            .ok_or_else(|| "OpenCode is not running.".to_string())?;
+        (approval, project, session, port, password)
+    };
+    opencode::reply_permission(
+        port,
+        &password,
+        &project,
+        &session,
+        &approval.provider_request_id,
+        decision_value,
+        feedback.as_deref(),
+    )?;
+    let mut state = state.lock();
+    if let Some(approval) = state.approvals.get_mut(&approval_id) {
+        approval.decision = Some(decision_value.to_string());
+        approval.resolved_at = Some(iso_now());
+        let approval = approval.clone();
+        state.store.append_record(
+            &approval.thread_id,
+            &AgentRecord::ApprovalResolved {
+                approval_id: approval.id.clone(),
+                decision: decision_value.to_string(),
+            },
+        )?;
+        events::emit(&app, events::APPROVAL_RESOLVED, &approval);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub async fn agent_question_respond(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    question_id: String,
+    answers: Value,
+) -> Result<(), String> {
+    let codex_reply = {
+        let state = state.lock();
+        state.codex.as_ref().and_then(|runtime| {
+            state.codex_questions.get(&question_id).map(|raw| {
+                (
+                    runtime.client.clone(),
+                    raw.clone(),
+                    state.questions.get(&question_id).cloned(),
+                )
+            })
+        })
+    };
+    if let Some((client, raw_id, question)) = codex_reply {
+        let mut mapped = serde_json::Map::new();
+        if let Value::Object(values) = &answers {
+            for (key, value) in values {
+                let list = match value {
+                    Value::Array(values) => Value::Array(values.clone()),
+                    Value::String(value) => json!([value]),
+                    other => json!([other]),
+                };
+                mapped.insert(key.clone(), json!({ "answers": list }));
+            }
+        }
+        client.reply(&raw_id, json!({ "answers": mapped }))?;
+        let mut state = state.lock();
+        state.codex_questions.remove(&question_id);
+        if question.is_some() {
+            if let Some(stored) = state.questions.get_mut(&question_id) {
+                stored.status = "answered".to_string();
+                stored.answers = Some(answers.clone());
+                let stored = stored.clone();
+                state.store.append_record(
+                    &stored.thread_id,
+                    &AgentRecord::QuestionResolved {
+                        question_id: stored.id.clone(),
+                        status: "answered".to_string(),
+                    },
+                )?;
+                events::emit(&app, events::QUESTION_RESOLVED, &stored);
+            }
+        }
+        return Ok(());
+    }
+    let (question, port, password) = {
+        let state = state.lock();
+        let question = state
+            .questions
+            .get(&question_id)
+            .cloned()
+            .ok_or_else(|| "Question not found.".to_string())?;
+        let (port, password) = state
+            .server
+            .as_ref()
+            .map(|server| (server.port, server.password.clone()))
+            .ok_or_else(|| "OpenCode is not running.".to_string())?;
+        (question, port, password)
+    };
+    opencode::reply_question(
+        port,
+        &password,
+        &question.provider_request_id,
+        answers.clone(),
+    )?;
+    let mut state = state.lock();
+    if let Some(question) = state.questions.get_mut(&question_id) {
+        question.status = "answered".to_string();
+        question.answers = Some(answers);
+        let question = question.clone();
+        state.store.append_record(
+            &question.thread_id,
+            &AgentRecord::QuestionResolved {
+                question_id: question.id.clone(),
+                status: "answered".to_string(),
+            },
+        )?;
+        events::emit(&app, events::QUESTION_RESOLVED, &question);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub async fn agent_question_reject(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    question_id: String,
+) -> Result<(), String> {
+    let codex_reply = {
+        let state = state.lock();
+        state.codex.as_ref().and_then(|runtime| {
+            state
+                .codex_questions
+                .get(&question_id)
+                .map(|raw| (runtime.client.clone(), raw.clone()))
+        })
+    };
+    if let Some((client, raw_id)) = codex_reply {
+        client.reply(&raw_id, json!({ "answers": {} }))?;
+        let mut state = state.lock();
+        state.codex_questions.remove(&question_id);
+        if let Some(question) = state.questions.get_mut(&question_id) {
+            question.status = "rejected".to_string();
+            let question = question.clone();
+            state.store.append_record(
+                &question.thread_id,
+                &AgentRecord::QuestionResolved {
+                    question_id: question.id.clone(),
+                    status: "rejected".to_string(),
+                },
+            )?;
+            events::emit(&app, events::QUESTION_RESOLVED, &question);
+        }
+        return Ok(());
+    }
+    let (question, port, password) = {
+        let state = state.lock();
+        let question = state
+            .questions
+            .get(&question_id)
+            .cloned()
+            .ok_or_else(|| "Question not found.".to_string())?;
+        let (port, password) = state
+            .server
+            .as_ref()
+            .map(|server| (server.port, server.password.clone()))
+            .ok_or_else(|| "OpenCode is not running.".to_string())?;
+        (question, port, password)
+    };
+    opencode::reject_question(port, &password, &question.provider_request_id)?;
+    let mut state = state.lock();
+    if let Some(question) = state.questions.get_mut(&question_id) {
+        question.status = "rejected".to_string();
+        let question = question.clone();
+        state.store.append_record(
+            &question.thread_id,
+            &AgentRecord::QuestionResolved {
+                question_id: question.id.clone(),
+                status: "rejected".to_string(),
+            },
+        )?;
+        events::emit(&app, events::QUESTION_RESOLVED, &question);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> Result<(), String> {
+    let mut state = state.lock();
+    repair_all(&mut state)?;
+    for thread in state.threads.clone() {
+        events::emit(&app, events::THREAD_UPDATED, &thread);
+    }
+    Ok(())
+}
+
+// ---- Event pipeline -------------------------------------------------------
+
+fn consume_events(
+    app: AppHandle,
+    inner: Arc<Mutex<AgentState>>,
+    receiver: std::sync::mpsc::Receiver<StreamMessage>,
+    stop: Arc<AtomicBool>,
+    port: u16,
+) {
+    let mut pending: HashMap<String, (String, String)> = HashMap::new();
+    loop {
+        match receiver.recv_timeout(Duration::from_millis(32)) {
+            Ok(StreamMessage::Event(event)) => {
+                let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+                if kind == "message.part.delta" {
+                    if let Some((item_id, thread_id, delta)) = delta_parts(&inner, &event) {
+                        let entry = pending
+                            .entry(item_id)
+                            .or_insert_with(|| (thread_id, String::new()));
+                        entry.1.push_str(&delta);
+                        if entry.1.len() >= 8 * 1024 {
+                            flush_pending(&app, &inner, &mut pending);
+                        }
+                    }
+                } else {
+                    flush_pending(&app, &inner, &mut pending);
+                    apply_event(&app, &inner, &event);
+                }
+            }
+            Ok(StreamMessage::Disconnected) => {
+                flush_pending(&app, &inner, &mut pending);
+                if !stop.load(Ordering::Relaxed) {
+                    mark_provider_down(&app, &inner, port);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => flush_pending(&app, &inner, &mut pending),
+            Err(RecvTimeoutError::Disconnected) => {
+                flush_pending(&app, &inner, &mut pending);
+                return;
+            }
+        }
+    }
+}
+
+fn thread_for_session(state: &AgentState, session_id: &str) -> Option<String> {
+    state
+        .threads
+        .iter()
+        .find(|thread| thread.native_session_id.as_deref() == Some(session_id))
+        .map(|thread| thread.id.clone())
+}
+
+fn event_session(value: &Value) -> Option<&str> {
+    let props = value.get("properties")?;
+    props
+        .get("sessionID")
+        .and_then(Value::as_str)
+        .or_else(|| props.get("sessionId").and_then(Value::as_str))
+        .or_else(|| props.get("session_id").and_then(Value::as_str))
+        .or_else(|| {
+            props
+                .get("info")
+                .and_then(|info| info.get("sessionID"))
+                .and_then(Value::as_str)
+        })
+        .or_else(|| {
+            props
+                .get("part")
+                .and_then(|part| part.get("sessionID"))
+                .and_then(Value::as_str)
+        })
+        .or_else(|| props.get("session").and_then(Value::as_str))
+}
+
+fn delta_parts(inner: &Arc<Mutex<AgentState>>, event: &Value) -> Option<(String, String, String)> {
+    let props = event.get("properties")?;
+    let session = event_session(event)?;
+    let delta = props
+        .get("delta")
+        .and_then(Value::as_str)
+        .or_else(|| props.get("text").and_then(Value::as_str))?;
+    let item_id = props
+        .get("partID")
+        .and_then(Value::as_str)
+        .or_else(|| props.get("partId").and_then(Value::as_str))?
+        .to_string();
+    let state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let thread_id = thread_for_session(&state, session)?;
+    Some((item_id, thread_id, delta.to_string()))
+}
+
+fn flush_pending(
+    app: &AppHandle,
+    inner: &Arc<Mutex<AgentState>>,
+    pending: &mut HashMap<String, (String, String)>,
+) {
+    if pending.is_empty() {
+        return;
+    }
+    let entries: Vec<(String, String, String)> = pending
+        .drain()
+        .map(|(item_id, (thread_id, delta))| (item_id, thread_id, delta))
+        .collect();
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for (item_id, thread_id, delta) in entries {
+        ensure_thread_loaded(&mut state, &thread_id);
+        let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+        let items = state.items.entry(thread_id.clone()).or_default();
+        let index = items
+            .iter()
+            .position(|item| item.id == item_id)
+            .unwrap_or_else(|| {
+                items.push(AgentItem {
+                    id: item_id.clone(),
+                    run_id,
+                    kind: "assistant".to_string(),
+                    text: Some(String::new()),
+                    reasoning: None,
+                    name: None,
+                    input: None,
+                    output: None,
+                    status: None,
+                    message: None,
+                    created_at: iso_now(),
+                });
+                items.len() - 1
+            });
+        let text = items[index].text.get_or_insert_with(String::new);
+        text.push_str(&delta);
+        let item = items[index].clone();
+        trim_items(items);
+        let _ = state.store.append_record(
+            &thread_id,
+            &AgentRecord::ItemPatch {
+                id: item.id.clone(),
+                patch: json!({ "text": item.text.clone().unwrap_or_default() }),
+            },
+        );
+        events::emit(app, events::ITEM_UPDATED, &item);
+    }
+}
+
+fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, port: u16) {
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if state.server.as_ref().map(|server| server.port) != Some(port) {
+        return;
+    }
+    let now = iso_now();
+    let run_ids: Vec<String> = state
+        .runs
+        .values()
+        .filter(|run| active_run(run.status.as_str()))
+        .map(|run| run.id.clone())
+        .collect();
+    let mut thread_ids = HashSet::new();
+    for run_id in run_ids {
+        if let Some(run) = state.runs.get_mut(&run_id) {
+            run.status = "failed".to_string();
+            run.ended_at = Some(now.clone());
+            run.error = Some("The OpenCode provider disconnected.".to_string());
+            thread_ids.insert(run.thread_id.clone());
+            let run = run.clone();
+            let _ = state
+                .store
+                .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
+            events::emit(app, events::RUN_UPDATED, &run);
+        }
+    }
+    for thread_id in thread_ids {
+        if let Some(index) = thread_index(&state, &thread_id) {
+            state.threads[index].ui_status = "error".to_string();
+            state.threads[index].updated_at = now.clone();
+            let thread = state.threads[index].clone();
+            events::emit(app, events::THREAD_UPDATED, &thread);
+        }
+    }
+    let _ = save_threads(&state);
+    let status = status_payload(
+        &state,
+        Some("The OpenCode provider disconnected.".to_string()),
+    );
+    events::emit(app, events::PROVIDER_STATUS, &status);
+}
+
+fn set_thread_context_usage(
+    app: &AppHandle,
+    state: &mut AgentState,
+    thread_id: &str,
+    usage: AgentContextUsage,
+) {
+    if usage.used == 0 {
+        return;
+    }
+    let usage = AgentContextUsage {
+        used: usage.used,
+        size: usage.size.filter(|size| *size > 0),
+    };
+    let Some(index) = thread_index(state, thread_id) else {
+        return;
+    };
+    if state.threads[index].context_usage.as_ref() == Some(&usage) {
+        return;
+    }
+    state.threads[index].context_usage = Some(usage);
+    let thread = state.threads[index].clone();
+    let _ = save_threads(state);
+    events::emit(app, events::THREAD_UPDATED, &thread);
+}
+
+fn opencode_context_usage(tokens: &Value) -> Option<AgentContextUsage> {
+    let mut used = tokens
+        .get("total")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    if used == 0 {
+        for key in ["input", "output", "reasoning"] {
+            used = used.saturating_add(tokens.get(key).and_then(Value::as_u64).unwrap_or_default());
+        }
+        if let Some(cache) = tokens.get("cache") {
+            for key in ["read", "write"] {
+                used =
+                    used.saturating_add(cache.get(key).and_then(Value::as_u64).unwrap_or_default());
+            }
+        }
+    }
+    (used > 0).then_some(AgentContextUsage { used, size: None })
+}
+
+fn codex_context_usage(token_usage: &Value) -> Option<AgentContextUsage> {
+    let used = token_usage
+        .get("last")
+        .and_then(|last| last.get("totalTokens"))
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    if used == 0 {
+        return None;
+    }
+    Some(AgentContextUsage {
+        used,
+        size: token_usage
+            .get("modelContextWindow")
+            .and_then(Value::as_u64)
+            .filter(|size| *size > 0),
+    })
+}
+
+fn acp_context_usage(update: &Value) -> Option<AgentContextUsage> {
+    let used = update
+        .get("used")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    if used == 0 {
+        return None;
+    }
+    Some(AgentContextUsage {
+        used,
+        size: update
+            .get("size")
+            .and_then(Value::as_u64)
+            .filter(|size| *size > 0),
+    })
+}
+
+fn set_thread_ui(state: &mut AgentState, thread_id: &str, status: &str) {
+    if let Some(index) = thread_index(state, thread_id) {
+        state.threads[index].ui_status = status.to_string();
+        state.threads[index].updated_at = iso_now();
+    }
+}
+
+fn finish_run(
+    app: &AppHandle,
+    state: &mut AgentState,
+    thread_id: &str,
+    status: &str,
+    error: Option<String>,
+) {
+    let now = iso_now();
+    let run_ids: Vec<String> = state
+        .runs
+        .values()
+        .filter(|run| run.thread_id == thread_id && active_run(run.status.as_str()))
+        .map(|run| run.id.clone())
+        .collect();
+    for run_id in run_ids {
+        if let Some(run) = state.runs.get_mut(&run_id) {
+            run.status = status.to_string();
+            run.ended_at = Some(now.clone());
+            run.error = error.clone();
+            let run = run.clone();
+            let _ = state
+                .store
+                .append_record(thread_id, &AgentRecord::Run { run: run.clone() });
+            events::emit(app, events::RUN_UPDATED, &run);
+        }
+    }
+    set_thread_ui(
+        state,
+        thread_id,
+        if status == "completed" || status == "stopped" {
+            "idle"
+        } else {
+            "error"
+        },
+    );
+    if let Some(index) = thread_index(state, thread_id) {
+        let thread = state.threads[index].clone();
+        let _ = save_threads(state);
+        events::emit(app, events::THREAD_UPDATED, &thread);
+    }
+}
+
+fn upsert_part_item(app: &AppHandle, state: &mut AgentState, thread_id: &str, item: AgentItem) {
+    let items = state.items.entry(thread_id.to_string()).or_default();
+    let index = match items.iter().position(|existing| existing.id == item.id) {
+        Some(index) => {
+            let text = items[index].text.clone();
+            let created = items[index].created_at.clone();
+            items[index] = item;
+            if items[index].text.is_none() {
+                items[index].text = text;
+            }
+            items[index].created_at = created;
+            index
+        }
+        None => {
+            items.push(item);
+            items.len() - 1
+        }
+    };
+    let stored = items[index].clone();
+    trim_items(items);
+    let _ = state.store.append_record(
+        thread_id,
+        &AgentRecord::Item {
+            item: stored.clone(),
+        },
+    );
+    events::emit(app, events::ITEM_UPDATED, &stored);
+}
+
+fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
+    let id = part.get("id").and_then(Value::as_str)?.to_string();
+    let part_type = part.get("type").and_then(Value::as_str).unwrap_or("text");
+    match part_type {
+        "text" => Some(AgentItem {
+            id,
+            run_id: run_id.to_string(),
+            kind: "assistant".to_string(),
+            text: part.get("text").and_then(Value::as_str).map(str::to_string),
+            reasoning: None,
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            created_at: iso_now(),
+        }),
+        "reasoning" => Some(AgentItem {
+            id,
+            run_id: run_id.to_string(),
+            kind: "assistant".to_string(),
+            text: None,
+            reasoning: part.get("text").and_then(Value::as_str).map(str::to_string),
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            created_at: iso_now(),
+        }),
+        "tool" => {
+            let state_value = part.get("state").cloned().unwrap_or(Value::Null);
+            let status = match state_value.get("status").and_then(Value::as_str) {
+                Some("completed") => "success",
+                Some("error") => "failed",
+                _ => "running",
+            };
+            Some(AgentItem {
+                id: part
+                    .get("callID")
+                    .and_then(Value::as_str)
+                    .unwrap_or(id.as_str())
+                    .to_string(),
+                run_id: run_id.to_string(),
+                kind: "tool".to_string(),
+                text: None,
+                reasoning: None,
+                name: part.get("tool").and_then(Value::as_str).map(str::to_string),
+                input: state_value.get("input").cloned(),
+                output: state_value
+                    .get("output")
+                    .cloned()
+                    .filter(|value| !value.is_null()),
+                status: Some(status.to_string()),
+                message: None,
+                created_at: iso_now(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
+    let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+    let Some(session) = event_session(event) else {
+        return;
+    };
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(thread_id) = thread_for_session(&state, session) else {
+        return;
+    };
+    ensure_thread_loaded(&mut state, &thread_id);
+    let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+    let props = event.get("properties").cloned().unwrap_or(Value::Null);
+    match kind {
+        "session.idle" => finish_run(app, &mut state, &thread_id, "completed", None),
+        "session.error" => {
+            let message = props
+                .get("error")
+                .map(|error| {
+                    error
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| error.to_string())
+                })
+                .unwrap_or_else(|| "The provider reported an error.".to_string());
+            finish_run(app, &mut state, &thread_id, "failed", Some(message));
+        }
+        "session.status" => {
+            let status = props
+                .get("status")
+                .and_then(|status| status.get("type"))
+                .and_then(Value::as_str)
+                .or_else(|| props.get("status").and_then(Value::as_str));
+            match status {
+                Some("busy" | "running" | "working") => {
+                    set_thread_ui(&mut state, &thread_id, "working");
+                }
+                Some("idle") => {
+                    if active_run_id(&state, &thread_id).is_none() {
+                        set_thread_ui(&mut state, &thread_id, "idle");
+                    }
+                }
+                _ => {}
+            }
+        }
+        "message.updated" => {
+            let info = props.get("info").unwrap_or(&props);
+            let role = info.get("role").and_then(Value::as_str).unwrap_or("");
+            let Some(message_id) = info.get("id").and_then(Value::as_str) else {
+                return;
+            };
+            if role == "user" && state.user_message_ids.insert(message_id.to_string()) {
+                let stored = state
+                    .items
+                    .entry(thread_id.clone())
+                    .or_default()
+                    .iter()
+                    .find(|item| {
+                        item.kind == "user"
+                            && item.id.starts_with("local-")
+                            && item.run_id == run_id
+                    })
+                    .cloned();
+                if let Some(stored) = stored {
+                    let _ = state.store.append_record(
+                        &thread_id,
+                        &AgentRecord::Item {
+                            item: stored.clone(),
+                        },
+                    );
+                    events::emit(app, events::ITEM_UPDATED, &stored);
+                }
+            }
+            if role == "assistant" {
+                if let Some(tokens) = info.get("tokens") {
+                    if let Some(usage) = opencode_context_usage(tokens) {
+                        set_thread_context_usage(app, &mut state, &thread_id, usage);
+                    }
+                }
+            }
+        }
+        "message.part.updated" => {
+            let Some(part) = props.get("part") else {
+                return;
+            };
+            if part
+                .get("messageID")
+                .and_then(Value::as_str)
+                .map(|message_id| {
+                    state.user_message_ids.contains(message_id)
+                        || state
+                            .items
+                            .get(&thread_id)
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .any(|item| item.id == message_id && item.kind == "user")
+                            })
+                            .unwrap_or(false)
+                })
+                .unwrap_or(false)
+            {
+                return;
+            }
+            if let Some(item) = part_item(part, &run_id) {
+                upsert_part_item(app, &mut state, &thread_id, item);
+            }
+        }
+        "permission.asked" => {
+            let request_id = props
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let action = props
+                .get("permission")
+                .and_then(Value::as_str)
+                .unwrap_or("permission")
+                .to_string();
+            let resources: Vec<String> = props
+                .get("patterns")
+                .and_then(Value::as_array)
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let detail = if resources.is_empty() {
+                props
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("OpenCode requested approval.")
+                    .to_string()
+            } else {
+                resources.join("\n")
+            };
+            let mode = state
+                .threads
+                .iter()
+                .find(|thread| thread.id == thread_id)
+                .map(|thread| thread.permission_mode.clone())
+                .unwrap_or_else(|| PERMISSION_MODE_SUPERVISED.to_string());
+            if permissions::should_auto_approve(&mode, &action, &detail) {
+                let thread = state
+                    .threads
+                    .iter()
+                    .find(|thread| thread.id == thread_id)
+                    .cloned();
+                if let Some(thread) = thread {
+                    let session = thread.native_session_id.clone();
+                    let project = thread_working_path(&state, &thread);
+                    let server = state
+                        .server
+                        .as_ref()
+                        .map(|server| (server.port, server.password.clone()));
+                    if let (Some(session), Some(project), Some((port, password))) =
+                        (session, project, server)
+                    {
+                        if opencode::reply_permission(
+                            port,
+                            &password,
+                            &project,
+                            &session,
+                            &request_id,
+                            "once",
+                            None,
+                        )
+                        .is_ok()
+                        {
+                            set_thread_ui(&mut state, &thread_id, "working");
+                            return;
+                        }
+                    }
+                }
+            }
+            let approval = AgentApproval {
+                id: new_id("approval"),
+                thread_id: thread_id.clone(),
+                run_id: run_id.clone(),
+                provider_request_id: request_id,
+                title: format!("Approve {action}"),
+                detail,
+                action: Some(action),
+                resources: (!resources.is_empty()).then_some(resources),
+                decision: None,
+                created_at: iso_now(),
+                resolved_at: None,
+            };
+            state
+                .approvals
+                .insert(approval.id.clone(), approval.clone());
+            let _ = state.store.append_record(
+                &thread_id,
+                &AgentRecord::Approval {
+                    approval: approval.clone(),
+                },
+            );
+            set_thread_ui(&mut state, &thread_id, "needs-input");
+            let _ = save_threads(&state);
+            events::emit(app, events::APPROVAL_REQUESTED, &approval);
+        }
+        "permission.replied" => {
+            let request_id = props
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| props.get("requestID").and_then(Value::as_str))
+                .unwrap_or_default();
+            let decision = props
+                .get("response")
+                .and_then(Value::as_str)
+                .unwrap_or("once")
+                .to_string();
+            let approval = state
+                .approvals
+                .values_mut()
+                .find(|approval| approval.provider_request_id == request_id);
+            if let Some(approval) = approval {
+                approval.decision = Some(decision.clone());
+                approval.resolved_at = Some(iso_now());
+                let approval = approval.clone();
+                let _ = state.store.append_record(
+                    &thread_id,
+                    &AgentRecord::ApprovalResolved {
+                        approval_id: approval.id.clone(),
+                        decision,
+                    },
+                );
+                events::emit(app, events::APPROVAL_RESOLVED, &approval);
+            }
+        }
+        "question.asked" => {
+            let request_id = props
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let questions = parse_questions(&props);
+            if questions.is_empty() {
+                return;
+            }
+            let question = AgentQuestion {
+                id: new_id("question"),
+                thread_id: thread_id.clone(),
+                run_id: run_id.clone(),
+                provider_request_id: request_id,
+                questions,
+                answers: None,
+                status: "pending".to_string(),
+                created_at: iso_now(),
+            };
+            state
+                .questions
+                .insert(question.id.clone(), question.clone());
+            let _ = state.store.append_record(
+                &thread_id,
+                &AgentRecord::Question {
+                    question: question.clone(),
+                },
+            );
+            set_thread_ui(&mut state, &thread_id, "needs-input");
+            let _ = save_threads(&state);
+            events::emit(app, events::QUESTION_REQUESTED, &question);
+        }
+        "question.replied" | "question.rejected" => {
+            let request_id = props
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| props.get("requestID").and_then(Value::as_str))
+                .unwrap_or_default();
+            let status = if kind == "question.replied" {
+                "answered"
+            } else {
+                "rejected"
+            };
+            let question = state
+                .questions
+                .values_mut()
+                .find(|question| question.provider_request_id == request_id);
+            if let Some(question) = question {
+                question.status = status.to_string();
+                let question = question.clone();
+                let _ = state.store.append_record(
+                    &thread_id,
+                    &AgentRecord::QuestionResolved {
+                        question_id: question.id.clone(),
+                        status: status.to_string(),
+                    },
+                );
+                events::emit(app, events::QUESTION_RESOLVED, &question);
+            }
+        }
+        "session.compacted" => {
+            let item = AgentItem {
+                id: new_id("info"),
+                run_id,
+                kind: "info".to_string(),
+                text: Some("Session compacted.".to_string()),
+                reasoning: None,
+                name: None,
+                input: None,
+                output: None,
+                status: None,
+                message: None,
+                created_at: iso_now(),
+            };
+            state
+                .items
+                .entry(thread_id.clone())
+                .or_default()
+                .push(item.clone());
+            let _ = state
+                .store
+                .append_record(&thread_id, &AgentRecord::Item { item: item.clone() });
+            events::emit(app, events::ITEM_UPDATED, &item);
+        }
+        "file.edited" => {
+            let path = props
+                .get("file")
+                .and_then(Value::as_str)
+                .or_else(|| props.get("path").and_then(Value::as_str))
+                .unwrap_or("file");
+            let item = AgentItem {
+                id: new_id("info"),
+                run_id,
+                kind: "info".to_string(),
+                text: Some(format!("Edited {path}")),
+                reasoning: None,
+                name: None,
+                input: None,
+                output: None,
+                status: None,
+                message: None,
+                created_at: iso_now(),
+            };
+            state
+                .items
+                .entry(thread_id.clone())
+                .or_default()
+                .push(item.clone());
+            let _ = state
+                .store
+                .append_record(&thread_id, &AgentRecord::Item { item: item.clone() });
+            events::emit(app, events::ITEM_UPDATED, &item);
+        }
+        _ => {}
+    }
+}
+
+fn parse_questions(props: &Value) -> Vec<AgentQuestionPrompt> {
+    let list = props
+        .get("questions")
+        .and_then(Value::as_array)
+        .cloned()
+        .or_else(|| props.as_array().cloned())
+        .unwrap_or_default();
+    list.into_iter()
+        .filter_map(|value| {
+            let question = value
+                .get("question")
+                .and_then(Value::as_str)
+                .or_else(|| value.get("prompt").and_then(Value::as_str))?
+                .to_string();
+            let options = value
+                .get("options")
+                .and_then(Value::as_array)
+                .map(|options| {
+                    options
+                        .iter()
+                        .filter_map(|option| {
+                            let label = option
+                                .get("label")
+                                .and_then(Value::as_str)
+                                .or_else(|| option.get("value").and_then(Value::as_str))?;
+                            Some(AgentQuestionOption {
+                                label: label.to_string(),
+                                description: option
+                                    .get("description")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string),
+                            })
+                        })
+                        .collect()
+                });
+            Some(AgentQuestionPrompt {
+                id: value
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| new_id("q")),
+                header: value
+                    .get("header")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Question")
+                    .to_string(),
+                question,
+                options,
+                multiple: value.get("multiple").and_then(Value::as_bool),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn derives_thread_summaries() {
+        let thread = AgentThread {
+            id: "thread-1".into(),
+            project_id: "project-1".into(),
+            provider_instance_id: "opencode-default".into(),
+            title: "Chat".into(),
+            model: None,
+            permission_mode: "supervised".into(),
+            native_session_id: None,
+            worktree_path: None,
+            handoff_pending: false,
+            ui_status: "idle".into(),
+            created_at: "now".into(),
+            updated_at: "now".into(),
+            last_visited_at: None,
+            archived_at: None,
+            pinned_at: None,
+            context_usage: None,
+        };
+        let summary = AgentThreadSummary::from(&thread);
+        assert_eq!(summary.id, "thread-1");
+        assert_eq!(summary.provider_instance_id, "opencode-default");
+    }
+
+    #[test]
+    fn maps_acp_session_to_thread() {
+        let sessions = HashMap::from([("thread-1".to_string(), "session-1".to_string())]);
+        assert_eq!(
+            acp_session_thread(&sessions, "session-1"),
+            Some("thread-1".to_string())
+        );
+        assert_eq!(acp_session_thread(&sessions, "missing"), None);
+    }
+
+    #[test]
+    fn routes_acp_drivers() {
+        for driver in ["claude", "cursor", "grok", "antigravity", "muse-code", "pi"] {
+            assert!(is_acp_driver(driver), "{driver}");
+        }
+        for driver in ["opencode", "codex"] {
+            assert!(!is_acp_driver(driver), "{driver}");
+        }
+    }
+
+    #[test]
+    fn recognizes_active_run_states() {
+        assert!(active_run("running"));
+        assert!(active_run("waiting"));
+        assert!(!active_run("completed"));
+        assert!(!active_run("stopped"));
+    }
+
+    #[test]
+    fn creates_a_git_worktree_for_a_thread() {
+        let git = |repo: &Path, args: &[&str]| {
+            Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(args)
+                .output()
+                .expect("run git")
+        };
+        if Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("arc-worktree-{}", random_hex(6)));
+        let repo = root.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        assert!(git(&repo, &["init"]).status.success());
+        assert!(git(&repo, &["config", "user.email", "test@example.com"])
+            .status
+            .success());
+        assert!(git(&repo, &["config", "user.name", "Test"])
+            .status
+            .success());
+        assert!(git(&repo, &["commit", "--allow-empty", "-m", "init"])
+            .status
+            .success());
+        let worktree = create_worktree(repo.to_str().unwrap(), &root.join("worktrees"), "thread-1")
+            .expect("worktree");
+        assert!(Path::new(&worktree).is_dir());
+        remove_worktree(repo.to_str().unwrap(), &worktree);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parses_acp_models_from_session() {
+        let response = json!({
+            "models": {
+                "availableModels": [
+                    { "modelId": "gemini-4-hydrogen-high", "name": "Gemini 4 Hydrogen (High)" }
+                ]
+            }
+        });
+        let models = acp_models("antigravity-default", "Antigravity", &response);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].provider_id, "antigravity-default");
+        assert_eq!(models[0].model_id, "gemini-4-hydrogen-high");
+        assert_eq!(models[0].provider_name, "Antigravity");
+    }
+
+    #[test]
+    fn parses_question_payloads() {
+        let props = json!({
+            "questions": [{
+                "id": "q1",
+                "header": "Pick",
+                "question": "Which one?",
+                "options": [{ "label": "A", "description": "first" }],
+                "multiple": false
+            }]
+        });
+        let questions = parse_questions(&props);
+        assert_eq!(questions.len(), 1);
+        assert_eq!(questions[0].options.as_ref().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn parses_opencode_context_usage_total() {
+        let tokens = json!({ "total": 12436, "input": 1, "output": 2 });
+        assert_eq!(
+            opencode_context_usage(&tokens),
+            Some(AgentContextUsage {
+                used: 12436,
+                size: None
+            })
+        );
+    }
+
+    #[test]
+    fn parses_opencode_context_usage_fields() {
+        let tokens = json!({
+            "input": 1000,
+            "output": 200,
+            "reasoning": 30,
+            "cache": { "read": 40, "write": 6 }
+        });
+        assert_eq!(
+            opencode_context_usage(&tokens),
+            Some(AgentContextUsage {
+                used: 1276,
+                size: None
+            })
+        );
+    }
+
+    #[test]
+    fn ignores_empty_opencode_context_usage() {
+        assert_eq!(opencode_context_usage(&json!({})), None);
+        assert_eq!(opencode_context_usage(&json!({ "total": 0 })), None);
+    }
+
+    #[test]
+    fn parses_codex_context_usage() {
+        let usage = json!({
+            "total": 999999,
+            "last": { "totalTokens": 12436 },
+            "modelContextWindow": 258000
+        });
+        assert_eq!(
+            codex_context_usage(&usage),
+            Some(AgentContextUsage {
+                used: 12436,
+                size: Some(258000)
+            })
+        );
+    }
+
+    #[test]
+    fn parses_acp_context_usage() {
+        let update = json!({ "used": 12436, "size": 258000 });
+        assert_eq!(
+            acp_context_usage(&update),
+            Some(AgentContextUsage {
+                used: 12436,
+                size: Some(258000)
+            })
+        );
+        assert_eq!(acp_context_usage(&json!({ "used": 0, "size": 1 })), None);
+    }
+}

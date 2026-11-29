@@ -1,3 +1,8 @@
+mod agent;
+mod process;
+mod remote;
+
+use agent::ids::percent_encode_path;
 use notify_debouncer_full::{
     new_debouncer,
     notify::{event::EventKind, event::ModifyKind, event::RenameMode, Event, RecommendedWatcher},
@@ -15,12 +20,14 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, sync_channel, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{Emitter, Manager, State};
+use tauri::{ipc::Channel, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 #[derive(Default)]
 struct TerminalState(Mutex<TerminalSessions>);
@@ -34,10 +41,11 @@ struct PluginProcessState(Mutex<HashMap<String, Arc<PluginProcess>>>);
 struct PluginProcess {
     stdin: Mutex<Option<ChildStdin>>,
     child: Mutex<Child>,
+    managed: Option<u64>,
 }
 
 #[derive(Default)]
-struct PluginSocketState(Mutex<HashMap<String, PluginSocketConnection>>);
+struct PluginSocketState(Mutex<HashMap<String, Arc<Mutex<PluginSocketConnection>>>>);
 
 enum PluginSocketConnection {
     Tcp(TcpStream),
@@ -49,6 +57,9 @@ enum PluginSocketConnection {
 
 #[derive(Default)]
 struct PluginHttpServerState(Mutex<HashMap<String, PluginHttpServer>>);
+
+#[derive(Default)]
+pub struct WorkspaceState(pub Mutex<Option<PathBuf>>);
 
 struct PluginHttpServer {
     stop: Arc<AtomicBool>,
@@ -182,6 +193,7 @@ struct LocalHttpServer {
 #[derive(Default)]
 struct TerminalSessions {
     active: HashMap<String, Arc<TerminalProcess>>,
+    starting: HashSet<String>,
     closed: VecDeque<String>,
 }
 
@@ -189,6 +201,7 @@ struct TerminalProcess {
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Mutex<Box<dyn Write + Send>>,
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
+    managed: Option<u64>,
 }
 
 #[derive(Serialize, Clone)]
@@ -265,77 +278,153 @@ impl Drop for TerminalState {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn terminal_spawn(
     app: tauri::AppHandle,
     state: State<'_, TerminalState>,
+    processes: State<'_, process::ProcessManager>,
     id: String,
     cwd: Option<String>,
     command: Option<String>,
 ) -> Result<(), String> {
-    let mut sessions = state.0.lock().map_err(|error| error.to_string())?;
-    if sessions.closed.iter().any(|closed| closed == &id) {
-        return Err("Terminal session is closed".to_string());
-    }
-    if sessions.active.contains_key(&id) {
-        return Ok(());
+    {
+        let mut sessions = state.0.lock().map_err(|error| error.to_string())?;
+        if sessions.closed.iter().any(|closed| closed == &id) {
+            return Err("Terminal session is closed".to_string());
+        }
+        if sessions.active.contains_key(&id) || sessions.starting.contains(&id) {
+            return Ok(());
+        }
+        sessions.starting.insert(id.clone());
     }
 
-    let pty = native_pty_system();
-    let pair = pty
-        .openpty(PtySize {
-            rows: 24,
-            cols: 80,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|error| error.to_string())?;
-    #[cfg(target_os = "windows")]
-    let shell = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
-    #[cfg(not(target_os = "windows"))]
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
-    let mut command_builder = CommandBuilder::new(&shell);
-    #[cfg(target_os = "windows")]
-    command_builder.arg("/Q");
-    #[cfg(not(target_os = "windows"))]
-    command_builder.arg("-i");
-    command_builder.env("TERM", "xterm-256color");
-    command_builder.env("COLORTERM", "truecolor");
-    if let Some(directory) = cwd.filter(|path| !path.is_empty()) {
-        command_builder.cwd(directory);
-    }
-    let child = pair
-        .slave
-        .spawn_command(command_builder)
-        .map_err(|error| error.to_string())?;
-    drop(pair.slave);
-    let reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|error| error.to_string())?;
-    let writer = pair
-        .master
-        .take_writer()
-        .map_err(|error| error.to_string())?;
-    let process = Arc::new(TerminalProcess {
-        master: Mutex::new(pair.master),
-        writer: Mutex::new(writer),
-        child: Mutex::new(child),
-    });
-    sessions.active.insert(id.clone(), process);
-    if let Some(command) = command.filter(|command| !command.trim().is_empty()) {
-        let process = sessions
-            .active
-            .get(&id)
-            .expect("terminal process was inserted");
-        let mut writer = process.writer.lock().map_err(|error| error.to_string())?;
-        writer
-            .write_all(format!("{}\r", command.trim()).as_bytes())
+    let spawned = (|| -> Result<(Arc<TerminalProcess>, Box<dyn Read + Send>), String> {
+        let pty = native_pty_system();
+        let pair = pty
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
             .map_err(|error| error.to_string())?;
+        #[cfg(target_os = "windows")]
+        let shell = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+        #[cfg(not(target_os = "windows"))]
+        let shell = CommandBuilder::new_default_prog().get_shell();
+        let mut command_builder = CommandBuilder::new(&shell);
+        #[cfg(target_os = "windows")]
+        command_builder.arg("/Q");
+        #[cfg(not(target_os = "windows"))]
+        command_builder.arg("-i");
+        command_builder.env("TERM", "xterm-256color");
+        command_builder.env("COLORTERM", "truecolor");
+        #[cfg(target_os = "linux")]
+        for (key, value) in appimage_env() {
+            match value {
+                Some(value) => {
+                    command_builder.env(key, value);
+                }
+                None => {
+                    command_builder.env_remove(key);
+                }
+            }
+        }
+        if let Some(directory) = cwd.filter(|path| !path.is_empty()) {
+            command_builder.cwd(directory);
+        }
+        let mut child = pair
+            .slave
+            .spawn_command(command_builder)
+            .map_err(|error| error.to_string())?;
+        drop(pair.slave);
+        let managed = child
+            .process_id()
+            .and_then(|pid| processes.register(format!("terminal:{id}"), pid));
+        if child.process_id().is_some() && managed.is_none() {
+            let _ = child.kill();
+            return Err("Application is shutting down.".to_string());
+        }
+        let reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|error| error.to_string())?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|error| error.to_string())?;
+        let process = Arc::new(TerminalProcess {
+            master: Mutex::new(pair.master),
+            writer: Mutex::new(writer),
+            child: Mutex::new(child),
+            managed,
+        });
+        Ok((process, reader))
+    })();
+
+    let (process, reader) = match spawned {
+        Ok(spawned) => spawned,
+        Err(error) => {
+            if let Ok(mut sessions) = state.0.lock() {
+                sessions.starting.remove(&id);
+            }
+            return Err(error);
+        }
+    };
+
+    {
+        let mut sessions = match state.0.lock() {
+            Ok(sessions) => sessions,
+            Err(error) => {
+                terminate_terminal(&process, &processes);
+                return Err(error.to_string());
+            }
+        };
+        sessions.starting.remove(&id);
+        if sessions.closed.iter().any(|closed| closed == &id) {
+            drop(sessions);
+            terminate_terminal(&process, &processes);
+            return Err("Terminal session is closed".to_string());
+        }
+        if sessions.active.contains_key(&id) {
+            drop(sessions);
+            terminate_terminal(&process, &processes);
+            return Ok(());
+        }
+        sessions.active.insert(id.clone(), process.clone());
+    }
+
+    if let Some(command) = command.filter(|command| !command.trim().is_empty()) {
+        let result = process
+            .writer
+            .lock()
+            .map_err(|error| error.to_string())
+            .and_then(|mut writer| {
+                writer
+                    .write_all(format!("{}\r", command.trim()).as_bytes())
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = result {
+            if let Ok(mut sessions) = state.0.lock() {
+                sessions.active.remove(&id);
+            }
+            terminate_terminal(&process, &processes);
+            return Err(error);
+        }
     }
 
     std::thread::spawn(move || read_terminal_output(app, id, reader));
     Ok(())
+}
+
+fn terminate_terminal(process: &TerminalProcess, processes: &process::ProcessManager) {
+    if let Some(managed) = process.managed {
+        processes.stop(managed, Duration::ZERO);
+    }
+    if let Ok(mut child) = process.child.lock() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 fn read_terminal_output(app: tauri::AppHandle, id: String, mut reader: Box<dyn Read + Send>) {
@@ -382,6 +471,11 @@ fn read_terminal_output(app: tauri::AppHandle, id: String, mut reader: Box<dyn R
             .ok()
             .and_then(|mut sessions| sessions.active.remove(&id));
         if let Some(process) = process {
+            if let Some(managed) = process.managed {
+                if let Some(processes) = app.try_state::<process::ProcessManager>() {
+                    processes.stop(managed, Duration::ZERO);
+                }
+            }
             if let Ok(mut child) = process.child.lock() {
                 if child.try_wait().ok().flatten().is_none() {
                     let _ = child.kill();
@@ -399,12 +493,38 @@ fn read_terminal_output(app: tauri::AppHandle, id: String, mut reader: Box<dyn R
     }
 }
 
+fn decode_utf8_chunk(bytes: &mut Vec<u8>) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => {
+            let decoded = text.to_string();
+            bytes.clear();
+            decoded
+        }
+        Err(error) => {
+            let valid = error.valid_up_to();
+            let mut decoded = String::from_utf8_lossy(&bytes[..valid]).into_owned();
+            match error.error_len() {
+                None => {
+                    bytes.drain(..valid);
+                }
+                Some(_) => {
+                    decoded.push_str(&String::from_utf8_lossy(&bytes[valid..]));
+                    bytes.clear();
+                }
+            }
+            decoded
+        }
+    }
+}
+
 fn emit_terminal_output(app: &tauri::AppHandle, id: &str, pending: &mut Vec<u8>) -> bool {
     if pending.is_empty() {
         return true;
     }
-    let data = String::from_utf8_lossy(pending).into_owned();
-    pending.clear();
+    let data = decode_utf8_chunk(pending);
+    if data.is_empty() {
+        return true;
+    }
     app.emit(
         "terminal-output",
         TerminalOutput {
@@ -415,7 +535,7 @@ fn emit_terminal_output(app: &tauri::AppHandle, id: &str, pending: &mut Vec<u8>)
     .is_ok()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn terminal_write(state: State<'_, TerminalState>, id: String, data: String) -> Result<(), String> {
     let process = state
         .0
@@ -431,7 +551,7 @@ fn terminal_write(state: State<'_, TerminalState>, id: String, data: String) -> 
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn terminal_resize(
     state: State<'_, TerminalState>,
     id: String,
@@ -457,8 +577,12 @@ fn terminal_resize(
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-fn terminal_close(state: State<'_, TerminalState>, id: String) -> Result<(), String> {
+#[tauri::command(async)]
+fn terminal_close(
+    state: State<'_, TerminalState>,
+    processes: State<'_, process::ProcessManager>,
+    id: String,
+) -> Result<(), String> {
     let process = {
         let mut sessions = state.0.lock().map_err(|error| error.to_string())?;
         if !sessions.closed.iter().any(|closed| closed == &id) {
@@ -470,6 +594,9 @@ fn terminal_close(state: State<'_, TerminalState>, id: String) -> Result<(), Str
         sessions.active.remove(&id)
     };
     if let Some(process) = process {
+        if let Some(managed) = process.managed {
+            processes.stop(managed, Duration::ZERO);
+        }
         if let Ok(mut child) = process.child.lock() {
             let _ = child.kill();
             let _ = child.wait();
@@ -494,6 +621,45 @@ async fn workspace_pick(app: tauri::AppHandle) -> Result<Option<String>, String>
                 .map_err(|error| error.to_string())
         })
         .transpose()
+}
+
+static SAVE_PROMPT_BUSY: AtomicBool = AtomicBool::new(false);
+
+struct SavePromptGuard;
+
+impl Drop for SavePromptGuard {
+    fn drop(&mut self) {
+        SAVE_PROMPT_BUSY.store(false, Ordering::Release);
+    }
+}
+
+#[tauri::command]
+async fn save_builder_prompt(
+    app: tauri::AppHandle,
+    file_name: String,
+    content: String,
+) -> Result<Option<String>, String> {
+    if SAVE_PROMPT_BUSY.swap(true, Ordering::AcqRel) {
+        return Err("A save dialog is already open.".into());
+    }
+    let _guard = SavePromptGuard;
+    let dialog = app
+        .dialog()
+        .file()
+        .set_title("Save Arc build prompt")
+        .set_file_name(&file_name)
+        .add_filter("Markdown", &["md"]);
+    let selected = if let Some(window) = app.get_webview_window("main") {
+        dialog.set_parent(&window).blocking_save_file()
+    } else {
+        dialog.blocking_save_file()
+    };
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let path = selected.into_path().map_err(|error| error.to_string())?;
+    std::fs::write(&path, content).map_err(|error| format!("Could not save prompt: {error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -559,6 +725,40 @@ fn workspace_allow_hidden_paths(
         }
     }
     Ok(())
+}
+
+#[tauri::command]
+fn workspace_set_current(
+    app: tauri::AppHandle,
+    state: State<'_, WorkspaceState>,
+    root: String,
+) -> Result<String, String> {
+    let path = PathBuf::from(root.trim())
+        .canonicalize()
+        .map_err(|error| format!("Could not access workspace: {error}"))?;
+    if !path.is_dir() {
+        return Err("Workspace path is not a folder.".to_string());
+    }
+    let value = path.to_string_lossy().into_owned();
+    *state
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(path);
+    let _ = app.emit(
+        "workspace://changed",
+        serde_json::json!({ "workspace": value }),
+    );
+    Ok(value)
+}
+
+#[tauri::command]
+fn workspace_current(state: State<'_, WorkspaceState>) -> Option<String> {
+    state
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -652,8 +852,16 @@ fn stream_process_output(
     });
 
     let mut pending: Vec<u8> = Vec::with_capacity(32 * 1024);
-    let emit = |pending: &mut Vec<u8>| {
+    let emit = |pending: &mut Vec<u8>, finalize: bool| {
         if pending.is_empty() {
+            return;
+        }
+        let mut data = decode_utf8_chunk(pending);
+        if finalize && !pending.is_empty() {
+            data.push_str(&String::from_utf8_lossy(pending));
+            pending.clear();
+        }
+        if data.is_empty() {
             return;
         }
         let _ = app.emit(
@@ -661,22 +869,21 @@ fn stream_process_output(
             PluginProcessOutput {
                 id: id.clone(),
                 stream: stream.to_string(),
-                data: String::from_utf8_lossy(pending).into_owned(),
+                data,
             },
         );
-        pending.clear();
     };
     loop {
         match receiver.recv_timeout(Duration::from_millis(8)) {
             Ok(chunk) => {
                 pending.extend_from_slice(&chunk);
                 if pending.len() >= 32 * 1024 {
-                    emit(&mut pending);
+                    emit(&mut pending, false);
                 }
             }
-            Err(RecvTimeoutError::Timeout) => emit(&mut pending),
+            Err(RecvTimeoutError::Timeout) => emit(&mut pending, false),
             Err(RecvTimeoutError::Disconnected) => {
-                emit(&mut pending);
+                emit(&mut pending, true);
                 break;
             }
         }
@@ -687,6 +894,7 @@ fn stream_process_output(
 fn plugin_process_spawn(
     app: tauri::AppHandle,
     state: State<'_, PluginProcessState>,
+    processes: State<'_, process::ProcessManager>,
     plugin_id: String,
     executable: String,
     args: Vec<String>,
@@ -716,18 +924,37 @@ fn plugin_process_spawn(
     let mut child = command
         .spawn()
         .map_err(|error| format!("Could not spawn {executable}: {error}"))?;
+    let managed = processes.register(format!("plugin:{executable}"), child.id());
+    if managed.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Application is shutting down.".to_string());
+    }
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let process = Arc::new(PluginProcess {
         stdin: Mutex::new(stdin),
         child: Mutex::new(child),
+        managed,
     });
-    state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .insert(id.clone(), process.clone());
+    let insertion = match state.0.lock() {
+        Ok(mut processes) => {
+            processes.insert(id.clone(), process.clone());
+            Ok(())
+        }
+        Err(error) => Err(error.to_string()),
+    };
+    if let Err(error) = insertion {
+        if let Some(managed) = managed {
+            processes.unregister(managed);
+        }
+        if let Ok(mut child) = process.child.lock() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        return Err(error);
+    }
     if let Some(stdout) = stdout {
         let app = app.clone();
         let output_id = id.clone();
@@ -775,6 +1002,16 @@ fn plugin_process_spawn(
                         signal: process_exit_signal(&status),
                     },
                 );
+                eprintln!(
+                    "[process] event=exit id={exit_id} code={:?} signal={:?}",
+                    status.code(),
+                    process_exit_signal(&status)
+                );
+                if let Some(managed) = process.managed {
+                    if let Some(processes) = app_exit.try_state::<process::ProcessManager>() {
+                        processes.unregister(managed);
+                    }
+                }
                 if let Some(state) = app_exit.try_state::<PluginProcessState>() {
                     if let Ok(mut processes) = state.0.lock() {
                         processes.remove(&exit_id);
@@ -827,9 +1064,10 @@ fn plugin_process_close_stdin(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_process_stop(
     state: State<'_, PluginProcessState>,
+    processes: State<'_, process::ProcessManager>,
     id: String,
     timeout_ms: Option<u64>,
 ) -> Result<(), String> {
@@ -840,6 +1078,10 @@ fn plugin_process_stop(
     let Some(process) = process else {
         return Ok(());
     };
+    let timeout = Duration::from_millis(timeout_ms.unwrap_or(2000));
+    if let Some(managed) = process.managed {
+        processes.stop(managed, timeout);
+    }
     let mut child = process.child.lock().map_err(|error| error.to_string())?;
     if child
         .try_wait()
@@ -848,7 +1090,7 @@ fn plugin_process_stop(
     {
         let _ = child.kill();
     }
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms.unwrap_or(2000));
+    let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         if child
             .try_wait()
@@ -862,34 +1104,119 @@ fn plugin_process_stop(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_process_exec(
+    processes: State<'_, process::ProcessManager>,
     executable: String,
     args: Vec<String>,
     cwd: Option<String>,
     env: Option<HashMap<String, String>>,
     timeout_ms: Option<u64>,
 ) -> Result<ProcessExecResult, String> {
+    const MAX_EXEC_OUTPUT: usize = 4 * 1024 * 1024;
+
+    fn read_capped<R: Read>(mut reader: R, cap: usize) -> Vec<u8> {
+        let mut output = Vec::new();
+        let mut buffer = [0_u8; 8192];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(length) => {
+                    let room = cap.saturating_sub(output.len());
+                    if room > 0 {
+                        output.extend_from_slice(&buffer[..length.min(room)]);
+                    }
+                }
+            }
+        }
+        output
+    }
+
     if executable.trim().is_empty() {
         return Err("An executable is required.".to_string());
     }
-    let _ = timeout_ms;
     let mut command = external_command(&executable);
-    command.args(&args);
+    command
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(directory) = cwd.filter(|path| !path.is_empty()) {
         command.current_dir(directory);
     }
     for (key, value) in env.unwrap_or_default() {
         command.env(key, value);
     }
-    let output = command
-        .output()
+    let mut child = command
+        .spawn()
         .map_err(|error| format!("Could not run {executable}: {error}"))?;
+    let managed = processes.register(format!("exec:{executable}"), child.id());
+    if managed.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Application is shutting down.".to_string());
+    }
+    let (stdout_tx, stdout_rx) = channel();
+    if let Some(stdout) = child.stdout.take() {
+        thread::spawn(move || {
+            let _ = stdout_tx.send(read_capped(stdout, MAX_EXEC_OUTPUT));
+        });
+    }
+    let (stderr_tx, stderr_rx) = channel();
+    if let Some(stderr) = child.stderr.take() {
+        thread::spawn(move || {
+            let _ = stderr_tx.send(read_capped(stderr, MAX_EXEC_OUTPUT));
+        });
+    }
+    let deadline = timeout_ms
+        .filter(|millis| *millis > 0)
+        .map(|millis| Instant::now() + Duration::from_millis(millis));
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(error) => {
+                if let Some(managed) = managed {
+                    processes.stop(managed, Duration::from_millis(200));
+                }
+                let _ = child.wait();
+                return Err(format!("Could not run {executable}: {error}"));
+            }
+        }
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            timed_out = true;
+            if let Some(managed) = managed {
+                processes.stop(managed, Duration::from_millis(200));
+            }
+            let _ = child.kill();
+            break child.wait().ok();
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    if !timed_out {
+        if let Some(managed) = managed {
+            processes.unregister(managed);
+        }
+    }
+    let reader_timeout = Duration::from_millis(500);
+    let stdout = stdout_rx.recv_timeout(reader_timeout);
+    let stderr = stderr_rx.recv_timeout(reader_timeout);
+    // A grandchild can inherit stdout/stderr and keep the pipe open after the
+    // child exits. Kill the process group so the pipes close instead of
+    // blocking this command past its deadline.
+    if (stdout.is_err() || stderr.is_err()) && !timed_out {
+        if let Some(managed) = managed {
+            processes.stop(managed, Duration::from_millis(200));
+        }
+    }
+    let stdout = stdout.unwrap_or_default();
+    let stderr = stderr.unwrap_or_default();
     Ok(ProcessExecResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        code: output.status.code(),
-        signal: process_exit_signal(&output.status),
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        code: status.as_ref().and_then(|status| status.code()),
+        signal: status.as_ref().and_then(process_exit_signal),
     })
 }
 
@@ -926,7 +1253,7 @@ fn plugin_process_which(executable: String) -> Result<Option<String>, String> {
     Ok(find_executable(&executable).map(|path| path.to_string_lossy().into_owned()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_socket_connect(
     app: tauri::AppHandle,
     state: State<'_, PluginSocketState>,
@@ -990,7 +1317,7 @@ fn plugin_socket_connect(
         .0
         .lock()
         .map_err(|error| error.to_string())?
-        .insert(id.clone(), connection);
+        .insert(id.clone(), Arc::new(Mutex::new(connection)));
     let read_id = id.clone();
     std::thread::spawn(move || {
         let mut reader = reader;
@@ -1029,17 +1356,21 @@ fn plugin_socket_connect(
     Ok(id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_socket_write(
     state: State<'_, PluginSocketState>,
     id: String,
     data: Vec<u8>,
 ) -> Result<(), String> {
-    let mut sockets = state.0.lock().map_err(|error| error.to_string())?;
-    let socket = sockets
-        .get_mut(&id)
+    let socket = state
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .get(&id)
+        .cloned()
         .ok_or_else(|| "Socket is not connected.".to_string())?;
-    match socket {
+    let mut socket = socket.lock().map_err(|error| error.to_string())?;
+    match &mut *socket {
         PluginSocketConnection::Tcp(stream) => {
             stream.write_all(&data).map_err(|error| error.to_string())
         }
@@ -1062,17 +1393,19 @@ fn plugin_socket_close(state: State<'_, PluginSocketState>, id: String) -> Resul
         .map_err(|error| error.to_string())?
         .remove(&id);
     if let Some(socket) = socket {
-        match socket {
-            PluginSocketConnection::Tcp(stream) => {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-            #[cfg(unix)]
-            PluginSocketConnection::Unix(stream) => {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-            #[cfg(windows)]
-            PluginSocketConnection::Pipe(file) => {
-                let _ = file;
+        if let Ok(mut socket) = socket.lock() {
+            match &mut *socket {
+                PluginSocketConnection::Tcp(stream) => {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }
+                #[cfg(unix)]
+                PluginSocketConnection::Unix(stream) => {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }
+                #[cfg(windows)]
+                PluginSocketConnection::Pipe(file) => {
+                    let _ = file;
+                }
             }
         }
     }
@@ -1082,6 +1415,7 @@ fn plugin_socket_close(state: State<'_, PluginSocketState>, id: String) -> Resul
 fn read_http_request(
     stream: &mut TcpStream,
 ) -> Result<(String, String, HashMap<String, String>, Vec<u8>), String> {
+    const MAX_HTTP_BODY: usize = 16 * 1024 * 1024;
     stream
         .set_read_timeout(Some(Duration::from_secs(15)))
         .map_err(|error| error.to_string())?;
@@ -1119,6 +1453,17 @@ fn read_http_request(
         .get("content-length")
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(0);
+    if content_length > MAX_HTTP_BODY {
+        let _ = write_http_response(
+            stream,
+            HttpReply {
+                status: 413,
+                headers: HashMap::from([("content-type".to_string(), "text/plain".to_string())]),
+                body: b"Request body is too large.".to_vec(),
+            },
+        );
+        return Err("Request body is too large.".to_string());
+    }
     let mut body = buffer[header_end..].to_vec();
     while body.len() < content_length {
         let length = stream.read(&mut chunk).map_err(|error| error.to_string())?;
@@ -1131,12 +1476,39 @@ fn read_http_request(
     Ok((method, url, headers, body))
 }
 
+fn http_reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        201 => "Created",
+        202 => "Accepted",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        304 => "Not Modified",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        413 => "Payload Too Large",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        _ => "OK",
+    }
+}
+
 fn write_http_response(stream: &mut TcpStream, reply: HttpReply) -> Result<(), String> {
     let mut headers = reply.headers;
     headers
         .entry("content-length".to_string())
         .or_insert_with(|| reply.body.len().to_string());
-    let mut response = format!("HTTP/1.1 {} OK\r\n", reply.status);
+    let mut response = format!(
+        "HTTP/1.1 {} {}\r\n",
+        reply.status,
+        http_reason(reply.status)
+    );
     for (key, value) in &headers {
         response.push_str(&format!("{key}: {value}\r\n"));
     }
@@ -1327,14 +1699,14 @@ fn plugin_secret_entry(plugin_id: &str, key: &str) -> Result<keyring::Entry, Str
         .map_err(|error| format!("OS credential store is unavailable: {error}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_secret_set(plugin_id: String, key: String, value: String) -> Result<(), String> {
     plugin_secret_entry(&plugin_id, &key)?
         .set_password(&value)
         .map_err(|error| format!("Could not store plugin secret: {error}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_secret_get(plugin_id: String, key: String) -> Result<Option<String>, String> {
     match plugin_secret_entry(&plugin_id, &key)?.get_password() {
         Ok(value) => Ok(Some(value)),
@@ -1343,7 +1715,7 @@ fn plugin_secret_get(plugin_id: String, key: String) -> Result<Option<String>, S
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_secret_delete(plugin_id: String, key: String) -> Result<(), String> {
     match plugin_secret_entry(&plugin_id, &key)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -1351,18 +1723,26 @@ fn plugin_secret_delete(plugin_id: String, key: String) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_trash_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let source = PathBuf::from(&path);
     if !source.exists() {
         return Err(format!("Path does not exist: {path}"));
     }
+    let workspace = app
+        .state::<WorkspaceState>()
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let source = workspace_trash_source(workspace.as_deref(), &source)?;
     let cache = app
         .path()
         .app_cache_dir()
         .map_err(|error| error.to_string())?;
     let trash = cache.join("plugin-trash");
     fs::create_dir_all(&trash).map_err(|error| error.to_string())?;
+    prune_plugin_trash(&trash, now_millis());
     let name = source
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -1378,6 +1758,51 @@ fn plugin_trash_path(app: tauri::AppHandle, path: String) -> Result<(), String> 
         }
     }
     Ok(())
+}
+
+const PLUGIN_TRASH_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+
+fn workspace_trash_source(workspace: Option<&Path>, source: &Path) -> Result<PathBuf, String> {
+    let workspace = workspace.ok_or("Open a workspace before deleting files.")?;
+    let workspace = workspace
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve workspace: {error}"))?;
+    let source = source
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve path: {error}"))?;
+    if source == workspace {
+        return Err("Cannot delete the workspace root.".to_string());
+    }
+    if !source.starts_with(&workspace) {
+        return Err("Path is outside the workspace.".to_string());
+    }
+    Ok(source)
+}
+
+fn prune_plugin_trash(trash: &Path, now: u64) {
+    let Ok(entries) = fs::read_dir(trash) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
+        let Ok(modified) = modified.duration_since(std::time::UNIX_EPOCH) else {
+            continue;
+        };
+        let modified = modified.as_millis() as u64;
+        if now.saturating_sub(modified) > PLUGIN_TRASH_RETENTION_MS {
+            let path = entry.path();
+            if metadata.is_dir() {
+                let _ = fs::remove_dir_all(&path);
+            } else {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
 }
 
 fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
@@ -1462,19 +1887,82 @@ fn set_native_background_blur(window: tauri::WebviewWindow, enabled: bool) -> Re
     }
 }
 
+#[cfg(target_os = "linux")]
+const APPIMAGE_ENV_REMOVE: &[&str] = &[
+    "APPDIR",
+    "APPIMAGE",
+    "APPIMAGE_EXTRACT_AND_RUN",
+    "APPIMAGE_GTK_THEME",
+    "ARGV0",
+    "OWD",
+    "GTK_THEME",
+];
+
+#[cfg(target_os = "linux")]
+const APPIMAGE_PATH_LISTS: &[&str] = &[
+    "PATH",
+    "LD_LIBRARY_PATH",
+    "XDG_DATA_DIRS",
+    "PERLLIB",
+    "PYTHONPATH",
+    "QT_PLUGIN_PATH",
+    "GI_TYPELIB_PATH",
+    "GST_PLUGIN_SYSTEM_PATH",
+    "GST_PLUGIN_SYSTEM_PATH_1_0",
+];
+
+/// Remove AppImage-only paths from env vars so child processes use the host system.
+#[cfg(target_os = "linux")]
+fn appimage_env_edits(
+    appdir: &Path,
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> {
+    let appdir_text = appdir.to_string_lossy();
+    let mut edits = Vec::new();
+    for (key, value) in vars {
+        let Some(name) = key.to_str() else { continue };
+        if APPIMAGE_ENV_REMOVE.contains(&name) {
+            edits.push((key, None));
+            continue;
+        }
+        if !value.to_string_lossy().contains(&*appdir_text) {
+            continue;
+        }
+        if APPIMAGE_PATH_LISTS.contains(&name) {
+            let kept: Vec<PathBuf> = env::split_paths(&value)
+                .filter(|path| !path.starts_with(appdir))
+                .collect();
+            if kept.is_empty() {
+                edits.push((key, None));
+            } else if let Ok(joined) = env::join_paths(kept) {
+                edits.push((key, Some(joined)));
+            }
+        } else {
+            edits.push((key, None));
+        }
+    }
+    edits
+}
+
+#[cfg(target_os = "linux")]
+fn appimage_env() -> Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> {
+    match env::var_os("APPDIR") {
+        Some(appdir) => appimage_env_edits(Path::new(&appdir), env::vars_os()),
+        None => Vec::new(),
+    }
+}
+
 fn external_command(program: &str) -> Command {
     let mut command = Command::new(program);
+    process::prepare_command(&mut command);
     #[cfg(target_os = "linux")]
-    if let (Some(appdir), Some(library_path)) =
-        (env::var_os("APPDIR"), env::var_os("LD_LIBRARY_PATH"))
-    {
-        let appdir = PathBuf::from(appdir);
-        let host_paths = env::split_paths(&library_path).filter(|path| !path.starts_with(&appdir));
-        if let Ok(host_paths) = env::join_paths(host_paths) {
-            if host_paths.is_empty() {
-                command.env_remove("LD_LIBRARY_PATH");
-            } else {
-                command.env("LD_LIBRARY_PATH", host_paths);
+    for (key, value) in appimage_env() {
+        match value {
+            Some(value) => {
+                command.env(key, value);
+            }
+            None => {
+                command.env_remove(key);
             }
         }
     }
@@ -1645,26 +2133,60 @@ fn parse_changes(data: &[u8]) -> Vec<GithubChange> {
 
 #[tauri::command(async)]
 fn github_status(root: String) -> Result<GithubStatus, String> {
+    static GIT_INSTALLED: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
+    static GH_INSTALLED: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
+    static GH_AUTH_CACHE: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
     let root = PathBuf::from(root)
         .canonicalize()
         .map_err(|error| format!("Could not access workspace: {error}"))?;
-    let git_installed = git_command()
-        .arg("--version")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false);
-    let gh_installed = gh_command()
-        .arg("--version")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false);
+    let git_installed = {
+        let cache = GIT_INSTALLED.get_or_init(|| Mutex::new(None));
+        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        match *guard {
+            Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(15) => value,
+            _ => {
+                let value = git_command()
+                    .arg("--version")
+                    .output()
+                    .map(|output| output.status.success())
+                    .unwrap_or(false);
+                *guard = Some((Instant::now(), value));
+                value
+            }
+        }
+    };
+    let gh_installed = {
+        let cache = GH_INSTALLED.get_or_init(|| Mutex::new(None));
+        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        match *guard {
+            Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(15) => value,
+            _ => {
+                let value = gh_command()
+                    .arg("--version")
+                    .output()
+                    .map(|output| output.status.success())
+                    .unwrap_or(false);
+                *guard = Some((Instant::now(), value));
+                value
+            }
+        }
+    };
     let authenticated = if gh_installed {
-        gh_command()
-            .args(["auth", "status"])
-            .current_dir(&root)
-            .output()
-            .map(|output| output.status.success())
-            .unwrap_or(false)
+        let cache = GH_AUTH_CACHE.get_or_init(|| Mutex::new(None));
+        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        match *guard {
+            Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(3) => value,
+            _ => {
+                let value = gh_command()
+                    .args(["auth", "status"])
+                    .current_dir(&root)
+                    .output()
+                    .map(|output| output.status.success())
+                    .unwrap_or(false);
+                *guard = Some((Instant::now(), value));
+                value
+            }
+        }
     } else {
         false
     };
@@ -1688,8 +2210,6 @@ fn github_status(root: String) -> Result<GithubStatus, String> {
     if !git_installed {
         return Ok(status);
     }
-    status.user_name = git_config_value(&root, "user.name");
-    status.user_email = git_config_value(&root, "user.email");
     let Ok(repo_root) = resolve_git_root(&root) else {
         return Ok(status);
     };
@@ -1802,14 +2322,57 @@ fn github_stage(root: String, path: String, stage: bool) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn github_commit(root: String, message: String) -> Result<(), String> {
+fn github_stage_all(root: String) -> Result<(), String> {
+    let root = resolve_git_root(Path::new(&root))?;
+    let output = git_command()
+        .args(["add", "-A"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("Could not run Git: {error}"))?;
+    require_success(output)?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn github_unstage_all(root: String) -> Result<(), String> {
+    let root = resolve_git_root(Path::new(&root))?;
+    let output = git_command()
+        .arg("reset")
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("Could not run Git: {error}"))?;
+    require_success(output)?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn github_auth_status(root: String) -> Result<bool, String> {
+    let root = PathBuf::from(&root)
+        .canonicalize()
+        .map_err(|error| format!("Could not access workspace: {error}"))?;
+    Ok(gh_command()
+        .args(["auth", "status"])
+        .current_dir(root)
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false))
+}
+
+#[tauri::command(async)]
+fn github_commit(root: String, message: String, description: Option<String>) -> Result<(), String> {
     let root = resolve_git_root(Path::new(&root))?;
     let message = message.trim();
     if message.is_empty() {
         return Err("Enter a commit message.".to_string());
     }
-    let output = git_command()
-        .args(["commit", "-m", message])
+    let description = description.unwrap_or_default();
+    let description = description.trim();
+    let mut command = git_command();
+    command.args(["commit", "-m", message]);
+    if !description.is_empty() {
+        command.args(["-m", description]);
+    }
+    let output = command
         .current_dir(root)
         .output()
         .map_err(|error| format!("Could not run Git: {error}"))?;
@@ -1993,11 +2556,64 @@ fn github_create_repo(root: String, name: String, visibility: String) -> Result<
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_local_server_start(
     app: tauri::AppHandle,
     state: State<'_, LocalHttpServerState>,
     plugin_id: String,
+    root: String,
+    entry: String,
+) -> Result<LocalServerInfo, String> {
+    start_local_server(&app, &state, &plugin_id, root, entry)
+}
+
+#[tauri::command(async)]
+fn plugin_local_server_stop(
+    state: State<'_, LocalHttpServerState>,
+    plugin_id: String,
+) -> Result<bool, String> {
+    stop_local_server(&state, &plugin_id)
+}
+
+#[tauri::command(async)]
+fn preview_server_start(
+    app: tauri::AppHandle,
+    state: State<'_, LocalHttpServerState>,
+    root: String,
+    entry: String,
+) -> Result<LocalServerInfo, String> {
+    start_local_server(&app, &state, "arc-preview", root, entry)
+}
+
+#[tauri::command(async)]
+fn preview_server_stop(state: State<'_, LocalHttpServerState>) -> Result<bool, String> {
+    stop_local_server(&state, "arc-preview")
+}
+
+#[tauri::command(async)]
+async fn preview_frame_check(url: String) -> Result<bool, String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("Only http:// and https:// URLs can be previewed.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || check_frame_headers(&url))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("Only http:// and https:// URLs can be opened.".to_string());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|error| error.to_string())
+}
+
+fn start_local_server(
+    app: &tauri::AppHandle,
+    state: &State<'_, LocalHttpServerState>,
+    key: &str,
     root: String,
     entry: String,
 ) -> Result<LocalServerInfo, String> {
@@ -2008,7 +2624,7 @@ fn plugin_local_server_start(
         return Err("Local server needs a folder.".to_string());
     }
     if !app.fs_scope().is_allowed(&root) {
-        return Err("Plugin local server folder is outside approved workspace access.".to_string());
+        return Err("Local server folder is outside approved workspace access.".to_string());
     }
     if entry.contains('\\')
         || Path::new(&entry)
@@ -2018,35 +2634,97 @@ fn plugin_local_server_start(
         return Err("Invalid local server entry path.".to_string());
     }
 
-    let mut active = state.0.lock().map_err(|error| error.to_string())?;
-    if let Some(server) = active.get(&plugin_id).filter(|server| server.root == root) {
-        return Ok(local_server_info(&server.root, server.port, &entry));
-    }
-    drop(active.remove(&plugin_id));
+    let previous = {
+        let mut active = state.0.lock().map_err(|error| error.to_string())?;
+        if let Some(server) = active.get(key).filter(|server| server.root == root) {
+            return Ok(local_server_info(&server.root, server.port, &entry));
+        }
+        active.remove(key)
+    };
+    drop(previous);
 
     let server = create_local_http_server(root)?;
     let info = local_server_info(&server.root, server.port, &entry);
-    active.insert(plugin_id, server);
+    state
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(key.to_string(), server);
     Ok(info)
 }
 
-#[tauri::command]
-fn plugin_local_server_stop(
-    state: State<'_, LocalHttpServerState>,
-    plugin_id: String,
-) -> Result<bool, String> {
+fn stop_local_server(state: &State<'_, LocalHttpServerState>, key: &str) -> Result<bool, String> {
     let server = state
         .0
         .lock()
         .map_err(|error| error.to_string())?
-        .remove(&plugin_id);
+        .remove(key);
     let was_running = server.is_some();
     drop(server);
     Ok(was_running)
 }
 
+fn check_frame_headers(url: &str) -> Result<bool, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(5))
+        .redirects(3)
+        .user_agent("Arc Preview")
+        .build();
+    match agent.get(url).call() {
+        Ok(response) => Ok(response_allows_framing(&response)),
+        Err(ureq::Error::Status(_, response)) => Ok(response_allows_framing(&response)),
+        Err(_) => Ok(true),
+    }
+}
+
+fn response_allows_framing(response: &ureq::Response) -> bool {
+    let x_frame_options = response.header("x-frame-options");
+    let csp = response.all("content-security-policy").join(", ");
+    framing_allowed(
+        x_frame_options,
+        if csp.is_empty() { None } else { Some(&csp) },
+    )
+}
+
+fn framing_allowed(x_frame_options: Option<&str>, csp: Option<&str>) -> bool {
+    if x_frame_options.is_some_and(|value| {
+        value.split(',').any(|option| {
+            matches!(
+                option.trim().to_ascii_lowercase().as_str(),
+                "deny" | "sameorigin"
+            )
+        })
+    }) {
+        return false;
+    }
+    let Some(csp) = csp else {
+        return true;
+    };
+    for policy in csp.split(',') {
+        for directive in policy.split(';') {
+            let mut parts = directive.split_whitespace();
+            if !parts
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case("frame-ancestors"))
+            {
+                continue;
+            }
+            let sources = parts.collect::<Vec<_>>();
+            let allowed = sources.iter().any(|source| {
+                *source == "*"
+                    || source.eq_ignore_ascii_case("tauri://localhost")
+                    || source.eq_ignore_ascii_case("http://tauri.localhost")
+            });
+            if !allowed {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn local_server_info(root: &Path, port: u16, entry: &str) -> LocalServerInfo {
-    let encoded_entry = encode_url_path(entry);
+    let encoded_entry = percent_encode_path(entry);
     let path = if encoded_entry.is_empty() {
         "/".to_string()
     } else {
@@ -2159,25 +2837,18 @@ fn run_local_server_watcher(
     while !stop.load(Ordering::Relaxed) {
         match receive.recv_timeout(Duration::from_millis(500)) {
             Ok(Ok(events)) => {
-                generation.store(local_file_signature(&root), Ordering::Relaxed);
+                let mut changed = false;
                 for debounced in events {
-                    let created = match &debounced.event.kind {
-                        EventKind::Create(_) => debounced.event.paths.last().cloned(),
-                        EventKind::Modify(ModifyKind::Name(RenameMode::To)) => {
-                            debounced.event.paths.last().cloned()
-                        }
-                        EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => {
-                            debounced.event.paths.get(1).cloned()
-                        }
-                        _ => None,
-                    };
-                    let Some(path) = created else { continue };
-                    let Ok(is_dir) = fs::metadata(&path).map(|data| data.is_dir()) else {
+                    let Some(mapped) = map_fs_event(&filter, &root, &debounced.event) else {
                         continue;
                     };
-                    if !is_dir || is_watch_ignored(&filter, &root, &path, true) {
+                    changed = true;
+                    if mapped.kind != "created" || mapped.is_dir != Some(true) {
                         continue;
                     }
+                    let Some(path) = mapped.paths.last().map(PathBuf::from) else {
+                        continue;
+                    };
                     watch_directory_tree(
                         &mut debouncer,
                         &mut watched,
@@ -2186,6 +2857,9 @@ fn run_local_server_watcher(
                         &path,
                         &mut failures,
                     );
+                }
+                if changed {
+                    generation.fetch_add(1, Ordering::Relaxed);
                 }
             }
             Ok(Err(_)) => {}
@@ -2198,7 +2872,7 @@ fn run_local_server_watcher(
 fn run_local_server_poll(stop: Arc<AtomicBool>, generation: Arc<AtomicU64>, root: PathBuf) {
     let mut previous = generation.load(Ordering::Relaxed);
     while !stop.load(Ordering::Relaxed) {
-        thread::sleep(Duration::from_millis(700));
+        thread::sleep(Duration::from_millis(2000));
         if stop.load(Ordering::Relaxed) {
             break;
         }
@@ -2215,6 +2889,15 @@ fn now_millis() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+fn allowed_local_host(value: &str) -> bool {
+    let host = value.trim().to_ascii_lowercase();
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if port.chars().all(|character| character.is_ascii_digit()) => name,
+        _ => host.as_str(),
+    };
+    matches!(name, "127.0.0.1" | "localhost")
 }
 
 fn handle_local_request(mut stream: TcpStream, root: &Path, generation: &AtomicU64) {
@@ -2265,6 +2948,24 @@ fn handle_local_request(mut stream: TcpStream, root: &Path, generation: &AtomicU
         return;
     }
 
+    let headers = String::from_utf8_lossy(&request[..header_end]);
+    let host_allowed = headers
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("host"))
+        .is_some_and(|(_, value)| allowed_local_host(value));
+    if !host_allowed {
+        respond_live_request(
+            &mut stream,
+            "403 Forbidden",
+            "text/plain",
+            b"Forbidden",
+            is_head,
+        );
+        return;
+    }
+
     let raw_path = raw_path.split(['?', '#']).next().unwrap_or("/");
     let Some(relative) = decode_url_path(raw_path) else {
         respond_live_request(
@@ -2289,10 +2990,10 @@ fn handle_local_request(mut stream: TcpStream, root: &Path, generation: &AtomicU
     }
 
     let relative_path = Path::new(&relative);
-    if relative_path
-        .components()
-        .any(|component| !matches!(component, Component::Normal(_)))
-    {
+    if relative_path.components().any(|component| match component {
+        Component::Normal(name) => name.to_string_lossy().starts_with('.'),
+        _ => true,
+    }) {
         respond_live_request(
             &mut stream,
             "403 Forbidden",
@@ -2445,18 +3146,6 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-fn encode_url_path(path: &str) -> String {
-    let mut encoded = String::with_capacity(path.len());
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b'/') {
-            encoded.push(byte as char);
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
-}
-
 fn mime_type(path: &Path) -> &'static str {
     match path
         .extension()
@@ -2526,9 +3215,9 @@ fn directory_listing(root: &Path, directory: &Path) -> String {
             let prefix = if relative_url.is_empty() {
                 String::new()
             } else {
-                format!("{}/", encode_url_path(&relative_url))
+                format!("{}/", percent_encode_path(&relative_url))
             };
-            let href = format!("/{prefix}{}{suffix}", encode_url_path(&name));
+            let href = format!("/{prefix}{}{suffix}", percent_encode_path(&name));
             format!(
                 "<li><a href=\"{href}\">{}{suffix}</a></li>",
                 html_escape(&name)
@@ -2609,6 +3298,9 @@ fn local_file_signature(root: &Path) -> u64 {
             }
             count += 1;
             if count >= 20_000 {
+                // shortcut: entries past 20,000 are not in the signature, so their
+                // changes do not trigger the polling reload; upgrade to an ordered
+                // full-tree hash if large workspaces need live reload.
                 return hasher.finish();
             }
         }
@@ -2896,7 +3588,7 @@ fn relative_watch_path(root: &Path, path: &Path) -> String {
         .unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn watch_project(
     app: tauri::AppHandle,
     state: State<'_, WatcherState>,
@@ -2911,26 +3603,32 @@ fn watch_project(
 
     let mut watched = HashSet::new();
     let mut failures = 0_usize;
-
-    {
+    let previous = {
         let mut inner = state.inner.lock().map_err(|_error| "watcher poisoned")?;
-        inner.watcher = None;
         inner.root = None;
         inner.watched.clear();
         inner.failures = 0;
-        watch_directory_tree(
-            &mut debouncer,
-            &mut watched,
-            &filter,
-            &root_path,
-            &root_path,
-            &mut failures,
-        );
-        if !watched.contains(&root_path) {
-            return Err(format!(
-                "Could not watch {root}: watcher registration failed"
-            ));
-        }
+        inner.filter = None;
+        inner.reported_limit = false;
+        inner.watcher.take()
+    };
+    drop(previous);
+
+    watch_directory_tree(
+        &mut debouncer,
+        &mut watched,
+        &filter,
+        &root_path,
+        &root_path,
+        &mut failures,
+    );
+    if !watched.contains(&root_path) {
+        return Err(format!(
+            "Could not watch {root}: watcher registration failed"
+        ));
+    }
+    {
+        let mut inner = state.inner.lock().map_err(|_error| "watcher poisoned")?;
         inner.watcher = Some(debouncer);
         inner.root = Some(root_path.clone());
         inner.watched = watched;
@@ -3066,41 +3764,197 @@ fn watch_project(
     Ok(root_path.to_string_lossy().replace('\\', "/"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn unwatch_project(state: State<'_, WatcherState>, root: String) -> Result<(), String> {
     let Ok(root_path) = fs::canonicalize(&root) else {
         return Ok(()); // root gone; dropping the watcher below is enough
     };
-    let mut inner = state.inner.lock().map_err(|_error| "watcher poisoned")?;
-    if inner.root.as_deref() == Some(root_path.as_path()) {
-        inner.watcher = None;
+    let watcher = {
+        let mut inner = state.inner.lock().map_err(|_error| "watcher poisoned")?;
+        if inner.root.as_deref() != Some(root_path.as_path()) {
+            return Ok(());
+        }
         inner.root = None;
         inner.watched.clear();
         inner.failures = 0;
         inner.reported_limit = false;
         inner.filter = None;
-    }
+        inner.watcher.take()
+    };
+    drop(watcher);
     Ok(())
+}
+
+struct PendingUpdate(Mutex<Option<Update>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    version: String,
+    current_version: String,
+    notes: Option<String>,
+    date: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "event",
+    content = "data",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum UpdateDownloadEvent {
+    Started { content_length: Option<u64> },
+    Progress { chunk_length: usize },
+    Finished,
+}
+
+fn update_endpoint(channel: &str) -> Result<&'static str, String> {
+    match channel {
+        "stable" => {
+            Ok("https://github.com/TibeDev/arc-editor/releases/latest/download/latest.json")
+        }
+        "beta" => Ok("https://github.com/TibeDev/arc-editor/releases/download/beta/latest.json"),
+        _ => Err(format!("unknown update channel: {channel}")),
+    }
+}
+
+fn update_is_newer(current: &str, update: &str, allow_downgrade: bool) -> bool {
+    let (Ok(current), Ok(update)) = (
+        semver::Version::parse(current),
+        semver::Version::parse(update),
+    ) else {
+        return false;
+    };
+    if allow_downgrade {
+        update != current
+    } else {
+        update > current
+    }
+}
+
+#[tauri::command]
+async fn updater_check(
+    app: tauri::AppHandle,
+    channel: String,
+    allow_downgrade: bool,
+    pending: State<'_, PendingUpdate>,
+) -> Result<Option<UpdateInfo>, String> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_none() {
+        return Err("Automatic updates require the AppImage build of Arc.".to_string());
+    }
+
+    let endpoint = update_endpoint(&channel)?
+        .parse()
+        .map_err(|error| format!("invalid update endpoint: {error}"))?;
+
+    *pending.0.lock().map_err(|error| error.to_string())? = None;
+
+    let update = app
+        .updater_builder()
+        .endpoints(vec![endpoint])
+        .map_err(|error| error.to_string())?
+        .version_comparator(move |current, update| {
+            update_is_newer(
+                &current.to_string(),
+                &update.version.to_string(),
+                allow_downgrade,
+            )
+        })
+        .build()
+        .map_err(|error| error.to_string())?
+        .check()
+        .await
+        .map_err(|error| error.to_string())?;
+
+    let info = update.as_ref().map(|update| UpdateInfo {
+        version: update.version.clone(),
+        current_version: update.current_version.clone(),
+        notes: update.body.clone(),
+        date: update.date.map(|date| date.to_string()),
+    });
+
+    *pending.0.lock().map_err(|error| error.to_string())? = update;
+    Ok(info)
+}
+
+#[tauri::command]
+async fn updater_install(
+    app: tauri::AppHandle,
+    pending: State<'_, PendingUpdate>,
+    on_event: Channel<UpdateDownloadEvent>,
+) -> Result<(), String> {
+    let update = pending
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .take()
+        .ok_or_else(|| "no pending update".to_string())?;
+
+    let started_channel = on_event.clone();
+    let progress_channel = on_event.clone();
+    let finished_channel = on_event;
+    let mut started = false;
+
+    update
+        .download_and_install(
+            |chunk_length, content_length| {
+                if !started {
+                    let _ = started_channel.send(UpdateDownloadEvent::Started { content_length });
+                    started = true;
+                }
+                let _ = progress_channel.send(UpdateDownloadEvent::Progress { chunk_length });
+            },
+            || {
+                let _ = finished_channel.send(UpdateDownloadEvent::Finished);
+            },
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+
+    app.restart();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .manage(process::ProcessManager::default())
         .manage(TerminalState::default())
         .manage(LocalHttpServerState::default())
         .manage(PluginProcessState::default())
         .manage(PluginSocketState::default())
         .manage(PluginHttpServerState::default())
         .manage(WatcherState::default())
+        .manage(WorkspaceState::default())
+        .manage(PendingUpdate(Mutex::new(None)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             workspace_pick,
+            save_builder_prompt,
             workspace_access_allowed,
             workspace_grant_access,
             workspace_allow_hidden_paths,
+            workspace_set_current,
+            workspace_current,
+            remote::remote_config_get,
+            remote::remote_config_set,
+            remote::remote_status,
+            remote::remote_auto_start_set,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_link_reset,
+            remote::remote_tailscale_enable_https,
+            remote::remote_tailscale_disable_https,
+            remote::remote_tailscale_set,
+            remote::remote_firewall_allow,
+            remote::remote_sessions_list,
+            remote::remote_session_revoke,
+            remote::remote_session_revoke_all,
             watch_project,
             unwatch_project,
             plugin_process_is_running,
@@ -3129,6 +3983,9 @@ pub fn run() {
             github_status,
             github_configure_identity,
             github_stage,
+            github_stage_all,
+            github_unstage_all,
+            github_auth_status,
             github_commit,
             github_fetch,
             github_pull,
@@ -3137,10 +3994,98 @@ pub fn run() {
             github_create_branch,
             github_create_repo,
             plugin_local_server_start,
-            plugin_local_server_stop
+            plugin_local_server_stop,
+            preview_server_start,
+            preview_server_stop,
+            preview_frame_check,
+            open_external_url,
+            updater_check,
+            updater_install,
+            agent::manager::agent_project_list,
+            agent::manager::agent_project_pick,
+            agent::manager::agent_project_add,
+            agent::manager::agent_project_remove,
+            agent::manager::agent_project_set_trust,
+            agent::manager::agent_provider_list,
+            agent::manager::agent_provider_status,
+            agent::manager::agent_provider_start,
+            agent::manager::agent_provider_stop,
+            agent::manager::agent_provider_restart,
+            agent::manager::agent_thread_list,
+            agent::manager::agent_thread_create,
+            agent::manager::agent_thread_open,
+            agent::manager::agent_thread_rename,
+            agent::manager::agent_thread_set_model,
+            agent::manager::agent_thread_set_permission_mode,
+            agent::manager::agent_thread_archive,
+            agent::manager::agent_thread_set_provider,
+            agent::manager::agent_thread_delete,
+            agent::manager::agent_thread_send,
+            agent::manager::agent_thread_interrupt,
+            agent::manager::agent_model_list,
+            agent::manager::agent_agent_list,
+            agent::manager::agent_command_list,
+            agent::manager::agent_skill_list,
+            agent::manager::agent_approval_respond,
+            agent::manager::agent_question_respond,
+            agent::manager::agent_question_reject,
+            agent::manager::agent_reconcile
         ])
-        .run(tauri::generate_context!())
+        .setup(|app| {
+            #[cfg(target_os = "linux")]
+            {
+                use gtk::prelude::*;
+                use std::sync::{Arc, Mutex};
+
+                let handle = app.handle().clone();
+                if let Some(window) = app.get_webview_window("main") {
+                    window.with_webview(move |webview| {
+                        let webview = webview.inner();
+                        let previous_scale = Arc::new(Mutex::new(1.0_f64));
+                        webview.connect_event(move |_, event| {
+                            if let Some(pinch) = event.downcast_ref::<gdk::EventTouchpadPinch>() {
+                                let mut previous = previous_scale.lock().unwrap();
+                                let scale = pinch.scale();
+                                let factor = if (scale - 1.0).abs() < f64::EPSILON {
+                                    1.0
+                                } else {
+                                    scale / *previous
+                                };
+                                *previous = scale;
+                                let _ = handle.emit("pinch-zoom", factor);
+                                return gtk::glib::Propagation::Stop;
+                            }
+                            if let Some(scroll) = event.downcast_ref::<gdk::EventScroll>() {
+                                if scroll.state().contains(gdk::ModifierType::CONTROL_MASK) {
+                                    let (_, dy) = scroll.delta();
+                                    let _ = handle.emit("pinch-zoom", (-dy * 0.08).exp());
+                                    return gtk::glib::Propagation::Stop;
+                                }
+                            }
+                            gtk::glib::Propagation::Proceed
+                        });
+                    })?;
+                }
+            }
+            let agent = agent::AgentManager::new(app.handle())
+                .map_err(|error| format!("Could not start the Agents workspace: {error}"))?;
+            app.manage(agent);
+            let remote = remote::RemoteState::new(app.handle().clone());
+            let remote =
+                remote.map_err(|error| format!("Could not load remote settings: {error}"))?;
+            remote.start_if_auto();
+            app.manage(remote);
+            Ok(())
+        })
+        .build(tauri::generate_context!())
         .expect("error while running Arc");
+    app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(processes) = app_handle.try_state::<process::ProcessManager>() {
+                processes.shutdown();
+            }
+        }
+    });
 }
 
 #[cfg(test)]
@@ -3159,6 +4104,67 @@ mod tests {
         response
     }
 
+    fn request_with_host(port: u16, path: &str, host: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn strips_appimage_environment_for_child_processes() {
+        use std::ffi::OsString;
+
+        let appdir = Path::new("/tmp/.mount_Arc123");
+        let vars = vec![
+            (
+                OsString::from("APPDIR"),
+                OsString::from("/tmp/.mount_Arc123"),
+            ),
+            (
+                OsString::from("APPIMAGE"),
+                OsString::from("/home/user/Arc.AppImage"),
+            ),
+            (
+                OsString::from("PATH"),
+                OsString::from("/tmp/.mount_Arc123/usr/bin:/usr/bin:/tmp/.mount_Arc123/bin"),
+            ),
+            (
+                OsString::from("PYTHONHOME"),
+                OsString::from("/tmp/.mount_Arc123/usr/"),
+            ),
+            (
+                OsString::from("LD_LIBRARY_PATH"),
+                OsString::from("/tmp/.mount_Arc123/usr/lib"),
+            ),
+            (OsString::from("HOME"), OsString::from("/home/user")),
+        ];
+
+        let edits: std::collections::HashMap<_, _> =
+            appimage_env_edits(appdir, vars).into_iter().collect();
+        assert!(matches!(edits.get(&OsString::from("APPDIR")), Some(None)));
+        assert!(matches!(edits.get(&OsString::from("APPIMAGE")), Some(None)));
+        assert!(matches!(
+            edits.get(&OsString::from("PYTHONHOME")),
+            Some(None)
+        ));
+        assert!(matches!(
+            edits.get(&OsString::from("LD_LIBRARY_PATH")),
+            Some(None)
+        ));
+        assert_eq!(
+            edits.get(&OsString::from("PATH")),
+            Some(&Some(OsString::from("/usr/bin")))
+        );
+        assert!(!edits.contains_key(&OsString::from("HOME")));
+    }
+
     #[test]
     fn bounds_concurrent_server_connections() {
         let active = Arc::new(AtomicUsize::new(0));
@@ -3168,6 +4174,39 @@ mod tests {
         assert!(acquire_connection_slot(&active).is_none());
         drop(slots);
         assert!(acquire_connection_slot(&active).is_some());
+    }
+
+    #[test]
+    fn maps_http_reason_phrases() {
+        assert_eq!(http_reason(200), "OK");
+        assert_eq!(http_reason(404), "Not Found");
+        assert_eq!(http_reason(413), "Payload Too Large");
+        assert_eq!(http_reason(500), "Internal Server Error");
+    }
+
+    #[test]
+    fn rejects_oversize_http_bodies_with_413() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = thread::spawn(move || {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(
+                stream,
+                "POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n",
+                17 * 1024 * 1024
+            )
+            .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            response
+        });
+        let (mut server, _) = listener.accept().unwrap();
+        assert!(read_http_request(&mut server).is_err());
+        drop(server);
+        assert!(client
+            .join()
+            .unwrap()
+            .starts_with("HTTP/1.1 413 Payload Too Large"));
     }
 
     #[test]
@@ -3193,6 +4232,23 @@ mod tests {
     }
 
     #[test]
+    fn decodes_split_utf8_across_chunks() {
+        let bytes = "é".as_bytes();
+        let mut pending = vec![bytes[0]];
+        assert_eq!(decode_utf8_chunk(&mut pending), "");
+        pending.push(bytes[1]);
+        assert_eq!(decode_utf8_chunk(&mut pending), "é");
+        assert!(pending.is_empty());
+
+        let emoji = "🚀".as_bytes();
+        let mut pending = emoji[..2].to_vec();
+        assert_eq!(decode_utf8_chunk(&mut pending), "");
+        pending.extend_from_slice(&emoji[2..]);
+        assert_eq!(decode_utf8_chunk(&mut pending), "🚀");
+        assert!(pending.is_empty());
+    }
+
+    #[test]
     fn local_server_serves_files_blocks_traversal_and_reloads() {
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -3201,6 +4257,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("arc-local-server-{suffix}"));
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("index.html"), "<!doctype html><body>hello</body>").unwrap();
+        fs::write(root.join(".env"), "SECRET=1").unwrap();
         let server = create_local_http_server(root.clone()).unwrap();
 
         let page = request(server.port, "/");
@@ -3208,6 +4265,12 @@ mod tests {
         assert!(page.contains("hello"));
         assert!(page.contains("__arc_live_reload"));
         assert!(request(server.port, "/..%2Fsecret").starts_with("HTTP/1.1 403 Forbidden"));
+        assert!(request(server.port, "/.env").starts_with("HTTP/1.1 403 Forbidden"));
+        assert!(request_with_host(server.port, "/", "evil.example")
+            .starts_with("HTTP/1.1 403 Forbidden"));
+        assert!(
+            request_with_host(server.port, "/", "localhost:5500").starts_with("HTTP/1.1 200 OK")
+        );
 
         let before = request(server.port, "/__arc_live_reload")
             .split("\r\n\r\n")
@@ -3231,9 +4294,23 @@ mod tests {
     }
 
     #[test]
+    fn frame_check_blocks_framing_headers() {
+        assert!(framing_allowed(None, None));
+        assert!(!framing_allowed(Some("DENY"), None));
+        assert!(!framing_allowed(Some("SAMEORIGIN"), None));
+        assert!(!framing_allowed(None, Some("frame-ancestors 'self'")));
+        assert!(framing_allowed(None, Some("frame-ancestors *")));
+        assert!(framing_allowed(
+            None,
+            Some("frame-ancestors tauri://localhost")
+        ));
+        assert!(framing_allowed(None, Some("default-src 'self'")));
+    }
+
+    #[test]
     fn local_server_encodes_file_urls() {
         assert_eq!(
-            encode_url_path("folder/a file.html"),
+            percent_encode_path("folder/a file.html"),
             "folder/a%20file.html"
         );
         assert_eq!(
@@ -3245,7 +4322,7 @@ mod tests {
     #[test]
     fn watcher_maps_events_and_filters_ignore_paths() {
         use notify_debouncer_full::notify as notify_crate;
-        use notify_debouncer_full::notify::event::{CreateKind, DataChange, RemoveKind};
+        use notify_debouncer_full::notify::event::{CreateKind, RemoveKind};
 
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -3344,5 +4421,112 @@ mod tests {
         assert_eq!(relative_watch_path(&root, &Path::new("/etc")), "");
 
         drop(fs::remove_dir_all(root));
+    }
+
+    #[test]
+    fn updater_channels_map_to_release_manifests() {
+        assert_eq!(
+            update_endpoint("stable").unwrap(),
+            "https://github.com/TibeDev/arc-editor/releases/latest/download/latest.json"
+        );
+        assert_eq!(
+            update_endpoint("beta").unwrap(),
+            "https://github.com/TibeDev/arc-editor/releases/download/beta/latest.json"
+        );
+        assert!(update_endpoint("nightly").is_err());
+        assert!(update_endpoint("off").is_err());
+    }
+
+    #[test]
+    fn updater_events_use_camel_case_fields() {
+        assert_eq!(
+            serde_json::to_value(UpdateDownloadEvent::Started {
+                content_length: Some(42)
+            })
+            .unwrap(),
+            serde_json::json!({
+                "event": "started",
+                "data": { "contentLength": 42 }
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(UpdateDownloadEvent::Progress { chunk_length: 7 }).unwrap(),
+            serde_json::json!({
+                "event": "progress",
+                "data": { "chunkLength": 7 }
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(UpdateDownloadEvent::Finished).unwrap(),
+            serde_json::json!({ "event": "finished" })
+        );
+    }
+
+    #[test]
+    fn compares_update_versions_semantically() {
+        assert!(update_is_newer("0.1.9", "0.1.10", false));
+        assert!(!update_is_newer("0.1.10", "0.1.9", false));
+        assert!(!update_is_newer("0.1.4", "0.1.4-beta.4", false));
+        assert!(!update_is_newer("0.1.4", "0.1.4", false));
+        assert!(!update_is_newer("0.1.4", "0.1.4", true));
+        assert!(update_is_newer("0.2.0", "0.1.0", true));
+        assert!(!update_is_newer("0.2.0", "0.1.0", false));
+        assert!(!update_is_newer("bad", "0.1.4", true));
+    }
+
+    #[test]
+    fn plugin_trash_stays_inside_the_workspace() {
+        let root = std::env::temp_dir().join(format!(
+            "arc-trash-scope-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        let workspace = root.join("workspace");
+        let outside = root.join("outside");
+        fs::create_dir_all(workspace.join("src")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(workspace.join("src/app.ts"), "a").unwrap();
+        fs::write(outside.join("secret.txt"), "s").unwrap();
+
+        let allowed =
+            workspace_trash_source(Some(&workspace), &workspace.join("src/app.ts")).unwrap();
+        assert_eq!(
+            allowed,
+            workspace.join("src/app.ts").canonicalize().unwrap()
+        );
+        assert!(workspace_trash_source(None, &workspace.join("src/app.ts")).is_err());
+        assert!(workspace_trash_source(Some(&workspace), &workspace).is_err());
+        assert!(workspace_trash_source(Some(&workspace), &outside.join("secret.txt")).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn plugin_trash_prunes_entries_older_than_seven_days() {
+        let root = std::env::temp_dir().join(format!(
+            "arc-trash-prune-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        let trash = root.join("plugin-trash");
+        fs::create_dir_all(&trash).unwrap();
+        let old = trash.join("old.txt");
+        let fresh = trash.join("fresh.txt");
+        fs::write(&old, "old").unwrap();
+        fs::write(&fresh, "fresh").unwrap();
+        let now = std::time::SystemTime::now();
+        let old_time = now - std::time::Duration::from_millis(PLUGIN_TRASH_RETENTION_MS + 1000);
+        let file = fs::OpenOptions::new().write(true).open(&old).unwrap();
+        file.set_times(fs::FileTimes::new().set_modified(old_time))
+            .unwrap();
+        drop(file);
+        prune_plugin_trash(
+            &trash,
+            now.duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64,
+        );
+        assert!(!old.exists());
+        assert!(fresh.exists());
+        let _ = fs::remove_dir_all(root);
     }
 }

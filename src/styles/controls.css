@@ -1,0 +1,63 @@
+.action-button {
+  min-height: 31px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--app-raised, #363b42);
+  color: var(--app-text, var(--text));
+  font: inherit;
+  font-size: var(--font-md);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.action-button:hover:not(:disabled) {
+  background: var(--app-selected, #424850);
+}
+.action-button--primary:not(:disabled) {
+  background: var(--app-accent, #5e6ad2);
+  color: var(--app-accent-text, #fff);
+}
+.action-button--primary:hover:not(:disabled) {
+  background: var(--app-accent-strong, var(--app-accent, #5e6ad2));
+}
+.action-button--secondary {
+  background: var(--app-hover, var(--hover));
+  color: var(--app-secondary, var(--subtle));
+}
+.action-button--secondary:hover:not(:disabled) {
+  background: var(--app-selected, #292d31);
+  color: var(--app-text, var(--text));
+}
+.action-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.action-button--compact {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  justify-content: center;
+  padding: 0;
+}
+.icon-button {
+  width: 28px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--subtle);
+}
+.icon-button:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--app-hover, #222529);
+  color: var(--text);
+}
+.icon-button:disabled {
+  opacity: 0.45;
+}

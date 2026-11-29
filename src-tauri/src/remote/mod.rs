@@ -1,0 +1,692 @@
+pub mod auth;
+pub mod config;
+pub mod events;
+pub mod fs;
+pub mod rpc;
+pub mod server;
+pub mod tailscale;
+pub mod ws;
+
+use crate::agent::manager;
+use crate::agent::AgentManager;
+use crate::WorkspaceState;
+use serde::Serialize;
+use serde_json::json;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Manager, State};
+
+pub struct Ctx {
+    pub app: AppHandle,
+    pub data_dir: PathBuf,
+    pub config: Mutex<config::RemoteConfig>,
+    pub auth: Mutex<auth::AuthStore>,
+    pub events: tokio::sync::broadcast::Sender<String>,
+    pub server: Mutex<Option<ServerHandle>>,
+}
+
+pub(crate) struct ServerHandle {
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    port: u16,
+}
+
+pub struct RemoteState {
+    ctx: Arc<Ctx>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteRoute {
+    pub kind: String,
+    pub url: String,
+    pub host: String,
+    pub secure: bool,
+    pub label: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteStatus {
+    pub enabled: bool,
+    pub auto_start: bool,
+    pub running: bool,
+    pub port: u16,
+    pub environment_id: String,
+    pub tailscale_enabled: bool,
+    pub allowed_hosts: Vec<String>,
+    pub public_host: Option<String>,
+    pub addresses: Vec<String>,
+    pub routes: Vec<RemoteRoute>,
+    pub url: Option<String>,
+    pub tailscale_url: Option<String>,
+    pub tailscale: tailscale::TailscaleInfo,
+    pub firewall: Option<String>,
+    pub firewall_allowed: bool,
+    pub sessions: Vec<auth::SessionInfo>,
+}
+
+impl RemoteState {
+    pub fn new(app: AppHandle) -> Result<Self, String> {
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|error| format!("Could not resolve app data: {error}"))?;
+        let mut config = config::RemoteConfig::load(&data_dir);
+        if config.access_token.as_deref().unwrap_or("").is_empty() {
+            config.access_token = Some(auth::random_token());
+            config.save(&data_dir)?;
+        }
+        if config.environment_id.as_deref().unwrap_or("").is_empty() {
+            config.environment_id = Some(auth::random_token());
+            config.save(&data_dir)?;
+        }
+        let auth = auth::AuthStore::load(&data_dir);
+        let (events, _) = tokio::sync::broadcast::channel(1024);
+        let ctx = Arc::new(Ctx {
+            app,
+            data_dir,
+            config: Mutex::new(config),
+            auth: Mutex::new(auth),
+            events,
+            server: Mutex::new(None),
+        });
+        events::start(&ctx);
+        Ok(Self { ctx })
+    }
+
+    pub fn start_if_auto(&self) {
+        if !lock(&self.ctx.config).auto_start {
+            return;
+        }
+        let ctx = self.ctx.clone();
+        tauri::async_runtime::spawn(async move {
+            {
+                let mut config = lock(&ctx.config);
+                config.enabled = true;
+                let _ = config.save(&ctx.data_dir);
+            }
+            let _ = start_server(&ctx).await;
+        });
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn lan_addresses() -> Vec<String> {
+    if_addrs::get_if_addrs()
+        .map(|interfaces| {
+            interfaces
+                .into_iter()
+                .filter(|interface| !interface.is_loopback())
+                .map(|interface| interface.ip().to_string())
+                .filter(|address| {
+                    !address.contains(':') && !tailscale::is_tailscale_address(address)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn is_private_lan_address(address: &str) -> bool {
+    let Ok(ip) = address.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let octets = ip.octets();
+    !ip.is_loopback()
+        && !ip.is_link_local()
+        && !tailscale::is_tailscale_address(address)
+        && (octets[0] == 192 && octets[1] == 168
+            || octets[0] == 10
+            || (octets[0] == 172 && (16..=31).contains(&octets[1])))
+}
+
+fn primary_lan_address() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:80").ok()?;
+    let address = socket.local_addr().ok()?.ip().to_string();
+    is_private_lan_address(&address).then_some(address)
+}
+
+fn address_rank(address: &str) -> u8 {
+    if address.starts_with("192.168.") {
+        0
+    } else if address.starts_with("10.") {
+        1
+    } else if address.starts_with("172.") {
+        2
+    } else {
+        3
+    }
+}
+
+fn base_url(host: &str) -> String {
+    let host = host.trim_end_matches('/');
+    if host.starts_with("http://") || host.starts_with("https://") {
+        host.to_string()
+    } else {
+        format!("http://{host}")
+    }
+}
+
+fn host_of(url: &str) -> String {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .unwrap_or(url);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    if let Some(bracketed) = authority.strip_prefix('[') {
+        return bracketed.split(']').next().unwrap_or(bracketed).to_string();
+    }
+    authority.split(':').next().unwrap_or(authority).to_string()
+}
+
+fn lan_route_host(config: &config::RemoteConfig) -> Option<String> {
+    if let Some(public) = config
+        .public_host
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return Some(public.to_string());
+    }
+    if let Some(primary) = primary_lan_address() {
+        return Some(primary);
+    }
+    let mut candidates = lan_addresses();
+    candidates.sort_by_key(|address| address_rank(address));
+    candidates.into_iter().next()
+}
+
+fn origin_url(host: &str, port: u16) -> String {
+    format!("{}:{port}", base_url(host))
+}
+
+fn build_routes(
+    config: &config::RemoteConfig,
+    port: u16,
+    info: &tailscale::TailscaleInfo,
+) -> Vec<RemoteRoute> {
+    let mut routes = Vec::new();
+    if let Some(host) = lan_route_host(config) {
+        let url = origin_url(&host, port);
+        routes.push(RemoteRoute {
+            kind: "lan".to_string(),
+            secure: url.starts_with("https://"),
+            host: host_of(&url),
+            url,
+            label: "Home network".to_string(),
+        });
+    }
+    if info.running && config.tailscale_enabled {
+        let tailscale = if info.serve_active {
+            info.dns_name
+                .as_ref()
+                .map(|dns| (format!("https://{dns}"), dns.clone(), true))
+        } else {
+            None
+        }
+        .or_else(|| {
+            info.dns_name
+                .as_ref()
+                .map(|dns| (format!("http://{dns}:{port}"), dns.clone(), false))
+        })
+        .or_else(|| {
+            info.ips
+                .first()
+                .map(|ip| (format!("http://{ip}:{port}"), ip.clone(), false))
+        });
+        if let Some((url, host, secure)) = tailscale {
+            if routes
+                .iter()
+                .all(|route| !route.url.eq_ignore_ascii_case(&url))
+            {
+                routes.push(RemoteRoute {
+                    kind: "tailscale".to_string(),
+                    url,
+                    host,
+                    secure,
+                    label: "Tailscale".to_string(),
+                });
+            }
+        }
+    }
+    routes
+}
+
+fn route_link(route: &RemoteRoute, token: &str) -> String {
+    format!("{}/#access={token}", route.url.trim_end_matches('/'))
+}
+
+fn command_succeeds(program: &str, args: &[&str]) -> bool {
+    std::process::Command::new(program)
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn active_firewall() -> Option<&'static str> {
+    if command_succeeds("systemctl", &["is-active", "--quiet", "firewalld"]) {
+        return Some("firewalld");
+    }
+    let ufw_enabled = std::fs::read_to_string("/etc/ufw/ufw.conf")
+        .map(|body| {
+            body.lines()
+                .any(|line| line.trim().eq_ignore_ascii_case("ENABLED=yes"))
+        })
+        .unwrap_or(false);
+    if ufw_enabled || command_succeeds("systemctl", &["is-active", "--quiet", "ufw"]) {
+        return Some("ufw");
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn active_firewall() -> Option<&'static str> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn allow_firewall(port: u16) -> Result<String, String> {
+    let tool = active_firewall()
+        .ok_or_else(|| "No active ufw or firewalld firewall was detected.".to_string())?;
+    let status = match tool {
+        "firewalld" => std::process::Command::new("pkexec")
+            .args([
+                "sh",
+                "-c",
+                &format!("firewall-cmd --add-port={port}/tcp --permanent; firewall-cmd --reload"),
+            ])
+            .status(),
+        _ => std::process::Command::new("pkexec")
+            .args(["ufw", "allow", &format!("{port}/tcp")])
+            .status(),
+    };
+    match status {
+        Ok(status) if status.success() => Ok(format!("Allowed TCP {port} through {tool}.")),
+        Ok(status) => Err(format!("Firewall change was not applied ({status}).")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(
+            "pkexec is not installed. Install polkit, or run the firewall command once manually."
+                .to_string(),
+        ),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn allow_firewall(port: u16) -> Result<String, String> {
+    let script = format!(
+        "Start-Process -Verb RunAs -FilePath netsh -ArgumentList 'advfirewall firewall add rule name="Arc Remote {port}" dir=in action=allow protocol=TCP localport={port}'"
+    );
+    let status = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .status()
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(format!("Allowed TCP {port} through Windows Firewall."))
+    } else {
+        Err("Windows Firewall rule was not added.".to_string())
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn allow_firewall(_port: u16) -> Result<String, String> {
+    Err("Automatic firewall rules are not supported on this platform.".to_string())
+}
+
+fn server_port(ctx: &Ctx, config: &config::RemoteConfig) -> (bool, u16) {
+    let server = lock(&ctx.server);
+    (
+        server.is_some(),
+        server
+            .as_ref()
+            .map(|handle| handle.port)
+            .unwrap_or(config.port),
+    )
+}
+
+fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
+    let config = lock(&ctx.config).clone();
+    let (running, port) = server_port(ctx, &config);
+    let info = tailscale::info();
+    let mut addresses = if running { lan_addresses() } else { Vec::new() };
+    if running {
+        addresses.extend(info.ips.iter().cloned());
+    }
+    let routes = if running {
+        build_routes(&config, port, &info)
+    } else {
+        Vec::new()
+    };
+    let token = config.access_token.as_deref();
+    let url = token
+        .filter(|_| running)
+        .and_then(|token| routes.first().map(|route| route_link(route, token)));
+    let tailscale_url = token.filter(|_| running).and_then(|token| {
+        routes
+            .iter()
+            .find(|route| route.kind == "tailscale")
+            .map(|route| route_link(route, token))
+    });
+    RemoteStatus {
+        enabled: config.enabled,
+        auto_start: config.auto_start,
+        running,
+        port,
+        environment_id: config.environment_id.unwrap_or_default(),
+        tailscale_enabled: config.tailscale_enabled,
+        allowed_hosts: config.allowed_hosts,
+        public_host: config.public_host,
+        addresses,
+        routes,
+        url,
+        tailscale_url,
+        tailscale: info,
+        firewall: active_firewall().map(str::to_string),
+        firewall_allowed: config.firewall_allowed,
+        sessions: lock(&ctx.auth).list(),
+    }
+}
+
+async fn start_server(ctx: &Arc<Ctx>) -> Result<u16, String> {
+    {
+        let server = lock(&ctx.server);
+        if let Some(handle) = server.as_ref() {
+            return Ok(handle.port);
+        }
+    }
+    let config = lock(&ctx.config).clone();
+    let bind = format!("0.0.0.0:{}", config.port);
+    let listener = tokio::net::TcpListener::bind(&bind)
+        .await
+        .map_err(|error| format!("Could not bind remote server on {bind}: {error}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| error.to_string())?
+        .port();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+    let router = server::router(ctx.clone());
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
+            let _ = shutdown_rx.await;
+        })
+        .await;
+    });
+    *lock(&ctx.server) = Some(ServerHandle {
+        shutdown: Some(shutdown_tx),
+        port,
+    });
+    Ok(port)
+}
+
+fn stop_server(ctx: &Arc<Ctx>) {
+    if let Some(mut handle) = lock(&ctx.server).take() {
+        if let Some(shutdown) = handle.shutdown.take() {
+            let _ = shutdown.send(());
+        }
+    }
+}
+
+pub fn bootstrap(ctx: &Ctx) -> serde_json::Value {
+    let workspace = ctx
+        .app
+        .state::<WorkspaceState>()
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned());
+    let projects = manager::agent_project_list(ctx.app.state::<AgentManager>());
+    let providers = manager::agent_provider_list(ctx.app.state::<AgentManager>());
+    let threads = manager::agent_thread_list(ctx.app.state::<AgentManager>(), None);
+    let provider_status = manager::agent_provider_status(ctx.app.state::<AgentManager>());
+    let config = lock(&ctx.config).clone();
+    let (running, port) = server_port(ctx, &config);
+    let info = tailscale::info();
+    let routes = if running {
+        build_routes(&config, port, &info)
+    } else {
+        Vec::new()
+    };
+    json!({
+        "workspace": workspace,
+        "projects": projects,
+        "providers": providers,
+        "threads": threads,
+        "providerStatus": provider_status,
+        "version": env!("CARGO_PKG_VERSION"),
+        "protocolVersion": 1,
+        "environmentId": config.environment_id.unwrap_or_default(),
+        "routes": routes,
+        "tailscale": info,
+    })
+}
+
+#[tauri::command]
+pub fn remote_config_get(state: State<'_, RemoteState>) -> config::RemoteConfig {
+    lock(&state.ctx.config).clone()
+}
+
+#[tauri::command]
+pub async fn remote_config_set(
+    state: State<'_, RemoteState>,
+    enabled: bool,
+    port: u16,
+    allowed_hosts: Vec<String>,
+    public_host: Option<String>,
+) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        if config.port != port {
+            config.firewall_allowed = false;
+        }
+        config.enabled = enabled;
+        config.port = port;
+        config.allowed_hosts = allowed_hosts;
+        config.public_host = public_host;
+        config.save(&ctx.data_dir)?;
+    }
+    stop_server(&ctx);
+    if enabled {
+        start_server(&ctx).await?;
+    }
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub async fn remote_start(state: State<'_, RemoteState>) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        config.enabled = true;
+        config.save(&ctx.data_dir)?;
+    }
+    start_server(&ctx).await?;
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub fn remote_stop(state: State<'_, RemoteState>) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        config.enabled = false;
+        config.save(&ctx.data_dir)?;
+    }
+    stop_server(&ctx);
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub fn remote_auto_start_set(
+    state: State<'_, RemoteState>,
+    enabled: bool,
+) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        config.auto_start = enabled;
+        config.save(&ctx.data_dir)?;
+    }
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub fn remote_status(state: State<'_, RemoteState>) -> RemoteStatus {
+    status(&state.ctx)
+}
+
+#[tauri::command]
+pub fn remote_link_reset(state: State<'_, RemoteState>) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        config.access_token = Some(auth::random_token());
+        config.save(&ctx.data_dir)?;
+    }
+    lock(&ctx.auth).revoke_all();
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub fn remote_tailscale_enable_https(
+    state: State<'_, RemoteState>,
+) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    let config = lock(&ctx.config).clone();
+    let (running, port) = server_port(&ctx, &config);
+    if !running {
+        return Err("Start the remote server first.".to_string());
+    }
+    tailscale::enable_serve(port)?;
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub fn remote_tailscale_disable_https(
+    state: State<'_, RemoteState>,
+) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    tailscale::disable_serve()?;
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub fn remote_tailscale_set(
+    state: State<'_, RemoteState>,
+    enabled: bool,
+) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        config.tailscale_enabled = enabled;
+        config.save(&ctx.data_dir)?;
+    }
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub async fn remote_firewall_allow(
+    state: State<'_, RemoteState>,
+    port: u16,
+) -> Result<String, String> {
+    let ctx = state.ctx.clone();
+    let message = tauri::async_runtime::spawn_blocking(move || allow_firewall(port))
+        .await
+        .map_err(|error| error.to_string())??;
+    {
+        let mut config = lock(&ctx.config);
+        config.firewall_allowed = true;
+        config.save(&ctx.data_dir)?;
+    }
+    Ok(message)
+}
+
+#[tauri::command]
+pub fn remote_sessions_list(state: State<'_, RemoteState>) -> Vec<auth::SessionInfo> {
+    lock(&state.ctx.auth).list()
+}
+
+#[tauri::command]
+pub fn remote_session_revoke(state: State<'_, RemoteState>, id: String) -> bool {
+    lock(&state.ctx.auth).revoke(&id)
+}
+
+#[tauri::command]
+pub fn remote_session_revoke_all(state: State<'_, RemoteState>) {
+    lock(&state.ctx.auth).revoke_all();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ts_config() -> config::RemoteConfig {
+        config::RemoteConfig {
+            tailscale_enabled: true,
+            ..config::RemoteConfig::default()
+        }
+    }
+
+    fn info(serve_active: bool) -> tailscale::TailscaleInfo {
+        tailscale::TailscaleInfo {
+            running: true,
+            dns_name: Some("arc-box.tailnet.ts.net".to_string()),
+            ips: vec!["100.64.1.2".to_string()],
+            serve_active,
+            ..tailscale::TailscaleInfo::default()
+        }
+    }
+
+    #[test]
+    fn prefer_https_magic_dns_when_serve_active() {
+        let routes = build_routes(&ts_config(), 4780, &info(true));
+        let tailscale = routes
+            .iter()
+            .find(|route| route.kind == "tailscale")
+            .expect("tailscale route");
+        assert_eq!(tailscale.url, "https://arc-box.tailnet.ts.net");
+        assert!(tailscale.secure);
+        assert_eq!(tailscale.host, "arc-box.tailnet.ts.net");
+    }
+
+    #[test]
+    fn use_http_magic_dns_without_serve() {
+        let routes = build_routes(&ts_config(), 4780, &info(false));
+        let tailscale = routes
+            .iter()
+            .find(|route| route.kind == "tailscale")
+            .expect("tailscale route");
+        assert_eq!(tailscale.url, "http://arc-box.tailnet.ts.net:4780");
+        assert!(!tailscale.secure);
+    }
+
+    #[test]
+    fn lan_comes_before_tailscale() {
+        let routes = build_routes(&ts_config(), 4780, &info(false));
+        if routes.iter().any(|route| route.kind == "lan") {
+            assert_eq!(routes[0].kind, "lan");
+        }
+        assert!(routes
+            .iter()
+            .all(|route| route.url != "http://127.0.0.1:4780"));
+    }
+
+    #[test]
+    fn hides_tailscale_when_disabled() {
+        let routes = build_routes(&config::RemoteConfig::default(), 4780, &info(true));
+        assert!(routes.iter().all(|route| route.kind != "tailscale"));
+    }
+}

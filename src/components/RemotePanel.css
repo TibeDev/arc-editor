@@ -1,0 +1,222 @@
+.remote-panel {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--font-lg);
+}
+
+.remote-content {
+  width: min(820px, calc(100% - 36px));
+  margin: 0 auto;
+  padding: 24px 0 40px;
+  display: grid;
+  gap: 16px;
+}
+
+.remote-share {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 7px;
+  background: var(--panel);
+}
+
+.remote-share-top {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.remote-qr {
+  flex: 0 0 auto;
+  padding: 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #ffffff;
+  line-height: 0;
+}
+
+.remote-qr svg {
+  display: block;
+  border-radius: 3px;
+}
+
+.remote-qr-placeholder svg {
+  filter: blur(4px);
+  opacity: 0.4;
+}
+
+.remote-share-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+
+.remote-link-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.remote-link-entry {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.remote-qr-toggle {
+  flex: 0 0 auto;
+  height: auto;
+}
+
+.remote-qr-toggle.active {
+  color: var(--accent, #5e6ad2);
+}
+
+.remote-link {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--accent, #5e6ad2);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  text-align: left;
+  word-break: break-all;
+  cursor: pointer;
+}
+
+.remote-link:hover {
+  background: color-mix(in srgb, var(--accent, #5e6ad2) 10%, var(--bg));
+}
+
+.remote-link-empty {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  cursor: default;
+}
+
+.remote-link-empty:hover {
+  background: var(--bg);
+}
+
+.remote-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+
+.remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.remote-spin {
+  animation: remote-spin 1s linear infinite;
+}
+
+@keyframes remote-spin {
+  to { transform: rotate(360deg); }
+}
+
+.remote-error {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--error, #e06c75) 16%, var(--panel));
+  color: color-mix(in srgb, var(--error, #e06c75) 55%, var(--text));
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.remote-devices {
+  display: grid;
+  gap: 8px;
+  padding: 20px 24px;
+  border-radius: 7px;
+  background: var(--panel);
+}
+
+.remote-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.remote-section-heading h2 {
+  margin: 0;
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+
+.remote-text-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--subtle);
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+
+.remote-text-button:hover {
+  color: var(--text);
+}
+
+.remote-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.remote-device > div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.remote-device strong {
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.remote-device span {
+  color: var(--muted);
+  font-size: var(--font-xs);
+}
+
+@media (max-width: 600px) {
+  .remote-share-top {
+    flex-direction: column;
+  }
+
+  .remote-qr {
+    align-self: center;
+  }
+
+  .remote-share-info {
+    width: 100%;
+  }
+}

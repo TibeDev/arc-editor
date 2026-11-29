@@ -12,9 +12,13 @@ Create a folder containing `plugin.json` and `main.js`:
   "name": "Hello World",
   "version": "1.0.0",
   "description": "A sample Arc plugin",
-  "main": "main.js"
+  "main": "main.js",
+  "icon": "icon.svg",
+  "tags": ["utility", "example"]
 }
 ```
+
+`icon` is an optional SVG, PNG, or WebP file beside `main.js`. Alternatively set `iconGlyph` to a Nerd Font character and `iconColor` to a hex color. `tags` is an optional string array used by marketplace and plugin filters.
 
 ```js
 export function activate(api) {
@@ -61,7 +65,7 @@ Install the folder from **Plugins → Install from folder**. `activate(api)` run
 | `api.mcp` | MCP stdio/HTTP client, tools, resources, prompts, and exposure |
 | `api.lifecycle`, `api.timers`, `api.disposables` | Automatic plugin cleanup lifecycle |
 | `api.invoke` | Invoke a Tauri command directly |
-| `api.openUrl`, `api.openTerminal`, `api.notify` | Convenience aliases for common UI actions |
+| `api.openUrl`, `api.openPreview`, `api.openTerminal`, `api.notify` | Convenience aliases for common UI actions |
 
 Workspace file paths use paths relative to current workspace, such as `src/main.js`. `api.workspace` is current workspace path, or an empty string when no workspace is open.
 
@@ -81,6 +85,8 @@ api.app.setTitle("Arc — My Plugin");
 
 `getState()` returns workspace path, active file, open files and dirty flags, terminal sessions, settings, and active theme.
 
+`api.openPreview(url)` opens the built-in web preview tab for a URL, for example the result of `api.localServer.start(...)`.
+
 ## Workspace files
 
 ```js
@@ -96,7 +102,7 @@ await api.files.open("src/app.js");
 await api.files.refresh();
 ```
 
-`files.list(path)` returns `{ path, name, kind }` objects for one directory. `files.create` creates missing parent folders. `files.write` updates an open editor and saves it when that file is open. `files.delete` updates editor and file-viewer state.
+`files.list(path)` returns `{ path, name, kind }` objects for one directory. `files.create` creates missing parent folders. `files.write` updates an open editor and saves it when that file is open. `files.delete` updates editor and file-explorer state.
 
 ## Editor control
 
@@ -811,3 +817,9 @@ disposeTool();
 Remote MCP servers use Streamable HTTP when `type: "http"` and a `url` are supplied. Local servers use stdio with the configured executable, arguments, working directory, and environment. Connections, notifications, cancellation, timeouts, tools, resources, prompts, completion, roots, sampling/elicitation handlers, and exposure registration are routed through Arc's plugin lifecycle.
 
 Arc starts a loopback MCP streamable-HTTP endpoint when the first exposure is registered. `api.mcp.getExposure()` returns the exposed definitions plus `serverUrl` and the required `authorization` header value. The endpoint supports `initialize`, `ping`, tools, resources, resource templates, prompts, and the corresponding list/read/call/get methods. It deliberately does not expose every editor command, file, or secret. Resource-update notifications are delivered locally through `notifyResourceChanged`; external HTTP clients must re-read resources because the HTTP bridge is request/response only.
+
+## Publishing a plugin
+
+The community marketplace reads from [github.com/TibeDev/arc-plugins](https://github.com/TibeDev/arc-plugins). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
+
+The same marketplace lists themes. A theme entry uses `"type": "theme"`, lives under `themes/<id>/theme.json`, and has no `plugin.json` or `main.js`. Registry entries may include `"type": "plugin"` (default) or `"type": "theme"`, plus optional `icon`, `iconGlyph`, `iconColor`, and `tags`.

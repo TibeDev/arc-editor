@@ -1,0 +1,661 @@
+use crate::remote::{
+    auth, config::RemoteConfig, fs as workspace_fs, rpc, tailscale::TailscaleInfo, ws, Ctx,
+    WorkspaceState,
+};
+use axum::extract::{ConnectInfo, Query, Request, State, WebSocketUpgrade};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use tauri::Manager;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub ctx: Arc<Ctx>,
+}
+
+const APP_ORIGINS: [&str; 6] = [
+    "capacitor://localhost",
+    "ionic://localhost",
+    "https://localhost",
+    "http://localhost",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+];
+
+fn is_app_origin(origin: &str) -> bool {
+    APP_ORIGINS
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(origin))
+}
+
+fn cors_headers(response: &mut Response, origin: &str) {
+    let Ok(value) = HeaderValue::from_str(origin) else {
+        return;
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
+    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+        HeaderValue::from_static("true"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("authorization, content-type, accept, x-arc-csrf"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("600"),
+    );
+}
+
+async fn cors(request: Request, next: Next) -> Response {
+    let origin = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| is_app_origin(value))
+        .map(str::to_string);
+    if request.method() == Method::OPTIONS && origin.is_some() {
+        let mut response = StatusCode::NO_CONTENT.into_response();
+        if let Some(origin) = origin.as_deref() {
+            cors_headers(&mut response, origin);
+        }
+        return response;
+    }
+    let mut response = next.run(request).await;
+    if let Some(origin) = origin.as_deref() {
+        cors_headers(&mut response, origin);
+    }
+    response
+}
+
+pub fn router(ctx: Arc<Ctx>) -> Router {
+    let state = AppState { ctx };
+    Router::new()
+        .route("/api/access", post(access))
+        .route("/api/logout", post(logout))
+        .route("/api/health", get(health))
+        .route("/api/bootstrap", get(bootstrap))
+        .route("/api/workspace/tree", get(tree))
+        .route("/api/workspace/file", get(file))
+        .route("/api/workspace/meta", get(meta))
+        .route("/api/ws", get(ws_upgrade))
+        .fallback(static_asset)
+        .with_state(state)
+        .layer(middleware::from_fn(cors))
+}
+
+async fn health() -> &'static str {
+    "ok"
+}
+
+fn unauthorized() -> Response {
+    (StatusCode::UNAUTHORIZED, "Not paired with Arc.").into_response()
+}
+
+fn bad_request(message: &str) -> Response {
+    (StatusCode::BAD_REQUEST, message.to_string()).into_response()
+}
+
+fn hostname_of(host: &str) -> String {
+    if let Some(rest) = host.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or(rest).to_string();
+    }
+    host.split(':').next().unwrap_or(host).to_string()
+}
+
+fn host_is_allowed(host: &str, config: &RemoteConfig, tailscale: &TailscaleInfo) -> bool {
+    let hostname = hostname_of(host);
+    if config.allowed_hosts.iter().any(|allowed| {
+        allowed.eq_ignore_ascii_case(host) || allowed.eq_ignore_ascii_case(&hostname)
+    }) {
+        return true;
+    }
+    if config.public_host.as_deref().is_some_and(|public| {
+        public.eq_ignore_ascii_case(&hostname) || public.eq_ignore_ascii_case(host)
+    }) {
+        return true;
+    }
+    if hostname.eq_ignore_ascii_case("localhost") || hostname.parse::<IpAddr>().is_ok() {
+        return true;
+    }
+    if tailscale
+        .dns_name
+        .as_deref()
+        .is_some_and(|name| name.eq_ignore_ascii_case(&hostname))
+    {
+        return true;
+    }
+    // Other *.ts.net names are never trusted; only the detected tailnet node is.
+    tailscale
+        .ips
+        .iter()
+        .any(|ip| ip.eq_ignore_ascii_case(&hostname))
+}
+
+fn host_allowed(ctx: &Ctx, headers: &HeaderMap) -> Option<String> {
+    let host = headers.get(header::HOST)?.to_str().ok()?.to_string();
+    let config = ctx
+        .config
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let tailscale = crate::remote::tailscale::info();
+    host_is_allowed(&host, &config, &tailscale).then_some(host)
+}
+
+fn origin_matches(headers: &HeaderMap, host: &str) -> bool {
+    let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return true;
+    };
+    if is_app_origin(origin) {
+        return true;
+    }
+    origin.eq_ignore_ascii_case(&format!("http://{host}"))
+        || origin.eq_ignore_ascii_case(&format!("https://{host}"))
+}
+
+fn session_token(headers: &HeaderMap) -> Option<String> {
+    let cookies = headers.get(header::COOKIE)?.to_str().ok()?;
+    for cookie in cookies.split(';') {
+        let cookie = cookie.trim();
+        if let Some(value) = cookie.strip_prefix("arc_session=") {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let token = value
+        .strip_prefix("Bearer ")
+        .or_else(|| value.strip_prefix("bearer "))?
+        .trim();
+    (!token.is_empty()).then(|| token.to_string())
+}
+
+fn request_token(headers: &HeaderMap) -> Option<String> {
+    bearer_token(headers).or_else(|| session_token(headers))
+}
+
+fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(String, Vec<String>), Response> {
+    let token = request_token(headers).ok_or_else(unauthorized)?;
+    let session = state
+        .ctx
+        .auth
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .find(&token)
+        .ok_or_else(unauthorized)?;
+    Ok((token, session.scopes))
+}
+
+fn session_cookie(token: &str, headers: &HeaderMap) -> String {
+    let secure = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.eq_ignore_ascii_case("https"))
+        .unwrap_or(false);
+    format!(
+        "arc_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{}",
+        auth::SESSION_TTL_SECONDS,
+        if secure { "; Secure" } else { "" }
+    )
+}
+
+async fn access(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let Some(host) = host_allowed(&state.ctx, &headers) else {
+        return bad_request("Host is not allowed.");
+    };
+    if !origin_matches(&headers, &host) {
+        return bad_request("Origin is not allowed.");
+    }
+    if !state
+        .ctx
+        .auth
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .rate_limit_ok(&peer.ip().to_string())
+    {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many access attempts. Try again shortly.",
+        )
+            .into_response();
+    }
+    let token = body.get("token").and_then(Value::as_str).unwrap_or("");
+    let expected = state
+        .ctx
+        .config
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .access_token
+        .clone()
+        .unwrap_or_default();
+    if expected.is_empty() || !auth::constant_time_eq(&expected, token) {
+        return unauthorized();
+    }
+    let label = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("Browser")
+        .chars()
+        .take(80)
+        .collect::<String>();
+    let session = state
+        .ctx
+        .auth
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .create_session(&label);
+    let csrf = auth::csrf_for(&session);
+    (
+        StatusCode::OK,
+        [(header::SET_COOKIE, session_cookie(&session, &headers))],
+        Json(json!({ "token": session, "csrfToken": csrf, "label": label })),
+    )
+        .into_response()
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(host) = host_allowed(&state.ctx, &headers) else {
+        return bad_request("Host is not allowed.");
+    };
+    if !origin_matches(&headers, &host) {
+        return bad_request("Origin is not allowed.");
+    }
+    let Ok((token, _)) = authorize(&state, &headers) else {
+        return unauthorized();
+    };
+    let csrf = headers
+        .get("x-arc-csrf")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if !rpc::csrf_ok(&token, csrf) {
+        return (StatusCode::FORBIDDEN, "Invalid CSRF token.").into_response();
+    }
+    let session_id = state
+        .ctx
+        .auth
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .find(&token)
+        .map(|session| session.id);
+    if let Some(id) = session_id {
+        state
+            .ctx
+            .auth
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .revoke(&id);
+    }
+    (
+        StatusCode::OK,
+        [(
+            "set-cookie",
+            "arc_session=; Max-Age=0; Path=/; SameSite=Strict; HttpOnly",
+        )],
+        Json(json!({ "ok": true })),
+    )
+        .into_response()
+}
+
+async fn bootstrap(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if host_allowed(&state.ctx, &headers).is_none() {
+        return bad_request("Host is not allowed.");
+    }
+    let Ok((token, _)) = authorize(&state, &headers) else {
+        return unauthorized();
+    };
+    let mut body = crate::remote::bootstrap(&state.ctx);
+    if let Value::Object(map) = &mut body {
+        map.insert("csrfToken".into(), Value::String(auth::csrf_for(&token)));
+    }
+    Json(body).into_response()
+}
+
+async fn tree(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok((_, scopes)) = authorize(&state, &headers) else {
+        return unauthorized();
+    };
+    if !scopes.iter().any(|scope| scope == "files:read") {
+        return (StatusCode::FORBIDDEN, "No file access.").into_response();
+    }
+    let Some(root) = workspace_root(&state.ctx) else {
+        return (StatusCode::CONFLICT, "No workspace is open in Arc.").into_response();
+    };
+    let path = query.get("path").map(String::as_str).unwrap_or("");
+    match workspace_fs::list(&root, path) {
+        Ok(entries) => Json(json!({ "entries": entries })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error).into_response(),
+    }
+}
+
+async fn file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok((_, scopes)) = authorize(&state, &headers) else {
+        return unauthorized();
+    };
+    if !scopes.iter().any(|scope| scope == "files:read") {
+        return (StatusCode::FORBIDDEN, "No file access.").into_response();
+    }
+    let Some(root) = workspace_root(&state.ctx) else {
+        return (StatusCode::CONFLICT, "No workspace is open in Arc.").into_response();
+    };
+    let path = query.get("path").map(String::as_str).unwrap_or("");
+    match workspace_fs::read_file(&root, path) {
+        Ok((bytes, mime)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header("cross-origin-resource-policy", "same-origin")
+            .header("content-security-policy", "default-src 'none'; sandbox")
+            .body(bytes.into())
+            .unwrap_or_else(|_| {
+                (StatusCode::INTERNAL_SERVER_ERROR, "Read failed.").into_response()
+            }),
+        Err(error) => (StatusCode::BAD_REQUEST, error).into_response(),
+    }
+}
+
+async fn meta(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok((_, scopes)) = authorize(&state, &headers) else {
+        return unauthorized();
+    };
+    if !scopes.iter().any(|scope| scope == "files:read") {
+        return (StatusCode::FORBIDDEN, "No file access.").into_response();
+    }
+    let Some(root) = workspace_root(&state.ctx) else {
+        return (StatusCode::CONFLICT, "No workspace is open in Arc.").into_response();
+    };
+    let path = query.get("path").map(String::as_str).unwrap_or("");
+    match workspace_fs::meta(&root, path) {
+        Ok(meta) => Json(meta).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error).into_response(),
+    }
+}
+
+async fn ws_upgrade(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let Some(host) = host_allowed(&state.ctx, &headers) else {
+        return bad_request("Host is not allowed.");
+    };
+    if headers.get(header::ORIGIN).is_none() || !origin_matches(&headers, &host) {
+        return bad_request("Origin is not allowed.");
+    }
+    let Some(token) = request_token(&headers).or_else(|| query.get("session").cloned()) else {
+        return unauthorized();
+    };
+    let known = state
+        .ctx
+        .auth
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .find(&token)
+        .is_some();
+    if !known {
+        return unauthorized();
+    }
+    let ctx = state.ctx.clone();
+    upgrade
+        .max_message_size(1024 * 1024)
+        .max_frame_size(1024 * 1024)
+        .on_upgrade(move |socket| ws::run(ctx, socket, token))
+}
+
+fn workspace_root(ctx: &Ctx) -> Option<PathBuf> {
+    ctx.app
+        .state::<WorkspaceState>()
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+fn dist_root(ctx: &Ctx) -> PathBuf {
+    if let Ok(resources) = ctx.app.path().resource_dir() {
+        let candidate = resources.join("remote-dist");
+        if candidate.join("index.html").exists() {
+            return candidate;
+        }
+        if resources.join("index.html").exists() {
+            return resources;
+        }
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("remote-dist")
+}
+
+fn content_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+
+fn resolve_static_asset(root: &Path, uri_path: &str) -> Option<PathBuf> {
+    if uri_path.starts_with("/api/") {
+        return None;
+    }
+    let relative = uri_path.strip_prefix('/').unwrap_or(uri_path);
+    let relative = if relative.is_empty() {
+        "index.html"
+    } else {
+        relative
+    };
+    if relative.contains('\0') {
+        return None;
+    }
+    let path = Path::new(relative);
+    if path.is_absolute()
+        || !path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    let canonical_root = root.canonicalize().ok()?;
+    let joined = canonical_root.join(relative);
+    let candidate = match joined.canonicalize() {
+        Ok(candidate) if candidate.starts_with(&canonical_root) => candidate,
+        Ok(_) => return None,
+        Err(_) => canonical_root.join("index.html").canonicalize().ok()?,
+    };
+    if candidate.is_file() {
+        return Some(candidate);
+    }
+    let index = canonical_root.join("index.html").canonicalize().ok()?;
+    index.starts_with(&canonical_root).then_some(index)
+}
+
+async fn static_asset(State(state): State<AppState>, uri: Uri) -> Response {
+    let root = dist_root(&state.ctx);
+    let Some(candidate) = resolve_static_asset(&root, uri.path()) else {
+        return (StatusCode::NOT_FOUND, "Not found.").into_response();
+    };
+    let Ok(body) = std::fs::read(&candidate) else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Remote UI is not built. Run `npm run build:remote`.",
+        )
+            .into_response();
+    };
+    let is_index = candidate.ends_with("index.html");
+    let cache = if uri.path().starts_with("/assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type(&candidate))
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header("cross-origin-resource-policy", "same-origin")
+        .header(header::CACHE_CONTROL, cache);
+    if is_index {
+        builder = builder
+            .header(header::X_FRAME_OPTIONS, "DENY")
+            .header(
+                "content-security-policy",
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
+            );
+    }
+    builder.body(body.into()).unwrap_or_else(|_| {
+        (StatusCode::INTERNAL_SERVER_ERROR, "Could not serve asset.").into_response()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info() -> TailscaleInfo {
+        TailscaleInfo {
+            running: true,
+            dns_name: Some("arc-box.tailnet.ts.net".to_string()),
+            ips: vec!["100.64.1.2".to_string()],
+            ..TailscaleInfo::default()
+        }
+    }
+
+    #[test]
+    fn allows_detected_magic_dns() {
+        let config = RemoteConfig::default();
+        assert!(host_is_allowed("arc-box.tailnet.ts.net", &config, &info()));
+        assert!(host_is_allowed(
+            "arc-box.tailnet.ts.net:443",
+            &config,
+            &info()
+        ));
+    }
+
+    #[test]
+    fn rejects_other_tailnet_names() {
+        let config = RemoteConfig::default();
+        assert!(!host_is_allowed(
+            "other-box.tailnet.ts.net",
+            &config,
+            &info()
+        ));
+    }
+
+    #[test]
+    fn allows_tailnet_ip() {
+        let config = RemoteConfig::default();
+        assert!(host_is_allowed("100.64.1.2", &config, &info()));
+    }
+
+    #[test]
+    fn rejects_public_dns_unless_configured() {
+        let mut config = RemoteConfig::default();
+        assert!(!host_is_allowed("arc.example.com", &config, &info()));
+        config.public_host = Some("arc.example.com".to_string());
+        assert!(host_is_allowed("arc.example.com", &config, &info()));
+    }
+
+    fn static_root(label: &str) -> PathBuf {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "arc-static-{label}-{}-{suffix}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::write(root.join("index.html"), "index").unwrap();
+        std::fs::write(root.join("assets/app.js"), "app").unwrap();
+        std::fs::write(root.join("secret.txt"), "secret").unwrap();
+        root
+    }
+
+    #[test]
+    fn serves_a_file_under_the_static_root() {
+        let root = static_root("file");
+        let resolved = resolve_static_asset(&root, "/assets/app.js").expect("asset");
+        assert_eq!(resolved, root.join("assets/app.js").canonicalize().unwrap());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn falls_back_to_index_for_a_missing_asset() {
+        let root = static_root("missing");
+        let resolved = resolve_static_asset(&root, "/missing.js").expect("index");
+        assert_eq!(resolved, root.join("index.html").canonicalize().unwrap());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_static_traversal() {
+        let root = static_root("traversal");
+        assert!(resolve_static_asset(&root, "/../secret.txt").is_none());
+        assert!(resolve_static_asset(&root, "/assets/../../secret.txt").is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_absolute_static_paths() {
+        let root = static_root("absolute");
+        assert!(resolve_static_asset(&root, "//etc/passwd").is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_static_symlinks_that_leave_the_root() {
+        let root = static_root("symlink");
+        let outside = static_root("symlink-outside");
+        std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("link.txt")).unwrap();
+        assert!(resolve_static_asset(&root, "/link.txt").is_none());
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(outside);
+    }
+}
