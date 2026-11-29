@@ -2,7 +2,7 @@ import type { AgentCli } from "./agent/kit";
 
 export type UpdateChannel = "stable" | "beta";
 
-export type AppTheme = "classic" | "modern";
+export type AppTheme = "arc-classic" | "arc-modern";
 
 export type AppThemeDefinition = {
   id: AppTheme;
@@ -15,16 +15,8 @@ export type AppThemeDefinition = {
 
 export const APP_THEMES: AppThemeDefinition[] = [
   {
-    id: "classic",
-    name: "Classic",
-    interfaceFont: "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace",
-    editorFont: "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace",
-    terminalFont: "'JetBrains Mono', monospace",
-    defaultColorTheme: "midnight",
-  },
-  {
-    id: "modern",
-    name: "Modern",
+    id: "arc-modern",
+    name: "Arc Modern",
     interfaceFont:
       '"Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
     editorFont:
@@ -32,6 +24,14 @@ export const APP_THEMES: AppThemeDefinition[] = [
     terminalFont:
       '"Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace',
     defaultColorTheme: "modern",
+  },
+  {
+    id: "arc-classic",
+    name: "Arc Classic",
+    interfaceFont: "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace",
+    editorFont: "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace",
+    terminalFont: "'JetBrains Mono', monospace",
+    defaultColorTheme: "midnight",
   },
 ];
 
@@ -131,7 +131,9 @@ export type ThemeColors = {
   invalid: string;
   invalidBackground: string;
   accent: string;
+  accentStrong?: string;
   accentText: string;
+  highlight?: string;
   input: string;
   warning: string;
   error: string;
@@ -168,7 +170,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tabSize: 2,
   zoomLevel: 1,
   selectedTheme: "modern",
-  appTheme: "modern",
+  appTheme: "arc-modern",
   titleBarEnabled: true,
   editorGlassEnabled: true,
   nativeBackgroundBlurEnabled: true,
@@ -245,6 +247,7 @@ export const DEFAULT_THEME: ThemeDefinition = {
     invalid: "#ffffff",
     invalidBackground: "#e06c75",
     accent: "#61afef",
+    accentStrong: "#61afef",
     accentText: "#ffffff",
     input: "#1b1e21",
     warning: "#d19a66",
@@ -263,7 +266,7 @@ export const MODERN_THEME: ThemeDefinition = {
     border: "#23252a",
     text: "#f7f8f8",
     secondaryText: "#d0d6e0",
-    muted: "#8a8f98",
+    muted: "#9aa0a9",
     selected: "#232326",
     hover: "#141516",
     lineNumber: "#62666d",
@@ -271,22 +274,24 @@ export const MODERN_THEME: ThemeDefinition = {
     cursor: "#f7f8f8",
     selection: "#5e6ad240",
     indentGuide: "#2b2c30",
-    keyword: "#a78bfa",
+    keyword: "#c792ea",
     control: "#eb5757",
-    string: "#68cc58",
-    number: "#d4b144",
-    function: "#828fff",
+    string: "#a5d6a7",
+    number: "#f0bf00",
+    function: "#8a94ec",
     type: "#7a7fad",
     property: "#d0d6e0",
     tag: "#eb5757",
-    attribute: "#68cc58",
-    comment: "#62666d",
-    operator: "#8a8f98",
-    meta: "#00b8cc",
+    attribute: "#a5d6a7",
+    comment: "#9aa0a9",
+    operator: "#9aa0a9",
+    meta: "#8a94ec",
     invalid: "#ffffff",
     invalidBackground: "#eb5757",
     accent: "#5e6ad2",
+    accentStrong: "#8a94ec",
     accentText: "#ffffff",
+    highlight: "rgb(255 255 255 / 0.08)",
     input: "#1c1c1f",
     warning: "#f0bf00",
     error: "#eb5757",
@@ -301,7 +306,7 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
 export const THEME_COLOR_GROUPS: { name: string; keys: (keyof ThemeColors)[] }[] = [
   { name: "Interface", keys: ["background", "sidebar", "editor", "raised", "border", "text", "secondaryText", "muted", "selected", "hover"] },
   { name: "Editor", keys: ["lineNumber", "activeLine", "cursor", "selection", "indentGuide"] },
-  { name: "Semantic", keys: ["accent", "accentText", "input", "warning", "error"] },
+  { name: "Semantic", keys: ["accent", "accentStrong", "accentText", "input", "warning", "error"] },
   { name: "Syntax", keys: ["keyword", "control", "string", "number", "function", "type", "property", "tag", "attribute", "comment", "operator", "meta", "invalid", "invalidBackground"] },
 ];
 
@@ -333,8 +338,14 @@ export function loadSettings(): AppSettings {
     delete saved.frameRateLimit;
     delete saved.panelZoom;
     const settings = { ...DEFAULT_SETTINGS, ...saved };
-    if ((settings.appTheme as string) === "t3") {
-      settings.appTheme = "modern";
+    // Renamed app theme ids keep existing user selections.
+    const legacyAppTheme = ({
+      classic: "arc-classic",
+      modern: "arc-modern",
+      t3: "arc-modern",
+    } as Record<string, AppTheme>)[settings.appTheme as string];
+    if (legacyAppTheme) {
+      settings.appTheme = legacyAppTheme;
     }
     if (settings.selectedTheme === "t3-code") {
       settings.selectedTheme = "modern";
@@ -344,7 +355,7 @@ export function loadSettings(): AppSettings {
     }
     // App theme was not user-selectable before version 3; adopt the new default.
     if ((stored.version ?? 0) < 3) {
-      settings.appTheme = "modern";
+      settings.appTheme = "arc-modern";
     }
     // The pre-versioned default made the entire app background fully transparent.
     if ((stored.version ?? 0) < 1 && stored.glassAppTransparency === 100) {
@@ -439,6 +450,9 @@ export function normalizeThemeDefinition(value: unknown): ThemeDefinition | null
     typeof color === "string" && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(color);
   const derived: Partial<Record<keyof ThemeColors, string>> = {
     accent: hex(colors.function) ? colors.function : undefined,
+    accentStrong: hex(colors.accent)
+      ? colors.accent
+      : hex(colors.function) ? colors.function : undefined,
     accentText: hex(colors.background) ? colors.background : undefined,
     input: hex(colors.raised) ? colors.raised : undefined,
     warning: hex(colors.number) ? colors.number : undefined,
@@ -484,7 +498,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     ? 0.5 * (1 - transparency(settings.glassFloatingTransparency) / 100)
     : 0.55;
   return `
-    .app-shell { --settings-bg:${c.background}; --settings-muted:${c.muted}; --settings-secondary-text:${c.secondaryText}; --settings-text:${c.text}; --settings-raised:${c.raised}; --settings-border:${c.border}; --settings-accent:${c.accent}; --settings-track:${c.hover}; --settings-selected:${c.selected}; --settings-hover:${c.hover}; --app-accent:${c.accent}; --app-accent-text:${c.accentText}; --app-input:${c.input}; --app-warning:${c.warning}; --app-error:${c.error}; --app-canvas:${c.background}; --app-surface:${c.sidebar}; --app-raised:${c.raised}; --app-border:${c.border}; --app-text:${c.text}; --app-secondary:${c.secondaryText}; --app-muted:${c.muted}; --app-hover:${c.hover}; --app-selected:${c.selected}; --app-highlight:${themeColorWithOpacity(c.text, 0.07)}; --editor-background-opacity:${editorBackgroundOpacity}; --editor-background-blur:${editorBackgroundBlur}px; --editor-glass-blur:${GLASS_BLUR}px; --glass-app-transparency:${transparency(settings.glassAppTransparency)}%; --glass-sidebar-transparency:${transparency(settings.glassSidebarTransparency)}%; --glass-tabs-transparency:${transparency(settings.glassTabsTransparency)}%; --glass-terminal-transparency:${transparency(settings.glassTerminalTransparency)}%; --glass-floating-transparency:${transparency(settings.glassFloatingTransparency)}%; --glass-settings-transparency:${transparency(settings.glassSettingsTransparency)}%; --glass-controls-transparency:${transparency(settings.glassControlsTransparency)}%; --glass-overlay-alpha:${overlayAlpha}; background:${appBackground}; color:${c.text}; }
+    .app-shell { --settings-bg:${c.background}; --settings-muted:${c.muted}; --settings-secondary-text:${c.secondaryText}; --settings-text:${c.text}; --settings-raised:${c.raised}; --settings-border:${c.border}; --settings-accent:${c.accent}; --settings-track:${c.hover}; --settings-selected:${c.selected}; --settings-hover:${c.hover}; --app-accent:${c.accent}; --app-accent-strong:${c.accentStrong ?? c.accent}; --app-accent-text:${c.accentText}; --app-input:${c.input}; --app-warning:${c.warning}; --app-error:${c.error}; --app-canvas:${c.background}; --app-surface:${c.sidebar}; --app-raised:${c.raised}; --app-border:${c.border}; --app-text:${c.text}; --app-secondary:${c.secondaryText}; --app-muted:${c.muted}; --app-hover:${c.hover}; --app-selected:${c.selected}; --app-highlight:${c.highlight ?? themeColorWithOpacity(c.text, 0.07)}; --editor-background-opacity:${editorBackgroundOpacity}; --editor-background-blur:${editorBackgroundBlur}px; --editor-glass-blur:${GLASS_BLUR}px; --glass-app-transparency:${transparency(settings.glassAppTransparency)}%; --glass-sidebar-transparency:${transparency(settings.glassSidebarTransparency)}%; --glass-tabs-transparency:${transparency(settings.glassTabsTransparency)}%; --glass-terminal-transparency:${transparency(settings.glassTerminalTransparency)}%; --glass-floating-transparency:${transparency(settings.glassFloatingTransparency)}%; --glass-settings-transparency:${transparency(settings.glassSettingsTransparency)}%; --glass-controls-transparency:${transparency(settings.glassControlsTransparency)}%; --glass-overlay-alpha:${overlayAlpha}; background:${appBackground}; color:${c.text}; }
     .settings-backdrop { background:rgba(0,0,0,${overlayAlpha}); }
     .file-explorer { background:${sidebarBackground}; border-color:${c.border}; }
     .terminal-stack,.terminal-host,.terminal-view { background:${terminalBackground}; }

@@ -350,14 +350,14 @@
 }
 
 .agents-markdown a {
-  color: var(--app-accent, #5e6ad2);
+  color: var(--app-accent-strong, var(--app-accent, #5e6ad2));
 }
 
 .agents-link-copy {
   display: inline;
   padding: 0;
   background: transparent;
-  color: var(--app-accent, #5e6ad2);
+  color: var(--app-accent-strong, var(--app-accent, #5e6ad2));
   text-decoration: underline dotted;
   font: inherit;
 }
@@ -400,7 +400,7 @@
 }
 
 .agents-tool-success header span {
-  color: var(--app-accent, #5e6ad2);
+  color: var(--app-accent-strong, var(--app-accent, #5e6ad2));
 }
 
 .agents-tool-failed header span {
@@ -579,7 +579,7 @@
   gap: 4px;
   max-width: min(240px, 100%);
   margin-right: 4px;
-  color: var(--app-accent, #4ea1ff);
+  color: var(--app-accent-strong, var(--app-accent, #4ea1ff));
   font-weight: 700;
   vertical-align: middle;
   cursor: pointer;
@@ -688,7 +688,7 @@
   overflow: hidden;
   padding: 0;
   background: transparent;
-  color: var(--app-accent, #4ea1ff);
+  color: var(--app-accent-strong, var(--app-accent, #4ea1ff));
   font-size: 10px;
   font-weight: 700;
   text-overflow: ellipsis;
@@ -1102,7 +1102,7 @@
 }
 
 .agents-status-working {
-  color: var(--app-accent, #5e6ad2);
+  color: var(--app-accent-strong, var(--app-accent, #5e6ad2));
 }
 
 .agents-status-needs-input {
@@ -1110,7 +1110,7 @@
 }
 
 .agents-status-done {
-  color: var(--app-accent, #5e6ad2);
+  color: var(--app-accent-strong, var(--app-accent, #5e6ad2));
 }
 
 .agents-status-error {
