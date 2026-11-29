@@ -1,6 +1,7 @@
 pub mod acp;
 pub mod codex;
 pub mod events;
+pub mod handoff;
 pub mod ids;
 pub mod manager;
 pub mod opencode;

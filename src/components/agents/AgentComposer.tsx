@@ -6,6 +6,7 @@ import { mkdir, writeFile } from "@tauri-apps/plugin-fs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
 import type {
+  AgentContextUsage,
   AgentModel,
   AgentPermissionMode,
   AgentProviderInstance,
@@ -17,6 +18,12 @@ import AgentModePicker from "./AgentModePicker";
 import AgentModelPicker from "./AgentModelPicker";
 
 const ARC_FILE_MIME = "application/x-arc-file";
+
+function formatCompactTokens(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+  return String(value);
+}
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
@@ -153,6 +160,8 @@ export default function AgentComposer({
   permissionMode,
   onPermissionModeChange,
   providerRunning,
+  contextUsage,
+  contextWindow,
 }: {
   onSend: (text: string) => void;
   onStop: () => void;
@@ -169,6 +178,8 @@ export default function AgentComposer({
   permissionMode: AgentPermissionMode;
   onPermissionModeChange: (mode: AgentPermissionMode) => void;
   providerRunning: boolean;
+  contextUsage?: AgentContextUsage;
+  contextWindow?: number;
 }) {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -512,6 +523,25 @@ export default function AgentComposer({
     onSend(paths.length ? `${text}\n\nAttached files:\n${paths.join("\n")}` : text);
   };
 
+  const contextSize =
+    contextUsage && contextWindow && contextWindow > 0
+      ? contextWindow
+      : undefined;
+  const contextPercent =
+    contextUsage && contextSize
+      ? Math.round((contextUsage.used / contextSize) * 100)
+      : 0;
+  const contextText = contextUsage
+    ? contextSize !== undefined
+      ? `Context ${formatCompactTokens(contextUsage.used)} / ${formatCompactTokens(contextSize)} (${contextPercent}%)`
+      : `${formatCompactTokens(contextUsage.used)} tokens in context`
+    : null;
+  const contextTitle = contextUsage
+    ? contextSize !== undefined
+      ? `Context: ${contextUsage.used.toLocaleString("en-US")} of ${contextSize.toLocaleString("en-US")} tokens, ${contextPercent} percent`
+      : `Context: ${contextUsage.used.toLocaleString("en-US")} tokens`
+    : undefined;
+
   return (
     <div className="agents-composer">
       {hints.length ? (
@@ -756,6 +786,15 @@ export default function AgentComposer({
           </div>
         </div>
       </div>
+      {contextText ? (
+        <div
+          className="agents-context-usage"
+          title={contextTitle}
+          aria-label={contextTitle}
+        >
+          {contextText}
+        </div>
+      ) : null}
     </div>
   );
 }

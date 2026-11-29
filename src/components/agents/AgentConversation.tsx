@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentModel,
@@ -29,43 +29,61 @@ export default function AgentConversation({
   projectPath,
   providers,
   status,
-  models,
+  modelsByProvider,
   commands,
   skills,
   editorWorkspace,
   dirtyPaths,
   confirmDirtyFiles,
   onSaveAllDirty,
-  onProviderChange,
 }: {
   detail: AgentThreadDetail;
   projectPath: string;
   providers: AgentProviderInstance[];
   status: ProviderStatus | null;
-  models: AgentModel[];
+  modelsByProvider: Record<string, AgentModel[]>;
   commands: ProviderCommand[];
   skills: ProviderSkill[];
   editorWorkspace: string;
   dirtyPaths: string[];
   confirmDirtyFiles: boolean;
   onSaveAllDirty: () => Promise<boolean>;
-  onProviderChange: (providerId: string) => void;
 }) {
   const thread = detail.thread;
+  const [providerId, setProviderId] = useState(thread.providerInstanceId);
+  const [handoffActive, setHandoffActive] = useState(false);
+  const handoffBaselineRef = useRef<number | null>(null);
   const [modelKey, setModelKey] = useState(
     thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
   );
   useEffect(() => {
+    setProviderId(thread.providerInstanceId);
     setModelKey(
       thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
     );
   }, [thread.id, thread.model, thread.providerInstanceId]);
+  useEffect(() => {
+    setHandoffActive(false);
+    handoffBaselineRef.current = null;
+  }, [thread.id]);
+  useEffect(() => {
+    if (!handoffActive || handoffBaselineRef.current === null) return;
+    if (detail.items.length > handoffBaselineRef.current + 1) {
+      setHandoffActive(false);
+    }
+  }, [detail.items.length, handoffActive]);
+  const models = modelsByProvider[providerId] ?? [];
+  const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
+  const providerChanged = providerId !== thread.providerInstanceId;
   const activeRun = [...detail.runs]
     .reverse()
     .find((run) =>
       ["starting", "running", "waiting"].includes(run.status),
     );
   const busy = thread.uiStatus === "working" || Boolean(activeRun);
+  useEffect(() => {
+    if (!busy) setHandoffActive(false);
+  }, [busy]);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!busy) return;
@@ -80,8 +98,9 @@ export default function AgentConversation({
       )
     : 0;
   const lastItem = detail.items[detail.items.length - 1];
-  const activity =
-    lastItem?.kind === "tool" && lastItem.status === "running"
+  const activity = handoffActive
+    ? "Handing over context"
+    : lastItem?.kind === "tool" && lastItem.status === "running"
       ? "Running tool"
       : elapsed < 6
         ? "Thinking"
@@ -94,13 +113,19 @@ export default function AgentConversation({
   const workedFor = lastCompletedRun?.endedAt
     ? formatWorked(lastCompletedRun.startedAt, lastCompletedRun.endedAt)
     : "";
+  const conversationModelEntry = thread.model
+    ? conversationModels.find(
+        (entry) =>
+          entry.providerID === thread.model?.providerID &&
+          entry.modelID === thread.model?.modelID,
+      )
+    : undefined;
   const selectedModel: AgentModelRef | undefined = (() => {
     const model = models.find(
       (entry) => `${entry.providerID}/${entry.modelID}` === modelKey,
     );
-    return model
-      ? { providerID: model.providerID, modelID: model.modelID }
-      : thread.model;
+    if (model) return { providerID: model.providerID, modelID: model.modelID };
+    return providerChanged ? undefined : thread.model;
   })();
 
   const send = async (text: string) => {
@@ -121,7 +146,19 @@ export default function AgentConversation({
       if (!choice || choice === "cancel") return;
       if (choice === "save" && !(await onSaveAllDirty())) return;
     }
-    await store.send(thread.id, text, selectedModel);
+    if (providerChanged || thread.handoffPending) {
+      handoffBaselineRef.current = detail.items.length;
+      setHandoffActive(true);
+    }
+    try {
+      if (providerChanged) {
+        await store.setThreadProvider(thread.id, providerId);
+      }
+      await store.send(thread.id, text, selectedModel);
+    } catch (error) {
+      setHandoffActive(false);
+      throw error;
+    }
   };
 
   return (
@@ -151,11 +188,17 @@ export default function AgentConversation({
         commands={commands}
         skills={skills}
         providers={providers}
-        providerId={thread.providerInstanceId}
+        providerId={providerId}
         projectPath={projectPath}
-        onProviderChange={(providerId) => {
-          onProviderChange(providerId);
-          setModelKey("");
+        onProviderChange={(nextProviderId) => {
+          if (busy) return;
+          setProviderId(nextProviderId);
+          setModelKey(
+            nextProviderId === thread.providerInstanceId && thread.model
+              ? `${thread.model.providerID}/${thread.model.modelID}`
+              : "",
+          );
+          void store.loadProviderModels(nextProviderId);
         }}
         models={models}
         modelKey={modelKey}
@@ -165,6 +208,7 @@ export default function AgentConversation({
         }
         onModelChange={(key) => {
           setModelKey(key);
+          if (providerChanged) return;
           const model = models.find(
             (entry) => `${entry.providerID}/${entry.modelID}` === key,
           );
@@ -176,8 +220,12 @@ export default function AgentConversation({
           );
         }}
         providerRunning={Boolean(
-          status?.running && status.instanceId === thread.providerInstanceId,
+          status?.running && status.instanceId === providerId,
         )}
+        contextUsage={thread.contextUsage}
+        contextWindow={
+          thread.contextUsage?.size ?? conversationModelEntry?.contextWindow
+        }
       />
     </section>
   );
