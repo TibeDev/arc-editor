@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Copy, Info, Wrench } from "lucide-react";
 import type {
   AgentApproval,
@@ -90,12 +90,28 @@ export default function AgentTranscript({
   activity?: { status: AgentUiStatus; elapsed: number; label: string };
   workedFor?: string;
 }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const onScroll = () => {
+      stickToBottom.current =
+        node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+    };
+    node.addEventListener("scroll", onScroll, { passive: true });
+    return () => node.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    const node = scroller.current;
+    if (node && stickToBottom.current) node.scrollTop = node.scrollHeight;
+  }, [items, activity, workedFor, approvals, questions]);
   const hidden = Math.max(0, items.length - 500);
   const visible = hidden ? items.slice(hidden) : items;
   const pendingApproval = approvals.find((approval) => !approval.decision);
   const pendingQuestion = questions.find((question) => question.status === "pending");
   return (
-    <div className="agents-transcript" role="log" aria-live="polite">
+    <div className="agents-transcript" role="log" aria-live="polite" ref={scroller}>
       {hidden ? (
         <p className="agents-transcript-truncated">
           {hidden} earlier items are kept on disk.
