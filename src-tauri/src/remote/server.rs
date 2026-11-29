@@ -2,8 +2,9 @@ use crate::remote::{
     auth, config::RemoteConfig, fs as workspace_fs, rpc, tailscale::TailscaleInfo, ws, Ctx,
     WorkspaceState,
 };
-use axum::extract::{Query, State, WebSocketUpgrade};
-use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::extract::{Query, Request, State, WebSocketUpgrade};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -19,6 +20,67 @@ pub struct AppState {
     pub ctx: Arc<Ctx>,
 }
 
+const APP_ORIGINS: [&str; 6] = [
+    "capacitor://localhost",
+    "ionic://localhost",
+    "https://localhost",
+    "http://localhost",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+];
+
+fn is_app_origin(origin: &str) -> bool {
+    APP_ORIGINS
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(origin))
+}
+
+fn cors_headers(response: &mut Response, origin: &str) {
+    let Ok(value) = HeaderValue::from_str(origin) else {
+        return;
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
+    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
+        HeaderValue::from_static("true"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("authorization, content-type, accept, x-arc-csrf"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("600"),
+    );
+}
+
+async fn cors(request: Request, next: Next) -> Response {
+    let origin = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| is_app_origin(value))
+        .map(str::to_string);
+    if request.method() == Method::OPTIONS && origin.is_some() {
+        let mut response = StatusCode::NO_CONTENT.into_response();
+        if let Some(origin) = origin.as_deref() {
+            cors_headers(&mut response, origin);
+        }
+        return response;
+    }
+    let mut response = next.run(request).await;
+    if let Some(origin) = origin.as_deref() {
+        cors_headers(&mut response, origin);
+    }
+    response
+}
+
 pub fn router(ctx: Arc<Ctx>) -> Router {
     let state = AppState { ctx };
     Router::new()
@@ -32,6 +94,7 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/api/ws", get(ws_upgrade))
         .fallback(static_asset)
         .with_state(state)
+        .layer(middleware::from_fn(cors))
 }
 
 async fn health() -> &'static str {
@@ -100,6 +163,9 @@ fn origin_matches(headers: &HeaderMap, host: &str) -> bool {
     else {
         return true;
     };
+    if is_app_origin(origin) {
+        return true;
+    }
     origin.eq_ignore_ascii_case(&format!("http://{host}"))
         || origin.eq_ignore_ascii_case(&format!("https://{host}"))
 }
@@ -115,8 +181,21 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
     None
 }
 
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let token = value
+        .strip_prefix("Bearer ")
+        .or_else(|| value.strip_prefix("bearer "))?
+        .trim();
+    (!token.is_empty()).then(|| token.to_string())
+}
+
+fn request_token(headers: &HeaderMap) -> Option<String> {
+    bearer_token(headers).or_else(|| session_token(headers))
+}
+
 fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(String, Vec<String>), Response> {
-    let token = session_token(headers).ok_or_else(unauthorized)?;
+    let token = request_token(headers).ok_or_else(unauthorized)?;
     let session = state
         .ctx
         .auth
@@ -192,7 +271,7 @@ async fn access(
     (
         StatusCode::OK,
         [(header::SET_COOKIE, session_cookie(&session, &headers))],
-        Json(json!({ "csrfToken": csrf, "label": label })),
+        Json(json!({ "token": session, "csrfToken": csrf, "label": label })),
     )
         .into_response()
 }
@@ -329,6 +408,7 @@ async fn meta(
 async fn ws_upgrade(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let Some(host) = host_allowed(&state.ctx, &headers) else {
@@ -337,9 +417,19 @@ async fn ws_upgrade(
     if headers.get(header::ORIGIN).is_none() || !origin_matches(&headers, &host) {
         return bad_request("Origin is not allowed.");
     }
-    let Ok((token, _)) = authorize(&state, &headers) else {
+    let Some(token) = request_token(&headers).or_else(|| query.get("session").cloned()) else {
         return unauthorized();
     };
+    let known = state
+        .ctx
+        .auth
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .find(&token)
+        .is_some();
+    if !known {
+        return unauthorized();
+    }
     let ctx = state.ctx.clone();
     upgrade
         .max_message_size(1024 * 1024)
