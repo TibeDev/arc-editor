@@ -306,9 +306,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/agent/opencode.rs": {
-    "mtime": 1795984815.1252742,
-    "seen": 1795984852.298263,
-    "ast_hash": "c1fc7e025847a9b604748042228aaed0",
+    "mtime": 1795985092.561152,
+    "seen": 1795985100.4662886,
+    "ast_hash": "e4a5b67881eabbb4f9c930726568e264",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/permissions.rs": {

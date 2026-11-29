@@ -3335,6 +3335,10 @@ pub async fn agent_thread_send(
         }
     }
     let native = native.unwrap_or_default();
+    if let Err(error) = opencode::switch_model(&api, &project, &native, thread.model.as_ref()) {
+        fail_run(&app, &state.inner, &thread_id, &run_id, &error);
+        return Err(error);
+    }
     let outgoing = handoff::compose(seed.as_ref(), &text);
     let message_id = match opencode::send_prompt(
         &api,

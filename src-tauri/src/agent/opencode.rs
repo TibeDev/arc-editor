@@ -175,6 +175,33 @@ pub fn create_session(
         .ok_or_else(|| "OpenCode did not return a session id.".to_string())
 }
 
+/// 2.x keeps the model on the session, so a model switch has to be pushed to
+/// the server before the next prompt.
+pub fn switch_model(
+    api: &Api,
+    directory: &str,
+    session_id: &str,
+    model: Option<&AgentModelRef>,
+) -> Result<(), String> {
+    if !api.v2() {
+        return Ok(());
+    }
+    let Some(model) = model else {
+        return Ok(());
+    };
+    let path = api.path(&format!("/session/{session_id}/model"));
+    request(
+        api,
+        "POST",
+        &path,
+        Some(directory),
+        Some(json!({
+            "model": { "providerID": model.provider_id, "id": model.model_id },
+        })),
+    )
+    .map(|_| ())
+}
+
 pub fn send_prompt(
     api: &Api,
     directory: &str,

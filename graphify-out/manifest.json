@@ -294,9 +294,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/agent/manager.rs": {
-    "mtime": 1795984204.799631,
-    "seen": 1795984344.2265904,
-    "ast_hash": "30f98ba8197b036d4666bfbd1f456502",
+    "mtime": 1795985291.1410656,
+    "seen": 1795985313.2350118,
+    "ast_hash": "1083ef42e79f54792013c3ad7d1bea6a",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/mod.rs": {
@@ -306,9 +306,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/agent/opencode.rs": {
-    "mtime": 1795985092.561152,
-    "seen": 1795985100.4662886,
-    "ast_hash": "e4a5b67881eabbb4f9c930726568e264",
+    "mtime": 1795985285.330117,
+    "seen": 1795985313.2350144,
+    "ast_hash": "95e4a99f54e3f44b6564e387c13be19f",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/permissions.rs": {

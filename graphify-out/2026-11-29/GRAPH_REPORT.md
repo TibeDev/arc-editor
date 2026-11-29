@@ -1,7 +1,7 @@
 # Graph Report - vdb-ide  (2026-11-29)
 
 ## Corpus Check
-- 119 files · ~175,906 words
+- 119 files · ~175,920 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 24 file(s) not represented in the graph (top: .css 20, (none) 2, .icns 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `3833253e`
+- Built from commit: `21c4cadf`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -132,15 +132,15 @@
 10. `ProcessManager` - 32 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Trust dialog` --references--> `showArcDialog()`  [INFERRED]
-  plans/agents-tab-projects-chats-and-open-in.md → src/lib/dialog.ts
-- `Phase 1 - Desktop data plumbing` --references--> `upsertThread()`  [INFERRED]
-  plans/agents-tab-projects-chats-and-open-in.md → src/lib/agents/store.ts
 - `9.4 Settings additions` --references--> `AppSettings`  [INFERRED]
   research/ai-workspace-research.md → src/lib/settings.ts
 - `Arc source` --references--> `AppSettings`  [INFERRED]
   research/ai-workspace-research.md → src/lib/settings.ts
 - `1. Update `AgentSidebar.tsx`` --references--> `showArcDialog()`  [INFERRED]
+  plans/agents-chats-projects-redesign.md → src/lib/dialog.ts
+- `Chat row actions` --references--> `showArcDialog()`  [INFERRED]
+  plans/agents-chats-projects-redesign.md → src/lib/dialog.ts
+- `Project actions` --references--> `showArcDialog()`  [INFERRED]
   plans/agents-chats-projects-redesign.md → src/lib/dialog.ts
 
 ## Import Cycles
@@ -545,7 +545,7 @@ Nodes (6): 9.1 Core types, 9.2 Persistence, 9.3 Frontend state, 9.4 Settings add
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `react` connect `remote/agents/AgentComposer.tsx` to `Plugin Runtime Core`, `components/agents/AgentTranscript.tsx`, `App Shell and Editor`, `GithubPanel.tsx`, `Agent Kit Build Wizard`, `settings.ts`, `Settings UI and Updater`, `package.json`, `marketplace.ts`, `WebPreview.tsx`, `lucide-react`, `FileBrowser.tsx`, `store.ts`, `react`, `RemotePanel.tsx`, `components/agents/AgentComposer.tsx`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+  _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Are the 8 inferred relationships involving `usePluginRuntime()` (e.g. with `pluginCodeActions()` and `pluginConditionMatches()`) actually correct?**
   _`usePluginRuntime()` has 8 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `Disconnected`, `arc`, `Approval` to the rest of the system?**
@@ -553,7 +553,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Plugin Runtime Core` be split into smaller, more focused modules?**
   _Cohesion score 0.022455805064500716 - nodes in this community are weakly interconnected._
 - **Why does `AI Workspace Research: Multi-Agent Project Management for Arc Editor` connect `AI Workspace Research: Multi-Agent Project Management for Arc Editor` to `9. Data models and state management`, `7. Recommended UI/UX`, `3. T3 Code architecture analysis`, `6. Project and conversation management`, `8. Recommended technical architecture`, `13. Testing strategy`, `2. Existing Arc Editor architecture`, `5. Skills and MCP compatibility`, `12. Implementation roadmap`, `10. Security and performance considerations`, `AppSettings`, `4. Provider integration comparison`?**
-  _High betweenness centrality (0.023) - this node is a cross-community bridge._
+  _High betweenness centrality (0.025) - this node is a cross-community bridge._
 - **Are the 39 inferred relationships involving `iso_now()` (e.g. with `spawn()` and `spawn()`) actually correct?**
   _`iso_now()` has 39 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Rust Backend Commands` be split into smaller, more focused modules?**
