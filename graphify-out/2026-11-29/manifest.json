@@ -306,9 +306,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/agent/opencode.rs": {
-    "mtime": 1795984297.1868253,
-    "seen": 1795984344.2265923,
-    "ast_hash": "b0598599a4cfb48e5b51aca3b95c0f5d",
+    "mtime": 1795984815.1252742,
+    "seen": 1795984852.298263,
+    "ast_hash": "c1fc7e025847a9b604748042228aaed0",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/permissions.rs": {
@@ -747,6 +747,12 @@
     "mtime": 1795978174.2255657,
     "seen": 1795983761.0094006,
     "ast_hash": "57688292502566da73eab43feac2f5d6",
+    "semantic_hash": ""
+  },
+  "plans/agents-tab-projects-chats-and-open-in.md": {
+    "mtime": 1795984721.6390986,
+    "seen": 1795984852.2983527,
+    "ast_hash": "30cf1ce4c1d4535d8b8f7725c8769937",
     "semantic_hash": ""
   },
   ".opencode/package-lock.json": {

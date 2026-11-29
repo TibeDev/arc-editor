@@ -299,16 +299,18 @@ pub fn reject_question(api: &Api, session_id: &str, request_id: &str) -> Result<
 
 pub fn models(api: &Api) -> Result<Vec<AgentModel>, String> {
     if api.v2() {
-        // 2.x fills its model registry shortly after the server listens, so the
-        // first read can be empty. Poll briefly instead of returning [].
+        // 2.x fills its model registry shortly after the server listens and the
+        // providers appear one at a time, so wait until the list stops growing.
         let providers = request(api, "GET", "/api/provider", None, None).ok();
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut previous = 0;
         loop {
             let value = request(api, "GET", "/api/model", None, None)?;
             let models = extract_models_v2(&value, providers.as_ref());
-            if !models.is_empty() || Instant::now() >= deadline {
+            if (!models.is_empty() && models.len() == previous) || Instant::now() >= deadline {
                 return Ok(models);
             }
+            previous = models.len();
             thread::sleep(Duration::from_millis(250));
         }
     }
