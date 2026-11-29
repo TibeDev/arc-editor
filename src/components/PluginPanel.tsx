@@ -234,7 +234,7 @@ export default function PluginPanel({
             const panel = panels.find((candidate) => candidate.pluginId === plugin.id);
             return <article className="plugin-card" key={plugin.id}>
               <div className="plugin-card-icon"><Puzzle size={16} /></div>
-              <div className="plugin-card-details"><strong>{plugin.name}<small>{plugin.builtin ? "Built-in" : plugin.version}</small></strong><span>{plugin.description || plugin.id}</span><code>{plugin.id}</code></div>
+              <div className="plugin-card-details"><strong>{plugin.name}<small>{plugin.builtin ? "Built-in" : plugin.version}</small></strong><span>{plugin.description || plugin.id}</span></div>
               <div className="plugin-card-actions">
                 {panel && <button className="icon-button" title={`Open ${panel.title} panel`} aria-label={`Open ${panel.title} panel`} onClick={() => onOpenPanel(panel.id)}><SquareArrowOutUpRight size={14} /></button>}
                 <button className={`plugin-toggle-button${plugin.enabled ? " enabled" : ""}`} title={plugin.enabled ? "Disable plugin" : "Enable plugin"} disabled={busy} onClick={() => onTogglePlugin(plugin.id, !plugin.enabled)}>{plugin.enabled ? "Enabled" : "Disabled"}</button>
@@ -274,7 +274,6 @@ export default function PluginPanel({
                 <span>{entry.description}</span>
                 <div className="plugin-marketplace-meta">
                   {entry.author && <small>by {entry.author}</small>}
-                  <code>{entry.id}</code>
                   {(entry.tags ?? []).map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}
                 </div>
               </div>

@@ -28,6 +28,7 @@ export type TailscaleInfo = {
 
 export type RemoteStatus = {
   enabled: boolean;
+  autoStart: boolean;
   running: boolean;
   port: number;
   environmentId: string;
@@ -43,6 +44,8 @@ export type RemoteStatus = {
   firewallAllowed: boolean;
   sessions: RemoteSession[];
 };
+
+export const REMOTE_CHANGED_EVENT = "arc:remote-changed";
 
 export const remoteApi = {
   status: () => invoke<RemoteStatus>("remote_status"),
@@ -67,6 +70,8 @@ export const remoteApi = {
     invoke<RemoteStatus>("remote_tailscale_disable_https"),
   setTailscale: (enabled: boolean) =>
     invoke<RemoteStatus>("remote_tailscale_set", { enabled }),
+  setAutoStart: (enabled: boolean) =>
+    invoke<RemoteStatus>("remote_auto_start_set", { enabled }),
   allowFirewall: (port: number) =>
     invoke<string>("remote_firewall_allow", { port }),
   revoke: (id: string) => invoke<boolean>("remote_session_revoke", { id }),

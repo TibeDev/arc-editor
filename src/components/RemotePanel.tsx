@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { LoaderCircle, QrCode, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { remoteApi, type RemoteRoute, type RemoteStatus } from "../lib/remote";
+import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteRoute, type RemoteStatus } from "../lib/remote";
 import "../styles/controls.css";
 import "./RemotePanel.css";
 
@@ -15,8 +15,13 @@ export default function RemotePanel() {
   const copyTimer = useRef<number | null>(null);
 
   useEffect(() => {
-    void remoteApi.status().then(setStatus).catch((cause: unknown) => setError(String(cause)));
+    const load = () => {
+      void remoteApi.status().then(setStatus).catch((cause: unknown) => setError(String(cause)));
+    };
+    load();
+    window.addEventListener(REMOTE_CHANGED_EVENT, load);
     return () => {
+      window.removeEventListener(REMOTE_CHANGED_EVENT, load);
       if (copyTimer.current) window.clearTimeout(copyTimer.current);
     };
   }, []);
@@ -67,25 +72,6 @@ export default function RemotePanel() {
     }
   };
 
-  const changePort = async (port: number) => {
-    if (!status || !Number.isFinite(port) || port === status.port) return;
-    setBusy(true);
-    setError("");
-    try {
-      const next = await remoteApi.configSet({
-        enabled: status.enabled,
-        port,
-        allowedHosts: status.allowedHosts,
-        publicHost: status.publicHost,
-      });
-      setStatus(await allowFirewall(next));
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const refresh = async () => {
     try {
       setStatus(await remoteApi.status());
@@ -103,18 +89,6 @@ export default function RemotePanel() {
           ? remoteApi.enableTailscaleHttps()
           : remoteApi.disableTailscaleHttps()),
       );
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const setTailscale = async (enabled: boolean) => {
-    setBusy(true);
-    setError("");
-    try {
-      setStatus(await remoteApi.setTailscale(enabled));
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -178,14 +152,6 @@ export default function RemotePanel() {
             </div>
           </div>
           <div className="remote-actions">
-            <label className="remote-port">
-              <span>Port</span>
-              <input type="number" min={1024} max={65535} defaultValue={status?.port ?? 4780} key={status?.port} disabled={busy} onBlur={(event) => void changePort(Number(event.target.value))} />
-            </label>
-            <label className="remote-toggle">
-              <input type="checkbox" checked={status?.tailscaleEnabled ?? false} disabled={!status || busy} onChange={(event) => void setTailscale(event.target.checked)} />
-              <span>Show Tailscale link</span>
-            </label>
             {running ? (
               <button className="action-button action-button--secondary" disabled={busy} onClick={() => void stop()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Stop server</button>
             ) : (

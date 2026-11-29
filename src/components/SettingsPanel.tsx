@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { APP_THEME_OPTIONS, appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type ThemeDefinition } from "../lib/settings";
 import type { UpdateInfo } from "../lib/updater";
+import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentProviderInstance } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
@@ -19,12 +20,18 @@ const settingsCategories = [
   { id: "terminal", label: "Terminal", description: "Cursor and scrollback behavior.", sections: [{ id: "terminal", label: "Terminal" }] },
   { id: "files", label: "Files", description: "Workspace browsing preferences.", sections: [{ id: "file-explorer", label: "File viewer" }] },
   { id: "notifications", label: "Notifications", description: "Choose how in-app notifications behave.", sections: [{ id: "behavior", label: "Notification behavior" }] },
+  { id: "remote", label: "Remote Development", description: "Remote server port, Tailscale link, and auto-start.", sections: [{ id: "server", label: "Server" }, { id: "tailscale", label: "Tailscale link" }] },
   { id: "ai", label: "AI", description: "Default terminal agent and Agents provider.", sections: [{ id: "agent", label: "Terminal agent" }, { id: "agents", label: "Agents" }] },
   { id: "updates", label: "Updates", description: "Release channel and automatic updates.", sections: [{ id: "channel", label: "Release channel" }, { id: "behavior", label: "Automatic updates" }] },
   { id: "plugins", label: "Plugins", description: "Settings contributed by installed plugins.", sections: [] },
 ] as const;
 
 type SettingsCategory = typeof settingsCategories[number]["id"];
+const settingsCategoryStorageKey = "arc.settings.category";
+const readSettingsCategory = (): SettingsCategory => {
+  const saved = localStorage.getItem(settingsCategoryStorageKey);
+  return settingsCategories.some((category) => category.id === saved) ? saved as SettingsCategory : "editor";
+};
 type FontOption = { label: string; value: string };
 
 const interfaceFonts: FontOption[] = [
@@ -230,15 +237,26 @@ export default function SettingsPanel({
   onCheckForUpdates: () => void;
   onInstallUpdate: () => void;
 }) {
-  const [activeCategory, setActiveCategory] = useState<SettingsCategory>("editor");
+  const [activeCategory, setActiveCategory] = useState<SettingsCategory>(readSettingsCategory);
   const [navOpen, setNavOpen] = useState(false);
-  const [expandedCategories, setExpandedCategories] = useState<Set<SettingsCategory>>(() => new Set(["editor"]));
+  const [expandedCategories, setExpandedCategories] = useState<Set<SettingsCategory>>(() => new Set([readSettingsCategory()]));
   const [categorySearch, setCategorySearch] = useState("");
   const [themeSearch, setThemeSearch] = useState("");
   const [agentProviders, setAgentProviders] = useState<AgentProviderInstance[]>([]);
+  const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
+  const [remoteError, setRemoteError] = useState("");
+  const [remoteBusy, setRemoteBusy] = useState(false);
   useEffect(() => {
     void agentsApi.listProviders().then(setAgentProviders).catch(() => {});
   }, []);
+  useEffect(() => {
+    localStorage.setItem(settingsCategoryStorageKey, activeCategory);
+  }, [activeCategory]);
+  useEffect(() => {
+    if (activeCategory !== "remote") return;
+    setRemoteError("");
+    void remoteApi.status().then(setRemoteStatus).catch((cause: unknown) => setRemoteError(String(cause)));
+  }, [activeCategory]);
   const visibleCategories = useMemo(() => {
     const query = categorySearch.trim().toLowerCase();
     if (!query) return settingsCategories;
@@ -275,6 +293,51 @@ export default function SettingsPanel({
       if (typeof selected === "string") onChange({ editorBackgroundImage: selected });
     } catch {
       // Dialog is unavailable outside Tauri.
+    }
+  };
+
+  const changeRemotePort = async (port: number) => {
+    if (!remoteStatus || !Number.isFinite(port) || port === remoteStatus.port) return;
+    setRemoteBusy(true);
+    setRemoteError("");
+    try {
+      setRemoteStatus(await remoteApi.configSet({
+        enabled: remoteStatus.enabled,
+        port,
+        allowedHosts: remoteStatus.allowedHosts,
+        publicHost: remoteStatus.publicHost,
+      }));
+      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
+    } catch (cause) {
+      setRemoteError(String(cause));
+    } finally {
+      setRemoteBusy(false);
+    }
+  };
+
+  const setRemoteAutoStart = async (enabled: boolean) => {
+    setRemoteBusy(true);
+    setRemoteError("");
+    try {
+      setRemoteStatus(await remoteApi.setAutoStart(enabled));
+      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
+    } catch (cause) {
+      setRemoteError(String(cause));
+    } finally {
+      setRemoteBusy(false);
+    }
+  };
+
+  const setRemoteTailscale = async (enabled: boolean) => {
+    setRemoteBusy(true);
+    setRemoteError("");
+    try {
+      setRemoteStatus(await remoteApi.setTailscale(enabled));
+      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
+    } catch (cause) {
+      setRemoteError(String(cause));
+    } finally {
+      setRemoteBusy(false);
     }
   };
 
@@ -529,6 +592,25 @@ export default function SettingsPanel({
                 <div className="setting-note">Hover over a notification to pause its timer.</div>
               </>}
             </section>}
+            {activeCategory === "remote" && <>
+              <section className="settings-section" id="settings-section-remote-server"><h3>Server</h3>
+                <label className="setting-field"><span>Port</span>
+                  <input type="number" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
+                </label>
+                <div className="setting-note">{remoteStatus?.running ? "Server is running." : "Server is stopped. Start it from the Remote Development panel."}</div>
+                <label className="setting-toggle">
+                  <span><strong>Start automatically</strong><small>Start the remote server whenever Arc opens.</small></span>
+                  <input type="checkbox" checked={remoteStatus?.autoStart ?? false} disabled={!remoteStatus || remoteBusy} onChange={(event) => void setRemoteAutoStart(event.target.checked)} />
+                </label>
+                {remoteError && <div className="setting-note setting-error">{remoteError}</div>}
+              </section>
+              <section className="settings-section" id="settings-section-remote-tailscale"><h3>Tailscale link</h3>
+                <label className="setting-toggle">
+                  <span><strong>Show Tailscale link</strong></span>
+                  <input type="checkbox" checked={remoteStatus?.tailscaleEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(event) => void setRemoteTailscale(event.target.checked)} />
+                </label>
+              </section>
+            </>}
             {activeCategory === "plugins" && <>
               {(!pluginConfigurations || pluginConfigurations.length === 0) && <section className="settings-section" id="settings-section-plugins-none"><h3>Plugin settings</h3><p>No installed plugin contributes settings.</p></section>}
               {pluginConfigurations?.map((contribution) => <section className="settings-section" id={`settings-section-plugins-${contribution.id}`} key={contribution.id}>

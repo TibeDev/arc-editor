@@ -48,6 +48,7 @@ pub struct RemoteRoute {
 #[serde(rename_all = "camelCase")]
 pub struct RemoteStatus {
     pub enabled: bool,
+    pub auto_start: bool,
     pub running: bool,
     pub port: u16,
     pub environment_id: String,
@@ -91,6 +92,21 @@ impl RemoteState {
         });
         events::start(&ctx);
         Ok(Self { ctx })
+    }
+
+    pub fn start_if_auto(&self) {
+        if !lock(&self.ctx.config).auto_start {
+            return;
+        }
+        let ctx = self.ctx.clone();
+        tauri::async_runtime::spawn(async move {
+            {
+                let mut config = lock(&ctx.config);
+                config.enabled = true;
+                let _ = config.save(&ctx.data_dir);
+            }
+            let _ = start_server(&ctx).await;
+        });
     }
 }
 
@@ -361,6 +377,7 @@ fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
     });
     RemoteStatus {
         enabled: config.enabled,
+        auto_start: config.auto_start,
         running,
         port,
         environment_id: config.environment_id.unwrap_or_default(),
@@ -506,6 +523,20 @@ pub fn remote_stop(state: State<'_, RemoteState>) -> Result<RemoteStatus, String
         config.save(&ctx.data_dir)?;
     }
     stop_server(&ctx);
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub fn remote_auto_start_set(
+    state: State<'_, RemoteState>,
+    enabled: bool,
+) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        config.auto_start = enabled;
+        config.save(&ctx.data_dir)?;
+    }
     Ok(status(&ctx))
 }
 

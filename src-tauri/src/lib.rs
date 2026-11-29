@@ -3810,6 +3810,7 @@ pub fn run() {
             remote::remote_config_get,
             remote::remote_config_set,
             remote::remote_status,
+            remote::remote_auto_start_set,
             remote::remote_start,
             remote::remote_stop,
             remote::remote_link_reset,
@@ -3938,6 +3939,7 @@ pub fn run() {
             let remote = remote::RemoteState::new(app.handle().clone());
             let remote =
                 remote.map_err(|error| format!("Could not load remote settings: {error}"))?;
+            remote.start_if_auto();
             app.manage(remote);
             Ok(())
         })

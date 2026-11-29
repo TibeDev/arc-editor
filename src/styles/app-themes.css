@@ -274,6 +274,11 @@
   background: color-mix(in srgb, var(--app-input) 55%, transparent);
   border-right-color: var(--app-highlight);
 }
+@media (max-width: 860px) {
+  :is(.app-shell, .theme-maker-page).app-theme-arc-modern .settings-nav {
+    background: var(--app-input);
+  }
+}
 :is(.app-shell, .theme-maker-page).app-theme-arc-modern .settings-nav-button {
   min-height: 32px;
   border-radius: var(--radius-sm);

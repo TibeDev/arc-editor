@@ -6,6 +6,7 @@ use std::path::Path;
 #[serde(rename_all = "camelCase", default)]
 pub struct RemoteConfig {
     pub enabled: bool,
+    pub auto_start: bool,
     pub port: u16,
     pub allowed_hosts: Vec<String>,
     pub public_host: Option<String>,
@@ -19,6 +20,7 @@ impl Default for RemoteConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            auto_start: false,
             port: 4780,
             allowed_hosts: Vec::new(),
             public_host: None,

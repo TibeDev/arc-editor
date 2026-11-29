@@ -60,9 +60,17 @@
   width: min(820px, calc(100% - 36px));
   min-height: 0;
   flex: 1;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   margin: 0 auto;
   padding: 20px 0 32px;
+}
+.plugin-content > .plugin-tabs,
+.plugin-content > .plugin-section-heading,
+.plugin-content > .plugin-feedback,
+.plugin-content > .plugin-empty {
+  flex: 0 0 auto;
 }
 .plugin-content h2 {
   margin: 0;
@@ -127,10 +135,6 @@
   align-items: center;
   gap: var(--space-sm);
 }
-.plugin-marketplace-meta code {
-  color: var(--muted);
-  font-size: var(--font-xs);
-}
 .plugin-tag {
   padding: 1px 6px;
   border-radius: 9px;
@@ -187,10 +191,6 @@
   font-size: var(--font-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.plugin-card-details > code {
-  color: var(--muted);
-  font-size: var(--font-xs);
 }
 .plugin-uninstall {
   flex: 0 0 28px;
@@ -289,20 +289,34 @@
 .plugin-card-list {
   display: grid;
   gap: 7px;
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
 }
 .plugin-view-grid .plugin-card-list {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-auto-rows: 200px;
+}
+.plugin-view-list .plugin-card-list {
+  grid-auto-rows: 62px;
 }
 .plugin-view-grid .plugin-card {
   align-items: flex-start;
   flex-direction: column;
   gap: var(--space-md);
+  height: 100%;
+  overflow: hidden;
 }
 .plugin-view-grid .plugin-card-details {
   width: 100%;
 }
 .plugin-view-grid .plugin-card-details > span {
+  display: -webkit-box;
   white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 .plugin-view-grid .plugin-card-actions {
   width: 100%;
