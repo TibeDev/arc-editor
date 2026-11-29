@@ -209,16 +209,16 @@
   cursor: default;
 }
 
-.app-theme-modern .remote-toggle input[type="checkbox"] {
+.app-theme-arc-modern .remote-toggle input[type="checkbox"] {
   border-radius: 999px;
   background: var(--app-input);
 }
 
-.app-theme-modern .remote-toggle input[type="checkbox"]::after {
+.app-theme-arc-modern .remote-toggle input[type="checkbox"]::after {
   border-radius: 50%;
 }
 
-.app-theme-modern .remote-toggle input[type="checkbox"]:checked {
+.app-theme-arc-modern .remote-toggle input[type="checkbox"]:checked {
   border-color: var(--app-accent);
   background: var(--app-accent);
 }

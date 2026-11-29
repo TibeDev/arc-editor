@@ -81,11 +81,12 @@ export default function ThemeMaker({
     "--settings-border": chrome.colors.border,
     "--settings-accent": chrome.colors.accent,
     "--app-accent": chrome.colors.accent,
+    "--app-accent-strong": chrome.colors.accentStrong ?? chrome.colors.accent,
     "--app-accent-text": chrome.colors.accentText,
     "--app-input": chrome.colors.input,
     "--app-warning": chrome.colors.warning,
     "--app-error": chrome.colors.error,
-    "--app-highlight": themeColorWithOpacity(chrome.colors.text, 0.07),
+    "--app-highlight": chrome.colors.highlight ?? themeColorWithOpacity(chrome.colors.text, 0.07),
     "--app-canvas": chrome.colors.background,
     "--app-surface": chrome.colors.sidebar,
     "--app-raised": chrome.colors.raised,
@@ -126,7 +127,7 @@ export default function ThemeMaker({
           <h2>{group.name}</h2>
           {group.keys.map((key) => <div className="theme-color-row" key={key}>
             <span>{key === "invalidBackground" ? "Invalid background" : key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</span>
-            <ThemeColorPicker label={key} value={theme.colors[key]} onChange={(value) => updateColor(key, value)} onOpenChange={setColorPickerOpen} />
+            <ThemeColorPicker label={key} value={theme.colors[key] ?? theme.colors.accent} onChange={(value) => updateColor(key, value)} onOpenChange={setColorPickerOpen} />
           </div>)}
         </section>)}
       </aside>
