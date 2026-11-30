@@ -4,6 +4,8 @@ Status: proposed
 Target: Arc 0.2.0
 Branch base: `dev-branch`
 
+Sequencing decision (2026-11-30): land the Monaco editor core first: Phases 0-4. The plugin language/provider API is a deliberate follow-up after the editor works. Accept that CodeMirror-extension plugins stop providing inline features until that follow-up. Do not build a compatibility shim. The first session must still keep `api.editor` working and the build green, converting only the plugin runtime code required for that.
+
 ## Goal
 
 Replace CodeMirror 6 with `monaco-editor` as the only source editor. Keep every editor feature Arc ships today, add the Monaco features that remove the current gaps (real JS/TS/JSON/CSS/HTML language services, inline hover, definition, rename, code actions, parameter hints, diagnostics), and keep all app themes working without a theme-format change.
