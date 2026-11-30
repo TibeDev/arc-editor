@@ -210,7 +210,7 @@ export default function AgentSidebar({
           <span className="agents-thread-provider" title={provider?.label}>
             <ProviderIcon
               driver={provider?.driver ?? "opencode"}
-              size={13}
+              size={15}
             />
           </span>
         </button>

@@ -1,6 +1,9 @@
 * {
   box-sizing: border-box;
 }
+:is(.app-shell, .theme-maker-page) svg.lucide {
+  stroke-width: 1.5;
+}
 body {
   margin: 0;
   min-width: 0;
@@ -145,16 +148,15 @@ input:focus-visible {
   background: var(--panel);
 }
 .explorer-heading {
-  height: 35px;
-  flex: 0 0 35px;
+  height: 36px;
+  flex: 0 0 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 6px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--line);
   color: var(--secondary-text);
   font-size: var(--font-sm);
-  letter-spacing: 0.1em;
 }
 .explorer-actions {
   display: flex;
@@ -171,23 +173,23 @@ input:focus-visible {
 }
 .tool-button:hover,
 .tool-button.selected {
-  background: #26292d;
+  background: var(--app-hover);
   color: var(--app-text);
 }
 .tree-scroll {
   flex: 1;
   overflow: auto;
-  padding: 3px 0;
+  padding: 4px 0;
 }
 .tree-row {
-  height: 24px;
+  height: 26px;
   width: 100%;
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   padding: 0 8px;
   text-align: left;
-  color: #a4a9b0;
+  color: var(--app-secondary);
   background: transparent;
   white-space: nowrap;
 }
@@ -228,16 +230,16 @@ input:focus-visible {
 .icon-scss,
 .icon-json,
 .icon-md {
-  color: #afb5bd;
+  color: var(--app-muted);
 }
 .search-row {
-  height: 30px;
-  flex: 0 0 30px;
+  height: 32px;
+  flex: 0 0 32px;
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin: 5px 8px;
-  padding: 0 6px;
+  margin: 4px 8px;
+  padding: 0 8px;
   border: 1px solid var(--app-border);
   color: var(--app-muted);
 }
@@ -259,13 +261,13 @@ input:focus-visible {
   height: 20px;
 }
 .search-result {
-  padding-left: 10px;
+  padding-left: 8px;
 }
 .search-path {
   margin-left: auto;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #656b72;
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .empty-hint {
@@ -310,11 +312,11 @@ input:focus-visible {
 .editor-tab {
   min-width: 110px;
   max-width: 190px;
-  height: 33px;
+  height: 36px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 9px;
+  gap: 8px;
+  padding: 0 12px;
   border-right: 1px solid var(--line);
   background: transparent;
   color: var(--subtle);
@@ -396,7 +398,7 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: none;
   border-radius: 5px;
   background: transparent;
@@ -456,11 +458,11 @@ input:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   color: var(--app-secondary);
 }
 .editor-empty span:last-child {
-  color: #6d737a;
+  color: var(--app-muted);
   font-size: var(--font-sm);
 }
 .message {
@@ -468,7 +470,7 @@ input:focus-visible {
   right: 12px;
   bottom: 12px;
   z-index: var(--z-message);
-  padding: 6px 9px;
+  padding: 8px 8px;
   border: 1px solid var(--app-border);
   background: var(--app-raised);
   color: var(--app-secondary);
@@ -487,7 +489,7 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--panel) 92%, transparent);
@@ -500,22 +502,22 @@ input:focus-visible {
 .update-banner-copy {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 .update-banner-copy strong {
   font-size: var(--font-md);
-  font-weight: 600;
+  font-weight: 500;
 }
 .update-banner-copy span {
   color: var(--muted);
 }
 .update-banner-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 .update-banner-actions button {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--selected);
@@ -535,7 +537,7 @@ input:focus-visible {
 .update-banner-progress {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   color: var(--muted);
 }
 .update-banner-progress div {
@@ -553,7 +555,7 @@ input:focus-visible {
 @media (max-width: 760px) {
   .editor-tab {
     min-width: 86px;
-    padding: 0 6px;
+    padding: 0 8px;
   }
 }
 .file-icon {
@@ -617,14 +619,15 @@ input:focus-visible {
   flex-direction: column;
 }
 .welcome-name {
-  margin-bottom: 25px;
+  margin-bottom: 24px;
   color: var(--app-text);
-  font-size: var(--font-lg);
-  letter-spacing: 0.22em;
+  font-size: var(--font-4xl);
+  font-weight: 500;
+  font-variation-settings: "wght" 500, "opsz" 32, "ROND" 60;
 }
 .welcome-open {
   min-width: 152px;
-  padding: 9px 14px;
+  padding: 8px 16px;
   border: 1px solid var(--app-border);
   background: var(--app-raised);
   color: var(--app-text);
@@ -636,8 +639,8 @@ input:focus-visible {
 .welcome-shortcuts {
   width: 100%;
   display: grid;
-  gap: 11px;
-  margin-top: 25px;
+  gap: 12px;
+  margin-top: 24px;
 }
 .welcome-shortcuts > div {
   display: flex;
@@ -652,12 +655,12 @@ input:focus-visible {
 }
 .welcome-shortcuts kbd {
   min-width: 23px;
-  padding: 3px 5px;
+  padding: 4px 4px;
   border: 1px solid var(--app-border);
   background: var(--app-raised);
   color: var(--app-secondary);
   text-align: center;
-  font: inherit;
+  font-family: var(--font-code);
   font-size: var(--font-xs);
 }
 .welcome-message {
@@ -669,12 +672,12 @@ input:focus-visible {
   color: var(--app-error);
 }
 .tree-create-row {
-  height: 27px;
+  height: 28px;
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin: 2px 7px;
-  padding: 0 6px;
+  margin: 2px 8px;
+  padding: 0 8px;
   border: 1px solid var(--app-border);
   background: var(--app-raised);
   color: var(--app-secondary);
@@ -690,7 +693,7 @@ input:focus-visible {
   font-size: var(--font-sm);
 }
 .tree-create-row input::placeholder {
-  color: #70777f;
+  color: var(--app-muted);
 }
 /* Menus and command palette */
 .context-menu {
@@ -704,7 +707,7 @@ input:focus-visible {
 }
 .context-menu button {
   width: 100%;
-  height: 27px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -715,15 +718,15 @@ input:focus-visible {
   font-size: var(--font-sm);
 }
 .context-menu button:hover {
-  background: #2a2e33;
+  background: var(--app-hover);
   color: var(--app-text);
 }
 .context-menu button.danger-item:hover {
   color: var(--app-error);
 }
 .context-menu kbd {
-  color: #777e86;
-  font: inherit;
+  color: var(--app-muted);
+  font-family: var(--font-code);
   font-size: var(--font-xs);
 }
 .menu-divider {
@@ -752,29 +755,28 @@ input:focus-visible {
 }
 .command-palette-dialog > input {
   width: 100%;
-  height: 46px;
-  padding: 0 14px;
+  height: 48px;
+  padding: 0 16px;
   border: 0;
   border-bottom: 1px solid var(--line);
   outline: 0;
   background: transparent;
   color: var(--text);
-  font:
-    12px "JetBrains Mono",
-    monospace;
+  font-family: var(--font-ui);
+  font-size: var(--font-lg);
 }
 .command-palette-dialog > div {
-  max-height: calc(70vh - 46px);
+  max-height: calc(70vh - 48px);
   overflow: auto;
-  padding: 5px;
+  padding: 4px;
 }
 .command-palette-dialog > div > button {
   width: 100%;
-  min-height: 42px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 10px;
+  padding: 8px 12px;
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -784,7 +786,7 @@ input:focus-visible {
 }
 .command-palette-dialog > div > button > span {
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 .command-palette-dialog small,
 .command-palette-dialog p {
@@ -792,7 +794,7 @@ input:focus-visible {
   font-size: var(--font-xs);
 }
 .command-palette-dialog p {
-  padding: 10px;
+  padding: 8px;
 }
 .editor-root {
   min-width: 0;
@@ -914,19 +916,19 @@ input:focus-visible {
   border: 1px solid var(--app-border);
   border-radius: 14px;
   overflow: hidden;
-  background: #171a1e;
+  background: var(--app-raised);
   color: var(--text);
   box-shadow:
     0 24px 70px #0008,
     0 3px 14px #0004;
 }
 .settings-header {
-  height: 58px;
-  flex: 0 0 58px;
+  height: 56px;
+  flex: 0 0 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 15px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--app-border);
 }
 .settings-header h2 {
@@ -941,26 +943,24 @@ input:focus-visible {
 .settings-scroll {
   flex: 1;
   overflow: auto;
-  padding: 4px 15px 18px;
+  padding: 8px 16px 24px;
 }
 .settings-section {
-  padding: 13px 0 11px;
-  border-bottom: 1px solid #292e34;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--app-border);
 }
 .settings-section h3 {
-  margin: 0 0 9px;
+  margin: 0 0 8px;
   color: var(--app-secondary);
-  font-size: var(--font-sm);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--font-md);
+  font-weight: 500;
 }
 .setting-toggle {
-  min-height: 43px;
+  min-height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-lg);
+  gap: 16px;
 }
 .setting-toggle strong,
 .setting-field > span {
@@ -971,13 +971,13 @@ input:focus-visible {
 }
 .setting-toggle small {
   display: block;
-  margin-top: 3px;
-  color: #747d86;
+  margin-top: 4px;
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .setting-field {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   margin: 12px 0;
 }
 .setting-field > span {
@@ -994,40 +994,41 @@ input:focus-visible {
   accent-color: #94a8bd;
 }
 .setting-note {
-  margin: 5px 0;
-  color: #737c85;
+  margin: 4px 0;
+  color: var(--app-muted);
   font-size: var(--font-xs);
-  line-height: 1.8;
+  line-height: 1.6;
 }
 .setting-note kbd {
   padding: 2px 4px;
-  border: 1px solid #373d44;
-  color: #a7afb8;
-  font: inherit;
+  border: 1px solid var(--app-border);
+  color: var(--app-secondary);
+  font-family: var(--font-code);
+  font-size: var(--font-sm);
 }
 .settings-action,
 .settings-reset {
-  height: 30px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   border: 1px solid var(--app-border);
-  background: #22272c;
+  background: var(--app-raised);
   color: var(--app-secondary);
   font-size: var(--font-sm);
 }
 .settings-action {
   width: 100%;
-  margin: 5px 0 13px;
+  margin: 4px 0 12px;
 }
 .settings-action:hover,
 .settings-reset:hover {
-  background: #2c333a;
+  background: var(--app-hover);
 }
 .settings-reset {
   width: 100%;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 /* Theme Maker */
 .theme-maker-overlay {
@@ -1061,7 +1062,7 @@ input:focus-visible {
   flex: 0 0 56px;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   padding: 0 16px;
   border-bottom: 1px solid;
 }
@@ -1078,7 +1079,7 @@ input:focus-visible {
 }
 .theme-controls {
   overflow: auto;
-  padding: 10px 15px;
+  padding: 8px 16px;
   border-right: 1px solid;
 }
 .theme-color-group {
@@ -1089,9 +1090,7 @@ input:focus-visible {
   margin: 0 0 8px;
   color: #aab4be;
   font-size: var(--font-xs);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 .theme-color-row {
   height: 28px;
@@ -1110,16 +1109,16 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: var(--space-lg);
-  padding: 25px;
+  padding: 24px;
 }
 .theme-preview-window {
   width: min(850px, 100%);
-  height: min(510px, calc(100% - 25px));
+  height: min(510px, calc(100% - 24px));
   min-height: 300px;
   display: flex;
   overflow: hidden;
   border: 1px solid;
-  font-family: monospace;
+  font-family: var(--font-ui);
   box-shadow: 0 18px 55px #0003;
 }
 .theme-preview-sidebar {
@@ -1130,15 +1129,15 @@ input:focus-visible {
   font-size: var(--font-sm);
 }
 .theme-preview-sidebar-heading {
-  padding: 3px 8px 12px;
+  padding: 4px 8px 12px;
   font-size: var(--font-xs);
   letter-spacing: 0.1em;
 }
 .theme-preview-tree {
-  height: 25px;
+  height: 26px;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 0 8px;
   color: inherit;
 }
@@ -1150,9 +1149,10 @@ input:focus-visible {
   flex: 1;
   position: relative;
   overflow: auto;
+  font-family: var(--font-code);
 }
 .theme-preview-tab {
-  height: 34px;
+  height: 36px;
   display: flex;
   align-items: center;
   padding: 0 12px;
@@ -1171,7 +1171,7 @@ input:focus-visible {
 .theme-preview-number {
   width: 42px;
   flex: 0 0 42px;
-  padding-right: 13px;
+  padding-right: 12px;
   text-align: right;
   user-select: none;
 }
@@ -1189,7 +1189,7 @@ input:focus-visible {
   position: absolute;
   bottom: 35px;
   left: 55px;
-  padding: 3px 6px;
+  padding: 4px 8px;
   font-size: var(--font-md);
   color: inherit;
 }
@@ -1265,16 +1265,16 @@ input:focus-visible {
   cursor: grab;
 }
 .theme-search {
-  height: 30px;
+  height: 32px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 7px 0;
+  gap: 8px;
+  margin: 8px 0;
   padding: 0 8px;
   border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
   background: var(--app-raised);
-  color: #7f8994;
+  color: var(--app-muted);
 }
 .theme-search input {
   width: 100%;
@@ -1286,7 +1286,7 @@ input:focus-visible {
   font-size: var(--font-sm);
 }
 .theme-search input::placeholder {
-  color: #707a84;
+  color: var(--app-muted);
 }
 .theme-list {
   display: grid;
@@ -1304,8 +1304,8 @@ input:focus-visible {
   border-radius: var(--radius-xs);
 }
 .theme-choice.active {
-  border-color: #566270;
-  background: #232a31;
+  border-color: var(--app-border);
+  background: var(--app-selected);
 }
 .theme-choice > button:first-child {
   min-width: 0;
@@ -1316,28 +1316,28 @@ input:focus-visible {
   align-items: flex-start;
   justify-content: center;
   gap: 8px;
-  padding: 10px 11px;
+  padding: 8px 12px;
   background: transparent;
   color: var(--app-secondary);
   text-align: left;
 }
 .theme-choice:hover {
-  background: #20262c;
+  background: var(--app-hover);
 }
 .theme-choice-name {
   display: grid;
   gap: 2px;
   max-width: 100%;
-  padding-right: 22px;
+  padding-right: 24px;
   font-size: var(--font-sm);
 }
 .theme-choice-name small {
-  color: #747e88;
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .theme-swatches {
   display: flex;
-  gap: 3px;
+  gap: 4px;
 }
 .theme-swatches i {
   width: 14px;
@@ -1358,12 +1358,12 @@ input:focus-visible {
   color: var(--app-muted);
 }
 .theme-remove:hover {
-  background: #413033;
+  background: var(--app-hover);
   color: var(--app-error);
 }
 .theme-list-empty {
   padding: 12px 8px;
-  color: #7a848e;
+  color: var(--app-muted);
   font-size: var(--font-sm);
 }
 .theme-maker-header {
@@ -1372,17 +1372,17 @@ input:focus-visible {
 .theme-maker-select-label {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .theme-maker-actions {
   display: flex;
-  gap: 7px;
+  gap: 8px;
   margin-left: auto;
 }
 .theme-picker-done {
-  height: 29px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1399,8 +1399,8 @@ input:focus-visible {
   background: var(--app-hover);
 }
 .theme-maker-error {
-  padding: 7px 12px;
-  background: #572d33;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--app-error) 18%, transparent);
   color: var(--app-error);
   font-size: var(--font-sm);
 }
@@ -1414,24 +1414,21 @@ input:focus-visible {
   display: inline-flex;
 }
 .theme-color-swatch {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 1px solid #ffffff70;
   border-radius: var(--radius-sm);
   box-shadow: 0 0 0 1px #0005;
   cursor: pointer;
 }
-.theme-color-swatch:hover {
-  transform: scale(1.08);
-}
 .theme-color-popover {
   position: absolute;
   z-index: var(--z-popover);
-  top: 26px;
+  top: 24px;
   right: 0;
   width: 220px;
-  padding: 11px;
+  padding: 12px;
   border: 1px solid var(--app-border);
   border-radius: var(--radius-sm);
   background: var(--app-raised);
@@ -1447,21 +1444,21 @@ input:focus-visible {
 }
 .theme-picker-hex {
   display: grid;
-  grid-template-columns: 35px minmax(0, 1fr) 29px;
+  grid-template-columns: 36px minmax(0, 1fr) 28px;
   align-items: center;
-  gap: 7px;
-  margin: 7px 0;
+  gap: 8px;
+  margin: 8px 0;
   color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .theme-picker-hex input {
   grid-column: 2/4;
   width: 100%;
-  height: 25px;
-  padding: 0 6px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
-  background: #171b20;
+  background: var(--app-input);
   color: var(--app-text);
   font: inherit;
   font-size: var(--font-sm);
@@ -1475,7 +1472,7 @@ input:focus-visible {
     height: auto;
     min-height: 56px;
     flex: 0 0 auto;
-    gap: 7px;
+    gap: 8px;
   }
   .theme-maker-actions {
     flex-wrap: wrap;
@@ -1540,9 +1537,9 @@ input:focus-visible {
 }
 .theme-picker-hue {
   display: grid;
-  grid-template-columns: 35px minmax(0, 1fr);
+  grid-template-columns: 36px minmax(0, 1fr);
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   color: var(--app-muted);
   font-size: var(--font-xs);
 }
@@ -1622,8 +1619,8 @@ input:focus-visible {
 }
 .editor-footer {
   min-width: 0;
-  height: 31px;
-  flex: 0 0 31px;
+  height: 28px;
+  flex: 0 0 28px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -1673,7 +1670,7 @@ input:focus-visible {
 .terminal-view {
   width: 100%;
   height: 100%;
-  padding: 8px 10px;
+  padding: 8px 8px;
 }
 .terminal-surface {
   width: 100%;
@@ -1691,7 +1688,7 @@ input:focus-visible {
   bottom: 10px;
   left: 10px;
   display: flex;
-  gap: 3px;
+  gap: 4px;
 }
 .welcome-tools .settings-launch,
 .terminal-global-tools .settings-launch {
@@ -1703,7 +1700,7 @@ input:focus-visible {
   top: calc(var(--titlebar-height) + 7px);
   right: 8px;
   display: flex;
-  gap: 3px;
+  gap: 4px;
 }
 .terminal-stack.active {
   visibility: visible;
@@ -1764,11 +1761,11 @@ input:focus-visible {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 5px 12px;
+  gap: 8px;
+  padding: 4px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--app-raised);
-  color: #e2c27d;
+  color: var(--app-warning);
   font-size: var(--font-sm);
 }
 .disk-conflict span {
@@ -1778,15 +1775,15 @@ input:focus-visible {
 }
 .disk-conflict button {
   flex: 0 0 auto;
-  background: #303439;
+  background: var(--app-raised);
   border: 0;
   color: var(--app-text);
-  padding: 3px 9px;
+  padding: 4px 8px;
   font-size: var(--font-sm);
   cursor: pointer;
 }
 .disk-conflict button:hover {
-  background: #3a4048;
+  background: var(--app-hover);
 }
 
 .file-explorer-resizer.collapsed span {

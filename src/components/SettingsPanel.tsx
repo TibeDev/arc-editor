@@ -35,6 +35,7 @@ type FontOption = { label: string; value: string };
 
 const interfaceFonts: FontOption[] = [
   { label: "Theme default", value: "" },
+  { label: "Allo", value: '"Allo", system-ui, sans-serif' },
   { label: "System UI", value: "system-ui, sans-serif" },
   { label: "Inter", value: "Inter, sans-serif" },
   { label: "Roboto", value: "Roboto, sans-serif" },
@@ -99,6 +100,10 @@ function isFontAvailable(stack: string) {
   if (genericFonts.has(family.toLowerCase())) return true;
   const cached = fontAvailability.get(family);
   if (cached !== undefined) return cached;
+  if (family === "Allo" && document.fonts.check('13px Allo')) {
+    fontAvailability.set(family, true);
+    return true;
+  }
   const context = document.createElement("canvas").getContext("2d");
   if (!context) return false;
   const samples = ["mmmmmmmmmmlliWW", "0123456789", "Arc Editor"];
@@ -399,7 +404,7 @@ export default function SettingsPanel({
                   });
                 }}>
                   <span>{category.label}</span>
-                  <ChevronRight size={13} className="settings-nav-chevron" aria-hidden="true" />
+                  <ChevronRight size={15} className="settings-nav-chevron" aria-hidden="true" />
                 </button>
                 {expanded && <div className="settings-subnav">
                   {sectionsForCategory(category).map((section) => <button key={section.id} className="settings-subnav-button" onClick={() => {
@@ -416,7 +421,7 @@ export default function SettingsPanel({
             })}
             {!visibleCategories.length && <p className="settings-nav-empty">No matching categories.</p>}
           </div>
-          <Button variant="ghost" size="sm" className="settings-reset" title="Reset all settings" onClick={() => onChange({ ...DEFAULT_SETTINGS })}><RotateCcw size={13} /> Reset all settings</Button>
+          <Button variant="ghost" size="sm" className="settings-reset" title="Reset all settings" onClick={() => onChange({ ...DEFAULT_SETTINGS })}><RotateCcw size={15} /> Reset all settings</Button>
         </nav>
         <section className="settings-main" aria-label={selectedCategory.label}>
           <div className="settings-scroll" key={activeCategory}>
@@ -464,14 +469,14 @@ export default function SettingsPanel({
                 {toggle("titleBarEnabled", "Custom title bar", "Use Arc's title bar. Turn off to use the system window frame.")}
               </section>
               <section className="settings-section" id="settings-section-appearance-editor-colors"><h3>Editor colors</h3>
-                <label className="theme-search"><Search size={13} /><Input value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" /></label>
+                <label className="theme-search"><Search size={15} /><Input value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" /></label>
                 <div className="theme-list" role="list" aria-label="Editor color themes">
                   {filteredThemes.map((theme) => <div className={`theme-choice ${settings.selectedTheme === theme.id ? "active" : ""}`} key={theme.id} role="listitem">
                     <button aria-pressed={settings.selectedTheme === theme.id} onClick={() => onChange({ selectedTheme: theme.id })}>
                       <span className="theme-choice-name">{theme.name}<small>{customThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
                       <span className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</span>
                     </button>
-                    {customThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteTheme(theme.id)}><Trash2 size={13} /></IconButton>}
+                    {customThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteTheme(theme.id)}><Trash2 size={15} /></IconButton>}
                   </div>)}
                   {!filteredThemes.length && <div className="theme-list-empty">No matching themes.</div>}
                 </div>

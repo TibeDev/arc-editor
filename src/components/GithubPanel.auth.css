@@ -18,14 +18,14 @@
 }
 .github-device-code code {
   flex: 1;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--app-border);
   border-radius: var(--radius-sm);
   background: var(--app-canvas);
   color: var(--app-text);
   font-family: inherit;
   font-size: var(--font-2xl);
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.15em;
 }
 .github-auth-flow .github-help {
@@ -33,7 +33,7 @@
 }
 .github-auth-flow .github-text-button {
   margin: 0;
-  padding: 5px;
+  padding: 4px;
   color: var(--app-muted);
 }
 .github-auth-flow .github-text-button:hover {

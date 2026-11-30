@@ -9,7 +9,7 @@
   background: var(--app-hover);
   color: var(--app-secondary);
   font-size: var(--font-sm);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
 }

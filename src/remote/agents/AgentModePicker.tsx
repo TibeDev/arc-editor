@@ -63,7 +63,7 @@ export default function AgentModePicker({
         title={`${selected.label}: ${selected.hint}`}
         onClick={() => setOpen((value) => !value)}
       >
-        <SelectedIcon size={13} />
+        <SelectedIcon size={15} />
         <span>{selected.label}</span>
       </button>
       {open ? (
@@ -88,13 +88,13 @@ export default function AgentModePicker({
               }}
             >
               <span className="agents-mode-option">
-                <Icon size={13} />
+                <Icon size={15} />
                 <span>
                   {entry.label}
                   <small>{entry.hint}</small>
                 </span>
               </span>
-              {entry.value === mode ? <Check size={13} /> : null}
+              {entry.value === mode ? <Check size={15} /> : null}
             </button>
             );
           })}

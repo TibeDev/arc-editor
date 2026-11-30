@@ -3,11 +3,11 @@
   flex: 0 0 auto;
 }
 .theme-color-anchor > .theme-color-popover {
-  top: 21px;
+  top: 24px;
 }
 .theme-color-anchor.opens-above > .theme-color-popover {
   top: auto;
-  bottom: 21px;
+  bottom: 24px;
 }
 .theme-maker-page.color-picker-open .theme-color-popover {
   background: var(--app-raised) !important;

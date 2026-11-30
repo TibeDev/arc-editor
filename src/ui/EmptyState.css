@@ -23,7 +23,7 @@
 .ui-empty-state-title {
   color: var(--app-secondary);
   font-size: var(--font-lg);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .ui-empty-state-description {

@@ -2,7 +2,7 @@
   "totals": {
     "rawButtons": 132,
     "rawInputs": 24,
-    "hex": 84,
+    "hex": 50,
     "forbiddenTokens": 0,
     "rawFontSizes": 0
   },
@@ -80,7 +80,7 @@
       "src/remote/agents/AgentsWorkspace.css": 179,
       "src/styles/controls.css": 7,
       "src/styles/pluginExtensions.css": 4,
-      "src/styles/styles.css": 80
+      "src/styles/styles.css": 46
     },
     "forbiddenTokens": {
       "src/components/BuildWizard.css": 131,

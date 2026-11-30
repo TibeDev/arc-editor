@@ -8,7 +8,7 @@
 .ui-field-label {
   color: var(--app-secondary);
   font-size: var(--font-md);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .ui-field-hint,

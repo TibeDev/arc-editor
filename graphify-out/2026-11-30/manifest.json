@@ -66,9 +66,9 @@
     "semantic_hash": "9bbc0b0cef4964b4616900c0b66c76c4"
   },
   "src/App.tsx": {
-    "mtime": 1796077622.7535164,
-    "seen": 1796077846.2792625,
-    "ast_hash": "42db16e4914bdfc1e2397d85a001993e",
+    "mtime": 1796077872.5520842,
+    "seen": 1796077919.4356437,
+    "ast_hash": "67cc8083c0671cefe6be18ae13daea12",
     "semantic_hash": ""
   },
   "src/assets.d.ts": {
@@ -960,9 +960,9 @@
     "semantic_hash": ""
   },
   "src/lib/monacoPlugins.ts": {
-    "mtime": 1796077839.4762757,
-    "seen": 1796077846.2793093,
-    "ast_hash": "90d9d996a7d36830515ac9647616adbb",
+    "mtime": 1796077853.446195,
+    "seen": 1796077919.4356928,
+    "ast_hash": "38f00722ed5d149f193a46d169ed6f2d",
     "semantic_hash": ""
   },
   "plans/plugin-api-monaco.md": {

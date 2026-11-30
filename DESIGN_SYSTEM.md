@@ -44,34 +44,47 @@ No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--t
 
 Legacy variables such as `--bg`, `--panel`, `--line`, `--text`, `--muted`, `--selected`, `--hover`, `--secondary-text`, `--accent`, `--warning`, `--error`, and `--string` remain in `themeCss()` output for editor and plugin CSS. Do not use them in new app chrome.
 
+### Type family
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--font-ui` | `"Allo", system-ui, ...` | All interface text |
+| `--font-code` | `"JetBrains Mono", ui-monospace, ...` | Monaco, terminal, diffs, logs, code blocks, keycaps |
+
+Allo is bundled from `allo-font@1.1.1` at `src/assets/fonts/AlloVariable.woff2`, declared in `src/styles/fonts.css`, and licensed under the SIL Open Font License 1.1 (`src/assets/fonts/OFL.txt`, `THIRD_PARTY_NOTICES.md`). Allo is proportional, so code surfaces keep `--font-code`. Do not use Allo for the Monaco editor, terminal, diffs, logs, aligned paths, code blocks, or keycap text.
+
 ### Type tokens
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--font-xs` | 9px | Micro labels |
-| `--font-sm` | 10px | Hints, badges |
-| `--font-md` | 11px | Control text, field labels |
-| `--font-lg` | 12px | Body and section titles |
+| `--font-xs` | 10px | Micro labels and counters |
+| `--font-sm` | 11px | Hints, badges, keycaps |
+| `--font-md` | 12px | Control text, field labels |
+| `--font-lg` | 13px | Body and section titles |
 | `--font-xl` | 16px | Dialog and panel titles |
 | `--font-2xl` | 18px | Page titles |
 | `--font-3xl` | 20px | Large headings |
 | `--font-4xl` | 24px | Display headings |
-| `--leading-tight` | 1.2 | Titles |
+| `--leading-tight` | 1.3 | Titles |
 | `--leading-normal` | 1.5 | Body copy |
 
-Arc Modern overrides the small type steps. Primitives inherit the override because they read the variables.
+Arc Modern overrides the small type steps to 10/11/13/15. Primitives inherit the override because they read the variables.
+
+Type roles: display 24-28px at weight 500 with `opsz 32` and `ROND 60`; panel titles 16px at 500; body 13-15px at 400; controls 12-13px at 500; meta 10-11px at 500; code 12-13px at 400. Use 400 and 500. Keep 600 only for a rare dialog title. Use sentence case, no uppercase transforms, no negative tracking below 16px, and no italics for emphasis. `ss02` and tabular numbers are set on the root; code surfaces disable ligatures.
 
 ### Space tokens
 
 | Token | Value |
 | --- | --- |
 | `--space-xs` | 4px |
-| `--space-sm` | 6px |
+| `--space-sm` | 8px |
 | `--space-md` | 8px |
 | `--space-lg` | 12px |
 | `--space-xl` | 16px |
 | `--space-2xl` | 24px |
 | `--space-3xl` | 32px |
+
+Spacing follows a 4px rhythm. Keep 1px hairlines, 2px optical nudges, and 12px icon columns as the only exceptions. Equal rows and controls share one height.
 
 ### Radius, control, motion, z-index
 
@@ -84,9 +97,11 @@ Arc Modern overrides the small type steps. Primitives inherit the override becau
 | `--radius-xl` | 8px | Dialogs, large cards |
 | `--radius-pill` | 999px | Badges and pills |
 | `--radius-circle` | 50% | Dots and spinners |
-| `--control-height-sm` | 26px | Small buttons |
-| `--control-height-md` | 30px | Default controls |
-| `--control-height-lg` | 34px | Settings fields |
+| `--control-height-sm` | 28px | Small buttons |
+| `--control-height-md` | 32px | Default controls |
+| `--control-height-lg` | 36px | Settings fields |
+| `--titlebar-height` | 32px | Window chrome |
+| `--tab-strip-height` | 36px | Editor tabs |
 | `--motion-fast` | 120ms | Hover and focus |
 | `--motion-base` | 180ms | Larger transitions |
 | `--ease-standard` | cubic-bezier(0.2, 0.8, 0.2, 1) | Standard easing |

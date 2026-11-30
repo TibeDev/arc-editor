@@ -72,7 +72,7 @@ export default function UiGallery() {
             <IconButton label="Add"><Plus size={15} /></IconButton>
             <IconButton label="Search" variant="secondary"><Search size={15} /></IconButton>
             <IconButton label="Delete" active><Trash2 size={15} /></IconButton>
-            <IconButton label="Upload" size="sm"><Upload size={13} /></IconButton>
+            <IconButton label="Upload" size="sm"><Upload size={15} /></IconButton>
             <IconButton label="Disabled" disabled><Plus size={15} /></IconButton>
           </div>
           <Example code={`<IconButton label="Add"><Plus size={15} /></IconButton>\n<IconButton label="Delete" variant="secondary" active><Trash2 size={15} /></IconButton>`} />
@@ -84,7 +84,7 @@ export default function UiGallery() {
               <Input placeholder="openai/whisper" />
             </Field>
             <Field label="Search" htmlFor="gallery-search">
-              <Input id="gallery-search" type="search" leading={<Search size={13} />} placeholder="Search files" />
+              <Input id="gallery-search" type="search" leading={<Search size={15} />} placeholder="Search files" />
             </Field>
             <Field label="Secret" error="Required" htmlFor="gallery-secret">
               <Input id="gallery-secret" type="password" invalid placeholder="••••••" />
@@ -93,7 +93,7 @@ export default function UiGallery() {
               <Input disabled value="Read only" readOnly />
             </Field>
           </div>
-          <Example code={`<Field label="Repository" hint="Owner/name" error={error}>\n  <Input leading={<Search size={13} />} invalid={invalid} />\n</Field>`} />
+          <Example code={`<Field label="Repository" hint="Owner/name" error={error}>\n  <Input leading={<Search size={15} />} invalid={invalid} />\n</Field>`} />
         </Section>
 
         <Section title="Select">

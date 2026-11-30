@@ -14,7 +14,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
-  padding: 0 9px;
+  padding: 0 8px;
   border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
   background: var(--app-raised);
@@ -122,7 +122,7 @@
 
 .settings-main .setting-field .arc-select-trigger {
   height: var(--control-height-lg);
-  padding: 0 11px;
+  padding: 0 12px;
   border-color: transparent;
   border-radius: var(--radius-xl);
   background: var(--app-raised);
@@ -165,7 +165,7 @@
 
 .github-field .arc-select-trigger {
   height: var(--control-height-md);
-  padding: 0 31px 0 8px;
+  padding: 0 32px 0 8px;
   border-color: transparent;
   border-radius: var(--radius-sm);
   background-color: color-mix(in srgb, var(--app-text) 7%, var(--app-canvas));
@@ -198,7 +198,7 @@
 
 .theme-maker-select-label .arc-select-trigger {
   height: var(--control-height-md);
-  padding: 0 9px;
+  padding: 0 8px;
   border-color: transparent;
   border-radius: var(--radius-xs);
   background: var(--app-raised);

@@ -13,24 +13,26 @@ export type AppThemeDefinition = {
   defaultColorTheme: string;
 };
 
+export const UI_FONT_STACK =
+  '"Allo", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+export const CODE_FONT_STACK =
+  '"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+
 export const APP_THEMES: AppThemeDefinition[] = [
   {
     id: "arc-modern",
     name: "Arc Modern",
-    interfaceFont:
-      '"Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
-    editorFont:
-      '"Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace',
-    terminalFont:
-      '"Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace',
+    interfaceFont: UI_FONT_STACK,
+    editorFont: CODE_FONT_STACK,
+    terminalFont: CODE_FONT_STACK,
     defaultColorTheme: "modern",
   },
   {
     id: "arc-classic",
     name: "Arc Classic",
-    interfaceFont: "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace",
-    editorFont: "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace",
-    terminalFont: "'JetBrains Mono', monospace",
+    interfaceFont: UI_FONT_STACK,
+    editorFont: CODE_FONT_STACK,
+    terminalFont: CODE_FONT_STACK,
     defaultColorTheme: "midnight",
   },
 ];
@@ -227,7 +229,7 @@ export const DEFAULT_THEME: ThemeDefinition = {
     border: "#2a2d31",
     text: "#d5d9e0",
     secondaryText: "#a6abb2",
-    muted: "#747980",
+    muted: "#858c95",
     selected: "#292d32",
     hover: "#202326",
     lineNumber: "#858e9b",
@@ -251,7 +253,7 @@ export const DEFAULT_THEME: ThemeDefinition = {
     invalidBackground: "#e06c75",
     accent: "#61afef",
     accentStrong: "#61afef",
-    accentText: "#ffffff",
+    accentText: "#111315",
     input: "#1b1e21",
     warning: "#d19a66",
     error: "#e06c75",

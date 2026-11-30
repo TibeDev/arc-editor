@@ -80,3 +80,7 @@ Arc provides HTML-tag and PHP completion. Prettier formatting supports HTML, SVG
 Import a plugin from **Plugins → Import plugin ZIP**. The ZIP must contain `plugin.json` and a self-contained `main.js`, either at its root or inside one folder. Arc rejects an import when either file is missing. Plugins can be enabled, disabled, and uninstalled, and can access Arc and workspace APIs, so install them only from sources you trust. See [`PLUGIN_API.md`](PLUGIN_API.md) for the API.
 
 The **Build** tab walks you through a plugin or theme brief, then opens your configured terminal agent or exports a prompt for a free chat AI. Themes can also be created and edited in Theme Maker.
+
+## Credits
+
+Interface type: Allo by Josh Puckett, SIL Open Font License 1.1. <https://github.com/joshpuckett/allo> and <https://allo.joshpuckett.me>. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

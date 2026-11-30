@@ -103,7 +103,7 @@ export default function AgentModelPicker({
                       {model.name}
                       <small>{model.providerName}</small>
                     </span>
-                    {active ? <Check size={13} /> : null}
+                    {active ? <Check size={15} /> : null}
                   </button>
                 );
               })}
@@ -127,10 +127,10 @@ export default function AgentModelPicker({
                 }}
               >
                 <span>
-                  <ProviderIcon driver={entry.driver} size={13} />
+                  <ProviderIcon driver={entry.driver} size={15} />
                   {entry.label}
                 </span>
-                {entry.id === providerId ? <Check size={13} /> : null}
+                {entry.id === providerId ? <Check size={15} /> : null}
               </button>
             ))}
           </div>

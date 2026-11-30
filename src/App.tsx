@@ -1240,7 +1240,7 @@ function EditorPane({
                   onClose(group.id, key);
                 }}
               >
-                <X size={13} />
+                <X size={15} />
               </span>
             </button>
           ),
@@ -4853,9 +4853,9 @@ function App() {
             >
               {node.kind === 'directory' ? (
                 isOpen ? (
-                  <ChevronDown size={12} />
+                  <ChevronDown size={14} />
                 ) : (
-                  <ChevronRight size={12} />
+                  <ChevronRight size={14} />
                 )
               ) : (
                 <span className="tree-spacer" />
@@ -5721,7 +5721,7 @@ function App() {
             </IconButton>
           </div>
           <div className="welcome-content">
-            <div className="welcome-name">ARC</div>
+            <div className="welcome-name">Arc</div>
             <button
               className="welcome-open"
               onClick={() => void openWorkspace()}
@@ -5872,7 +5872,7 @@ function App() {
               </div>
               {searchOpen && (
                 <label className="search-row">
-                  <Search size={13} />
+                  <Search size={15} />
                   <Input
                     autoFocus
                     value={filter}
@@ -5886,7 +5886,7 @@ function App() {
                       setFilter('');
                     }}
                   >
-                    <X size={13} />
+                    <X size={15} />
                   </IconButton>
                 </label>
               )}
