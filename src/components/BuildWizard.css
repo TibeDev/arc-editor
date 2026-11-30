@@ -550,3 +550,15 @@
     transition: none !important;
   }
 }
+
+.bw-option .ui-button-content {
+  width: 100%;
+  gap: inherit;
+}
+
+.bw-target .ui-button-content {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}

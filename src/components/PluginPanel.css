@@ -424,3 +424,7 @@
   margin-right: 1px;
   opacity: 0.6;
 }
+
+.plugin-toggle-button {
+  min-height: 24px;
+}
