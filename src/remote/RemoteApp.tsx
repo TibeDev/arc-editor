@@ -8,6 +8,7 @@ import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
 import { establishSession, type Bootstrap } from "./session";
 import FileBrowser from "./files/FileBrowser";
+import { Button, IconButton, Input } from "../ui";
 
 export default function RemoteApp() {
   const [session, setSession] = useState<Bootstrap | null>(null);
@@ -273,7 +274,7 @@ export default function RemoteApp() {
       <header className="remote-topbar">
         <div className="remote-topbar-text">
           {renaming && activeThread ? (
-            <input
+            <Input
               className="remote-topbar-rename"
               autoFocus
               value={renameValue}
@@ -297,15 +298,13 @@ export default function RemoteApp() {
           )}
         </div>
         {tab === "agents" && activeThread && !renaming ? (
-          <button
-            type="button"
-            className="remote-topbar-action"
-            aria-label="Rename chat"
+          <IconButton
+            label="Rename chat"
             title="Rename chat"
             onClick={startRenameThread}
           >
             <Pencil size={18} />
-          </button>
+          </IconButton>
         ) : null}
       </header>
       <div className="remote-banners">
@@ -368,14 +367,14 @@ export default function RemoteApp() {
                 {disconnectError}
               </div>
             )}
-            <button
-              type="button"
+            <Button
+              variant="danger"
               className="remote-settings-danger"
               disabled={disconnecting}
               onClick={() => void confirmDisconnect()}
             >
               {disconnecting ? "Disconnecting…" : "Disconnect this browser"}
-            </button>
+            </Button>
           </section>
         ) : (
           <AgentsWorkspace
