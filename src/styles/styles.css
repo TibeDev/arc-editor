@@ -897,139 +897,6 @@ input:focus-visible {
   color: var(--app-text);
   background: transparent;
 }
-/* Settings */
-.settings-backdrop {
-  position: fixed;
-  z-index: var(--z-settings);
-  inset: var(--titlebar-height) 0 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 28px;
-  background: #0007;
-}
-.settings-panel {
-  width: min(1040px, 94vw);
-  height: min(760px, calc(100vh - var(--titlebar-height) - 56px));
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--app-border);
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--app-raised);
-  color: var(--text);
-  box-shadow:
-    0 24px 70px #0008,
-    0 3px 14px #0004;
-}
-.settings-header {
-  height: 56px;
-  flex: 0 0 56px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--app-border);
-}
-.settings-header h2 {
-  margin: 0 0 3px;
-  font-size: var(--font-xl);
-  font-weight: 500;
-}
-.settings-header span {
-  color: var(--app-muted);
-  font-size: var(--font-sm);
-}
-.settings-scroll {
-  flex: 1;
-  overflow: auto;
-  padding: 8px 16px 24px;
-}
-.settings-section {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--app-border);
-}
-.settings-section h3 {
-  margin: 0 0 8px;
-  color: var(--app-secondary);
-  font-size: var(--font-md);
-  font-weight: 500;
-}
-.setting-toggle {
-  min-height: 56px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.setting-toggle strong,
-.setting-field > span {
-  display: block;
-  color: var(--app-secondary);
-  font-size: var(--font-md);
-  font-weight: 400;
-}
-.setting-toggle small {
-  display: block;
-  margin-top: 4px;
-  color: var(--app-muted);
-  font-size: var(--font-xs);
-}
-.setting-field {
-  display: grid;
-  gap: 8px;
-  margin: 12px 0;
-}
-.setting-field > span {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-lg);
-}
-.setting-field b {
-  color: var(--app-muted);
-  font-weight: 400;
-}
-.setting-field input[type="range"] {
-  width: 100%;
-  accent-color: #94a8bd;
-}
-.setting-note {
-  margin: 4px 0;
-  color: var(--app-muted);
-  font-size: var(--font-xs);
-  line-height: 1.6;
-}
-.setting-note kbd {
-  padding: 2px 4px;
-  border: 1px solid var(--app-border);
-  color: var(--app-secondary);
-  font-family: var(--font-code);
-  font-size: var(--font-sm);
-}
-.settings-action,
-.settings-reset {
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--app-border);
-  background: var(--app-raised);
-  color: var(--app-secondary);
-  font-size: var(--font-sm);
-}
-.settings-action {
-  width: 100%;
-  margin: 4px 0 12px;
-}
-.settings-action:hover,
-.settings-reset:hover {
-  background: var(--app-hover);
-}
-.settings-reset {
-  width: 100%;
-  margin-top: 12px;
-}
 /* Theme Maker */
 .theme-maker-overlay {
   position: fixed;
@@ -1238,103 +1105,6 @@ input:focus-visible {
 .file-explorer-resizer:active span {
   background: var(--app-accent);
 }
-.setting-field input[type="range"] {
-  height: 4px;
-  margin: 9px 0;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: var(--app-border);
-  appearance: none;
-  outline: none;
-}
-.setting-field input[type="range"]::-webkit-slider-thumb {
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--text);
-  border-radius: 50%;
-  background: var(--app-muted);
-  appearance: none;
-  cursor: grab;
-}
-.setting-field input[type="range"]::-moz-range-thumb {
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--text);
-  border-radius: 50%;
-  background: var(--app-muted);
-  cursor: grab;
-}
-.theme-search {
-  height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0;
-  padding: 0 8px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-xs);
-  background: var(--app-raised);
-  color: var(--app-muted);
-}
-.theme-search input {
-  width: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-sm);
-}
-.theme-search input::placeholder {
-  color: var(--app-muted);
-}
-.theme-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-  max-height: 200px;
-  overflow: auto;
-}
-.theme-choice {
-  position: relative;
-  min-height: 84px;
-  display: flex;
-  align-items: center;
-  border: 1px solid transparent;
-  border-radius: var(--radius-xs);
-}
-.theme-choice.active {
-  border-color: var(--app-border);
-  background: var(--app-selected);
-}
-.theme-choice > button:first-child {
-  min-width: 0;
-  flex: 1;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: transparent;
-  color: var(--app-secondary);
-  text-align: left;
-}
-.theme-choice:hover {
-  background: var(--app-hover);
-}
-.theme-choice-name {
-  display: grid;
-  gap: 2px;
-  max-width: 100%;
-  padding-right: 24px;
-  font-size: var(--font-sm);
-}
-.theme-choice-name small {
-  color: var(--app-muted);
-  font-size: var(--font-xs);
-}
 .theme-swatches {
   display: flex;
   gap: 4px;
@@ -1344,27 +1114,6 @@ input:focus-visible {
   height: 14px;
   border: 1px solid #ffffff30;
   border-radius: 4px;
-}
-.theme-remove {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--app-muted);
-}
-.theme-remove:hover {
-  background: var(--app-hover);
-  color: var(--app-error);
-}
-.theme-list-empty {
-  padding: 12px 8px;
-  color: var(--app-muted);
-  font-size: var(--font-sm);
 }
 .theme-maker-header {
   flex-wrap: wrap;
@@ -1723,10 +1472,6 @@ input:focus-visible {
 .app-shell.editor-glass-enabled .tab-strip,
 .app-shell.editor-glass-enabled .context-menu,
 .app-shell.editor-glass-enabled .search-row,
-.app-shell.editor-glass-enabled .theme-search,
-.app-shell.editor-glass-enabled .theme-choice.active,
-.app-shell.editor-glass-enabled .settings-action,
-.app-shell.editor-glass-enabled .settings-reset,
 .app-shell.editor-glass-enabled .welcome-open,
 .app-shell.editor-glass-enabled .tree-create-row,
 .app-shell.editor-glass-enabled .editor-pane .monaco-editor .suggest-widget {
@@ -1790,10 +1535,6 @@ input:focus-visible {
   background: transparent;
 }
 
-.app-shell.editor-glass-enabled .settings-backdrop .settings-panel {
-  backdrop-filter: var(--glass-settings-panel-filter);
-  -webkit-backdrop-filter: var(--glass-settings-panel-filter);
-}
 button:disabled {
   cursor: not-allowed;
 }
