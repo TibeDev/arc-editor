@@ -16,7 +16,6 @@
 }
 
 .icon-button:hover:not(:disabled) {
-  border-color: var(--app-border);
   background: var(--app-hover);
   color: var(--app-text);
 }

@@ -421,8 +421,8 @@
   position: relative;
 }
 
-.agents-open-in-main,
-.agents-open-in-toggle {
+.action-button.agents-open-in-main,
+.action-button.agents-open-in-toggle {
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--app-border, var(--app-border));
@@ -432,7 +432,7 @@
   font-weight: 500;
 }
 
-.agents-open-in-main {
+.action-button.agents-open-in-main {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -454,15 +454,15 @@
   flex: 1;
 }
 
-.agents-open-in-toggle {
+.action-button.agents-open-in-toggle {
   width: 28px;
   padding: 0;
   border-left: 0;
   border-radius: 0 6px 6px 0;
 }
 
-.agents-open-in-main:hover,
-.agents-open-in-toggle:hover {
+.action-button.agents-open-in-main:hover,
+.action-button.agents-open-in-toggle:hover {
   background: transparent;
 }
 
@@ -1338,7 +1338,7 @@
   font-size: var(--font-xs);
 }
 
-.agents-model-trigger {
+.action-button.agents-model-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1351,10 +1351,11 @@
   background: transparent;
   color: var(--app-secondary, var(--app-secondary));
   font-size: var(--font-md);
+  font-weight: 400;
 }
 
-.agents-model-trigger:hover,
-.agents-model-trigger[aria-expanded="true"] {
+.action-button.agents-model-trigger:hover,
+.action-button.agents-model-trigger[aria-expanded="true"] {
   border-color: var(--app-border, var(--app-border));
   background: var(--app-raised, var(--app-raised));
   color: var(--app-text, var(--app-text));
@@ -1511,24 +1512,33 @@
   font-size: var(--font-sm);
 }
 
-.agents-composer-send {
+.icon-button.agents-composer-send {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
   height: 30px;
+  border: 0;
   border-radius: 50%;
   background: var(--app-accent, var(--app-accent));
   color: var(--app-accent-text);
 }
 
-.agents-composer-send:disabled {
+.icon-button.agents-composer-send:hover:not(:disabled) {
+  border: 0;
+  background: var(--app-accent, var(--app-accent));
+  color: var(--app-accent-text);
+}
+
+.icon-button.agents-composer-send:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.agents-composer-stop {
+.icon-button.agents-composer-stop,
+.icon-button.agents-composer-stop:hover:not(:disabled) {
   background: var(--app-error, var(--app-error));
+  color: var(--app-accent-text);
 }
 
 .agents-composer-hints {
