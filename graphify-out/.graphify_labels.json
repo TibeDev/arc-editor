@@ -11,7 +11,6 @@
   "18": "File Watcher Runtime",
   "20": "App TS Config",
   "24": "Node TS Config",
-  "29": "Plugin Socket and HTTP Bridge",
   "39": "Plugin Process and Language Server",
   "41": "Plugin Inline Widgets",
   "42": "Tauri Capability Scope",
