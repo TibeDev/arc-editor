@@ -16,9 +16,9 @@
 .github-setup-requirement {
   width: 100%;
   padding: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
-  background: var(--bg);
+  background: var(--app-canvas);
 }
 .github-setup-requirement-heading {
   display: flex;
@@ -30,7 +30,7 @@
   font-size: var(--font-md);
 }
 .github-setup-requirement-heading span {
-  color: var(--muted);
+  color: var(--app-muted);
   font-size: var(--font-xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -44,7 +44,7 @@
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
-  color: var(--text);
+  color: var(--app-text);
   font-family: inherit;
   font-size: var(--font-sm);
   line-height: 1.5;
