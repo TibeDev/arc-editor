@@ -29,6 +29,74 @@ use tauri_plugin_fs::FsExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+#[cfg(target_os = "linux")]
+mod webkit_features {
+    use std::ffi::{c_char, c_int, c_void, CStr};
+
+    type AllFeatures = unsafe extern "C" fn() -> *mut c_void;
+    type ListLength = unsafe extern "C" fn(*mut c_void) -> usize;
+    type ListGet = unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void;
+    type ListUnref = unsafe extern "C" fn(*mut c_void);
+    type FeatureIdentifier = unsafe extern "C" fn(*mut c_void) -> *const c_char;
+    type SetFeatureEnabled = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int);
+
+    unsafe fn symbol<T>(name: &CStr) -> Option<T> {
+        let pointer = libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr());
+        if pointer.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute_copy(&pointer))
+        }
+    }
+
+    pub fn disable_damage_compositing(settings: *mut c_void) {
+        unsafe {
+            let symbols: Option<(
+                AllFeatures,
+                ListLength,
+                ListGet,
+                ListUnref,
+                FeatureIdentifier,
+                SetFeatureEnabled,
+            )> = (|| {
+                Some((
+                    symbol(c"webkit_settings_get_all_features")?,
+                    symbol(c"webkit_feature_list_get_length")?,
+                    symbol(c"webkit_feature_list_get")?,
+                    symbol(c"webkit_feature_list_unref")?,
+                    symbol(c"webkit_feature_get_identifier")?,
+                    symbol(c"webkit_settings_set_feature_enabled")?,
+                ))
+            })();
+            let Some((all_features, list_length, list_get, list_unref, identifier, set_enabled)) =
+                symbols
+            else {
+                eprintln!("WebKit feature API unavailable; leaving compositing unchanged");
+                return;
+            };
+            let list = all_features();
+            if list.is_null() {
+                eprintln!("WebKit returned no feature list; leaving compositing unchanged");
+                return;
+            }
+            for index in 0..list_length(list) {
+                let feature = list_get(list, index);
+                if feature.is_null() {
+                    continue;
+                }
+                let name = identifier(feature);
+                if !name.is_null()
+                    && CStr::from_ptr(name) == c"UseDamagingInformationForCompositing"
+                {
+                    set_enabled(settings, feature, 0);
+                    break;
+                }
+            }
+            list_unref(list);
+        }
+    }
+}
+
 #[derive(Default)]
 struct TerminalState(Mutex<TerminalSessions>);
 
@@ -776,6 +844,202 @@ fn workspace_current(state: State<'_, WorkspaceState>) -> Option<String> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .as_ref()
         .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[derive(Serialize)]
+struct ImportResult {
+    name: String,
+    path: Option<String>,
+    error: Option<String>,
+}
+
+#[tauri::command]
+async fn workspace_import_paths(
+    app: tauri::AppHandle,
+    workspace: String,
+    destination: String,
+    sources: Vec<String>,
+) -> Result<Vec<ImportResult>, String> {
+    let workspace = PathBuf::from(workspace)
+        .canonicalize()
+        .map_err(|error| format!("Could not access workspace: {error}"))?;
+    if !workspace.is_dir() {
+        return Err("Workspace path is not a folder.".to_string());
+    }
+    if !app.fs_scope().is_allowed(&workspace) {
+        return Err("Workspace is outside approved access.".to_string());
+    }
+    let destination = workspace
+        .join(destination)
+        .canonicalize()
+        .map_err(|error| format!("Could not access destination: {error}"))?;
+    if !destination_within_workspace(&workspace, &destination) {
+        return Err("Destination is outside the workspace.".to_string());
+    }
+    if !destination.is_dir() {
+        return Err("Destination is not a folder.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        import_workspace_paths(&workspace, &destination, &sources)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+fn destination_within_workspace(workspace: &Path, destination: &Path) -> bool {
+    destination.starts_with(workspace)
+}
+
+fn import_workspace_paths(
+    workspace: &Path,
+    destination: &Path,
+    sources: &[String],
+) -> Vec<ImportResult> {
+    sources
+        .iter()
+        .map(|source| import_workspace_path(workspace, destination, source))
+        .collect()
+}
+
+fn import_workspace_path(workspace: &Path, destination: &Path, source: &str) -> ImportResult {
+    let source_path = PathBuf::from(source);
+    let name = source_path
+        .file_name()
+        .map(|name| name.to_os_string())
+        .unwrap_or_default();
+    let name_text = if name.is_empty() {
+        source.to_string()
+    } else {
+        name.to_string_lossy().into_owned()
+    };
+    let fail = |error: String| ImportResult {
+        name: name_text.clone(),
+        path: None,
+        error: Some(error),
+    };
+    if name.is_empty() || name == std::ffi::OsStr::new(".") || name == std::ffi::OsStr::new("..") {
+        return fail("Source has no usable file name.".to_string());
+    }
+    let metadata = match fs::symlink_metadata(&source_path) {
+        Ok(metadata) => metadata,
+        Err(error) => return fail(format!("Could not read source: {error}")),
+    };
+    if metadata.file_type().is_symlink() {
+        return fail("Symbolic links are not imported.".to_string());
+    }
+    if !metadata.is_file() && !metadata.is_dir() {
+        return fail("Only regular files and folders can be imported.".to_string());
+    }
+    let source_path = match source_path.canonicalize() {
+        Ok(path) => path,
+        Err(error) => return fail(format!("Could not resolve source: {error}")),
+    };
+    let is_directory = metadata.is_dir();
+    if is_directory && destination.starts_with(&source_path) {
+        return fail("Cannot copy a folder into itself or one of its subfolders.".to_string());
+    }
+    let target = unique_import_destination(destination, &name, is_directory);
+    let mut skipped = Vec::new();
+    let copied = if is_directory {
+        copy_import_directory(&source_path, &target, &mut skipped)
+    } else {
+        fs::copy(&source_path, &target)
+            .map(|_| ())
+            .map_err(|error| format!("Could not copy file: {error}"))
+    };
+    match copied {
+        Ok(()) => ImportResult {
+            name: name_text,
+            path: Some(relative_import_path(workspace, &target)),
+            error: if skipped.is_empty() {
+                None
+            } else {
+                Some(format!("Skipped {} unsupported item(s).", skipped.len()))
+            },
+        },
+        Err(error) => {
+            if is_directory {
+                let _ = fs::remove_dir_all(&target);
+            } else {
+                let _ = fs::remove_file(&target);
+            }
+            fail(error)
+        }
+    }
+}
+
+fn relative_import_path(workspace: &Path, path: &Path) -> String {
+    path.strip_prefix(workspace)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+fn copy_import_directory(
+    source: &Path,
+    destination: &Path,
+    skipped: &mut Vec<PathBuf>,
+) -> Result<(), String> {
+    fs::create_dir_all(destination).map_err(|error| format!("Could not create folder: {error}"))?;
+    for entry in fs::read_dir(source).map_err(|error| format!("Could not read folder: {error}"))? {
+        let entry = entry.map_err(|error| format!("Could not read folder entry: {error}"))?;
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("Could not inspect entry: {error}"))?;
+        if file_type.is_symlink() || (!file_type.is_file() && !file_type.is_dir()) {
+            skipped.push(path);
+            continue;
+        }
+        let target = destination.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_import_directory(&path, &target, skipped)?;
+        } else {
+            fs::copy(&path, &target)
+                .map_err(|error| format!("Could not copy {}: {error}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn import_name(name: &std::ffi::OsStr, is_directory: bool, index: usize) -> std::ffi::OsString {
+    if index == 0 {
+        return name.to_os_string();
+    }
+    let suffix = if index == 1 {
+        " copy".to_string()
+    } else {
+        format!(" copy {index}")
+    };
+    let path = Path::new(name);
+    let stem = path.file_stem().unwrap_or(name);
+    let extension = if is_directory { None } else { path.extension() };
+    let mut result = if is_directory {
+        name.to_os_string()
+    } else {
+        stem.to_os_string()
+    };
+    result.push(suffix);
+    if let Some(extension) = extension {
+        result.push(".");
+        result.push(extension);
+    }
+    result
+}
+
+fn unique_import_destination(
+    directory: &Path,
+    name: &std::ffi::OsStr,
+    is_directory: bool,
+) -> PathBuf {
+    let mut index = 0;
+    loop {
+        let candidate = directory.join(import_name(name, is_directory, index));
+        if fs::symlink_metadata(&candidate).is_err() {
+            return candidate;
+        }
+        index += 1;
+    }
 }
 
 #[tauri::command]
@@ -4109,6 +4373,7 @@ pub fn run() {
             workspace_allow_hidden_paths,
             workspace_set_current,
             workspace_current,
+            workspace_import_paths,
             remote::remote_config_get,
             remote::remote_config_set,
             remote::remote_status,
@@ -4208,11 +4473,15 @@ pub fn run() {
             {
                 use gtk::prelude::*;
                 use std::sync::{Arc, Mutex};
+                use webkit2gtk::{glib::object::ObjectType, WebViewExt};
 
                 let handle = app.handle().clone();
                 if let Some(window) = app.get_webview_window("main") {
                     window.with_webview(move |webview| {
                         let webview = webview.inner();
+                        if let Some(settings) = WebViewExt::settings(&webview) {
+                            webkit_features::disable_damage_compositing(settings.as_ptr().cast());
+                        }
                         let previous_scale = Arc::new(Mutex::new(1.0_f64));
                         webview.connect_event(move |_, event| {
                             if let Some(pinch) = event.downcast_ref::<gdk::EventTouchpadPinch>() {
@@ -4723,6 +4992,93 @@ mod tests {
         );
         assert!(!old.exists());
         assert!(fresh.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn import_names_use_copy_suffixes() {
+        use std::ffi::{OsStr, OsString};
+        assert_eq!(
+            import_name(OsStr::new("index.html"), false, 0),
+            OsString::from("index.html")
+        );
+        assert_eq!(
+            import_name(OsStr::new("index.html"), false, 1),
+            OsString::from("index copy.html")
+        );
+        assert_eq!(
+            import_name(OsStr::new("index.html"), false, 2),
+            OsString::from("index copy 2.html")
+        );
+        assert_eq!(
+            import_name(OsStr::new("assets"), true, 1),
+            OsString::from("assets copy")
+        );
+        assert_eq!(
+            import_name(OsStr::new(".env"), false, 1),
+            OsString::from(".env copy")
+        );
+    }
+
+    #[test]
+    fn import_destinations_stay_inside_the_workspace() {
+        let workspace = Path::new("/tmp/arc-workspace");
+        assert!(destination_within_workspace(
+            workspace,
+            Path::new("/tmp/arc-workspace/src")
+        ));
+        assert!(!destination_within_workspace(
+            workspace,
+            Path::new("/tmp/arc-workspace-evil")
+        ));
+    }
+
+    #[test]
+    fn import_destinations_skip_existing_names() {
+        use std::ffi::OsStr;
+        let root = std::env::temp_dir().join(format!(
+            "arc-import-name-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("app.ts"), "a").unwrap();
+        fs::write(root.join("app copy.ts"), "b").unwrap();
+        assert_eq!(
+            unique_import_destination(&root, OsStr::new("app.ts"), false),
+            root.join("app copy 2.ts")
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn import_skips_symlinks_and_special_files() {
+        use std::ffi::CString;
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!(
+            "arc-import-special-{}-{}",
+            std::process::id(),
+            now_millis()
+        ));
+        let source = root.join("source");
+        let destination = root.join("destination");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&destination).unwrap();
+        fs::write(source.join("file.txt"), "x").unwrap();
+        symlink("file.txt", source.join("link.txt")).unwrap();
+        let pipe = source.join("pipe");
+        let pipe_path = CString::new(pipe.to_string_lossy().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(pipe_path.as_ptr(), 0o600) }, 0);
+        let result = import_workspace_path(&root, &destination, source.to_str().unwrap());
+        assert_eq!(result.path.as_deref(), Some("destination/source"));
+        assert!(result
+            .error
+            .unwrap()
+            .contains("Skipped 2 unsupported item(s)"));
+        assert!(destination.join("source/file.txt").exists());
+        assert!(!destination.join("source/link.txt").exists());
+        assert!(!destination.join("source/pipe").exists());
         let _ = fs::remove_dir_all(root);
     }
 }
