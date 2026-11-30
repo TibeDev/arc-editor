@@ -3,7 +3,6 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { LoaderCircle, QrCode, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteRoute, type RemoteStatus } from "../lib/remote";
-import "../styles/controls.css";
 import "./RemotePanel.css";
 
 export default function RemotePanel() {

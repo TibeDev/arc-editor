@@ -1,56 +1,3 @@
-:root {
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  font-size: var(--font-lg);
-  --bg: #111315;
-  --panel: #151719;
-  --line: #2a2d31;
-  --muted: #747980;
-  --text: #d5d9e0;
-  --subtle: #999fa8;
-  --selected: #292d32;
-  --hover: #202326;
-  --secondary-text: #a6abb2;
-  --titlebar-height: 26px;
-  --tab-strip-height: 34px;
-  --radius-xs: 3px;
-  --radius-sm: 4px;
-  --radius-md: 5px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
-  --font-xs: 9px;
-  --font-sm: 10px;
-  --font-md: 11px;
-  --font-lg: 12px;
-  --space-xs: 4px;
-  --space-sm: 6px;
-  --space-md: 8px;
-  --space-lg: 12px;
-  --z-content: 1;
-  --z-split: 2;
-  --z-message: 3;
-  --z-resizer: 3;
-  --z-tools: 12;
-  --z-popover: 20;
-  --z-settings: 40;
-  --z-titlebar: 60;
-  --z-window-resize: 70;
-  --z-overlay: 80;
-  --z-plugin-overlay: 120;
-  --z-toast: 130;
-  --z-select: 400;
-  --z-drop: 1000;
-  /* Glass filters: standard surfaces, settings dialog, settings backdrop, overlays. */
-  --glass-surface-filter: blur(var(--editor-glass-blur, 18px))
-    saturate(var(--editor-glass-saturation, 130%));
-  --glass-settings-filter: blur(26px) saturate(140%);
-  --glass-settings-panel-filter: blur(32px) saturate(140%);
-  --glass-overlay-filter: blur(4px);
-}
 * {
   box-sizing: border-box;
 }
@@ -68,7 +15,7 @@ button {
 }
 button:focus-visible,
 input:focus-visible {
-  outline: 1px solid #8b929b;
+  outline: 1px solid var(--app-focus-ring);
   outline-offset: 1px;
 }
 /* Window chrome */
@@ -220,12 +167,12 @@ input:focus-visible {
   display: grid;
   place-items: center;
   background: transparent;
-  color: #838991;
+  color: var(--app-muted);
 }
 .tool-button:hover,
 .tool-button.selected {
   background: #26292d;
-  color: #d6d9de;
+  color: var(--app-text);
 }
 .tree-scroll {
   flex: 1;
@@ -246,15 +193,15 @@ input:focus-visible {
 }
 .tree-row:hover {
   background: var(--hover);
-  color: #e0e3e7;
+  color: var(--app-text);
 }
 .tree-row.selected {
   background: var(--selected);
-  color: #eceef1;
+  color: var(--app-text);
 }
 .tree-row > svg:first-child {
   flex: 0 0 auto;
-  color: #7a8088;
+  color: var(--app-muted);
 }
 .tree-spacer {
   width: 12px;
@@ -265,14 +212,14 @@ input:focus-visible {
   text-overflow: ellipsis;
 }
 .tree-row > svg.folder-icon {
-  color: #969ca4;
+  color: var(--app-muted);
 }
 .tree-row > svg.folder-open {
-  color: #c0c4ca;
+  color: var(--app-secondary);
 }
 .file-icon {
   flex: 0 0 auto;
-  color: #959ba3;
+  color: var(--app-muted);
 }
 .icon-ts,
 .icon-js,
@@ -291,8 +238,8 @@ input:focus-visible {
   gap: var(--space-sm);
   margin: 5px 8px;
   padding: 0 6px;
-  border: 1px solid #363a3e;
-  color: #8e949b;
+  border: 1px solid var(--app-border);
+  color: var(--app-muted);
 }
 .search-row input {
   min-width: 0;
@@ -300,12 +247,12 @@ input:focus-visible {
   border: 0;
   outline: 0;
   background: transparent;
-  color: #e0e3e7;
+  color: var(--app-text);
   font: inherit;
   font-size: var(--font-md);
 }
 .search-row input::placeholder {
-  color: #777d84;
+  color: var(--app-muted);
 }
 .search-row .tool-button {
   width: 18px;
@@ -323,7 +270,7 @@ input:focus-visible {
 }
 .empty-hint {
   padding: 12px;
-  color: #7c8289;
+  color: var(--app-muted);
   font-size: var(--font-md);
 }
 .show-file-explorer {
@@ -336,10 +283,10 @@ input:focus-visible {
   place-items: start center;
   padding-top: 8px;
   background: var(--panel);
-  color: #858b92;
+  color: var(--app-secondary);
 }
 .show-file-explorer:hover {
-  color: #e1e4e8;
+  color: var(--app-text);
 }
 /* Editor */
 .editor-pane {
@@ -351,9 +298,6 @@ input:focus-visible {
   flex-direction: column;
   background: var(--bg);
 }
-.editor-pane + .editor-pane {
-  border-left: 1px solid var(--line);
-}
 .tab-strip {
   height: var(--tab-strip-height);
   flex: 0 0 var(--tab-strip-height);
@@ -361,7 +305,7 @@ input:focus-visible {
   align-items: stretch;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
-  background: #141618;
+  background: var(--app-raised);
 }
 .editor-tab {
   min-width: 110px;
@@ -443,8 +387,8 @@ input:focus-visible {
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--bg-raised, #1a1c1f);
-  color: var(--fg-muted, #a2a7ae);
+  background: var(--bg-raised, var(--app-raised));
+  color: var(--fg-muted, var(--app-secondary));
   font-size: var(--font-sm);
 }
 .image-toolbar button {
@@ -461,7 +405,7 @@ input:focus-visible {
 }
 .image-toolbar button:hover {
   background: var(--hover, rgba(255, 255, 255, 0.08));
-  color: var(--fg, #e1e4e8);
+  color: var(--fg, var(--app-text));
 }
 .image-zoom-level {
   min-width: 42px;
@@ -490,7 +434,7 @@ input:focus-visible {
   user-select: none;
 }
 .image-error {
-  color: #e06c75;
+  color: var(--app-error);
   font-size: var(--font-sm);
 }
 .cm-editor {
@@ -507,7 +451,7 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: #a2a7ae;
+  color: var(--app-secondary);
 }
 .editor-empty span:last-child {
   color: #6d737a;
@@ -519,14 +463,14 @@ input:focus-visible {
   bottom: 12px;
   z-index: var(--z-message);
   padding: 6px 9px;
-  border: 1px solid #454a50;
-  background: #1c1f22;
-  color: #cbd0d7;
+  border: 1px solid var(--app-border);
+  background: var(--app-raised);
+  color: var(--app-secondary);
   font-size: var(--font-sm);
   cursor: pointer;
 }
 .message.error {
-  color: #e0a4a4;
+  color: var(--app-error);
 }
 .update-banner {
   position: fixed;
@@ -597,14 +541,14 @@ input:focus-visible {
 .update-banner-progress i {
   display: block;
   height: 100%;
-  background: var(--settings-accent, #8ba5c2);
+  background: var(--app-accent);
   transition: width 0.2s ease;
 }
 .cm-tooltip-autocomplete {
   min-width: 190px;
-  border: 1px solid #3a3e43 !important;
-  background: #181a1d !important;
-  color: #d8dce1 !important;
+  border: 1px solid var(--app-border) !important;
+  background: var(--app-raised) !important;
+  color: var(--app-text) !important;
   box-shadow: none !important;
   border-radius: 0 !important;
 }
@@ -617,18 +561,18 @@ input:focus-visible {
   padding: 4px 8px !important;
 }
 .cm-tooltip-autocomplete ul li[aria-selected] {
-  background: #30343a !important;
-  color: #f0f1f3 !important;
+  background: var(--app-hover) !important;
+  color: var(--app-text) !important;
 }
 .cm-tooltip-autocomplete .cm-completionIcon {
   display: none;
 }
 .cm-tooltip-autocomplete .cm-completionLabel {
-  color: #d8dce1;
+  color: var(--app-text);
 }
 .cm-tooltip-autocomplete .cm-completionDetail {
   margin-left: 12px;
-  color: #858b92;
+  color: var(--app-secondary);
   font-style: normal;
 }
 .cm-tooltip.cm-tooltip-autocomplete:before {
@@ -685,7 +629,7 @@ input:focus-visible {
   background: var(--panel);
 }
 .editor-pane.drop-target .editor-empty {
-  color: #dce0e5;
+  color: var(--app-text);
 }
 .welcome-screen {
   min-width: 0;
@@ -702,20 +646,20 @@ input:focus-visible {
 }
 .welcome-name {
   margin-bottom: 25px;
-  color: #d8dce1;
+  color: var(--app-text);
   font-size: var(--font-lg);
   letter-spacing: 0.22em;
 }
 .welcome-open {
   min-width: 152px;
   padding: 9px 14px;
-  border: 1px solid #44494f;
-  background: #1b1e21;
-  color: #e0e3e7;
+  border: 1px solid var(--app-border);
+  background: var(--app-raised);
+  color: var(--app-text);
   font-size: var(--font-md);
 }
 .welcome-open:hover {
-  background: #282c30;
+  background: var(--app-hover);
 }
 .welcome-shortcuts {
   width: 100%;
@@ -727,7 +671,7 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #858b92;
+  color: var(--app-secondary);
   font-size: var(--font-sm);
 }
 .welcome-shortcuts > div > span:first-child {
@@ -737,20 +681,20 @@ input:focus-visible {
 .welcome-shortcuts kbd {
   min-width: 23px;
   padding: 3px 5px;
-  border: 1px solid #363a3f;
-  background: #181a1d;
-  color: #bec3ca;
+  border: 1px solid var(--app-border);
+  background: var(--app-raised);
+  color: var(--app-secondary);
   text-align: center;
   font: inherit;
   font-size: var(--font-xs);
 }
 .welcome-message {
   margin-top: 18px;
-  color: #aeb4bc;
+  color: var(--app-secondary);
   font-size: var(--font-sm);
 }
 .welcome-message.error {
-  color: #e0a4a4;
+  color: var(--app-error);
 }
 .tree-create-row {
   height: 27px;
@@ -759,9 +703,9 @@ input:focus-visible {
   gap: var(--space-sm);
   margin: 2px 7px;
   padding: 0 6px;
-  border: 1px solid #6e7885;
-  background: #1c1f22;
-  color: #aeb4bc;
+  border: 1px solid var(--app-border);
+  background: var(--app-raised);
+  color: var(--app-secondary);
 }
 .tree-create-row input {
   width: 100%;
@@ -769,7 +713,7 @@ input:focus-visible {
   border: 0;
   outline: 0;
   background: transparent;
-  color: #e3e6ea;
+  color: var(--app-text);
   font: inherit;
   font-size: var(--font-sm);
 }
@@ -781,7 +725,7 @@ input:focus-visible {
   background-image: linear-gradient(
     to right,
     transparent calc(2ch - 1px),
-    #343a43 calc(2ch - 1px) 2ch
+    var(--app-border) calc(2ch - 1px) 2ch
   );
   background-repeat: repeat;
   background-size: 2ch 100%;
@@ -795,8 +739,8 @@ input:focus-visible {
   z-index: var(--z-popover);
   width: 198px;
   padding: 4px;
-  border: 1px solid #393e44;
-  background: #191c20;
+  border: 1px solid var(--app-border);
+  background: var(--app-raised);
   box-shadow: 0 8px 24px #0008;
 }
 .context-menu button {
@@ -807,16 +751,16 @@ input:focus-visible {
   justify-content: space-between;
   padding: 0 8px;
   background: transparent;
-  color: #c7cbd1;
+  color: var(--app-secondary);
   text-align: left;
   font-size: var(--font-sm);
 }
 .context-menu button:hover {
   background: #2a2e33;
-  color: #f0f1f3;
+  color: var(--app-text);
 }
 .context-menu button.danger-item:hover {
-  color: #ffaaaa;
+  color: var(--app-error);
 }
 .context-menu kbd {
   color: #777e86;
@@ -826,7 +770,7 @@ input:focus-visible {
 .menu-divider {
   height: 1px;
   margin: 4px 2px;
-  background: #34383d;
+  background: var(--app-border);
 }
 .command-palette-backdrop {
   position: fixed;
@@ -932,11 +876,15 @@ input:focus-visible {
 .split-divider {
   position: relative;
   z-index: var(--z-split);
-  display: grid;
-  place-items: center;
-  background: #22262b;
+  background: var(--app-border);
   touch-action: none;
   user-select: none;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+.split-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -3.5px;
 }
 .split-divider.vertical {
   cursor: col-resize;
@@ -944,28 +892,25 @@ input:focus-visible {
 .split-divider.horizontal {
   cursor: row-resize;
 }
-.split-divider span {
-  width: 1px;
-  height: 100%;
-  background: #383e46;
+.split-divider.horizontal::before {
+  inset: -3.5px 0;
 }
-.split-divider.horizontal span {
-  width: 100%;
-  height: 1px;
+.split-divider span {
+  display: none;
 }
 .split-divider:hover,
 .split-divider:active {
-  background: #3d4652;
+  background: var(--app-accent);
 }
 .rename-row input {
   min-width: 0;
   flex: 1;
   height: 20px;
   padding: 1px 4px;
-  border: 1px solid #7b8795;
+  border: 1px solid var(--app-border);
   outline: 0;
   background: var(--bg);
-  color: #f0f2f5;
+  color: var(--app-text);
   font: inherit;
   font-size: var(--font-sm);
 }
@@ -981,14 +926,14 @@ input:focus-visible {
   place-items: center;
   line-height: 0;
   background: transparent;
-  color: var(--settings-muted, var(--secondary-text));
+  color: var(--app-muted, var(--secondary-text));
   border: 0;
 }
 .settings-launch svg {
   display: block;
 }
 .settings-launch:hover {
-  color: var(--settings-text, #fff);
+  color: var(--app-text);
   background: transparent;
 }
 /* Settings */
@@ -1007,7 +952,7 @@ input:focus-visible {
   height: min(760px, calc(100vh - var(--titlebar-height) - 56px));
   display: flex;
   flex-direction: column;
-  border: 1px solid #343a40;
+  border: 1px solid var(--app-border);
   border-radius: 14px;
   overflow: hidden;
   background: #171a1e;
@@ -1023,15 +968,15 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 0 15px;
-  border-bottom: 1px solid #2b3036;
+  border-bottom: 1px solid var(--app-border);
 }
 .settings-header h2 {
   margin: 0 0 3px;
-  font-size: 14px;
+  font-size: var(--font-xl);
   font-weight: 500;
 }
 .settings-header span {
-  color: #7f8790;
+  color: var(--app-muted);
   font-size: var(--font-sm);
 }
 .settings-scroll {
@@ -1045,7 +990,7 @@ input:focus-visible {
 }
 .settings-section h3 {
   margin: 0 0 9px;
-  color: #aeb5bd;
+  color: var(--app-secondary);
   font-size: var(--font-sm);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -1061,7 +1006,7 @@ input:focus-visible {
 .setting-toggle strong,
 .setting-field > span {
   display: block;
-  color: #d1d6dc;
+  color: var(--app-secondary);
   font-size: var(--font-md);
   font-weight: 400;
 }
@@ -1082,7 +1027,7 @@ input:focus-visible {
   gap: var(--space-lg);
 }
 .setting-field b {
-  color: #87929d;
+  color: var(--app-muted);
   font-weight: 400;
 }
 .setting-field input[type="range"] {
@@ -1108,9 +1053,9 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border: 1px solid #3b424a;
+  border: 1px solid var(--app-border);
   background: #22272c;
-  color: #c7cdd4;
+  color: var(--app-secondary);
   font-size: var(--font-sm);
 }
 .settings-action {
@@ -1312,32 +1257,34 @@ input:focus-visible {
 .file-explorer-resizer {
   position: relative;
   z-index: var(--z-resizer);
-  width: 5px;
-  flex: 0 0 5px;
-  display: grid;
-  place-items: center;
+  width: 9px;
+  flex: 0 0 9px;
+  margin: 0 -4.5px;
   background: transparent;
-  border-left: 1px solid var(--line);
-  border-right: 1px solid var(--line);
   cursor: col-resize;
   touch-action: none;
   user-select: none;
 }
 .file-explorer-resizer span {
-  width: 1px;
-  height: 100%;
-  background: transparent;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: var(--app-border);
+  transform: translateX(-50%);
+  transition: background var(--motion-fast) var(--ease-standard);
 }
-.file-explorer-resizer:hover,
-.file-explorer-resizer:active {
-  background: #ffffff08;
+.file-explorer-resizer:hover span,
+.file-explorer-resizer:active span {
+  background: var(--app-accent);
 }
 .setting-field input[type="range"] {
   height: 4px;
   margin: 9px 0;
   border: 0;
   border-radius: var(--radius-xs);
-  background: #343a42;
+  background: var(--app-border);
   appearance: none;
   outline: none;
 }
@@ -1346,7 +1293,7 @@ input:focus-visible {
   height: 12px;
   border: 2px solid var(--text);
   border-radius: 50%;
-  background: #889caf;
+  background: var(--app-muted);
   appearance: none;
   cursor: grab;
 }
@@ -1355,7 +1302,7 @@ input:focus-visible {
   height: 9px;
   border: 2px solid var(--text);
   border-radius: 50%;
-  background: #889caf;
+  background: var(--app-muted);
   cursor: grab;
 }
 .theme-search {
@@ -1365,9 +1312,9 @@ input:focus-visible {
   gap: 7px;
   margin: 7px 0;
   padding: 0 8px;
-  border: 1px solid #353c43;
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
-  background: #1d2227;
+  background: var(--app-raised);
   color: #7f8994;
 }
 .theme-search input {
@@ -1412,7 +1359,7 @@ input:focus-visible {
   gap: 8px;
   padding: 10px 11px;
   background: transparent;
-  color: #c6cdd5;
+  color: var(--app-secondary);
   text-align: left;
 }
 .theme-choice:hover {
@@ -1427,7 +1374,7 @@ input:focus-visible {
 }
 .theme-choice-name small {
   color: #747e88;
-  font-size: 8px;
+  font-size: var(--font-xs);
 }
 .theme-swatches {
   display: flex;
@@ -1449,11 +1396,11 @@ input:focus-visible {
   place-items: center;
   border-radius: var(--radius-xs);
   background: transparent;
-  color: #828c97;
+  color: var(--app-muted);
 }
 .theme-remove:hover {
   background: #413033;
-  color: #f0a0a0;
+  color: var(--app-error);
 }
 .theme-list-empty {
   padding: 12px 8px;
@@ -1467,7 +1414,7 @@ input:focus-visible {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #87919b;
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .theme-maker-actions {
@@ -1482,20 +1429,20 @@ input:focus-visible {
   justify-content: center;
   gap: var(--space-sm);
   padding: 0 8px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
-  background: var(--theme-raised);
-  color: var(--theme-text);
+  background: var(--app-raised);
+  color: var(--app-text);
   font: inherit;
   font-size: var(--font-xs);
 }
 .theme-picker-done:hover {
-  background: var(--theme-hover);
+  background: var(--app-hover);
 }
 .theme-maker-error {
   padding: 7px 12px;
   background: #572d33;
-  color: #ffc0c0;
+  color: var(--app-error);
   font-size: var(--font-sm);
 }
 .theme-color-picker {
@@ -1526,16 +1473,16 @@ input:focus-visible {
   right: 0;
   width: 220px;
   padding: 11px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-sm);
-  background: var(--theme-raised);
-  color: var(--theme-text);
+  background: var(--app-raised);
+  color: var(--app-text);
   box-shadow: 0 12px 32px #0008;
 }
 .theme-color-popover > strong {
   display: block;
   margin-bottom: 9px;
-  color: var(--theme-secondary);
+  color: var(--app-secondary);
   font-size: var(--font-sm);
   text-transform: capitalize;
 }
@@ -1545,7 +1492,7 @@ input:focus-visible {
   align-items: center;
   gap: 7px;
   margin: 7px 0;
-  color: var(--theme-muted);
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .theme-picker-hex input {
@@ -1553,10 +1500,10 @@ input:focus-visible {
   width: 100%;
   height: 25px;
   padding: 0 6px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
   background: #171b20;
-  color: var(--theme-text);
+  color: var(--app-text);
   font: inherit;
   font-size: var(--font-sm);
 }
@@ -1580,30 +1527,30 @@ input:focus-visible {
 }
 .theme-color-popover,
 .theme-color-popover input {
-  background-color: var(--theme-raised);
-  border-color: var(--theme-border);
-  color: var(--theme-text);
+  background-color: var(--app-raised);
+  border-color: var(--app-border);
+  color: var(--app-text);
 }
 .theme-color-group h2 {
-  color: var(--theme-muted);
+  color: var(--app-muted);
 }
 .theme-color-group {
-  border-color: var(--theme-border);
+  border-color: var(--app-border);
 }
 .theme-color-popover > strong {
-  color: var(--theme-secondary);
+  color: var(--app-secondary);
 }
 .theme-picker-done {
-  border-color: var(--theme-border);
-  background: var(--theme-selected);
-  color: var(--theme-text);
+  border-color: var(--app-border);
+  background: var(--app-selected);
+  color: var(--app-text);
 }
 .theme-picker-sv {
   position: relative;
   width: 100%;
   height: 132px;
   margin: 9px 0;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
   overflow: hidden;
   touch-action: none;
@@ -1637,7 +1584,7 @@ input:focus-visible {
   grid-template-columns: 35px minmax(0, 1fr);
   align-items: center;
   gap: 7px;
-  color: var(--theme-muted);
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .theme-picker-hue input {
@@ -1665,7 +1612,7 @@ input:focus-visible {
   border: 2px solid #fff;
   border-radius: 50%;
   appearance: none;
-  background: #252a30;
+  background: var(--app-raised);
   box-shadow: 0 0 0 1px #111a;
 }
 .theme-picker-hue input::-moz-range-thumb {
@@ -1673,7 +1620,7 @@ input:focus-visible {
   height: 8px;
   border: 2px solid #fff;
   border-radius: 50%;
-  background: #252a30;
+  background: var(--app-raised);
   box-shadow: 0 0 0 1px #111a;
 }
 .editor-footer .settings-launch {
@@ -1684,7 +1631,7 @@ input:focus-visible {
   height: 24px;
   background: transparent;
   border: 0;
-  color: var(--settings-muted, var(--secondary-text));
+  color: var(--app-muted, var(--secondary-text));
 }
 .editor-footer .settings-launch.toolbar-drop-before::before,
 .editor-footer .settings-launch.toolbar-drop-after::after {
@@ -1695,7 +1642,7 @@ input:focus-visible {
   width: 2px;
   height: 16px;
   border-radius: 1px;
-  background: var(--app-accent, var(--settings-text, #fff));
+  background: var(--app-accent, var(--app-text));
   transform: translateY(-50%);
 }
 .editor-footer .settings-launch.toolbar-drop-before::before {
@@ -1706,7 +1653,7 @@ input:focus-visible {
 }
 .editor-footer .settings-launch:hover {
   background: transparent;
-  color: var(--settings-text, #fff);
+  color: var(--app-text);
 }
 .editor-footer .settings-launch[draggable="true"] {
   cursor: grab;
@@ -1811,7 +1758,7 @@ input:focus-visible {
   position: absolute;
   inset: 0;
   z-index: var(--z-drop);
-  border: 2px solid var(--settings-muted, #808995);
+  border: 2px solid var(--app-muted);
   background: rgba(128, 137, 149, 0.08);
   pointer-events: none;
 }
@@ -1861,7 +1808,7 @@ input:focus-visible {
   gap: 10px;
   padding: 5px 12px;
   border-bottom: 1px solid var(--line);
-  background: #1c1f22;
+  background: var(--app-raised);
   color: #e2c27d;
   font-size: var(--font-sm);
 }
@@ -1874,7 +1821,7 @@ input:focus-visible {
   flex: 0 0 auto;
   background: #303439;
   border: 0;
-  color: #dfe3e8;
+  color: var(--app-text);
   padding: 3px 9px;
   font-size: var(--font-sm);
   cursor: pointer;
@@ -1948,12 +1895,12 @@ a {
   align-items: center;
   gap: 6px;
   padding: 8px 34px 8px 8px;
-  border: 1px solid var(--app-border, #2a2d31);
+  border: 1px solid var(--app-border);
   border-radius: 8px;
-  background: var(--app-raised, #1a1c1f);
+  background: var(--app-raised);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  font-size: 11px;
-  color: var(--app-text, #d5d9e0);
+  font-size: var(--font-md);
+  color: var(--app-text);
 }
 .app-shell .cm-editor .cm-panel.cm-search br {
   flex-basis: 100%;
@@ -1965,41 +1912,41 @@ a {
   height: 28px;
   margin: 0 !important;
   padding: 0 10px;
-  border: 1px solid var(--app-border, #2a2d31);
+  border: 1px solid var(--app-border);
   border-radius: 6px;
-  background: var(--app-input, #111315);
-  color: var(--app-text, #d5d9e0);
+  background: var(--app-input);
+  color: var(--app-text);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--font-md);
   transition: border-color 0.12s ease;
 }
 .app-shell .cm-editor .cm-panel.cm-search input.cm-textfield::placeholder {
-  color: var(--app-muted, #747980);
+  color: var(--app-muted);
 }
 .app-shell .cm-editor .cm-panel.cm-search input.cm-textfield:focus {
   outline: none;
-  border-color: var(--app-accent, #4ea1ff);
-  box-shadow: 0 0 0 1px var(--app-accent, #4ea1ff);
+  border-color: var(--app-accent);
+  box-shadow: 0 0 0 1px var(--app-accent);
 }
 .app-shell .cm-editor .cm-panel.cm-search button.cm-button {
   height: 26px;
   margin: 0 !important;
   padding: 0 10px;
-  border: 1px solid var(--app-border, #2a2d31);
+  border: 1px solid var(--app-border);
   border-radius: 5px;
   background: transparent;
-  color: var(--app-secondary, #a6abb2);
+  color: var(--app-secondary);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-sm);
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
 .app-shell .cm-editor .cm-panel.cm-search button.cm-button:hover {
-  background: var(--app-hover, #202326);
-  color: var(--app-text, #d5d9e0);
+  background: var(--app-hover);
+  color: var(--app-text);
 }
 .app-shell .cm-editor .cm-panel.cm-search button.cm-button:active {
-  background: var(--app-selected, #292d32);
+  background: var(--app-selected);
 }
 .app-shell .cm-editor .cm-panel.cm-search label {
   display: inline-flex;
@@ -2008,22 +1955,22 @@ a {
   margin: 0 !important;
   padding: 4px 6px;
   border-radius: 5px;
-  color: var(--app-muted, #747980);
+  color: var(--app-muted);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-sm);
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
 .app-shell .cm-editor .cm-panel.cm-search label:hover {
-  background: var(--app-hover, #202326);
-  color: var(--app-secondary, #a6abb2);
+  background: var(--app-hover);
+  color: var(--app-secondary);
 }
 .app-shell .cm-editor .cm-panel.cm-search input[type="checkbox"] {
   width: 13px;
   height: 13px;
   margin: 0 !important;
-  accent-color: var(--app-accent, #4ea1ff);
+  accent-color: var(--app-accent);
   cursor: pointer;
 }
 .app-shell .cm-editor .cm-panel.cm-search [name="close"] {
@@ -2039,14 +1986,14 @@ a {
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--app-muted, #747980);
-  font-size: 15px;
+  color: var(--app-muted);
+  font-size: var(--font-xl);
   line-height: 1;
   cursor: pointer;
 }
 .app-shell .cm-editor .cm-panel.cm-search [name="close"]:hover {
-  background: var(--app-hover, #202326);
-  color: var(--app-text, #d5d9e0);
+  background: var(--app-hover);
+  color: var(--app-text);
 }
 
 /* App image background */

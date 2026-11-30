@@ -119,12 +119,21 @@ There is **no frontend test runner**; `npm run build` doubles as the typecheck g
 - `dist/`, `src-tauri/remote-dist/`, `src-tauri/target/`, `src-tauri/gen/` are build artifacts (gitignored). Don't edit.
 - Linux-only features (`plugin_process_is_running`, native background blur) are gated at runtime; don't assume cross-platform.
 
+## UI work
+
+1. Read `DESIGN_SYSTEM.md` before creating or changing UI.
+2. Search `src/ui` for a primitive. Use it, or extend it when a state or variant is genuinely missing.
+3. Read colors, type, spacing, radius, motion, and z-index from `--app-*` and global scale tokens. Never add `--settings-*`, `--macos-*`, `--bw-*`, or local `--theme-*` palettes.
+4. Keep plugin-facing classes: `.action-button`, `.icon-button`, `.arc-plugin-*`, `.arc-dialog*`, `.arc-select*`.
+5. Run `npm run check:ui`, then `npm run build`. Open `http://localhost:1420/?ui` with `npm run dev` to see every primitive and state.
+
 ## Docs in the repo
 
 | File | Purpose |
 | --- | --- |
 | `README.md` | User-facing overview, shortcuts, install, plugin import |
 | `PLUGIN_API.md` | Full plugin API reference (keep in sync when changing the plugin API) |
+| `DESIGN_SYSTEM.md` | Token contract, primitive catalog, patterns, gallery URL, and UI checklist |
 | `ARC_AGENT_KIT.md` | Agent-facing contract for the Build tab wizard (plugin + theme generation, install handshake). Keep in sync with plugin and theme formats |
 | `research/webview-panel.md` | Research notes for the web preview feature, including Linux child-webview limits |
 | `graphify-out/GRAPH_REPORT.md` | Generated knowledge graph report; see the graphify section below |

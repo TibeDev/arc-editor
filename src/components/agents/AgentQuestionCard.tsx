@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { HelpCircle } from "lucide-react";
 import type { AgentQuestion } from "../../lib/agents/types";
+import { Button } from "../../ui";
 
 export default function AgentQuestionCard({
   question,
@@ -70,20 +71,19 @@ export default function AgentQuestionCard({
       ))}
       {pending ? (
         <div className="agents-card-actions">
-          <button
-            type="button"
-            className="action-button action-button--primary"
+          <Button
+            variant="primary"
             onClick={() => onRespond(answers)}
           >
             Answer
-          </button>
-          <button
-            type="button"
-            className="action-button action-button--secondary agents-danger"
+          </Button>
+          <Button
+            variant="secondary"
+            className="agents-danger"
             onClick={onReject}
           >
             Reject
-          </button>
+          </Button>
         </div>
       ) : (
         <p className="agents-card-status">Question {question.status}</p>

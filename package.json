@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 1420",
-    "build": "tsc -b && vite build && npm run build:remote",
+    "build": "tsc -b && node scripts/check-ui.mjs && vite build && npm run build:remote",
     "build:remote": "vite build --config vite.remote.config.ts",
     "preview": "vite preview --host 0.0.0.0",
     "tauri": "tauri",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:ui": "node scripts/check-ui.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.6",

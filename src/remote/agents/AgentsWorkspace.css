@@ -50,9 +50,7 @@
   gap: 16px;
   padding: 14px;
   overflow-y: auto;
-  border-right: 1px solid var(--app-border, #23252a);
   background: var(--app-surface, #08090a);
-  box-shadow: inset -1px 0 0 var(--app-highlight, rgb(255 255 255 / 0.08));
 }
 
 .agents-sidebar-top {
@@ -158,10 +156,11 @@
 }
 
 .agents-sidebar-resizer {
-  flex: 0 0 5px;
-  margin-left: -3px;
+  flex: 0 0 9px;
   position: relative;
   z-index: 1;
+  margin: 0 -4.5px;
+  background: transparent;
   cursor: col-resize;
   touch-action: none;
 }
@@ -169,8 +168,12 @@
 .agents-sidebar-resizer::after {
   content: "";
   position: absolute;
-  inset: 0 2px;
-  background: transparent;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: var(--app-border, #23252a);
+  transform: translateX(-50%);
   transition: background 0.12s ease;
 }
 

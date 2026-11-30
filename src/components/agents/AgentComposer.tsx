@@ -13,6 +13,7 @@ import type {
   ProviderCommand,
   ProviderSkill,
 } from "../../lib/agents/types";
+import { IconButton } from "../../ui";
 import AgentBranchPicker from "./AgentBranchPicker";
 import AgentModePicker from "./AgentModePicker";
 import AgentModelPicker from "./AgentModelPicker";
@@ -736,15 +737,12 @@ export default function AgentComposer({
         />
         <div className="agents-composer-toolbar">
           {hasTauri && (
-            <button
-              type="button"
-              className="agents-icon-button"
-              title="Attach files"
-              aria-label="Attach files"
+            <IconButton
+              label="Attach files"
               onClick={() => void pickFiles()}
             >
               <Paperclip size={15} />
-            </button>
+            </IconButton>
           )}
           <div className="agents-composer-controls">
             <AgentBranchPicker root={projectPath} />
@@ -762,26 +760,24 @@ export default function AgentComposer({
               providerRunning={providerRunning}
             />
             {busy ? (
-              <button
-                type="button"
+              <IconButton
+                label="Stop"
                 className="agents-composer-send agents-composer-stop"
                 onClick={onStop}
                 title="Stop the running request"
-                aria-label="Stop"
               >
                 <Square size={14} />
-              </button>
+              </IconButton>
             ) : (
-              <button
-                type="button"
+              <IconButton
+                label="Send"
                 className="agents-composer-send"
                 onClick={submit}
                 disabled={!value.trim()}
                 title="Send"
-                aria-label="Send"
               >
                 <ArrowUp size={16} />
-              </button>
+              </IconButton>
             )}
           </div>
         </div>

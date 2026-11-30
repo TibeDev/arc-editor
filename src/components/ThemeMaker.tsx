@@ -3,8 +3,7 @@ import { ArrowLeft, FolderOpen, Plus, Save } from "lucide-react";
 import TitleBar from "./TitleBar";
 import { GLASS_BLUR, resolveEditorFont, resolveInterfaceFont, themeColorWithOpacity, THEME_COLOR_GROUPS, type AppSettings, type ThemeColors, type ThemeDefinition } from "../lib/settings";
 import ThemeColorPicker from "./ThemeColorPicker";
-import Select from "./Select";
-import "../styles/controls.css";
+import Select from "../ui/Select";
 import "./SettingsPanel.css";
 
 const sample = [
@@ -67,28 +66,6 @@ export default function ThemeMaker({
     "--glass-floating-transparency": `${settings.editorGlassEnabled ? settings.glassFloatingTransparency : 0}%`,
     "--glass-controls-surface": glassFill(chrome.colors.raised, settings.glassControlsTransparency),
     "--glass-floating-surface": glassFill(chrome.colors.raised, settings.glassFloatingTransparency),
-    "--theme-raised": chrome.colors.raised,
-    "--theme-raised-opaque": chrome.colors.raised.slice(0, 7),
-    "--theme-border": chrome.colors.border,
-    "--theme-text": chrome.colors.text,
-    "--theme-secondary": chrome.colors.secondaryText,
-    "--theme-muted": chrome.colors.muted,
-    "--theme-hover": chrome.colors.hover,
-    "--theme-selected": chrome.colors.selected,
-    "--settings-muted": chrome.colors.muted,
-    "--settings-text": chrome.colors.text,
-    "--settings-raised": chrome.colors.raised,
-    "--settings-border": chrome.colors.border,
-    "--settings-accent": chrome.colors.accent,
-    "--app-accent": chrome.colors.accent,
-    "--app-accent-strong": chrome.colors.accentStrong ?? chrome.colors.accent,
-    "--app-accent-text": chrome.colors.accentText,
-    "--app-input": chrome.colors.input,
-    "--app-warning": chrome.colors.warning,
-    "--app-error": chrome.colors.error,
-    "--app-highlight": chrome.colors.highlight ?? themeColorWithOpacity(chrome.colors.text, 0.07),
-    "--app-canvas": chrome.colors.background,
-    "--app-surface": chrome.colors.sidebar,
     "--app-raised": chrome.colors.raised,
     "--app-border": chrome.colors.border,
     "--app-text": chrome.colors.text,
@@ -96,6 +73,17 @@ export default function ThemeMaker({
     "--app-muted": chrome.colors.muted,
     "--app-hover": chrome.colors.hover,
     "--app-selected": chrome.colors.selected,
+    "--app-accent": chrome.colors.accent,
+    "--app-accent-strong": chrome.colors.accentStrong ?? chrome.colors.accent,
+    "--app-accent-text": chrome.colors.accentText,
+    "--app-input": chrome.colors.input,
+    "--app-warning": chrome.colors.warning,
+    "--app-error": chrome.colors.error,
+    "--app-success": chrome.colors.success ?? chrome.colors.string,
+    "--app-focus-ring": chrome.colors.accent,
+    "--app-highlight": chrome.colors.highlight ?? themeColorWithOpacity(chrome.colors.text, 0.07),
+    "--app-canvas": chrome.colors.background,
+    "--app-surface": chrome.colors.sidebar,
     "--line": chrome.colors.border,
     "--text": chrome.colors.text,
     "--secondary-text": chrome.colors.secondaryText,

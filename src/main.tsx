@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { migrateStorageNamespace } from "./lib/settings";
+import "./styles/tokens.css";
 import "./styles/styles.css";
 
 migrateStorageNamespace();
@@ -29,8 +30,23 @@ const disableBrowserBehaviors = () => {
 
 disableBrowserBehaviors();
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+async function start() {
+  const gallery = import.meta.env.DEV && new URLSearchParams(window.location.search).has("ui");
+  const root = ReactDOM.createRoot(document.getElementById("root")!);
+  if (gallery) {
+    const { default: UiGallery } = await import("./ui/gallery/UiGallery");
+    root.render(
+      <React.StrictMode>
+        <UiGallery />
+      </React.StrictMode>,
+    );
+    return;
+  }
+  root.render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+}
+
+void start();

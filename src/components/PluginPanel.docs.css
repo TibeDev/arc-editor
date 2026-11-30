@@ -26,15 +26,15 @@
   margin-top: 0;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
-  font-size: 24px;
+  font-size: var(--font-4xl);
 }
 .plugin-docs-markdown h2 {
   padding-bottom: 7px;
   border-bottom: 1px solid var(--line);
-  font-size: 17px;
+  font-size: var(--font-2xl);
 }
 .plugin-docs-markdown h3 {
-  font-size: 14px;
+  font-size: var(--font-xl);
 }
 .plugin-docs-markdown h4 {
   font-size: var(--font-lg);
@@ -56,7 +56,7 @@
   font-weight: 600;
 }
 .plugin-docs-markdown a {
-  color: #a9cfff;
+  color: var(--app-accent);
   text-underline-offset: 3px;
 }
 .plugin-docs-markdown :not(pre) > code {
@@ -64,7 +64,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-xs);
   background: var(--panel);
-  color: #c8d8eb;
+  color: var(--app-secondary);
   font:
     11px/1.6 "JetBrains Mono",
     monospace;
@@ -75,7 +75,7 @@
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  background: #101214;
+  background: var(--app-canvas);
   color: var(--text);
   font:
     11px/1.7 "JetBrains Mono",
@@ -89,7 +89,7 @@
 .plugin-docs-markdown blockquote {
   margin: 14px 0;
   padding: 2px 0 2px 14px;
-  border-left: 1px solid #687789;
+  border-left: 1px solid var(--app-border);
   color: var(--subtle);
 }
 .plugin-docs-markdown table {
