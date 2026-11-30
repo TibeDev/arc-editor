@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Copy, Info, Wrench } from "lucide-react";
+import { Button } from "../../ui";
 import type {
   AgentApproval,
   AgentItem,
@@ -55,8 +56,9 @@ function CopyButton({ text }: { text: string }) {
     return () => window.clearTimeout(timer);
   }, [copied]);
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="sm"
       className="agents-message-action"
       aria-label={copied ? "Copied" : "Copy response"}
       onClick={() => {
@@ -67,7 +69,7 @@ function CopyButton({ text }: { text: string }) {
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}
       {copied ? "Copied" : "Copy"}
-    </button>
+    </Button>
   );
 }
 

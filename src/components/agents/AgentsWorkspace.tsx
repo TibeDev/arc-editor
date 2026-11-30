@@ -12,6 +12,7 @@ import type { OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
 import "../../styles/controls.css";
+import { Button, IconButton } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
@@ -236,14 +237,12 @@ export default function AgentsWorkspace({
       {state.error ? (
         <div className="agents-error" role="alert">
           <span>{state.error}</span>
-          <button
-            type="button"
-            className="agents-icon-button"
-            aria-label="Dismiss error"
+          <IconButton
+            label="Dismiss error"
             onClick={() => store.clearError()}
           >
             <X size={14} />
-          </button>
+          </IconButton>
         </div>
       ) : null}
 
@@ -348,14 +347,13 @@ export default function AgentsWorkspace({
               Chats are stored by Arc in app data. Skills and MCP configuration
               stay provider-native. Arc does not sandbox the agent.
             </p>
-            <button
-              type="button"
-              className="action-button"
+            <Button
+              variant="primary"
               onClick={openAddProjectDialog}
             >
               <Plus size={16} />
               Add a project
-            </button>
+            </Button>
           </section>
         ) : null}
       </div>

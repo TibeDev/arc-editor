@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { ExternalLink, Github, LoaderCircle, X } from "lucide-react";
+import { ExternalLink, LoaderCircle } from "lucide-react";
+import { Badge, Button, Dialog, Input } from "../../ui";
 import { agentsApi } from "../../lib/agents/api";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
@@ -153,32 +153,8 @@ export default function GithubCloneDialog({
     ? repos.filter((repo) => repo.nameWithOwner.toLowerCase().includes(search))
     : repos;
 
-  return createPortal(
-    <div
-      className="agents-modal-overlay"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section
-        className="agents-modal agents-clone-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Clone from GitHub"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header>
-          <Github size={18} />
-          <h2>Clone from GitHub</h2>
-          <button
-            type="button"
-            className="agents-icon-button"
-            aria-label="Close"
-            onClick={onClose}
-          >
-            <X size={16} />
-          </button>
-        </header>
+  return (
+    <Dialog open title="Clone from GitHub" size="lg" className="agents-clone-dialog" onClose={onClose}>
         {loading ? (
           <p className="agents-dialog-hint">
             <LoaderCircle size={15} className="github-spin" /> Checking GitHub
@@ -189,7 +165,7 @@ export default function GithubCloneDialog({
             <p>GitHub CLI is not installed.</p>
             <p>Install it, then check again.</p>
             <div className="agents-dialog-actions">
-              <button
+              <Button
                 type="button"
                 className="action-button action-button--secondary"
                 onClick={() =>
@@ -199,15 +175,15 @@ export default function GithubCloneDialog({
                 }
               >
                 <ExternalLink size={14} /> GitHub CLI download
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="action-button"
                 disabled={busy}
                 onClick={() => void refresh()}
               >
                 Check again
-              </button>
+              </Button>
             </div>
           </div>
         ) : !status.authenticated ? (
@@ -224,7 +200,7 @@ export default function GithubCloneDialog({
                   <p>Starting secure GitHub sign-in…</p>
                 )}
                 <div className="agents-dialog-actions">
-                  <button
+                  <Button
                     type="button"
                     className="action-button action-button--secondary"
                     onClick={() =>
@@ -234,34 +210,34 @@ export default function GithubCloneDialog({
                     }
                   >
                     <ExternalLink size={14} /> Open GitHub device page
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : (
               <div className="agents-dialog-actions">
-                <button
+                <Button
                   type="button"
                   className="action-button"
                   disabled={busy}
                   onClick={() => void beginAuth()}
                 >
                   Sign in with GitHub
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   className="action-button action-button--secondary"
                   disabled={busy}
                   onClick={() => void refresh()}
                 >
                   Check again
-                </button>
+                </Button>
               </div>
             )}
           </div>
         ) : (
           <>
             <label className="agents-clone-search">
-              <input
+              <Input
                 type="search"
                 value={query}
                 placeholder="Search repositories"
@@ -274,20 +250,20 @@ export default function GithubCloneDialog({
                 <li key={repo.nameWithOwner}>
                   <div>
                     <strong>{repo.nameWithOwner}</strong>
-                    <span className="agents-repo-badge">
+                    <Badge className="agents-repo-badge">
                       {repo.isPrivate ? "Private" : "Public"}
-                    </span>
+                    </Badge>
                     {repo.description ? <p>{repo.description}</p> : null}
                     <p>{new Date(repo.updatedAt).toLocaleDateString()}</p>
                   </div>
-                  <button
+                  <Button
                     type="button"
                     className="action-button"
                     disabled={busy}
                     onClick={() => void clone(repo)}
                   >
                     Clone
-                  </button>
+                  </Button>
                 </li>
               ))}
               {visible.length === 0 ? (
@@ -302,8 +278,6 @@ export default function GithubCloneDialog({
           </>
         )}
         {error ? <div className="agents-dialog-error">{error}</div> : null}
-      </section>
-    </div>,
-    document.querySelector(".app-shell") ?? document.body,
+    </Dialog>
   );
 }

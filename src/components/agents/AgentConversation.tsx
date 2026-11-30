@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentModel,
@@ -187,15 +188,14 @@ export default function AgentConversation({
     <section className="agents-conversation" aria-label="Conversation">
       <div className="agents-chat-topbar">
         {onToggleSidebar ? (
-          <button
-            type="button"
-            className="agents-icon-button agents-chat-sidebar-toggle"
-            aria-label={sidebarOpen ? "Hide projects" : "Show projects"}
+          <IconButton
+            label={sidebarOpen ? "Hide projects" : "Show projects"}
+            className="agents-chat-sidebar-toggle"
             title={sidebarOpen ? "Hide projects" : "Show projects"}
             onClick={onToggleSidebar}
           >
             {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
-          </button>
+          </IconButton>
         ) : null}
         <span className="agents-chat-topbar-title">{projectName}</span>
         <OpenInEditorButton
