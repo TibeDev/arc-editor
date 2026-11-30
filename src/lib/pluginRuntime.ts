@@ -9,19 +9,55 @@ import { LogicalSize } from "@tauri-apps/api/dpi";
 import { readText as readClipboardText, writeHtml as writeClipboardHtml, writeText as writeClipboardText } from "@tauri-apps/plugin-clipboard-manager";
 import { copyFile, exists, mkdir, open as openFsFile, readDir, readFile, readTextFile, remove, rename as renameFile, stat as statFile, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import JSZip from "jszip";
-import { EditorState, type Extension, type Range } from "@codemirror/state";
-import { Decoration, EditorView as CodeMirrorView, ViewPlugin, WidgetType, keymap, type EditorView, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
-import { foldService } from "@codemirror/language";
-import { hoverTooltip } from "@codemirror/view";
-import * as codeMirrorLanguage from "@codemirror/language";
-import * as codeMirrorView from "@codemirror/view";
-import * as codeMirrorState from "@codemirror/state";
-import * as codeMirrorAutocomplete from "@codemirror/autocomplete";
-import * as codeMirrorHighlight from "@lezer/highlight";
+import type * as Monaco from "monaco-editor";
 import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
 import { compareVersions, fetchPluginFiles, type MarketplaceEntry } from "./marketplace";
+import { getModel, getMonaco } from "./monaco";
+import {
+  diagnosticToMarker,
+  registerMonacoPluginLanguages,
+  registerMonacoPluginProviders,
+  registerPluginDecorationStyle,
+} from "./monacoPlugins";
+
+const editorSelectionOffsets = (editor: Monaco.editor.IStandaloneCodeEditor | null) => {
+  const model = editor?.getModel();
+  const selection = editor?.getSelection();
+  if (!model || !selection) return null;
+  return { from: model.getOffsetAt(selection.getStartPosition()), to: model.getOffsetAt(selection.getEndPosition()) };
+};
+
+const applyMonacoEdits = (
+  editor: Monaco.editor.IStandaloneCodeEditor,
+  edits: { from: number; to: number; text: string }[],
+  selectOffset?: number,
+) => {
+  const model = editor.getModel();
+  if (!model) throw new Error("No editor model.");
+  const operations = [...edits]
+    .sort((left, right) => right.from - left.from)
+    .map((edit) => {
+      const start = model.getPositionAt(edit.from);
+      const end = model.getPositionAt(edit.to);
+      return {
+        range: {
+          startLineNumber: start.lineNumber,
+          startColumn: start.column,
+          endLineNumber: end.lineNumber,
+          endColumn: end.column,
+        },
+        text: edit.text,
+      };
+    });
+  editor.executeEdits("plugin", operations);
+  if (selectOffset !== undefined) {
+    const position = model.getPositionAt(Math.min(selectOffset, model.getValueLength()));
+    editor.setPosition(position);
+    editor.revealPositionInCenterIfOutsideViewport(position);
+    editor.focus();
+  }
+};
 
 const builtinManifestSources: Record<string, string> = import.meta.glob<string>("../../plugins/*/plugin.json", { eager: true, query: "?raw", import: "default" });
 const builtinPluginSourceLoaders: Record<string, () => Promise<string>> = import.meta.glob<string>("../../plugins/*/main.js", { query: "?raw", import: "default" });
@@ -132,6 +168,7 @@ export type PluginLanguageProviderEntry = {
   kind: PluginLanguageProviderKind;
   selector: PluginLanguageSelector;
   provider: unknown;
+  options?: unknown;
   pluginId: string;
 };
 
@@ -198,19 +235,94 @@ export type PluginConfigurationContribution = {
   pluginId: string;
   pluginName: string;
 };
+export type PluginMonarchLanguage = {
+  keywords?: string[];
+  tokenizer: Record<string, unknown[]>;
+  [key: string]: unknown;
+};
+export type PluginLanguageConfiguration = {
+  comments?: { lineComment?: string; blockComment?: [string, string] };
+  brackets?: [string, string][];
+  autoClosingPairs?: { open: string; close: string }[];
+  [key: string]: unknown;
+};
+export type PluginCompletionKind =
+  | "text"
+  | "method"
+  | "function"
+  | "constructor"
+  | "field"
+  | "variable"
+  | "class"
+  | "interface"
+  | "module"
+  | "property"
+  | "unit"
+  | "value"
+  | "enum"
+  | "keyword"
+  | "snippet"
+  | "color"
+  | "file"
+  | "reference"
+  | "folder"
+  | "enumMember"
+  | "constant"
+  | "struct"
+  | "event"
+  | "operator"
+  | "typeParameter";
+export type PluginCompletionItem = {
+  label: string;
+  kind?: PluginCompletionKind;
+  detail?: string;
+  documentation?: string;
+  insertText?: string;
+  snippet?: boolean;
+  sortText?: string;
+  filterText?: string;
+  range?: PluginRange;
+  commitCharacters?: string[];
+};
+export type PluginDocumentSymbol = {
+  name: string;
+  detail?: string;
+  kind?: string | number;
+  range?: PluginRange;
+  selectionRange?: PluginRange;
+  children?: PluginDocumentSymbol[];
+};
+export type PluginFoldingRange = { from: number; to: number; kind?: "comment" | "imports" | "region" };
+export type PluginCodeLens = {
+  from?: number;
+  range?: PluginRange;
+  label?: string;
+  title?: string;
+  command?: { id?: string; title?: string; arguments?: unknown[] };
+};
+export type PluginInlayHint = { from?: number; position?: number; label?: string; text?: string; kind?: number };
+export type PluginSemanticToken = { from: number; to?: number; length?: number; type: string; modifiers?: string[] };
+export type PluginDiagnostic = {
+  severity?: "error" | "warning" | "info" | "hint";
+  message: string;
+  from: number;
+  to: number;
+  code?: string;
+  source?: string;
+};
 export type PluginLanguageDefinition = {
   id: string;
   name: string;
   extensions?: string[];
   filenames?: string[];
   aliases?: string[];
-  configuration?: Record<string, unknown>;
-  load: () => Extension | Promise<Extension>;
+  monarch?: PluginMonarchLanguage;
+  configuration?: PluginLanguageConfiguration;
 };
 export type PluginLanguageContribution = PluginLanguageDefinition & { pluginId: string; pluginName: string };
 export type PluginCompletionProvider = {
-  provideCompletionItems: (context: { path: string; language: string; text: string; offset: number; line: string; from: number; to: number }) => Completion[] | Promise<Completion[]>;
-  resolveCompletionItem?: (item: Completion) => Completion | Promise<Completion>;
+  provideCompletionItems: (context: { path: string; language: string; text: string; offset: number; line: string; from: number; to: number }) => PluginCompletionItem[] | Promise<PluginCompletionItem[]>;
+  resolveCompletionItem?: (item: PluginCompletionItem) => PluginCompletionItem | Promise<PluginCompletionItem>;
 };
 export type PluginHoverProvider = {
   provideHover: (context: { path: string; language: string; text: string; offset: number; line: string }) => unknown;
@@ -226,11 +338,17 @@ export type PluginFormattingProvider = {
   provideFormatting: (document: { path: string; language: string; text: string; range?: PluginRange }) => string | Promise<string>;
 };
 export type PluginFoldingProvider = {
-  provideFoldingRange: (context: { path: string; language: string; text: string; line: number }) => PluginRange | null;
+  provideFoldingRanges?: (context: { path: string; language: string; text: string }) => PluginFoldingRange[] | Promise<PluginFoldingRange[]>;
+  provideFoldingRange?: (context: { path: string; language: string; text: string; line: number }) => PluginRange | null;
 };
-export type PluginGrammar = { load: () => Extension | Promise<Extension> };
+export type PluginSemanticTokensProvider = {
+  provideRanges: (context: { path: string; language: string; text: string; offset: number }) => PluginSemanticToken[] | Promise<PluginSemanticToken[]>;
+};
+export type PluginSemanticTokensOptions = {
+  legend?: { tokenTypes: string[]; tokenModifiers: string[] };
+};
 export type PluginDiagnosticsCollection = {
-  set: (uri: string, items: unknown[]) => void;
+  set: (uri: string, items: PluginDiagnostic[]) => void;
   delete: (uri: string) => void;
   clear: () => void;
   dispose: () => void;
@@ -313,13 +431,7 @@ export type PluginApi = {
     clearInterval: (id: number) => void;
   };
   workers: { create: (scriptPath: string) => Worker };
-  codemirror: {
-    language: typeof codeMirrorLanguage;
-    view: typeof codeMirrorView;
-    state: typeof codeMirrorState;
-    autocomplete: typeof codeMirrorAutocomplete;
-    highlight: typeof codeMirrorHighlight;
-  };
+  monaco: { load: () => Promise<typeof import("monaco-editor")> };
   app: {
     getState: () => PluginAppSnapshot;
     openWorkspace: () => Promise<void>;
@@ -418,10 +530,9 @@ export type PluginApi = {
     registerSignatureHelpProvider: (selector: PluginLanguageSelector, provider: PluginRangeProvider) => () => void;
     registerDocumentSymbolProvider: (selector: PluginLanguageSelector, provider: PluginRangeProvider) => () => void;
     registerWorkspaceSymbolProvider: (provider: PluginLocationProvider) => () => void;
-    registerSemanticTokensProvider: (selector: PluginLanguageSelector, provider: PluginRangeProvider) => () => void;
+    registerSemanticTokensProvider: (selector: PluginLanguageSelector, provider: PluginSemanticTokensProvider, options?: PluginSemanticTokensOptions) => () => void;
     registerFoldingProvider: (selector: PluginLanguageSelector, provider: PluginFoldingProvider) => () => void;
     registerSelectionRangeProvider: (selector: PluginLanguageSelector, provider: PluginRangeProvider) => () => void;
-    registerGrammar: (languageId: string, grammar: PluginGrammar) => () => void;
     startServer: (options: { command: string; args?: string[]; cwd?: string; env?: Record<string, string>; language?: string; initializationOptions?: unknown }) => Promise<PluginLanguageServerHandle>;
   };
   diagnostics: { createCollection: (name: string) => PluginDiagnosticsCollection };
@@ -667,7 +778,7 @@ type PluginHostActions = {
   renameFile: (path: string, name: string) => Promise<void>;
   saveFile: (path: string) => Promise<boolean>;
   formatFile: (path: string) => Promise<void>;
-  getEditor: (path?: string) => EditorView | null;
+  getEditor: (path?: string) => Monaco.editor.IStandaloneCodeEditor | null;
   getEditorSnapshot: (path?: string) => PluginEditorSnapshot | null;
   getEditorContext: (path?: string) => PluginEditorContext | null;
   getLastActiveContext: () => PluginEditorContext | null;
@@ -802,7 +913,7 @@ export function usePluginRuntime(
   const [panels, setPanels] = useState<PluginPanelContribution[]>([]);
   const [languages, setLanguages] = useState<PluginLanguageContribution[]>([]);
   const [configurations, setConfigurations] = useState<PluginConfigurationContribution[]>([]);
-  const [grammarVersion, setGrammarVersion] = useState(0);
+  const [providerVersion, setProviderVersion] = useState(0);
   const [keybindings, setKeybindings] = useState<PluginKeybinding[]>([]);
   const [iconRegistry, setIconRegistry] = useState<Record<string, string>>({});
   const [pluginDirectory, setPluginDirectory] = useState("");
@@ -818,7 +929,7 @@ export function usePluginRuntime(
   pluginsRef.current = plugins;
   const languagesRef = useRef<PluginLanguageContribution[]>([]);
   languagesRef.current = languages;
-  const grammars = useRef(new Map<string, Extension | Promise<Extension>>());
+  const providerDisposables = useRef<PluginDisposable | null>(null);
   const activeModules = useRef(new Map<string, ActivePlugin>());
   const listeners = useRef(new Map<string, Set<(payload: unknown) => void>>());
   const commandRef = useRef(new Map<string, PluginCommand>());
@@ -949,6 +1060,7 @@ export function usePluginRuntime(
       pluginContextValues.delete(id);
       setKeybindings((current) => current.filter((binding) => binding.pluginId !== id));
       removePluginLanguageProvidersForPlugin(id);
+      setProviderVersion((version) => version + 1);
     }
 
     for (const plugin of desired.values()) {
@@ -1026,8 +1138,11 @@ export function usePluginRuntime(
           };
           const registerLanguage = (definition: PluginLanguageDefinition) => {
             if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
+            if (typeof (definition as { load?: unknown }).load === "function") {
+              throw new Error("api.languages.register no longer accepts load(); provide monarch and configuration instead.");
+            }
             validateId(definition.id);
-            if (!definition.name.trim() || typeof definition.load !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid language.`);
+            if (!definition.name?.trim() || (!definition.monarch && !definition.configuration)) throw new Error(`Plugin ${plugin.name} registered an invalid language.`);
             const contribution: PluginLanguageContribution = {
               ...definition,
               id: `${plugin.id}:${definition.id}`,
@@ -1039,49 +1154,70 @@ export function usePluginRuntime(
             active.disposables.push(dispose);
             return dispose;
           };
-          const registerProvider = (kind: PluginLanguageProviderKind) => (selector: PluginLanguageSelector, provider: unknown) => {
+          const registerProvider = (kind: PluginLanguageProviderKind) => (selector: PluginLanguageSelector, provider: unknown, options?: unknown) => {
             if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
-            const entry: PluginLanguageProviderEntry = { kind, selector, provider, pluginId: plugin.id };
+            const entry: PluginLanguageProviderEntry = { kind, selector, provider, options, pluginId: plugin.id };
             addPluginLanguageProvider(entry);
-            const dispose = () => removePluginLanguageProvider(entry);
-            active.disposables.push(dispose);
-            return dispose;
-          };
-          const registerGrammar = (languageId: string, grammar: PluginGrammar) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
-            if (!languageId.trim() || typeof grammar.load !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid grammar.`);
-            const loaded = grammar.load();
-            grammars.current.set(languageId, loaded);
-            setGrammarVersion((version) => version + 1);
+            setProviderVersion((version) => version + 1);
             const dispose = () => {
-              if (grammars.current.get(languageId) !== loaded) return;
-              grammars.current.delete(languageId);
-              setGrammarVersion((version) => version + 1);
+              removePluginLanguageProvider(entry);
+              setProviderVersion((version) => version + 1);
             };
             active.disposables.push(dispose);
             return dispose;
           };
           const createCollection = (name: string): PluginDiagnosticsCollection => {
-            const diagnostics = new Map<string, unknown[]>();
-            const dispose = () => {
+            const diagnostics = new Map<string, PluginDiagnostic[]>();
+            const owner = `${plugin.id}:${name}`;
+            const modelFor = (monaco: typeof import("monaco-editor"), uri: string) => {
+              const direct = getModel(uri);
+              if (direct) return direct;
+              const path = uriToPath(uri);
+              return getModel(path) ?? monaco.editor.getModel(monaco.Uri.parse(uri));
+            };
+            const apply = async (uri: string) => {
+              const monaco = await getMonaco();
+              if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+              const model = modelFor(monaco, uri);
+              if (!model) return;
+              monaco.editor.setModelMarkers(model, owner, (diagnostics.get(uri) ?? []).map((item) => diagnosticToMarker(item, model)));
+            };
+            const clearCollection = () => {
+              const uris = [...diagnostics.keys()];
               diagnostics.clear();
+              for (const uri of uris) void apply(uri);
               emitEvent("diagnostics:changed", { name, uri: null, items: [] });
             };
-            active.disposables.push(dispose);
+            active.disposables.push(clearCollection);
+            const documentSubscription = subscribeRawEvent("document:opened", (payload) => {
+              const path = (payload as { path?: string } | null)?.path;
+              if (!path) return;
+              diagnostics.forEach((_items, uri) => {
+                if (uri === path || uri === pathToUri(path)) void apply(path);
+              });
+            }, active);
             return {
               set: (uri, items) => {
                 diagnostics.set(uri, items);
+                void apply(uri);
                 emitEvent("diagnostics:changed", { name, uri, items });
               },
               delete: (uri) => {
+                diagnostics.set(uri, []);
+                void apply(uri);
                 diagnostics.delete(uri);
                 emitEvent("diagnostics:changed", { name, uri, items: null });
               },
               clear: () => {
+                const uris = [...diagnostics.keys()];
                 diagnostics.clear();
+                for (const uri of uris) void apply(uri);
                 emitEvent("diagnostics:changed", { name, uri: null, items: null });
               },
-              dispose,
+              dispose: () => {
+                documentSubscription();
+                clearCollection();
+              },
             };
           };
           const emitCommandExecuted = (command: PluginCommand, success: boolean) => {
@@ -1112,12 +1248,6 @@ export function usePluginRuntime(
             }
           };
           pluginCommandRunner = runCommand;
-          activeLanguageBase = () => {
-            const context = hostActionsRef.current.getEditorContext();
-            return context
-              ? { path: context.path, language: context.language }
-              : null;
-          };
           let cachedTextDoc: unknown = null;
           let cachedText = "";
           activeLanguageContext = () => {
@@ -1125,16 +1255,20 @@ export function usePluginRuntime(
             if (!context) return null;
             const editor = hostActionsRef.current.getEditor(context.path);
             if (!editor) return null;
-            const offset = editor.state.selection.main.head;
-            const line = editor.state.doc.lineAt(offset);
-            const doc = editor.state.doc;
-            if (cachedTextDoc !== doc) {
-              cachedTextDoc = doc;
-              cachedText = doc.toString();
+            const model = editor.getModel();
+            const position = editor.getPosition();
+            if (!model || !position) return null;
+            const offset = model.getOffsetAt(position);
+            const lineText = model.getLineContent(position.lineNumber);
+            const lineFrom = model.getOffsetAt({ lineNumber: position.lineNumber, column: 1 });
+            const lineTo = lineFrom + lineText.length;
+            if (cachedTextDoc !== model) {
+              cachedTextDoc = model;
+              cachedText = model.getValue();
             }
             const text = cachedText;
-            const word = /[A-Za-z0-9_$-]*$/.exec(line.text.slice(0, offset - line.from))?.[0] ?? "";
-            return { path: context.path, language: context.language, text, offset, line: line.text, lineFrom: line.from, lineTo: line.to, word };
+            const word = /[A-Za-z0-9_$-]*$/.exec(lineText.slice(0, position.column - 1))?.[0] ?? "";
+            return { path: context.path, language: context.language, text, offset, line: lineText, lineFrom, lineTo, word };
           };
           const outputChannels = new Map<string, PluginOutputChannel>();
           const makeOutputChannel = (name: string): PluginOutputChannel => {
@@ -1286,12 +1420,8 @@ export function usePluginRuntime(
                 return worker;
               },
             },
-            codemirror: {
-              language: codeMirrorLanguage,
-              view: codeMirrorView,
-              state: codeMirrorState,
-              autocomplete: codeMirrorAutocomplete,
-              highlight: codeMirrorHighlight,
+            monaco: {
+              load: () => getMonaco(),
             },
             app: {
               getState: () => hostActionsRef.current.getAppState(),
@@ -1522,7 +1652,7 @@ export function usePluginRuntime(
               getCursor: (path) => hostActionsRef.current.getEditorContext(path)?.cursor ?? null,
               getSelections: (path) => hostActionsRef.current.getEditorContext(path)?.selections ?? [],
               getVisibleRanges: (path) => hostActionsRef.current.getEditorContext(path)?.visibleRanges ?? [],
-              getText: (path) => getEditor(path)?.state.doc.toString() ?? hostActionsRef.current.getEditorSnapshot(path)?.text ?? null,
+              getText: (path) => getEditor(path)?.getModel()?.getValue() ?? hostActionsRef.current.getEditorSnapshot(path)?.text ?? null,
               setText: (text, path) => {
                 const snapshot = hostActionsRef.current.getEditorSnapshot(path);
                 if (!snapshot) throw new Error("No open editor matches that path.");
@@ -1531,9 +1661,10 @@ export function usePluginRuntime(
               insertText: (text, path) => {
                 const editor = getEditor(path);
                 if (editor) {
-                  const range = editor.state.selection.main;
-                  editor.dispatch({ changes: { from: range.from, to: range.to, insert: text }, selection: { anchor: range.from + text.length } });
-                  editor.focus();
+                  const model = editor.getModel();
+                  const selection = editorSelectionOffsets(editor);
+                  if (!model || !selection) throw new Error("No open editor matches that path.");
+                  applyMonacoEdits(editor, [{ from: selection.from, to: selection.to, text }], selection.from + text.length);
                   return;
                 }
                 const snapshot = hostActionsRef.current.getEditorSnapshot(path);
@@ -1541,33 +1672,29 @@ export function usePluginRuntime(
                 const updatedText = snapshot.text.slice(0, snapshot.selection.from) + text + snapshot.text.slice(snapshot.selection.to);
                 hostActionsRef.current.setEditorText(snapshot.path, updatedText);
               },
-              getSelection: (path) => {
-                const editor = getEditor(path);
-                if (!editor) return null;
-                const range = editor.state.selection.main;
-                return { from: range.from, to: range.to };
-              },
+              getSelection: (path) => editorSelectionOffsets(getEditor(path)),
               setSelection: (from, to = from, path) => {
                 const editor = getEditor(path);
-                if (!editor) throw new Error("No open editor matches that path.");
-                editor.dispatch({ selection: { anchor: from, head: to } });
+                const model = editor?.getModel();
+                if (!editor || !model) throw new Error("No open editor matches that path.");
+                const start = model.getPositionAt(from);
+                const end = model.getPositionAt(to);
+                editor.setSelection({ startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column });
                 editor.focus();
               },
               replaceRange: (range, text, path) => {
                 const editor = getEditor(path);
                 if (!editor) throw new Error("No open editor matches that path.");
-                editor.dispatch({ changes: { from: range.from, to: range.to, insert: text }, selection: { anchor: range.from + text.length } });
+                applyMonacoEdits(editor, [{ from: range.from, to: range.to, text }], range.from + text.length);
               },
               applyEdits: (edits, path, expectedVersion) => {
                 const editor = getEditor(path);
-                if (!editor) throw new Error("No open editor matches that path.");
-                if (expectedVersion !== undefined && editor.state.doc.length !== expectedVersion && expectedVersion !== hostActionsRef.current.getEditorContext(path)?.version) {
+                const model = editor?.getModel();
+                if (!editor || !model) throw new Error("No open editor matches that path.");
+                if (expectedVersion !== undefined && model.getVersionId() !== expectedVersion) {
                   throw new Error("Editor document version does not match expectedVersion.");
                 }
-                const changes = [...edits]
-                  .sort((a, b) => b.range.from - a.range.from)
-                  .map((edit) => ({ from: edit.range.from, to: edit.range.to, insert: edit.text }));
-                editor.dispatch({ changes });
+                applyMonacoEdits(editor, edits.map((edit) => ({ from: edit.range.from, to: edit.range.to, text: edit.text })));
               },
               applyWorkspaceEdit: async (edit) => {
                 const entries: { path: string; edits: PluginEdit[]; version?: number }[] = [];
@@ -1576,29 +1703,30 @@ export function usePluginRuntime(
                 for (const entry of entries) {
                   const editor = getEditor(entry.path);
                   if (!editor) throw new Error(`No open editor matches ${entry.path}.`);
-                  if (entry.version !== undefined && entry.version !== hostActionsRef.current.getEditorContext(entry.path)?.version) throw new Error(`Document version mismatch for ${entry.path}.`);
+                  if (entry.version !== undefined && entry.version !== editor.getModel()?.getVersionId()) throw new Error(`Document version mismatch for ${entry.path}.`);
                 }
                 for (const entry of entries) {
                   const editor = getEditor(entry.path);
-                  if (!editor) throw new Error(`No open editor matches ${entry.path}.`);
-                  const changes = [...entry.edits]
-                    .sort((a, b) => b.range.from - a.range.from)
-                    .map((item) => ({ from: item.range.from, to: item.range.to, insert: item.text }));
-                  editor.dispatch({ changes });
+                  const model = editor?.getModel();
+                  if (!editor || !model) throw new Error(`No open editor matches ${entry.path}.`);
+                  applyMonacoEdits(editor, entry.edits.map((item) => ({ from: item.range.from, to: item.range.to, text: item.text })));
                 }
               },
               insertSnippet: (snippet, range, path) => {
                 const editor = getEditor(path);
                 if (!editor) throw new Error("No open editor matches that path.");
-                const target = range ?? editor.state.selection.main;
+                const target = range ?? editorSelectionOffsets(editor);
+                if (!target) throw new Error("No open editor matches that path.");
                 const parsed = parseSnippet(snippet);
-                editor.dispatch({ changes: { from: target.from, to: target.to, insert: parsed.text }, selection: { anchor: target.from + parsed.cursor } });
-                editor.focus();
+                applyMonacoEdits(editor, [{ from: target.from, to: target.to, text: parsed.text }], target.from + parsed.cursor);
               },
               revealRange: (range, path) => {
                 const editor = getEditor(path);
-                if (!editor) throw new Error("No open editor matches that path.");
-                editor.dispatch({ effects: CodeMirrorView.scrollIntoView(range.from, { y: "center" }) });
+                const model = editor?.getModel();
+                if (!editor || !model) throw new Error("No open editor matches that path.");
+                const start = model.getPositionAt(range.from);
+                const end = model.getPositionAt(range.to);
+                editor.revealRangeInCenter({ startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column });
                 editor.focus();
               },
               openAt: async (path, line, column = 1) => {
@@ -1606,10 +1734,11 @@ export function usePluginRuntime(
                 await hostActionsRef.current.openFile(path);
                 await new Promise((resolve) => window.setTimeout(resolve, 40));
                 const editor = getEditor(path) ?? getEditor(hostActionsRef.current.getEditorContext(path)?.path);
-                if (!editor) return;
-                const lineInfo = editor.state.doc.line(Math.max(1, Math.min(line, editor.state.doc.lines)));
-                const offset = Math.min(lineInfo.to, lineInfo.from + Math.max(0, column - 1));
-                editor.dispatch({ selection: { anchor: offset }, effects: CodeMirrorView.scrollIntoView(offset, { y: "center" }) });
+                const model = editor?.getModel();
+                if (!editor || !model) return;
+                const target = { lineNumber: Math.max(1, Math.min(line, model.getLineCount())), column: Math.max(1, column) };
+                editor.setPosition(target);
+                editor.revealPositionInCenter(target);
                 editor.focus();
               },
               setLanguage: (languageId, path) => {
@@ -1619,18 +1748,42 @@ export function usePluginRuntime(
               },
               registerDecorationType: (options) => {
                 const typeId = `${plugin.id}:decoration-${++decorationCounter}`;
-                decorationTypes.set(typeId, options);
-                const dispose = () => decorationTypes.delete(typeId);
+                const style = registerPluginDecorationStyle(typeId, options);
+                decorationTypes.set(typeId, { ...options, ...style });
+                const dispose = () => {
+                  decorationTypes.delete(typeId);
+                  style.dispose();
+                  for (const key of [...pluginDecorationIds.keys()]) {
+                    if (key.endsWith(`\0${typeId}`)) pluginDecorationIds.delete(key);
+                  }
+                };
                 active.disposables.push(dispose);
                 return typeId;
               },
               setDecorations: (type, ranges, path) => {
-                if (!decorationTypes.has(type)) throw new Error(`Unknown decoration type: ${type}`);
-                const context = hostActionsRef.current.getEditorContext(path);
-                if (!context) throw new Error("No open editor matches that path.");
-                const editor = getEditor(context.path);
-                if (!editor) throw new Error("No open editor matches that path.");
-                editor.dispatch({ effects: setPluginDecorations.of({ path: context.path, type, ranges }) });
+                const options = decorationTypes.get(type);
+                if (!options) throw new Error(`Unknown decoration type: ${type}`);
+                const snapshot = hostActionsRef.current.getEditorSnapshot(path);
+                const resolved = snapshot?.path ?? path;
+                if (!resolved) throw new Error("No open editor matches that path.");
+                const model = getModel(resolved);
+                if (!model) return;
+                const decorations = ranges.filter((range) => range.to > range.from).map((range) => {
+                  const start = model.getPositionAt(Math.max(0, Math.min(range.from, model.getValueLength())));
+                  const end = model.getPositionAt(Math.max(0, Math.min(range.to, model.getValueLength())));
+                  return {
+                    range: { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column },
+                    options: {
+                      inlineClassName: options.inlineClassName,
+                      linesDecorationsClassName: options.linesDecorationsClassName,
+                      stickiness: 1,
+                    },
+                  };
+                });
+                const key = `${resolved}\0${type}`;
+                const next = model.deltaDecorations(pluginDecorationIds.get(key) ?? [], decorations);
+                if (next.length) pluginDecorationIds.set(key, next);
+                else pluginDecorationIds.delete(key);
               },
               openDiff: (leftUri, rightUri, title) => showDiffOverlay(leftUri, rightUri, title),
               registerContentProvider: (scheme, provider) => {
@@ -1687,10 +1840,9 @@ export function usePluginRuntime(
               registerSignatureHelpProvider: registerProvider("signatureHelp"),
               registerDocumentSymbolProvider: registerProvider("documentSymbol"),
               registerWorkspaceSymbolProvider: (provider) => registerProvider("workspaceSymbol")("*", provider),
-              registerSemanticTokensProvider: registerProvider("semanticTokens"),
+              registerSemanticTokensProvider: (selector, provider, options) => registerProvider("semanticTokens")(selector, provider, options),
               registerFoldingProvider: registerProvider("folding"),
               registerSelectionRangeProvider: registerProvider("selectionRange"),
-              registerGrammar,
               startServer: async (options) => {
                 const server = await startPluginLanguageServer(invoke, plugin.id, options);
                 active.disposables.push(() => { void server.shutdown().catch(() => undefined); });
@@ -2768,7 +2920,37 @@ export function usePluginRuntime(
     localStorage.setItem(disabledStorageKey, JSON.stringify([...disabled]));
   }, []);
 
-  const getGrammar = useCallback((languageId: string) => grammars.current.get(languageId), []);
+  useEffect(() => {
+    let disposed = false;
+    void getMonaco().then((monaco) => {
+      if (disposed) return;
+      providerDisposables.current?.dispose();
+      const languageDisposable = registerMonacoPluginLanguages(monaco, languages);
+      const providerDisposable = registerMonacoPluginProviders({
+        monaco,
+        languages,
+        providers: listLanguageProviders(),
+        workspace,
+        getModelByPath: getModel,
+        runCommand: async (id) => {
+          if (!pluginCommandRunner) throw new Error("Plugin commands are not ready.");
+          await pluginCommandRunner(id);
+        },
+        notify,
+      });
+      providerDisposables.current = {
+        dispose: () => {
+          languageDisposable.dispose();
+          providerDisposable.dispose();
+        },
+      };
+    });
+    return () => {
+      disposed = true;
+      providerDisposables.current?.dispose();
+      providerDisposables.current = null;
+    };
+  }, [languages, providerVersion, workspace, notify]);
 
   const getConfiguration = useCallback((pluginId: string, key: string, fallback?: unknown): unknown => {
     const value = getConfigurationValue(pluginId, key);
@@ -2791,8 +2973,6 @@ export function usePluginRuntime(
     configurations,
     getConfiguration,
     updateConfiguration,
-    grammarVersion,
-    getGrammar,
     conditionMatches: pluginConditionMatches,
     languageCommands: {
       goToDefinition: pluginGoToDefinition,
@@ -2805,7 +2985,6 @@ export function usePluginRuntime(
     },
     keybindings,
     icons: iconRegistry,
-    editorExtensions: pluginEditorExtensions,
     emitEvent,
     pluginDirectory,
     availableBuiltins,
@@ -2894,7 +3073,8 @@ const serviceListeners = new Set<() => void>();
 const willSaveHandlers = new Map<string, { pluginId: string; handler: (event: { path: string; content: string }) => string | void | Promise<string | void> }>();
 const contentProviders = new Map<string, { read: (uri: string) => string | Promise<string>; write?: (uri: string, content: string) => void | Promise<void> }>();
 const customEditors = new Map<string, { mount: (container: HTMLElement, context: { path: string; read: () => Promise<string> }) => void | (() => void) }>();
-const decorationTypes = new Map<string, { className?: string; style?: string; gutter?: boolean }>();
+const decorationTypes = new Map<string, { className?: string; style?: string; gutter?: boolean; inlineClassName?: string; linesDecorationsClassName?: string; disposeStyle?: () => void }>();
+const pluginDecorationIds = new Map<string, string[]>();
 const pluginLanguageProviders = new Map<PluginLanguageProviderKind, PluginLanguageProviderEntry[]>();
 const noLanguageProviders: PluginLanguageProviderEntry[] = [];
 const pluginContextValues = new Map<string, Map<string, unknown>>();
@@ -2923,6 +3103,10 @@ function removePluginLanguageProvidersForPlugin(pluginId: string) {
 
 function languageProvidersForKind(kind: PluginLanguageProviderKind): PluginLanguageProviderEntry[] {
   return pluginLanguageProviders.get(kind) ?? noLanguageProviders;
+}
+
+function listLanguageProviders(): PluginLanguageProviderEntry[] {
+  return [...pluginLanguageProviders.values()].flat();
 }
 
 function setPluginContextValue(pluginId: string, key: string, value: unknown) {
@@ -2965,53 +3149,6 @@ const debugAdapters = new Map<string, unknown>();
 const authProviders = new Map<string, { getSessions?: (scopes: string[]) => unknown; createSession?: (scopes: string[]) => unknown; removeSession?: (sessionId: string) => unknown }>();
 const linkHandlers = new Map<string, { pluginId: string; handler: (uri: string) => void }>();
 
-const setPluginDecorations = codeMirrorState.StateEffect.define<{ path: string; type: string; ranges: PluginRange[] }>();
-
-const pluginDecorationField = codeMirrorState.StateField.define<Map<string, DecorationSet>>({
-  create: () => new Map(),
-  update(value, transaction) {
-    let next = value;
-    if (transaction.docChanged) {
-      const mapped = new Map<string, DecorationSet>();
-      value.forEach((set, key) => {
-        mapped.set(key, set.map(transaction.changes));
-      });
-      next = mapped;
-    }
-    for (const effect of transaction.effects) {
-      if (!effect.is(setPluginDecorations)) continue;
-      const { path, type, ranges } = effect.value;
-      next = new Map(next);
-      const existing = next.get(`${path}:${type}`);
-      const options = decorationTypes.get(type);
-      if (!options) continue;
-      const marks = ranges.map((range) => Decoration.mark({
-        class: options.className ?? "arc-plugin-decoration",
-        attributes: options.style ? { style: options.style } : undefined,
-      }).range(range.from, range.to));
-      if (existing) next.set(`${path}:${type}`, existing.update({ filter: () => false, add: marks, sort: true }));
-      else next.set(`${path}:${type}`, Decoration.set(marks, true));
-    }
-    return next;
-  },
-  provide: (field) => CodeMirrorView.decorations.from(field, (value) => {
-    if (!value.size) return Decoration.none;
-    const all: ReturnType<Decoration["range"]>[] = [];
-    value.forEach((set) => {
-      const cursor = set.iter();
-      let node = cursor.value;
-      while (node) {
-        all.push(node.range(cursor.from, cursor.to));
-        cursor.next();
-        node = cursor.value;
-      }
-    });
-    return Decoration.set(all, true);
-  }),
-});
-
-const pluginDecorationExtensions = pluginDecorationField.extension;
-
 type PluginLanguageContext = {
   path: string;
   language: string;
@@ -3025,7 +3162,6 @@ type PluginLanguageContext = {
 
 type PluginLanguageBase = { path: string; language: string };
 
-let activeLanguageBase: () => PluginLanguageBase | null = () => null;
 let activeLanguageContext: () => PluginLanguageContext | null = () => null;
 
 function pluginProviders(kind: PluginLanguageProviderKind, context: PluginLanguageBase): unknown[] {
@@ -3076,7 +3212,7 @@ function normalizeLocationList(value: unknown): PluginLocationLike[] {
   return values.map((entry) => normalizeLocation(entry as PluginLocationLike)).filter((entry): entry is PluginLocationLike => Boolean(entry));
 }
 
-async function waitForPluginEditor(path: string, attempts = 30): Promise<EditorView | null> {
+async function waitForPluginEditor(path: string, attempts = 30): Promise<Monaco.editor.IStandaloneCodeEditor | null> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const editor = pluginHostActions?.getEditor(path);
     if (editor) return editor;
@@ -3091,16 +3227,20 @@ async function openPluginLocation(location: PluginLocationLike): Promise<boolean
   if (!path) return false;
   await pluginHostActions.openFile(path);
   const editor = await waitForPluginEditor(path);
-  if (!editor) return false;
+  const model = editor?.getModel();
+  if (!editor || !model) return false;
   let offset = location.from;
   if (offset === undefined && location.line !== undefined) {
-    const line = editor.state.doc.line(Math.max(1, Math.min(location.line, editor.state.doc.lines)));
-    offset = Math.min(line.to, line.from + Math.max(0, (location.column ?? 1) - 1));
+    const line = Math.max(1, Math.min(location.line, model.getLineCount()));
+    offset = model.getOffsetAt({ lineNumber: line, column: Math.max(1, location.column ?? 1) });
   }
   if (offset !== undefined) {
-    const anchor = Math.max(0, Math.min(offset, editor.state.doc.length));
-    const head = location.to === undefined ? anchor : Math.max(anchor, Math.min(location.to, editor.state.doc.length));
-    editor.dispatch({ selection: { anchor, head }, effects: CodeMirrorView.scrollIntoView(anchor, { y: "center" }) });
+    const anchor = Math.max(0, Math.min(offset, model.getValueLength()));
+    const head = location.to === undefined ? anchor : Math.max(anchor, Math.min(location.to, model.getValueLength()));
+    const start = model.getPositionAt(anchor);
+    const end = model.getPositionAt(head);
+    editor.setSelection({ startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column });
+    editor.revealPositionInCenter(start);
     editor.focus();
   }
   return true;
@@ -3174,8 +3314,8 @@ async function applyPluginWorkspaceEdit(value: unknown): Promise<boolean> {
       editor = await waitForPluginEditor(entry.path);
     }
     if (!editor) continue;
-    const changes = [...entry.edits].sort((left, right) => right.from - left.from).map((edit) => ({ from: edit.from, to: edit.to ?? edit.from, insert: edit.text }));
-    editor.dispatch({ changes });
+    const changes = entry.edits.map((edit) => ({ from: edit.from, to: edit.to ?? edit.from, text: edit.text }));
+    applyMonacoEdits(editor, changes);
   }
   return true;
 }
@@ -3204,15 +3344,17 @@ export async function pluginRenameSymbol(): Promise<void> {
             editor = await waitForPluginEditor(path);
           }
           if (!editor) continue;
+          const model = editor.getModel();
+          if (!model) continue;
           let from = location.from;
           let to = location.to;
           if (from === undefined && location.line !== undefined) {
-            const line = editor.state.doc.line(Math.max(1, Math.min(location.line, editor.state.doc.lines)));
-            from = Math.min(line.to, line.from + Math.max(0, (location.column ?? 1) - 1));
+            const line = Math.max(1, Math.min(location.line, model.getLineCount()));
+            from = model.getOffsetAt({ lineNumber: line, column: Math.max(1, location.column ?? 1) });
             to = from + context.word.length;
           }
           if (from === undefined) continue;
-          editor.dispatch({ changes: { from, to: to ?? from, insert: nextName } });
+          applyMonacoEdits(editor, [{ from, to: to ?? from, text: nextName }]);
         }
         return;
       }
@@ -3306,256 +3448,6 @@ export async function pluginSignatureHelp(): Promise<void> {
   }
   if (labels.length) await showQuickPickModal(labels.map((label) => ({ label })), { placeHolder: "Signatures" });
 }
-
-export function pluginExpandSelection(view: EditorView): boolean {
-  const context = pluginProviderContext();
-  if (!context) return false;
-  const providers = pluginProviders("selectionRange", context) as PluginRangeProvider[];
-  if (!providers.length) return false;
-  const selection = view.state.selection.main;
-  let result: unknown;
-  try {
-    result = providers[0].provideRanges({ path: context.path, language: context.language, text: context.text, offset: selection.head });
-  } catch {
-    return false;
-  }
-  const apply = (value: unknown) => {
-    const ranges = (Array.isArray(value) ? value : value == null ? [] : [value])
-      .map((entry) => entry as { from?: number; to?: number; range?: { from?: number; to?: number } })
-      .map((entry) => ({ from: entry.from ?? entry.range?.from ?? 0, to: entry.to ?? entry.range?.to ?? 0 }))
-      .filter((range) => range.from <= selection.from && range.to >= selection.to && (range.from < selection.from || range.to > selection.to))
-      .sort((left, right) => (left.to - left.from) - (right.to - right.from));
-    if (!ranges.length) return false;
-    view.dispatch({ selection: { anchor: ranges[0].from, head: ranges[0].to } });
-    return true;
-  };
-  if (result && typeof (result as Promise<unknown>).then === "function") {
-    void (result as Promise<unknown>).then((value) => apply(value), () => undefined);
-    return true;
-  }
-  return apply(result);
-}
-
-class PluginInlineWidget extends WidgetType {
-  constructor(private readonly text: string, private readonly className: string, private readonly onClick?: () => void) { super(); }
-  eq(other: PluginInlineWidget) { return other.text === this.text && other.className === this.className; }
-  toDOM() {
-    const element = document.createElement(this.onClick ? "button" : "span");
-    element.className = this.className;
-    element.textContent = this.text;
-    if (this.onClick) {
-      (element as HTMLButtonElement).type = "button";
-      element.addEventListener("click", (event) => { event.preventDefault(); this.onClick?.(); });
-    }
-    return element;
-  }
-  ignoreEvent() { return false; }
-}
-
-function pluginLensWidgets(value: unknown, type: "codeLens" | "inlayHints", docLength: number): DecorationSet {
-  const wrapper = value as { tokens?: unknown[]; data?: unknown[]; items?: unknown[] } | null;
-  const values = Array.isArray(value) ? value : Array.isArray(wrapper?.tokens) ? wrapper.tokens : Array.isArray(wrapper?.data) ? wrapper.data : Array.isArray(wrapper?.items) ? wrapper.items : value == null ? [] : [value];
-  const decorations: Range<Decoration>[] = [];
-  for (const entry of values) {
-    const item = entry as { from?: number; position?: number | { line?: number; character?: number }; offset?: number; to?: number; range?: { from?: number }; label?: string; title?: string; text?: string; command?: { id?: string; title?: string; run?: () => unknown } };
-    const from = item.from ?? item.range?.from ?? item.offset ?? (typeof item.position === "number" ? item.position : undefined);
-    if (from === undefined) continue;
-    const label = item.label ?? item.title ?? item.text ?? item.command?.title;
-    if (!label) continue;
-    const onClick = type === "codeLens" ? () => { if (item.command?.run) void item.command.run(); else if (item.command?.id) void pluginCommandRunner?.(item.command.id); } : undefined;
-    decorations.push(Decoration.widget({ widget: new PluginInlineWidget(String(label), type === "codeLens" ? "arc-plugin-code-lens" : "arc-plugin-inlay-hint", onClick), side: type === "codeLens" ? -1 : 1 }).range(Math.max(0, Math.min(from, docLength))));
-  }
-  return Decoration.set(decorations, true);
-}
-
-function pluginSemanticDecorations(value: unknown, docLength: number): DecorationSet {
-  const wrapper = value as { tokens?: unknown[]; data?: unknown[]; items?: unknown[] } | null;
-  const values = Array.isArray(value) ? value : Array.isArray(wrapper?.tokens) ? wrapper.tokens : Array.isArray(wrapper?.data) ? wrapper.data : Array.isArray(wrapper?.items) ? wrapper.items : value == null ? [] : [value];
-  const decorations: Range<Decoration>[] = [];
-  for (const entry of values) {
-    const item = entry as { from?: number; to?: number; length?: number; type?: string; tag?: string };
-    const from = Math.max(0, item.from ?? 0);
-    const to = Math.min(docLength, item.to ?? (from + (item.length ?? 0)));
-    if (to <= from) continue;
-    const kind = (item.type ?? item.tag ?? "token").replace(/[^a-zA-Z0-9_-]+/g, "-");
-    decorations.push(Decoration.mark({ class: `arc-semantic-token arc-semantic-${kind}` }).range(from, to));
-  }
-  return Decoration.set(decorations, true);
-}
-
-function pluginViewPlugin(kind: "codeLens" | "inlayHints" | "semanticTokens") {
-  return ViewPlugin.fromClass(class {
-    decorations: DecorationSet = Decoration.none;
-    private generation = 0;
-    private timer: number | null = null;
-    constructor(view: EditorView) { this.refresh(view); }
-    update(update: ViewUpdate) {
-      if (update.docChanged || update.selectionSet) this.schedule(update.view);
-    }
-    destroy() {
-      this.generation += 1;
-      if (this.timer !== null) window.clearTimeout(this.timer);
-    }
-    private schedule(view: EditorView) {
-      if (this.timer !== null) window.clearTimeout(this.timer);
-      this.timer = window.setTimeout(() => {
-        this.timer = null;
-        this.refresh(view);
-      }, 80);
-    }
-    private refresh(view: EditorView) {
-      if (!languageProvidersForKind(kind).length) { this.decorations = Decoration.none; return; }
-      const base = activeLanguageBase();
-      if (!base) { this.decorations = Decoration.none; return; }
-      const providers = pluginProviders(kind, base) as PluginRangeProvider[];
-      if (!providers.length) { this.decorations = Decoration.none; return; }
-      const context = activeLanguageContext();
-      if (!context) { this.decorations = Decoration.none; return; }
-      const generation = ++this.generation;
-      const offset = view.state.selection.main.head;
-      void Promise.all(providers.map(async (provider) => {
-        try { return await provider.provideRanges({ path: context.path, language: context.language, text: context.text, offset }); }
-        catch (error) { pluginNotify(`Plugin ${kind} provider failed: ${String(error)}`); return null; }
-      })).then((values) => {
-        if (generation !== this.generation) return;
-        const merged = values.flatMap((value) => Array.isArray(value) ? value : value == null ? [] : [value]);
-        this.decorations = kind === "semanticTokens" ? pluginSemanticDecorations(merged, view.state.doc.length) : pluginLensWidgets(merged, kind, view.state.doc.length);
-        view.dispatch({});
-      });
-    }
-  }, { decorations: (plugin) => plugin.decorations });
-}
-
-const pluginCompletionSource = async (context: CompletionContext): Promise<CompletionResult | null> => {
-  if (!languageProvidersForKind("completion").length) return null;
-  const base = activeLanguageBase();
-  if (!base) return null;
-  const providers = pluginProviders("completion", base) as PluginCompletionProvider[];
-  if (!providers.length) return null;
-  const languageContext = activeLanguageContext();
-  if (!languageContext) return null;
-  const word = context.matchBefore(/[\w$-]*/);
-  if (!word || (word.from === word.to && !context.explicit)) return null;
-  const options: Completion[] = [];
-  for (const provider of providers) {
-    try {
-      const items = await provider.provideCompletionItems({
-        path: languageContext.path,
-        language: languageContext.language,
-        text: languageContext.text,
-        offset: context.pos,
-        line: languageContext.line,
-        from: word.from,
-        to: word.to,
-      });
-      options.push(...items);
-    } catch { /* A failing provider must not break other completions. */ }
-  }
-  return { from: word.from, options };
-};
-
-function renderPluginHover(dom: HTMLElement, value: unknown): boolean {
-  if (typeof value === "string") {
-    if (!value.trim()) return false;
-    dom.textContent = value;
-    return true;
-  }
-  if (!value || typeof value !== "object") return false;
-  const entry = value as { text?: unknown; contents?: unknown; html?: unknown };
-  const parts = Array.isArray(entry.contents) ? entry.contents : entry.contents === undefined ? [] : [entry.contents];
-  const text = [entry.text, entry.html, ...parts.map((part) => typeof part === "string" ? part : (part as { value?: unknown })?.value)]
-    .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
-    .join("\n\n");
-  if (!text) return false;
-  dom.textContent = text;
-  return true;
-}
-
-const pluginHoverExtension = hoverTooltip((view, position) => {
-  if (!languageProvidersForKind("hover").length) return null;
-  const base = activeLanguageBase();
-  if (!base) return null;
-  const providers = pluginProviders("hover", base) as PluginHoverProvider[];
-  if (!providers.length) return null;
-  const languageContext = activeLanguageContext();
-  if (!languageContext) return null;
-  const end = view.state.doc.lineAt(position).to;
-  const makeTooltip = (value: unknown) => {
-    const dom = document.createElement("div");
-    dom.className = "arc-plugin-hover";
-    if (!renderPluginHover(dom, value)) return null;
-    return { pos: position, end, create: () => ({ dom }) };
-  };
-  for (const provider of providers) {
-    try {
-      const value = provider.provideHover({
-        path: languageContext.path,
-        language: languageContext.language,
-        text: languageContext.text,
-        offset: position,
-        line: languageContext.line,
-      });
-      if (value && typeof (value as Promise<unknown>).then === "function") {
-        const dom = document.createElement("div");
-        dom.className = "arc-plugin-hover";
-        dom.textContent = "Loading…";
-        void (value as Promise<unknown>).then((resolved) => { renderPluginHover(dom, resolved); }, () => undefined);
-        return { pos: position, end, create: () => ({ dom }) };
-      }
-      const tooltip = makeTooltip(value);
-      if (tooltip) return tooltip;
-    } catch { /* Ignore failing hover providers. */ }
-  }
-  return null;
-});
-
-const pluginFoldingExtension = foldService.of((state, lineStart, lineEnd) => {
-  if (!languageProvidersForKind("folding").length) return null;
-  const base = activeLanguageBase();
-  if (!base) return null;
-  const providers = pluginProviders("folding", base) as PluginFoldingProvider[];
-  if (!providers.length) return null;
-  const languageContext = activeLanguageContext();
-  if (!languageContext) return null;
-  const line = state.doc.lineAt(lineStart);
-  for (const provider of providers) {
-    try {
-      const range = provider.provideFoldingRange({
-        path: languageContext.path,
-        language: languageContext.language,
-        text: languageContext.text,
-        line: line.number,
-      });
-      if (range && range.to > range.from) return range;
-    } catch { /* Ignore failing folding providers. */ }
-  }
-  void lineEnd;
-  return null;
-});
-
-const pluginLanguageKeymap = keymap.of([
-  { key: "F12", run: () => { void pluginGoToDefinition(); return true; } },
-  { key: "Shift-F12", run: () => { void pluginFindReferences(); return true; } },
-  { key: "F2", run: () => { void pluginRenameSymbol(); return true; } },
-  { key: "Mod-.", run: () => { void pluginCodeActions(); return true; } },
-  { key: "Shift-Alt-ArrowRight", run: (view) => pluginExpandSelection(view) },
-  { key: "Ctrl-Shift-Space", run: () => { void pluginSignatureHelp(); return true; } },
-]);
-
-const pluginLanguageExtensions: Extension[] = [
-  EditorState.languageData.of(() => [{ autocomplete: pluginCompletionSource }]),
-  pluginHoverExtension,
-  pluginFoldingExtension,
-  pluginLanguageKeymap,
-  pluginViewPlugin("codeLens"),
-  pluginViewPlugin("inlayHints"),
-  pluginViewPlugin("semanticTokens"),
-];
-
-const pluginEditorExtensions: Extension = [
-  pluginDecorationExtensions,
-  pluginLanguageExtensions,
-];
 
 function sanitizeSvg(svg: string): string {
   if (svg.length > 100_000) throw new Error("Plugin icon exceeds 100 KB.");
@@ -3805,9 +3697,13 @@ async function searchWorkspaceText(
 function selectorMatches(selector: PluginLanguageSelector, language: string, scheme: string, path: string): boolean {
   const selectors = Array.isArray(selector) ? selector : [selector];
   return selectors.some((entry) => {
-    if (entry === "*") return true;
-    if (typeof entry === "string") return entry === language || entry === extensionOf(path);
-    if (entry.language && entry.language !== language) return false;
+    if (typeof entry === "string") {
+      if (entry === "*") return true;
+      if (entry === language || entry === language.split(":").pop()) return true;
+      const extension = extensionOf(path);
+      return Boolean(extension) && entry.replace(/^\./, "").toLowerCase() === extension;
+    }
+    if (entry.language && entry.language !== language && entry.language !== language.split(":").pop()) return false;
     if (entry.scheme && entry.scheme !== scheme) return false;
     if (entry.pattern && !matchGlob(path, entry.pattern)) return false;
     return Boolean(entry.language || entry.scheme || entry.pattern);

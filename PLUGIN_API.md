@@ -54,8 +54,8 @@ Install the folder from **Plugins → Install from folder**. `activate(api)` run
 | `api.events` | Subscribe to app events or publish plugin-scoped events |
 | `api.storage` | Persistent key/value storage scoped to this plugin |
 | `api.localServer` | Start and stop plugin-owned local HTTP server |
-| `api.codemirror` | Shared CodeMirror/Lezer modules for language plugins |
-| `api.languages`, `api.diagnostics` | Register languages, providers, grammars, and diagnostic collections |
+| `api.monaco` | Lazy access to the bundled Monaco namespace |
+| `api.languages`, `api.diagnostics` | Register languages, providers, and diagnostic collections |
 | `api.paths`, `api.workspaceFolders`, `api.workspaceTrust` | Path helpers and workspace metadata |
 | `api.process`, `api.pty`, `api.ipc`, `api.net` | Owned processes, terminals, sockets, HTTP servers, fetch, WebSockets, downloads |
 | `api.icons`, `api.assets` | Register SVG icons and read bundled plugin assets |
@@ -406,17 +406,37 @@ api.editor.onWillSave(async ({ path, content }) => content.trimEnd() + "\n");
 ### Languages and diagnostics
 
 ```js
+const monaco = await api.monaco.load();
+
 api.languages.register({
   id: "csharp",
   name: "C#",
+  aliases: ["cs"],
   extensions: ["cs"],
   filenames: ["*.csproj"],
-  load: () => importExtension,
+  monarch: {
+    keywords: ["class", "public", "void"],
+    tokenizer: {
+      root: [
+        [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
+        [/\d+/, "number"],
+      ],
+    },
+  },
+  configuration: {
+    comments: { lineComment: "//", blockComment: ["/*", "*/"] },
+    brackets: [["{", "}"], ["[", "]"], ["(", ")"]],
+    autoClosingPairs: [
+      { open: "{", close: "}" },
+      { open: "[", close: "]" },
+      { open: "(", close: ")" },
+    ],
+  },
 });
 
 api.languages.registerCompletionProvider({ language: "csharp" }, {
   provideCompletionItems: async ({ text, offset }) => [
-    { label: "Console", type: "class" },
+    { label: "Console", kind: "class" },
   ],
 });
 api.languages.registerHoverProvider({ language: "csharp" }, {
@@ -430,7 +450,7 @@ api.languages.registerReferenceProvider({ language: "csharp" }, {
 });
 api.languages.registerRenameProvider({ language: "csharp" }, {
   provideRename: async ({ path, offset, newName }) => ({
-    changes: { [path]: [{ from: offset, to: offset + 3, text: newName }] },
+    changes: { [path]: [{ range: { from: offset, to: offset + 3 }, text: newName }] },
   }),
 });
 api.languages.registerFormattingProvider({ language: "csharp" }, {
@@ -449,22 +469,21 @@ api.languages.registerSignatureHelpProvider({ language: "csharp" }, {
   provideRanges: async () => [{ label: "WriteLine(string value)" }],
 });
 api.languages.registerDocumentSymbolProvider({ language: "csharp" }, {
-  provideRanges: async () => [{ name: "Main", from: 0, to: 10 }],
+  provideRanges: async () => [{ name: "Main", kind: "method", range: { from: 0, to: 10 } }],
 });
 api.languages.registerWorkspaceSymbolProvider({
   provideLocations: async () => [{ path: "src/Program.cs", from: 0, to: 4, name: "Program" }],
 });
 api.languages.registerSemanticTokensProvider({ language: "csharp" }, {
   provideRanges: async () => [{ from: 0, to: 6, type: "keyword" }],
+}, {
+  legend: { tokenTypes: ["keyword", "type", "function"], tokenModifiers: [] },
 });
 api.languages.registerFoldingProvider({ language: "csharp" }, {
-  provideFoldingRange: ({ line }) => ({ from: line, to: line + 4 }),
+  provideFoldingRanges: async ({ text }) => [{ from: 0, to: 40, kind: "region" }],
 });
 api.languages.registerSelectionRangeProvider({ language: "csharp" }, {
   provideRanges: async () => [{ from: 0, to: 20 }],
-});
-api.languages.registerGrammar("csharp", {
-  load: async () => grammarExtension,
 });
 
 const server = await api.languages.startServer({
@@ -499,11 +518,12 @@ Provider behavior:
 | documentSymbol / workspaceSymbol | Command palette entries. |
 | codeLens / inlayHints / semanticTokens | Rendered in the editor. |
 | selectionRange | `Shift+Alt+Right` expands the selection. |
-| grammar | Combined with the registered language extension. |
 
 Language providers may return results synchronously or as promises. A failing provider is isolated and does not disable other providers. `api.languages.startServer` returns an LSP-shaped handle with `request`, `notify`, `onNotification`, `onRequest`, and `shutdown` in addition to process methods.
 
-All language provider registrations return disposables. `api.codemirror` exposes Arc's own `language`, `view`, `state`, `autocomplete`, and `highlight` modules so plugins do not bundle duplicate CodeMirror or Lezer instances.
+Language ids are namespaced as `${pluginId}:${id}` and become the Monaco model language id. Selectors also match the plain id suffix, aliases, extensions, and filenames. Older `load()`-based languages are rejected; return `monarch` and `configuration` instead. Monaco cannot unregister a language, so deactivating a plugin removes its contributions and providers but leaves the language id inert.
+
+All language provider registrations return disposables. `api.monaco.load()` returns the bundled Monaco namespace so advanced plugins can build editor features without bundling their own copy.
 
 ### Files, workspace, and paths
 

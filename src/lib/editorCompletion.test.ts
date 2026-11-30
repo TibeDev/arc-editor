@@ -1,78 +1,91 @@
-import { CompletionContext } from '@codemirror/autocomplete';
-import { html } from '@codemirror/lang-html';
-import { php, phpLanguage } from '@codemirror/lang-php';
-import { EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
-import { htmlTagCompletion, phpOpenTagCompletion } from './editorCompletion';
+import {
+  documentTemplateFor,
+  htmlTagCompletionAllowed,
+  htmlTagCompletionItems,
+  isInsidePhpBlock,
+  phpCompletionItems,
+  phpOpenTagCompletionItem,
+  shouldExpandDocumentTemplate,
+} from './editorCompletion';
 
-const completion = (doc: string, pos = doc.length, extensions = [html()]) => {
-  const state = EditorState.create({ doc, extensions });
-  return htmlTagCompletion(new CompletionContext(state, pos, false));
-};
+const range = { from: 0, to: 2 };
 
-describe('htmlTagCompletion', () => {
+describe('htmlTagCompletionItems', () => {
   it('suggests a tag for a typed prefix', () => {
-    const result = completion('di');
-    expect(result?.from).toBe(0);
-    expect(result?.options.map((option) => option.label)).toContain('div');
+    const labels = htmlTagCompletionItems('di', range).map((item) => item.label);
+    expect(labels).toContain('div');
   });
 
-  it('stays out of start tags', () => {
-    expect(completion('<div')).toBeNull();
+  it('inserts a snippet with a closing tag for containers', () => {
+    const div = htmlTagCompletionItems('di', range).find((item) => item.label === 'div');
+    expect(div?.insertText).toBe('<div>$0</div>');
+    expect(div?.insertAsSnippet).toBe(true);
+  });
+
+  it('inserts void tags without a closing tag', () => {
+    const br = htmlTagCompletionItems('br', range).find((item) => item.label === 'br');
+    expect(br?.insertText).toBe('br');
+    expect(br?.insertAsSnippet).toBeUndefined();
   });
 
   it('returns nothing for an unknown prefix', () => {
-    expect(completion('zz')).toBeNull();
-  });
-
-  it('suggests tags in PHP templates', () => {
-    const result = completion('<main>di', undefined, [php()]);
-    expect(result?.options.map((option) => option.label)).toContain('div');
-    expect(completion('di', undefined, [php()])?.options).toBeDefined();
-  });
-
-  it('stays out of PHP code', () => {
-    expect(completion('<?php di', undefined, [php()])).toBeNull();
-  });
-
-  it('registers tag completion in PHP template text', () => {
-    const state = EditorState.create({
-      doc: 'di',
-      extensions: [
-        php(),
-        phpLanguage.data.of({ autocomplete: () => null }),
-        EditorState.languageData.of(() => [
-          { autocomplete: htmlTagCompletion },
-        ]),
-      ],
-    });
-
-    expect(state.languageDataAt('autocomplete', 2)).toContain(
-      htmlTagCompletion,
-    );
+    expect(htmlTagCompletionItems('zz', range)).toEqual([]);
   });
 });
 
-describe('phpOpenTagCompletion', () => {
-  const openTag = (doc: string) => {
-    const state = EditorState.create({ doc });
-    return phpOpenTagCompletion(
-      new CompletionContext(state, doc.length, false),
-    );
-  };
-
-  it('replaces the whole typed opening tag', () => {
-    const result = openTag('<?php');
-    expect(result?.from).toBe(0);
-    expect(result?.options[0].label).toBe('<?php');
-    expect(typeof result?.options[0].apply).toBe('function');
+describe('htmlTagCompletionAllowed', () => {
+  it('allows tag suggestions while typing text and after <', () => {
+    expect(htmlTagCompletionAllowed('')).toBe(true);
+    expect(htmlTagCompletionAllowed('<')).toBe(true);
+    expect(htmlTagCompletionAllowed('<p>hel')).toBe(true);
   });
 
-  it('matches a partial opening tag', () => {
-    expect(openTag('<?p')?.from).toBe(0);
+  it('suppresses tag suggestions inside an open tag', () => {
+    expect(htmlTagCompletionAllowed('<div ')).toBe(false);
+    expect(htmlTagCompletionAllowed('<div class="x" ')).toBe(false);
+  });
+});
+
+describe('php completions', () => {
+  it('builds the opening tag snippet', () => {
+    const item = phpOpenTagCompletionItem(range);
+    expect(item.label).toBe('<?php');
+    expect(item.insertText).toBe('<?php $0 ?>');
+    expect(item.insertAsSnippet).toBe(true);
   });
 
-  it('ignores an XML declaration', () => {
-    expect(openTag('<?xml')).toBeNull();
+  it('exposes built-ins with kinds', () => {
+    const items = phpCompletionItems(range);
+    expect(items.find((item) => item.label === 'strlen')?.kind).toBe('function');
+    expect(items.find((item) => item.label === '$this')?.kind).toBe('variable');
+  });
+
+  it('detects PHP code blocks', () => {
+    expect(isInsidePhpBlock('<?php echo', 10)).toBe(true);
+    expect(isInsidePhpBlock('<?php echo ?>', 14)).toBe(false);
+    expect(isInsidePhpBlock('<div>', 5)).toBe(false);
+  });
+});
+
+describe('document template', () => {
+  it('expands only for html and php documents containing !', () => {
+    expect(shouldExpandDocumentTemplate('!', 'html')).toBe(true);
+    expect(shouldExpandDocumentTemplate(' ! ', 'php')).toBe(true);
+    expect(shouldExpandDocumentTemplate('!', 'css')).toBe(false);
+    expect(shouldExpandDocumentTemplate('!x', 'html')).toBe(false);
+  });
+
+  it('builds the HTML5 template with the cursor in the body', () => {
+    const template = documentTemplateFor('html');
+    expect(template?.text.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(template?.text.slice(template.cursorOffset).startsWith('\n</body>')).toBe(true);
+  });
+
+  it('builds the PHP template with the cursor inside the PHP block', () => {
+    const template = documentTemplateFor('php');
+    expect(template?.text.startsWith('<?php\n\n?>\n<!DOCTYPE html>')).toBe(true);
+    expect(template?.cursorOffset).toBe('<?php\n'.length);
+    expect(documentTemplateFor('css')).toBeNull();
   });
 });

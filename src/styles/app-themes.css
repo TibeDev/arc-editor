@@ -157,12 +157,12 @@
 .app-theme-arc-modern .terminal-view {
   padding: 10px 12px;
 }
-.app-theme-arc-modern .cm-scroller,
-.app-theme-arc-modern .cm-tooltip-autocomplete ul {
+.app-theme-arc-modern .monaco-editor,
+.app-theme-arc-modern .suggest-widget {
   letter-spacing: normal;
 }
-.app-theme-arc-modern .cm-scroller,
-.app-theme-arc-modern .cm-tooltip-autocomplete ul {
+.app-theme-arc-modern .monaco-editor,
+.app-theme-arc-modern .suggest-widget {
   font-feature-settings: "calt" 0;
 }
 
