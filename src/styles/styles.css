@@ -319,8 +319,8 @@ input:focus-visible {
   gap: 7px;
   padding: 0 9px;
   border-right: 1px solid var(--line);
-  background: transparent;
-  color: var(--subtle);
+  background: var(--bg);
+  color: var(--text);
   text-align: left;
   font-size: var(--font-sm);
   cursor: grab;
@@ -329,8 +329,8 @@ input:focus-visible {
   cursor: grabbing;
 }
 .editor-tab.active {
-  background: var(--bg);
-  color: var(--text);
+  background: transparent;
+  color: var(--subtle);
 }
 .tab-name {
   overflow: hidden;
