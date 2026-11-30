@@ -18,13 +18,21 @@ export type SelectOption = {
   disabled?: boolean;
 };
 
-function readVar(style: CSSStyleDeclaration, names: string[], fallback: string) {
-  for (const name of names) {
-    const value = style.getPropertyValue(name).trim();
-    if (value) return value;
-  }
-  return fallback;
-}
+export type SelectProps = {
+  value: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  ariaLabel?: string;
+  title?: string;
+  placeholder?: string;
+  size?: "sm" | "md";
+  invalid?: boolean;
+  menuMaxHeight?: number;
+};
+
+const readApp = (style: CSSStyleDeclaration, name: string, fallback: string) =>
+  style.getPropertyValue(name).trim() || fallback;
 
 export default function Select({
   value,
@@ -34,15 +42,10 @@ export default function Select({
   ariaLabel,
   title,
   placeholder = "",
-}: {
-  value: string;
-  options: SelectOption[];
-  onChange: (value: string) => void;
-  disabled?: boolean;
-  ariaLabel?: string;
-  title?: string;
-  placeholder?: string;
-}) {
+  size = "md",
+  invalid = false,
+  menuMaxHeight = 288,
+}: SelectProps) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
@@ -70,22 +73,18 @@ export default function Select({
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
     const style = getComputedStyle(trigger);
-    const text = readVar(style, ["--theme-text", "--settings-text", "--macos-text", "--text"], style.color);
-    const background = readVar(
+    const text = readApp(style, "--app-text", style.color);
+    const background = readApp(style, "--app-raised", style.backgroundColor);
+    const border = readApp(style, "--app-border", style.borderColor);
+    const muted = readApp(style, "--app-muted", text);
+    const hover = readApp(style, "--app-hover", `color-mix(in srgb, ${text} 9%, ${background})`);
+    const selectedFill = readApp(
       style,
-      ["--theme-raised", "--settings-raised", "--macos-sidebar", "--panel"],
-      style.backgroundColor,
-    );
-    const border = readVar(style, ["--theme-border", "--settings-border", "--macos-border", "--line"], style.borderColor);
-    const muted = readVar(style, ["--theme-muted", "--settings-muted", "--macos-secondary", "--muted"], text);
-    const hover = readVar(style, ["--theme-hover", "--macos-hover"], `color-mix(in srgb, ${text} 9%, ${background})`);
-    const selectedFill = readVar(
-      style,
-      ["--theme-selected", "--selected", "--macos-selected"],
+      "--app-selected",
       `color-mix(in srgb, ${text} 17%, ${background})`,
     );
     const itemHeight = 27;
-    const menuHeight = Math.min(options.length * itemHeight + 8, 288);
+    const menuHeight = Math.min(options.length * itemHeight + 8, menuMaxHeight);
     const spaceBelow = window.innerHeight - rect.bottom - 8;
     const spaceAbove = rect.top - 8;
     const openUp = spaceBelow < menuHeight && spaceAbove > spaceBelow;
@@ -106,7 +105,7 @@ export default function Select({
       "--arc-select-selected": selectedFill,
       "--arc-select-muted": muted,
     } as CSSProperties);
-  }, [options.length]);
+  }, [menuMaxHeight, options.length]);
 
   useLayoutEffect(() => {
     if (open) positionMenu();
@@ -223,7 +222,7 @@ export default function Select({
   };
 
   return (
-    <span className="arc-select" ref={rootRef}>
+    <span className="arc-select" ref={rootRef} data-size={size} data-invalid={invalid || undefined}>
       <button
         ref={triggerRef}
         type="button"
@@ -234,6 +233,7 @@ export default function Select({
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open && activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined}
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
         title={title ?? selected?.label ?? undefined}
         onClick={() => (open ? closeMenu() : openMenu())}
         onKeyDown={onKeyDown}

@@ -10,7 +10,7 @@
   bottom: 21px;
 }
 .theme-maker-page.color-picker-open .theme-color-popover {
-  background: var(--theme-raised-opaque) !important;
+  background: var(--app-raised) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }

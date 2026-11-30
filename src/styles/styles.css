@@ -1,56 +1,3 @@
-:root {
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  font-size: var(--font-lg);
-  --bg: #111315;
-  --panel: #151719;
-  --line: #2a2d31;
-  --muted: #747980;
-  --text: #d5d9e0;
-  --subtle: #999fa8;
-  --selected: #292d32;
-  --hover: #202326;
-  --secondary-text: #a6abb2;
-  --titlebar-height: 26px;
-  --tab-strip-height: 34px;
-  --radius-xs: 3px;
-  --radius-sm: 4px;
-  --radius-md: 5px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
-  --font-xs: 9px;
-  --font-sm: 10px;
-  --font-md: 11px;
-  --font-lg: 12px;
-  --space-xs: 4px;
-  --space-sm: 6px;
-  --space-md: 8px;
-  --space-lg: 12px;
-  --z-content: 1;
-  --z-split: 2;
-  --z-message: 3;
-  --z-resizer: 3;
-  --z-tools: 12;
-  --z-popover: 20;
-  --z-settings: 40;
-  --z-titlebar: 60;
-  --z-window-resize: 70;
-  --z-overlay: 80;
-  --z-plugin-overlay: 120;
-  --z-toast: 130;
-  --z-select: 400;
-  --z-drop: 1000;
-  /* Glass filters: standard surfaces, settings dialog, settings backdrop, overlays. */
-  --glass-surface-filter: blur(var(--editor-glass-blur, 18px))
-    saturate(var(--editor-glass-saturation, 130%));
-  --glass-settings-filter: blur(26px) saturate(140%);
-  --glass-settings-panel-filter: blur(32px) saturate(140%);
-  --glass-overlay-filter: blur(4px);
-}
 * {
   box-sizing: border-box;
 }
@@ -68,7 +15,7 @@ button {
 }
 button:focus-visible,
 input:focus-visible {
-  outline: 1px solid #8b929b;
+  outline: 1px solid var(--app-focus-ring);
   outline-offset: 1px;
 }
 /* Window chrome */
@@ -597,7 +544,7 @@ input:focus-visible {
 .update-banner-progress i {
   display: block;
   height: 100%;
-  background: var(--settings-accent, #8ba5c2);
+  background: var(--app-accent);
   transition: width 0.2s ease;
 }
 .cm-tooltip-autocomplete {
@@ -981,14 +928,14 @@ input:focus-visible {
   place-items: center;
   line-height: 0;
   background: transparent;
-  color: var(--settings-muted, var(--secondary-text));
+  color: var(--app-muted, var(--secondary-text));
   border: 0;
 }
 .settings-launch svg {
   display: block;
 }
 .settings-launch:hover {
-  color: var(--settings-text, #fff);
+  color: var(--app-text);
   background: transparent;
 }
 /* Settings */
@@ -1482,15 +1429,15 @@ input:focus-visible {
   justify-content: center;
   gap: var(--space-sm);
   padding: 0 8px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
-  background: var(--theme-raised);
-  color: var(--theme-text);
+  background: var(--app-raised);
+  color: var(--app-text);
   font: inherit;
   font-size: var(--font-xs);
 }
 .theme-picker-done:hover {
-  background: var(--theme-hover);
+  background: var(--app-hover);
 }
 .theme-maker-error {
   padding: 7px 12px;
@@ -1526,16 +1473,16 @@ input:focus-visible {
   right: 0;
   width: 220px;
   padding: 11px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-sm);
-  background: var(--theme-raised);
-  color: var(--theme-text);
+  background: var(--app-raised);
+  color: var(--app-text);
   box-shadow: 0 12px 32px #0008;
 }
 .theme-color-popover > strong {
   display: block;
   margin-bottom: 9px;
-  color: var(--theme-secondary);
+  color: var(--app-secondary);
   font-size: var(--font-sm);
   text-transform: capitalize;
 }
@@ -1545,7 +1492,7 @@ input:focus-visible {
   align-items: center;
   gap: 7px;
   margin: 7px 0;
-  color: var(--theme-muted);
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .theme-picker-hex input {
@@ -1553,10 +1500,10 @@ input:focus-visible {
   width: 100%;
   height: 25px;
   padding: 0 6px;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
   background: #171b20;
-  color: var(--theme-text);
+  color: var(--app-text);
   font: inherit;
   font-size: var(--font-sm);
 }
@@ -1580,30 +1527,30 @@ input:focus-visible {
 }
 .theme-color-popover,
 .theme-color-popover input {
-  background-color: var(--theme-raised);
-  border-color: var(--theme-border);
-  color: var(--theme-text);
+  background-color: var(--app-raised);
+  border-color: var(--app-border);
+  color: var(--app-text);
 }
 .theme-color-group h2 {
-  color: var(--theme-muted);
+  color: var(--app-muted);
 }
 .theme-color-group {
-  border-color: var(--theme-border);
+  border-color: var(--app-border);
 }
 .theme-color-popover > strong {
-  color: var(--theme-secondary);
+  color: var(--app-secondary);
 }
 .theme-picker-done {
-  border-color: var(--theme-border);
-  background: var(--theme-selected);
-  color: var(--theme-text);
+  border-color: var(--app-border);
+  background: var(--app-selected);
+  color: var(--app-text);
 }
 .theme-picker-sv {
   position: relative;
   width: 100%;
   height: 132px;
   margin: 9px 0;
-  border: 1px solid var(--theme-border);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
   overflow: hidden;
   touch-action: none;
@@ -1637,7 +1584,7 @@ input:focus-visible {
   grid-template-columns: 35px minmax(0, 1fr);
   align-items: center;
   gap: 7px;
-  color: var(--theme-muted);
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .theme-picker-hue input {
@@ -1684,7 +1631,7 @@ input:focus-visible {
   height: 24px;
   background: transparent;
   border: 0;
-  color: var(--settings-muted, var(--secondary-text));
+  color: var(--app-muted, var(--secondary-text));
 }
 .editor-footer .settings-launch.toolbar-drop-before::before,
 .editor-footer .settings-launch.toolbar-drop-after::after {
@@ -1695,7 +1642,7 @@ input:focus-visible {
   width: 2px;
   height: 16px;
   border-radius: 1px;
-  background: var(--app-accent, var(--settings-text, #fff));
+  background: var(--app-accent, var(--app-text));
   transform: translateY(-50%);
 }
 .editor-footer .settings-launch.toolbar-drop-before::before {
@@ -1706,7 +1653,7 @@ input:focus-visible {
 }
 .editor-footer .settings-launch:hover {
   background: transparent;
-  color: var(--settings-text, #fff);
+  color: var(--app-text);
 }
 .editor-footer .settings-launch[draggable="true"] {
   cursor: grab;
@@ -1811,7 +1758,7 @@ input:focus-visible {
   position: absolute;
   inset: 0;
   z-index: var(--z-drop);
-  border: 2px solid var(--settings-muted, #808995);
+  border: 2px solid var(--app-muted);
   background: rgba(128, 137, 149, 0.08);
   pointer-events: none;
 }
@@ -1948,12 +1895,12 @@ a {
   align-items: center;
   gap: 6px;
   padding: 8px 34px 8px 8px;
-  border: 1px solid var(--app-border, #2a2d31);
+  border: 1px solid var(--app-border);
   border-radius: 8px;
-  background: var(--app-raised, #1a1c1f);
+  background: var(--app-raised);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   font-size: 11px;
-  color: var(--app-text, #d5d9e0);
+  color: var(--app-text);
 }
 .app-shell .cm-editor .cm-panel.cm-search br {
   flex-basis: 100%;
@@ -1965,41 +1912,41 @@ a {
   height: 28px;
   margin: 0 !important;
   padding: 0 10px;
-  border: 1px solid var(--app-border, #2a2d31);
+  border: 1px solid var(--app-border);
   border-radius: 6px;
-  background: var(--app-input, #111315);
-  color: var(--app-text, #d5d9e0);
+  background: var(--app-input);
+  color: var(--app-text);
   font: inherit;
   font-size: 11px;
   transition: border-color 0.12s ease;
 }
 .app-shell .cm-editor .cm-panel.cm-search input.cm-textfield::placeholder {
-  color: var(--app-muted, #747980);
+  color: var(--app-muted);
 }
 .app-shell .cm-editor .cm-panel.cm-search input.cm-textfield:focus {
   outline: none;
-  border-color: var(--app-accent, #4ea1ff);
-  box-shadow: 0 0 0 1px var(--app-accent, #4ea1ff);
+  border-color: var(--app-accent);
+  box-shadow: 0 0 0 1px var(--app-accent);
 }
 .app-shell .cm-editor .cm-panel.cm-search button.cm-button {
   height: 26px;
   margin: 0 !important;
   padding: 0 10px;
-  border: 1px solid var(--app-border, #2a2d31);
+  border: 1px solid var(--app-border);
   border-radius: 5px;
   background: transparent;
-  color: var(--app-secondary, #a6abb2);
+  color: var(--app-secondary);
   font: inherit;
   font-size: 10px;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
 .app-shell .cm-editor .cm-panel.cm-search button.cm-button:hover {
-  background: var(--app-hover, #202326);
-  color: var(--app-text, #d5d9e0);
+  background: var(--app-hover);
+  color: var(--app-text);
 }
 .app-shell .cm-editor .cm-panel.cm-search button.cm-button:active {
-  background: var(--app-selected, #292d32);
+  background: var(--app-selected);
 }
 .app-shell .cm-editor .cm-panel.cm-search label {
   display: inline-flex;
@@ -2008,7 +1955,7 @@ a {
   margin: 0 !important;
   padding: 4px 6px;
   border-radius: 5px;
-  color: var(--app-muted, #747980);
+  color: var(--app-muted);
   font: inherit;
   font-size: 10px;
   white-space: nowrap;
@@ -2016,14 +1963,14 @@ a {
   transition: background 0.12s ease, color 0.12s ease;
 }
 .app-shell .cm-editor .cm-panel.cm-search label:hover {
-  background: var(--app-hover, #202326);
-  color: var(--app-secondary, #a6abb2);
+  background: var(--app-hover);
+  color: var(--app-secondary);
 }
 .app-shell .cm-editor .cm-panel.cm-search input[type="checkbox"] {
   width: 13px;
   height: 13px;
   margin: 0 !important;
-  accent-color: var(--app-accent, #4ea1ff);
+  accent-color: var(--app-accent);
   cursor: pointer;
 }
 .app-shell .cm-editor .cm-panel.cm-search [name="close"] {
@@ -2039,14 +1986,14 @@ a {
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--app-muted, #747980);
+  color: var(--app-muted);
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
 }
 .app-shell .cm-editor .cm-panel.cm-search [name="close"]:hover {
-  background: var(--app-hover, #202326);
-  color: var(--app-text, #d5d9e0);
+  background: var(--app-hover);
+  color: var(--app-text);
 }
 
 /* App image background */

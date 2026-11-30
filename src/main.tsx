@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { migrateStorageNamespace } from "./lib/settings";
+import "./styles/tokens.css";
 import "./styles/styles.css";
 
 migrateStorageNamespace();

@@ -9,7 +9,7 @@ import type { AgentProviderInstance } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
-import Select from "./Select";
+import Select from "../ui/Select";
 import "../styles/controls.css";
 import "./SettingsPanel.css";
 

@@ -13,7 +13,7 @@ import "./GithubPanel.updates.css";
 import "./GithubPanel.auth.css";
 import "./GithubPanel.setup.css";
 
-import Select from "./Select";
+import Select from "../ui/Select";
 import { forgetTerminalOutput, subscribeTerminalOutput, terminalOutputReady } from "../lib/terminalOutput";
 
 type GithubChange = {
