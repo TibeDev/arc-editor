@@ -421,8 +421,7 @@
   position: relative;
 }
 
-.action-button.agents-open-in-main,
-.action-button.agents-open-in-toggle {
+.action-button.agents-open-in-main {
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--app-border, var(--app-border));
@@ -454,15 +453,19 @@
   flex: 1;
 }
 
-.action-button.agents-open-in-toggle {
-  width: 28px;
+.icon-button.agents-open-in-toggle {
+  width: 30px;
+  height: 32px;
   padding: 0;
+  border: 1px solid var(--app-border, var(--app-border));
   border-left: 0;
   border-radius: 0 6px 6px 0;
+  background: var(--app-surface, var(--app-surface));
+  color: var(--app-text, var(--app-text));
 }
 
 .action-button.agents-open-in-main:hover,
-.action-button.agents-open-in-toggle:hover {
+.icon-button.agents-open-in-toggle:hover:not(:disabled) {
   background: transparent;
 }
 
