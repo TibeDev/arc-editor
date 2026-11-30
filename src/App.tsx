@@ -1688,56 +1688,90 @@ function SplitContainer({
     size: number;
     ratio: number;
     pending: number;
+    direction: SplitDirection;
+    id: string;
+    commit: (id: string, ratio: number) => void;
   } | null>(null);
   const frame = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (frame.current !== null) cancelAnimationFrame(frame.current);
-  }, []);
-  const applyRatio = (ratio: number) => {
+  const applyRatio = (direction: SplitDirection, ratio: number) => {
     const element = container.current;
     if (!element) return;
     const template = `${ratio}fr 2px ${1 - ratio}fr`;
-    if (node.direction === 'vertical')
-      element.style.gridTemplateColumns = template;
+    if (direction === 'vertical') element.style.gridTemplateColumns = template;
     else element.style.gridTemplateRows = template;
   };
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+  useEffect(() => {
+    const move = (clientX: number, clientY: number) => {
+      const current = drag.current;
+      if (!current) return;
+      const coordinate = current.direction === 'vertical' ? clientX : clientY;
+      const delta = (coordinate - current.start) / current.size;
+      current.pending = Math.max(0.12, Math.min(0.88, current.ratio + delta));
+      if (frame.current !== null) return;
+      frame.current = requestAnimationFrame(() => {
+        frame.current = null;
+        if (drag.current)
+          applyRatio(drag.current.direction, drag.current.pending);
+      });
+    };
+    const finishResize = () => {
+      if (frame.current !== null) {
+        cancelAnimationFrame(frame.current);
+        frame.current = null;
+      }
+      const current = drag.current;
+      drag.current = null;
+      if (!current) return;
+      applyRatio(current.direction, current.pending);
+      current.commit(current.id, current.pending);
+    };
+    const onPointerMove = (event: PointerEvent) =>
+      move(event.clientX, event.clientY);
+    const onMouseMove = (event: MouseEvent) =>
+      move(event.clientX, event.clientY);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('pointerup', finishResize);
+    window.addEventListener('mouseup', finishResize);
+    window.addEventListener('pointercancel', finishResize);
+    window.addEventListener('blur', finishResize);
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('pointerup', finishResize);
+      window.removeEventListener('mouseup', finishResize);
+      window.removeEventListener('pointercancel', finishResize);
+      window.removeEventListener('blur', finishResize);
+    };
+  }, []);
+  const beginDrag = (clientX: number, clientY: number) => {
+    if (drag.current) return;
     const bounds = container.current?.getBoundingClientRect();
     if (!bounds) return;
-    event.preventDefault();
-    event.stopPropagation();
     drag.current = {
-      start: node.direction === 'vertical' ? event.clientX : event.clientY,
+      start: node.direction === 'vertical' ? clientX : clientY,
       size: node.direction === 'vertical' ? bounds.width : bounds.height,
       ratio: node.ratio,
       pending: node.ratio,
+      direction: node.direction,
+      id: node.id,
+      commit: onResize,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
   };
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const current = drag.current;
-    if (!current) return;
-    const coordinate =
-      node.direction === 'vertical' ? event.clientX : event.clientY;
-    const delta = (coordinate - current.start) / current.size;
-    current.pending = Math.max(0.12, Math.min(0.88, current.ratio + delta));
-    if (frame.current !== null) return;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = null;
-      if (drag.current) applyRatio(drag.current.pending);
-    });
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    beginDrag(event.clientX, event.clientY);
   };
-  const finishResize = () => {
-    if (frame.current !== null) {
-      cancelAnimationFrame(frame.current);
-      frame.current = null;
-    }
-    const current = drag.current;
-    drag.current = null;
-    if (!current) return;
-    applyRatio(current.pending);
-    onResize(node.id, current.pending);
+  // WebKit skips pointerdown for the first press after a drag & drop, so
+  // mousedown is the fallback that starts the resize.
+  const onMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    event.preventDefault();
+    beginDrag(event.clientX, event.clientY);
   };
   const template =
     node.direction === 'vertical'
@@ -1762,11 +1796,7 @@ function SplitContainer({
           node.direction === 'vertical' ? 'vertical' : 'horizontal'
         }
         onPointerDown={onPointerDown}
-        onMouseDown={(event) => event.stopPropagation()}
-        onPointerMove={onPointerMove}
-        onPointerUp={finishResize}
-        onPointerCancel={finishResize}
-        onLostPointerCapture={finishResize}
+        onMouseDown={onMouseDown}
       >
         <span />
       </div>
