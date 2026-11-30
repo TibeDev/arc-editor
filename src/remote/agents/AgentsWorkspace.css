@@ -170,7 +170,7 @@
   content: "";
   position: absolute;
   inset: 0 2px;
-  background: transparent;
+  background: var(--app-border);
   transition: background 0.12s ease;
 }
 

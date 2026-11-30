@@ -298,9 +298,6 @@ input:focus-visible {
   flex-direction: column;
   background: var(--bg);
 }
-.editor-pane + .editor-pane {
-  border-left: 1px solid var(--line);
-}
 .tab-strip {
   height: var(--tab-strip-height);
   flex: 0 0 var(--tab-strip-height);
@@ -892,7 +889,7 @@ input:focus-visible {
 .split-divider span {
   position: absolute;
   inset: 0 2px;
-  background: transparent;
+  background: var(--app-border);
   transition: background var(--motion-fast) var(--ease-standard);
 }
 .split-divider.horizontal span {
@@ -1267,7 +1264,7 @@ input:focus-visible {
 .file-explorer-resizer span {
   position: absolute;
   inset: 0 2px;
-  background: transparent;
+  background: var(--app-border);
   transition: background var(--motion-fast) var(--ease-standard);
 }
 .file-explorer-resizer:hover span,

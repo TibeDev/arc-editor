@@ -49,10 +49,6 @@
 .app-theme-arc-modern .settings-launch {
   border-radius: var(--radius-sm);
 }
-.app-theme-arc-modern .file-explorer {
-  border-right-color: var(--app-highlight);
-  box-shadow: inset -1px 0 0 var(--app-highlight);
-}
 .app-theme-arc-modern .explorer-heading {
   height: 36px;
   flex-basis: 36px;
