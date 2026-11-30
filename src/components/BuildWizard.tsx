@@ -54,6 +54,7 @@ import {
   type ThemeAnswers,
 } from "../lib/agent/builders";
 import type { AppSettings, ThemeColors } from "../lib/settings";
+import { Button, IconButton, Input } from "../ui";
 import "../styles/controls.css";
 import "./SettingsPanel.css";
 import "./BuildWizard.css";
@@ -297,19 +298,19 @@ export default function BuildWizard({
       case "target":
         return (
           <div className="bw-options bw-options-target">
-            <button className="bw-option bw-target" onClick={() => chooseTarget("plugin")}>
+            <Button className="bw-option bw-target" onClick={() => chooseTarget("plugin")}>
               <Puzzle size={20} />
               <strong>Plugin</strong>
-            </button>
-            <button className="bw-option bw-target" onClick={() => chooseTarget("theme")}>
+            </Button>
+            <Button className="bw-option bw-target" onClick={() => chooseTarget("theme")}>
               <Palette size={20} />
               <strong>Theme</strong>
-            </button>
+            </Button>
           </div>
         );
       case "name":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={name}
             onChange={(event) =>
@@ -323,7 +324,7 @@ export default function BuildWizard({
         );
       case "purpose":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={plugin.purpose}
             onChange={(event) => updatePlugin({ purpose: event.target.value })}
@@ -347,7 +348,7 @@ export default function BuildWizard({
               {PLUGIN_SURFACES.map((surface) => {
                 const active = plugin.surfaces.includes(surface.id);
                 return (
-                  <button
+                  <Button
                     type="button"
                     key={surface.id}
                     className={`bw-option${active ? " active" : ""}`}
@@ -356,7 +357,7 @@ export default function BuildWizard({
                   >
                     <span>{surface.label}</span>
                     {active && <Check size={15} />}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -370,7 +371,7 @@ export default function BuildWizard({
                 {PLUGIN_NEEDS.map((need) => {
                   const active = plugin.needs.includes(need.id);
                   return (
-                    <button
+                    <Button
                       type="button"
                       key={need.id}
                       className={`bw-option${active ? " active" : ""}`}
@@ -380,12 +381,12 @@ export default function BuildWizard({
                     >
                       <span>{need.label}</span>
                       {active && <Check size={15} />}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
             </div>
-            <button
+            <Button
               type="button"
               className={`bw-btn bw-btn-ghost${plugin.needsAuto ? " active" : ""}`}
               onClick={() => {
@@ -400,7 +401,7 @@ export default function BuildWizard({
               <WandSparkles size={14} />
               I don't know, choose for me
               {plugin.needsAuto && <Check size={14} />}
-            </button>
+            </Button>
           </div>
         );
       case "panelDetails":
@@ -415,7 +416,7 @@ export default function BuildWizard({
         );
       case "commands":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={plugin.commands}
             onChange={(event) => updatePlugin({ commands: event.target.value })}
@@ -424,7 +425,7 @@ export default function BuildWizard({
         );
       case "networkUrl":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={plugin.networkUrl}
             onChange={(event) => updatePlugin({ networkUrl: event.target.value })}
@@ -433,7 +434,7 @@ export default function BuildWizard({
         );
       case "files":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={plugin.files}
             onChange={(event) => updatePlugin({ files: event.target.value })}
@@ -456,7 +457,7 @@ export default function BuildWizard({
             {MODES.map(({ value, label, icon: Icon }) => {
               const active = theme.mode === value;
               return (
-                <button
+                <Button
                   type="button"
                   key={value}
                   className={`bw-option bw-target${active ? " active" : ""}`}
@@ -466,7 +467,7 @@ export default function BuildWizard({
                   <Icon size={20} />
                   <strong>{label}</strong>
                   {active && <Check size={15} />}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -489,7 +490,7 @@ export default function BuildWizard({
                 const active = theme.base === base.id;
                 const seed = themeSeed(base.id);
                 return (
-                  <button
+                  <Button
                     type="button"
                     key={base.id}
                     className={`bw-option${active ? " active" : ""}`}
@@ -509,7 +510,7 @@ export default function BuildWizard({
                     </span>
                     <span>{base.label}</span>
                     {active && <Check size={15} />}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -539,7 +540,7 @@ export default function BuildWizard({
                 </div>
               ))}
             </div>
-            <button
+            <Button
               type="button"
               className={`bw-btn bw-btn-ghost${theme.autoColors ? " active" : ""}`}
               onClick={() => {
@@ -550,7 +551,7 @@ export default function BuildWizard({
               <WandSparkles size={14} />
               Choose for me
               {theme.autoColors && <Check size={14} />}
-            </button>
+            </Button>
           </div>
         );
       case "notes":
@@ -592,7 +593,7 @@ export default function BuildWizard({
               spellCheck={false}
             />
             <div className="bw-free-actions">
-              <button
+              <Button
                 type="button"
                 className="bw-btn bw-btn-secondary"
                 title="Copy the brief and Arc docs for any free chat AI"
@@ -600,8 +601,8 @@ export default function BuildWizard({
               >
                 <Copy size={14} />
                 {copiedPrompt ? "Copied" : "Copy for any AI"}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="bw-btn bw-btn-secondary"
                 title="Save a self-contained prompt file"
@@ -610,7 +611,7 @@ export default function BuildWizard({
               >
                 <Download size={14} />
                 {savedPrompt ? "Saved" : "Save prompt"}
-              </button>
+              </Button>
             </div>
             {!agentReady && (
               <div className="bw-error">Set a custom agent command in Settings first.</div>
@@ -636,14 +637,14 @@ export default function BuildWizard({
         <span className="bw-dot">·</span>
         <Terminal size={13} />
         <span>{AGENT_LABELS[settings.agentCli]}</span>
-        <button
+        <IconButton
+          label="Change default terminal agent"
           className="bw-icon"
           onClick={onOpenSettings}
           title="Change default terminal agent"
-          aria-label="Change default terminal agent"
         >
           <Settings2 size={14} />
-        </button>
+        </IconButton>
       </header>
 
       <div className="bw-scroll">
@@ -666,28 +667,28 @@ export default function BuildWizard({
         </div>
         <div className="bw-nav-slot">
           {index > 0 && (
-            <button className="bw-btn bw-btn-secondary" onClick={goBack}>
+            <Button className="bw-btn bw-btn-secondary" onClick={goBack}>
               <ArrowLeft size={14} />
               Back
-            </button>
+            </Button>
           )}
         </div>
         <span className="bw-count">{index + 1} / {questions.length}</span>
         <div className="bw-nav-slot end">
           {current === "review" ? (
-            <button
+            <Button
               className="bw-btn bw-btn-primary"
               disabled={!agentReady || launching}
               onClick={() => void launch()}
             >
               {launching ? <LoaderCircle size={14} className="bw-spin" /> : <Rocket size={14} />}
               {launched ? "Launch again" : "Launch"}
-            </button>
+            </Button>
           ) : current !== "target" ? (
-            <button className="bw-btn bw-btn-primary" onClick={goNext}>
+            <Button className="bw-btn bw-btn-primary" onClick={goNext}>
               Next
               <ArrowRight size={14} />
-            </button>
+            </Button>
           ) : null}
         </div>
       </footer>
