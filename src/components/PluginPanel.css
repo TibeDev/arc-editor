@@ -86,8 +86,8 @@
   overflow-wrap: anywhere;
 }
 .plugin-feedback.error {
-  background: color-mix(in srgb, var(--error, #e06c75) 16%, var(--panel));
-  color: color-mix(in srgb, var(--error, #e06c75) 55%, var(--text));
+  background: color-mix(in srgb, var(--error, var(--app-error)) 16%, var(--panel));
+  color: color-mix(in srgb, var(--error, var(--app-error)) 55%, var(--text));
 }
 .plugin-card {
   min-height: 62px;
@@ -132,7 +132,7 @@
 }
 .plugin-glyph {
   font-family: "JetBrainsMono Nerd Font", "JetBrains Mono Nerd Font", "Symbols Nerd Font", "JetBrains Mono", monospace;
-  font-size: 16px;
+  font-size: var(--font-xl);
   line-height: 1;
 }
 .plugin-marketplace-meta {

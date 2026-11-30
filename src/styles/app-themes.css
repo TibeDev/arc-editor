@@ -57,7 +57,7 @@
   height: 36px;
   flex-basis: 36px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--font-lg);
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -162,7 +162,7 @@
   border-color: var(--app-highlight);
   background: var(--app-input);
   font-family: "Berkeley Mono", "JetBrains Mono", ui-monospace, monospace;
-  font-size: 10px;
+  font-size: var(--font-sm);
   box-shadow: inset 0 1px 0 var(--app-highlight);
 }
 .app-theme-arc-modern .terminal-view {
@@ -200,7 +200,7 @@
 }
 .app-theme-arc-modern .context-menu kbd {
   font-family: "Berkeley Mono", "JetBrains Mono", ui-monospace, monospace;
-  font-size: 10px;
+  font-size: var(--font-sm);
 }
 .app-theme-arc-modern .menu-divider {
   margin: 4px 2px;
@@ -223,7 +223,7 @@
   padding: 0 16px;
   border-bottom-color: var(--app-highlight);
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--font-xl);
   letter-spacing: -0.01em;
 }
 .app-theme-arc-modern .command-palette-dialog > div {
@@ -263,12 +263,12 @@
   );
 }
 :is(.app-shell, .theme-maker-page).app-theme-arc-modern .settings-header h2 {
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 600;
   letter-spacing: -0.015em;
 }
 :is(.app-shell, .theme-maker-page).app-theme-arc-modern .settings-header span {
-  font-size: 11px;
+  font-size: var(--font-md);
 }
 :is(.app-shell, .theme-maker-page).app-theme-arc-modern .settings-nav {
   background: color-mix(in srgb, var(--app-input) 55%, transparent);
@@ -282,14 +282,14 @@
 :is(.app-shell, .theme-maker-page).app-theme-arc-modern .settings-nav-button {
   min-height: 32px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-lg);
   font-weight: 500;
   letter-spacing: -0.005em;
 }
 :is(.app-shell, .theme-maker-page).app-theme-arc-modern .settings-subnav-button {
   min-height: 28px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-lg);
 }
 :is(.app-shell, .theme-maker-page).app-theme-arc-modern .settings-search {
   height: 32px;
@@ -313,7 +313,7 @@
   .settings-main
   .settings-section
   h3 {
-  font-size: 12px;
+  font-size: var(--font-lg);
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -327,7 +327,7 @@
   .settings-main
   .setting-toggle
   strong {
-  font-size: 13px;
+  font-size: var(--font-lg);
   font-weight: 500;
 }
 :is(.app-shell, .theme-maker-page).app-theme-arc-modern
@@ -421,7 +421,7 @@
 .app-theme-arc-modern .rename-row input,
 .app-theme-arc-modern .command-palette-dialog > input,
 .app-theme-arc-modern .arc-select-trigger {
-  font-size: 16px;
+  font-size: var(--font-xl);
 }
 
 /* Controls */
@@ -436,7 +436,7 @@
     transparent 65%
   );
   color: var(--app-accent-text);
-  font-size: 12px;
+  font-size: var(--font-lg);
   font-weight: 500;
   letter-spacing: -0.005em;
   box-shadow:
@@ -491,7 +491,7 @@
 .app-theme-arc-modern .arc-select-option {
   min-height: 28px;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--font-lg);
 }
 
 /* Depth */

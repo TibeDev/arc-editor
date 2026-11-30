@@ -6,7 +6,6 @@ import {
   ArrowDownToLine, ArrowUpFromLine, Check, ExternalLink, Frown, GitBranch, Github,
   LoaderCircle, Plus, RefreshCw, Upload,
 } from "lucide-react";
-import "../styles/controls.css";
 import "./GithubPanel.css";
 import "./GithubPanel.controls.css";
 import "./GithubPanel.updates.css";

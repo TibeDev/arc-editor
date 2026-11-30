@@ -69,3 +69,7 @@
 .ui-gallery-menu {
   width: 220px;
 }
+
+.ui-dialog-settings-demo {
+  height: min(600px, calc(100vh - 48px));
+}

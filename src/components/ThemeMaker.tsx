@@ -4,7 +4,6 @@ import TitleBar from "./TitleBar";
 import { GLASS_BLUR, resolveEditorFont, resolveInterfaceFont, themeColorWithOpacity, THEME_COLOR_GROUPS, type AppSettings, type ThemeColors, type ThemeDefinition } from "../lib/settings";
 import ThemeColorPicker from "./ThemeColorPicker";
 import Select from "../ui/Select";
-import "../styles/controls.css";
 import "./SettingsPanel.css";
 
 const sample = [

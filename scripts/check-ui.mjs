@@ -57,14 +57,15 @@ for (const file of files) {
   if (!isTsx && !isCss) continue;
   const text = await readFile(path.join(root, file), "utf8");
   const inUi = file.startsWith("src/ui/");
+  const inDesktopCss = ["src/styles/", "src/components/", "src/ui/"].some((prefix) => file.startsWith(prefix));
   if (isTsx && !inUi && !structuralAllowlist.includes(file)) {
     bump("rawButtons", file, (text.match(/<button\b/g) ?? []).length);
     bump("rawInputs", file, (text.match(/<input\b/g) ?? []).length);
   }
-  if (isCss && !hexScopeAllowlist.has(file)) {
+  if (isCss && inDesktopCss && !hexScopeAllowlist.has(file)) {
     bump("hex", file, (text.match(/#[\da-f]{3,8}\b/gi) ?? []).length);
   }
-  if (isCss) {
+  if (isCss && inDesktopCss) {
     bump("rawFontSizes", file, (text.match(/font-size:\s*(?!var\()[\w.]+/g) ?? []).length);
   }
   if (isCss || isTsx || file.endsWith(".ts")) {

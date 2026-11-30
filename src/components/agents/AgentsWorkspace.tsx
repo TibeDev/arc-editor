@@ -11,7 +11,6 @@ import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
-import "../../styles/controls.css";
 import { Button, IconButton } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";

@@ -7,7 +7,6 @@ import pluginApiMarkdown from "../../PLUGIN_API.md?raw";
 import type { InstalledPlugin, PluginManifest, PluginPanelContribution } from "../lib/pluginRuntime";
 import type { ThemeDefinition } from "../lib/settings";
 import { compareVersions, fetchPluginIcon, fetchRegistryIndex, toDataUrl, type MarketplaceEntry, type MarketplaceIndex } from "../lib/marketplace";
-import "../styles/controls.css";
 import { Button, EmptyState, IconButton, Input } from "../ui";
 import "./PluginPanel.css";
 import "./PluginPanel.docs.css";

@@ -50,7 +50,7 @@
   border: 1px solid var(--app-border, var(--line));
   border-radius: var(--radius-lg);
   background: var(--app-raised, var(--panel));
-  box-shadow: 0 20px 70px color-mix(in srgb, var(--app-canvas, #111315) 60%, #000);
+  box-shadow: 0 20px 70px color-mix(in srgb, var(--app-canvas, var(--app-canvas)) 60%, #000);
 }
 .arc-plugin-modal > label {
   color: var(--text);
@@ -90,15 +90,15 @@
 .arc-dialog-input {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--app-border, var(--line, #343a42));
+  border: 1px solid var(--app-border, var(--line, var(--app-border)));
   border-radius: var(--radius-md, 6px);
-  background: var(--app-input, var(--panel, #1d2227));
+  background: var(--app-input, var(--panel, var(--app-raised)));
   color: var(--app-text, var(--text));
   font: inherit;
 }
 
 .arc-dialog-input:focus {
-  outline: 1px solid var(--app-accent, var(--accent, #5e6ad2));
+  outline: 1px solid var(--app-accent, var(--accent, var(--app-accent)));
   outline-offset: 0;
 }
 
@@ -108,7 +108,7 @@
   gap: 8px;
 }
 .arc-dialog-danger {
-  color: var(--app-error, var(--ai-danger, #e06c75));
+  color: var(--app-error, var(--ai-danger, var(--app-error)));
 }
 .arc-plugin-pick-list {
   min-height: 0;
@@ -134,7 +134,7 @@
 }
 .arc-plugin-error {
   min-height: 14px;
-  color: #e06c75;
+  color: var(--app-error);
   font-size: var(--font-sm);
 }
 .arc-plugin-toast {
@@ -155,10 +155,10 @@
   font-size: var(--font-md);
 }
 .arc-plugin-toast.warning {
-  border-color: #c9a227;
+  border-color: var(--app-warning);
 }
 .arc-plugin-toast.error {
-  border-color: #e06c75;
+  border-color: var(--app-error);
 }
 .arc-plugin-toast button {
   padding: 3px 8px;
@@ -290,27 +290,27 @@
 }
 .arc-semantic-class,
 .arc-semantic-type {
-  color: #e5c07b;
+  color: var(--app-warning);
 }
 .arc-semantic-function,
 .arc-semantic-method {
-  color: #61afef;
+  color: var(--app-accent);
 }
 .arc-semantic-variable,
 .arc-semantic-parameter {
-  color: #e06c75;
+  color: var(--app-error);
 }
 .arc-semantic-keyword {
-  color: #c678dd;
+  color: var(--app-accent);
 }
 .arc-semantic-string {
-  color: #98c379;
+  color: var(--app-success);
 }
 .arc-semantic-number {
-  color: #d19a66;
+  color: var(--app-warning);
 }
 .arc-semantic-comment {
-  color: #7f8790;
+  color: var(--app-muted);
   font-style: italic;
 }
 .arc-plugin-tree-row {

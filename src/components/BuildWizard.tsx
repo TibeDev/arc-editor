@@ -55,7 +55,6 @@ import {
 } from "../lib/agent/builders";
 import type { AppSettings, ThemeColors } from "../lib/settings";
 import { Button, IconButton, Input } from "../ui";
-import "../styles/controls.css";
 import "./SettingsPanel.css";
 import "./BuildWizard.css";
 

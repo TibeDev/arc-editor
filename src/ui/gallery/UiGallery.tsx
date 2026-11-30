@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Inbox, Plus, Search, Trash2, Upload } from "lucide-react";
-import "../styles/tokens.css";
-import "../styles/styles.css";
-import "../styles/layout-overrides.css";
-import "../styles/app-themes.css";
+import "../../styles/tokens.css";
+import "../../styles/styles.css";
+import "../../styles/layout-overrides.css";
+import "../../styles/app-themes.css";
 import {
   Badge,
   Button,
@@ -187,6 +187,7 @@ export default function UiGallery() {
         title={dialog === "settings" ? "Settings variant" : "Dialog title"}
         description="Escape, backdrop click, and focus return follow the shared dialog behavior."
         size={dialog === "settings" ? "lg" : dialog ?? "md"}
+        className={dialog === "settings" ? "ui-dialog-settings-demo" : undefined}
         onClose={() => setDialog(null)}
         footer={<><Button variant="ghost" onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary" onClick={() => setDialog(null)}>Confirm</Button></>}
       >
