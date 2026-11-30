@@ -1,10 +1,11 @@
-import type { InputHTMLAttributes, ReactNode } from "react";
+import type { InputHTMLAttributes, ReactNode, Ref } from "react";
 import "./Input.css";
 
 export type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   leading?: ReactNode;
   trailing?: ReactNode;
   invalid?: boolean;
+  ref?: Ref<HTMLInputElement>;
 };
 
 export default function Input({

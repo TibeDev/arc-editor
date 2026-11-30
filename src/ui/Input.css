@@ -50,11 +50,12 @@
   flex: 1;
 }
 
-.ui-input-wrap .ui-input:first-child {
-  padding-left: var(--space-2xl);
+.ui-input-wrap .ui-input-affix:first-child + .ui-input {
+  /* Leading icon is 14px; start text just after the glyph. */
+  padding-left: calc(var(--space-md) + 14px);
 }
 
-.ui-input-wrap .ui-input:last-child {
+.ui-input-wrap .ui-input:not(:last-child) {
   padding-right: var(--space-2xl);
 }
 

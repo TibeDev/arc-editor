@@ -120,41 +120,27 @@
   color: var(--arc-select-muted, currentColor);
 }
 
-.settings-main .setting-field .arc-select-trigger {
-  height: var(--control-height-lg);
-  padding: 0 12px;
-  border-color: transparent;
-  border-radius: var(--radius-xl);
-  background: var(--app-raised);
-  color: var(--app-text, var(--app-text));
+.settings-row .arc-select-trigger {
+  height: var(--control-height-md);
+  padding: 0 var(--space-md);
+  border-color: var(--app-border);
+  border-radius: var(--radius-sm);
+  background: var(--app-input);
+  color: var(--app-text);
   font-size: var(--font-lg);
 }
 
-.settings-main .setting-field .arc-select-trigger:hover:not(:disabled) {
-  border-color: color-mix(
-    in srgb,
-    var(--app-accent) 35%,
-    transparent
-  );
+.settings-row .arc-select-trigger:hover:not(:disabled) {
+  border-color: var(--app-focus-ring);
 }
 
-.settings-main .setting-field .arc-select-trigger:focus-visible {
-  border-color: color-mix(
-    in srgb,
-    var(--app-accent) 60%,
-    transparent
-  );
-  outline: none;
+.settings-row .arc-select-trigger:focus-visible {
+  border-color: var(--app-focus-ring);
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 1px;
 }
 
-.app-shell
-  .settings-main
-  .setting-field
-  .arc-select-trigger {
-  border-radius: var(--radius-xs);
-}
-
-.app-shell.editor-glass-enabled .setting-field .arc-select-trigger {
+.app-shell.editor-glass-enabled .settings-row .arc-select-trigger {
   backdrop-filter: blur(var(--editor-glass-blur, 18px));
   -webkit-backdrop-filter: blur(var(--editor-glass-blur, 18px));
 }
