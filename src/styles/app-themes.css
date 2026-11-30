@@ -108,6 +108,8 @@
   border-right: 0;
   border-radius: var(--radius-sm);
   letter-spacing: -0.005em;
+}
+.app-theme-arc-modern .editor-tab.active {
   background-image: linear-gradient(
     180deg,
     color-mix(in srgb, var(--app-highlight) 70%, transparent),
@@ -116,10 +118,6 @@
   box-shadow:
     inset 0 0 0 1px var(--app-highlight),
     0 1px 3px rgb(0 0 0 / 0.4);
-}
-.app-theme-arc-modern .editor-tab.active {
-  background-image: none;
-  box-shadow: none;
 }
 .app-theme-arc-modern .tab-close {
   border-radius: var(--radius-xs);
