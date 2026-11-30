@@ -426,26 +426,19 @@ textarea:focus-visible,
 .remote-code {
   flex: 1;
   min-height: 0;
+  margin: 0;
   overflow: auto;
-  background: var(--app-canvas);
-}
-
-.remote-code .cm-editor {
-  height: 100%;
   background: var(--app-canvas);
   color: var(--app-text);
   font-family: var(--editor-font);
   font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
 }
 
-.remote-code .cm-gutters {
-  background: var(--app-canvas);
-  color: var(--app-muted);
-  border-right: 1px solid var(--app-border);
-}
-
-.remote-code .cm-content {
-  padding: 10px 0;
+.remote-code code {
+  display: block;
+  padding: 10px 12px;
 }
 
 .cm-tok-keyword {

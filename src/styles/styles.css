@@ -437,12 +437,18 @@ input:focus-visible {
   color: var(--app-error);
   font-size: var(--font-sm);
 }
-.cm-editor {
-  height: 100%;
+.editor-pane .monaco-editor .suggest-widget,
+.editor-pane .monaco-editor .monaco-hover,
+.editor-pane .monaco-editor .find-widget {
+  border-color: var(--app-border);
+  background: var(--app-raised);
+  color: var(--app-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
-.cm-scroller {
-  scrollbar-color: #393d42 transparent;
-  scrollbar-width: thin;
+.editor-pane .monaco-editor .monaco-list-row.focused,
+.editor-pane .monaco-editor .suggest-widget .monaco-list-row.focused {
+  background: var(--app-selected);
+  color: var(--app-text);
 }
 .editor-empty {
   flex: 1;
@@ -543,40 +549,6 @@ input:focus-visible {
   height: 100%;
   background: var(--app-accent);
   transition: width 0.2s ease;
-}
-.cm-tooltip-autocomplete {
-  min-width: 190px;
-  border: 1px solid var(--app-border) !important;
-  background: var(--app-raised) !important;
-  color: var(--app-text) !important;
-  box-shadow: none !important;
-  border-radius: 0 !important;
-}
-.cm-tooltip-autocomplete ul {
-  font-family: "JetBrains Mono", monospace;
-  font-size: var(--font-md);
-}
-.cm-tooltip-autocomplete ul li {
-  height: 25px;
-  padding: 4px 8px !important;
-}
-.cm-tooltip-autocomplete ul li[aria-selected] {
-  background: var(--app-hover) !important;
-  color: var(--app-text) !important;
-}
-.cm-tooltip-autocomplete .cm-completionIcon {
-  display: none;
-}
-.cm-tooltip-autocomplete .cm-completionLabel {
-  color: var(--app-text);
-}
-.cm-tooltip-autocomplete .cm-completionDetail {
-  margin-left: 12px;
-  color: var(--app-secondary);
-  font-style: normal;
-}
-.cm-tooltip.cm-tooltip-autocomplete:before {
-  display: none;
 }
 @media (max-width: 760px) {
   .editor-tab {
@@ -719,19 +691,6 @@ input:focus-visible {
 }
 .tree-create-row input::placeholder {
   color: #70777f;
-}
-.cm-indent-guide {
-  padding-right: 0.45ch;
-  background-image: linear-gradient(
-    to right,
-    transparent calc(2ch - 1px),
-    var(--app-border) calc(2ch - 1px) 2ch
-  );
-  background-repeat: repeat;
-  background-size: 2ch 100%;
-}
-.cm-scroller {
-  tab-size: 2;
 }
 /* Menus and command palette */
 .context-menu {
@@ -1773,7 +1732,7 @@ input:focus-visible {
 .app-shell.editor-glass-enabled .settings-reset,
 .app-shell.editor-glass-enabled .welcome-open,
 .app-shell.editor-glass-enabled .tree-create-row,
-.app-shell.editor-glass-enabled .cm-tooltip-autocomplete {
+.app-shell.editor-glass-enabled .editor-pane .monaco-editor .suggest-widget {
   backdrop-filter: var(--glass-surface-filter);
   -webkit-backdrop-filter: var(--glass-surface-filter);
 }
@@ -1866,7 +1825,6 @@ body,
 input,
 textarea,
 [contenteditable="true"],
-.cm-content,
 .plugin-view-host,
 .arc-plugin-output,
 .message,
@@ -1880,121 +1838,6 @@ a {
   -webkit-user-drag: none;
 }
 
-
-/* Editor search panel */
-.app-shell .cm-editor .cm-panels {
-  padding: 8px 10px;
-  border: 0;
-  background: transparent;
-  font-family: var(--font-sans, "Inter", "SF Pro Text", system-ui, sans-serif);
-}
-.app-shell .cm-editor .cm-panel.cm-search {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 34px 8px 8px;
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  background: var(--app-raised);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  font-size: var(--font-md);
-  color: var(--app-text);
-}
-.app-shell .cm-editor .cm-panel.cm-search br {
-  flex-basis: 100%;
-  height: 0;
-}
-.app-shell .cm-editor .cm-panel.cm-search input.cm-textfield {
-  flex: 1 1 180px;
-  min-width: 130px;
-  height: 28px;
-  margin: 0 !important;
-  padding: 0 10px;
-  border: 1px solid var(--app-border);
-  border-radius: 6px;
-  background: var(--app-input);
-  color: var(--app-text);
-  font: inherit;
-  font-size: var(--font-md);
-  transition: border-color 0.12s ease;
-}
-.app-shell .cm-editor .cm-panel.cm-search input.cm-textfield::placeholder {
-  color: var(--app-muted);
-}
-.app-shell .cm-editor .cm-panel.cm-search input.cm-textfield:focus {
-  outline: none;
-  border-color: var(--app-accent);
-  box-shadow: 0 0 0 1px var(--app-accent);
-}
-.app-shell .cm-editor .cm-panel.cm-search button.cm-button {
-  height: 26px;
-  margin: 0 !important;
-  padding: 0 10px;
-  border: 1px solid var(--app-border);
-  border-radius: 5px;
-  background: transparent;
-  color: var(--app-secondary);
-  font: inherit;
-  font-size: var(--font-sm);
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-.app-shell .cm-editor .cm-panel.cm-search button.cm-button:hover {
-  background: var(--app-hover);
-  color: var(--app-text);
-}
-.app-shell .cm-editor .cm-panel.cm-search button.cm-button:active {
-  background: var(--app-selected);
-}
-.app-shell .cm-editor .cm-panel.cm-search label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0 !important;
-  padding: 4px 6px;
-  border-radius: 5px;
-  color: var(--app-muted);
-  font: inherit;
-  font-size: var(--font-sm);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-.app-shell .cm-editor .cm-panel.cm-search label:hover {
-  background: var(--app-hover);
-  color: var(--app-secondary);
-}
-.app-shell .cm-editor .cm-panel.cm-search input[type="checkbox"] {
-  width: 13px;
-  height: 13px;
-  margin: 0 !important;
-  accent-color: var(--app-accent);
-  cursor: pointer;
-}
-.app-shell .cm-editor .cm-panel.cm-search [name="close"] {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--app-muted);
-  font-size: var(--font-xl);
-  line-height: 1;
-  cursor: pointer;
-}
-.app-shell .cm-editor .cm-panel.cm-search [name="close"]:hover {
-  background: var(--app-hover);
-  color: var(--app-text);
-}
 
 /* App image background */
 .app-shell.has-editor-background {

@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { EditorState } from "@codemirror/state";
-import { Decoration, EditorView, lineNumbers } from "@codemirror/view";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUp,
@@ -96,12 +94,15 @@ function extensionOf(path: string) {
   return path.split(".").pop()?.toLowerCase() ?? "";
 }
 
-function syntaxHighlight(path: string) {
+type HighlightSegment = { text: string; className?: string };
+
+function highlightSegments(path: string, text: string): HighlightSegment[] {
   const extension = extensionOf(path);
-  if (SKIP_HIGHLIGHT_EXTENSIONS.has(extension)) return [];
+  if (SKIP_HIGHLIGHT_EXTENSIONS.has(extension)) return [{ text }];
   if (!CODE_EXTENSIONS.includes(extension) && !HASH_COMMENT_EXTENSIONS.has(extension)) {
-    return [];
+    return [{ text }];
   }
+  if (text.length > 200_000) return [{ text }];
   const hashComments = HASH_COMMENT_EXTENSIONS.has(extension);
   const pattern = new RegExp(
     [
@@ -118,64 +119,52 @@ function syntaxHighlight(path: string) {
       .join("|"),
     "g",
   );
-  return EditorView.decorations.compute(["doc"], (state) => {
-    const text = state.doc.toString();
-    if (text.length > 200_000) return Decoration.none;
-    const marks: { from: number; to: number; className: string }[] = [];
-    for (const match of text.matchAll(pattern)) {
-      const value = match[0];
-      if (!value) continue;
-      let className = "";
-      if (
-        value.startsWith("//") ||
-        value.startsWith("/*") ||
-        (hashComments && value.startsWith("#"))
-      ) {
-        className = "comment";
-      } else if (/^["'`]/.test(value)) {
-        className = "string";
-      } else if (/^\d/.test(value)) {
-        className = "number";
-      } else if (KEYWORDS.has(value)) {
-        className = "keyword";
-      }
-      if (className) {
-        const from = match.index ?? 0;
-        marks.push({ from, to: from + value.length, className });
-      }
+  const segments: HighlightSegment[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    const value = match[0];
+    if (!value) continue;
+    let className = "";
+    if (
+      value.startsWith("//") ||
+      value.startsWith("/*") ||
+      (hashComments && value.startsWith("#"))
+    ) {
+      className = "comment";
+    } else if (/^["'`]/.test(value)) {
+      className = "string";
+    } else if (/^\d/.test(value)) {
+      className = "number";
+    } else if (KEYWORDS.has(value)) {
+      className = "keyword";
     }
-    return Decoration.set(
-      marks.map((mark) =>
-        Decoration.mark({ class: `cm-tok-${mark.className}` }).range(
-          mark.from,
-          mark.to,
-        ),
-      ),
-      true,
-    );
-  });
+    if (!className) continue;
+    const from = match.index ?? 0;
+    if (from > cursor) segments.push({ text: text.slice(cursor, from) });
+    segments.push({ text: value, className: `cm-tok-${className}` });
+    cursor = from + value.length;
+  }
+  if (cursor < text.length) segments.push({ text: text.slice(cursor) });
+  return segments;
 }
 
 function CodeView({ text, path }: { text: string; path: string }) {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!host.current) return;
-    const view = new EditorView({
-      parent: host.current,
-      state: EditorState.create({
-        doc: text,
-        extensions: [
-          lineNumbers(),
-          syntaxHighlight(path),
-          EditorState.readOnly.of(true),
-          EditorView.editable.of(false),
-          EditorView.lineWrapping,
-        ],
-      }),
-    });
-    return () => view.destroy();
-  }, [text, path]);
-  return <div className="remote-code" ref={host} />;
+  const segments = useMemo(() => highlightSegments(path, text), [path, text]);
+  return (
+    <pre className="remote-code" aria-label={path}>
+      <code>
+        {segments.map((segment, index) =>
+          segment.className ? (
+            <span key={index} className={segment.className}>
+              {segment.text}
+            </span>
+          ) : (
+            segment.text
+          ),
+        )}
+      </code>
+    </pre>
+  );
 }
 
 export default function FileBrowser({ workspace }: { workspace: string | null }) {

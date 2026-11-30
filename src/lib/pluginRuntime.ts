@@ -9,6 +9,8 @@ import { LogicalSize } from "@tauri-apps/api/dpi";
 import { readText as readClipboardText, writeHtml as writeClipboardHtml, writeText as writeClipboardText } from "@tauri-apps/plugin-clipboard-manager";
 import { copyFile, exists, mkdir, open as openFsFile, readDir, readFile, readTextFile, remove, rename as renameFile, stat as statFile, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import JSZip from "jszip";
+import type * as Monaco from "monaco-editor";
+// TODO(monaco): replace the CodeMirror plugin API and inline provider extensions with Monaco adapters in the follow-up plugin API session.
 import { EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView as CodeMirrorView, ViewPlugin, WidgetType, keymap, type EditorView, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
@@ -22,6 +24,44 @@ import * as codeMirrorHighlight from "@lezer/highlight";
 import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
 import { compareVersions, fetchPluginFiles, type MarketplaceEntry } from "./marketplace";
+
+const editorSelectionOffsets = (editor: Monaco.editor.IStandaloneCodeEditor | null) => {
+  const model = editor?.getModel();
+  const selection = editor?.getSelection();
+  if (!model || !selection) return null;
+  return { from: model.getOffsetAt(selection.getStartPosition()), to: model.getOffsetAt(selection.getEndPosition()) };
+};
+
+const applyMonacoEdits = (
+  editor: Monaco.editor.IStandaloneCodeEditor,
+  edits: { from: number; to: number; text: string }[],
+  selectOffset?: number,
+) => {
+  const model = editor.getModel();
+  if (!model) throw new Error("No editor model.");
+  const operations = [...edits]
+    .sort((left, right) => right.from - left.from)
+    .map((edit) => {
+      const start = model.getPositionAt(edit.from);
+      const end = model.getPositionAt(edit.to);
+      return {
+        range: {
+          startLineNumber: start.lineNumber,
+          startColumn: start.column,
+          endLineNumber: end.lineNumber,
+          endColumn: end.column,
+        },
+        text: edit.text,
+      };
+    });
+  editor.executeEdits("plugin", operations);
+  if (selectOffset !== undefined) {
+    const position = model.getPositionAt(Math.min(selectOffset, model.getValueLength()));
+    editor.setPosition(position);
+    editor.revealPositionInCenterIfOutsideViewport(position);
+    editor.focus();
+  }
+};
 
 const builtinManifestSources: Record<string, string> = import.meta.glob<string>("../../plugins/*/plugin.json", { eager: true, query: "?raw", import: "default" });
 const builtinPluginSourceLoaders: Record<string, () => Promise<string>> = import.meta.glob<string>("../../plugins/*/main.js", { query: "?raw", import: "default" });
@@ -667,7 +707,7 @@ type PluginHostActions = {
   renameFile: (path: string, name: string) => Promise<void>;
   saveFile: (path: string) => Promise<boolean>;
   formatFile: (path: string) => Promise<void>;
-  getEditor: (path?: string) => EditorView | null;
+  getEditor: (path?: string) => Monaco.editor.IStandaloneCodeEditor | null;
   getEditorSnapshot: (path?: string) => PluginEditorSnapshot | null;
   getEditorContext: (path?: string) => PluginEditorContext | null;
   getLastActiveContext: () => PluginEditorContext | null;
@@ -1125,16 +1165,20 @@ export function usePluginRuntime(
             if (!context) return null;
             const editor = hostActionsRef.current.getEditor(context.path);
             if (!editor) return null;
-            const offset = editor.state.selection.main.head;
-            const line = editor.state.doc.lineAt(offset);
-            const doc = editor.state.doc;
-            if (cachedTextDoc !== doc) {
-              cachedTextDoc = doc;
-              cachedText = doc.toString();
+            const model = editor.getModel();
+            const position = editor.getPosition();
+            if (!model || !position) return null;
+            const offset = model.getOffsetAt(position);
+            const lineText = model.getLineContent(position.lineNumber);
+            const lineFrom = model.getOffsetAt({ lineNumber: position.lineNumber, column: 1 });
+            const lineTo = lineFrom + lineText.length;
+            if (cachedTextDoc !== model) {
+              cachedTextDoc = model;
+              cachedText = model.getValue();
             }
             const text = cachedText;
-            const word = /[A-Za-z0-9_$-]*$/.exec(line.text.slice(0, offset - line.from))?.[0] ?? "";
-            return { path: context.path, language: context.language, text, offset, line: line.text, lineFrom: line.from, lineTo: line.to, word };
+            const word = /[A-Za-z0-9_$-]*$/.exec(lineText.slice(0, position.column - 1))?.[0] ?? "";
+            return { path: context.path, language: context.language, text, offset, line: lineText, lineFrom, lineTo, word };
           };
           const outputChannels = new Map<string, PluginOutputChannel>();
           const makeOutputChannel = (name: string): PluginOutputChannel => {
@@ -1522,7 +1566,7 @@ export function usePluginRuntime(
               getCursor: (path) => hostActionsRef.current.getEditorContext(path)?.cursor ?? null,
               getSelections: (path) => hostActionsRef.current.getEditorContext(path)?.selections ?? [],
               getVisibleRanges: (path) => hostActionsRef.current.getEditorContext(path)?.visibleRanges ?? [],
-              getText: (path) => getEditor(path)?.state.doc.toString() ?? hostActionsRef.current.getEditorSnapshot(path)?.text ?? null,
+              getText: (path) => getEditor(path)?.getModel()?.getValue() ?? hostActionsRef.current.getEditorSnapshot(path)?.text ?? null,
               setText: (text, path) => {
                 const snapshot = hostActionsRef.current.getEditorSnapshot(path);
                 if (!snapshot) throw new Error("No open editor matches that path.");
@@ -1531,9 +1575,10 @@ export function usePluginRuntime(
               insertText: (text, path) => {
                 const editor = getEditor(path);
                 if (editor) {
-                  const range = editor.state.selection.main;
-                  editor.dispatch({ changes: { from: range.from, to: range.to, insert: text }, selection: { anchor: range.from + text.length } });
-                  editor.focus();
+                  const model = editor.getModel();
+                  const selection = editorSelectionOffsets(editor);
+                  if (!model || !selection) throw new Error("No open editor matches that path.");
+                  applyMonacoEdits(editor, [{ from: selection.from, to: selection.to, text }], selection.from + text.length);
                   return;
                 }
                 const snapshot = hostActionsRef.current.getEditorSnapshot(path);
@@ -1541,33 +1586,29 @@ export function usePluginRuntime(
                 const updatedText = snapshot.text.slice(0, snapshot.selection.from) + text + snapshot.text.slice(snapshot.selection.to);
                 hostActionsRef.current.setEditorText(snapshot.path, updatedText);
               },
-              getSelection: (path) => {
-                const editor = getEditor(path);
-                if (!editor) return null;
-                const range = editor.state.selection.main;
-                return { from: range.from, to: range.to };
-              },
+              getSelection: (path) => editorSelectionOffsets(getEditor(path)),
               setSelection: (from, to = from, path) => {
                 const editor = getEditor(path);
-                if (!editor) throw new Error("No open editor matches that path.");
-                editor.dispatch({ selection: { anchor: from, head: to } });
+                const model = editor?.getModel();
+                if (!editor || !model) throw new Error("No open editor matches that path.");
+                const start = model.getPositionAt(from);
+                const end = model.getPositionAt(to);
+                editor.setSelection({ startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column });
                 editor.focus();
               },
               replaceRange: (range, text, path) => {
                 const editor = getEditor(path);
                 if (!editor) throw new Error("No open editor matches that path.");
-                editor.dispatch({ changes: { from: range.from, to: range.to, insert: text }, selection: { anchor: range.from + text.length } });
+                applyMonacoEdits(editor, [{ from: range.from, to: range.to, text }], range.from + text.length);
               },
               applyEdits: (edits, path, expectedVersion) => {
                 const editor = getEditor(path);
-                if (!editor) throw new Error("No open editor matches that path.");
-                if (expectedVersion !== undefined && editor.state.doc.length !== expectedVersion && expectedVersion !== hostActionsRef.current.getEditorContext(path)?.version) {
+                const model = editor?.getModel();
+                if (!editor || !model) throw new Error("No open editor matches that path.");
+                if (expectedVersion !== undefined && model.getVersionId() !== expectedVersion) {
                   throw new Error("Editor document version does not match expectedVersion.");
                 }
-                const changes = [...edits]
-                  .sort((a, b) => b.range.from - a.range.from)
-                  .map((edit) => ({ from: edit.range.from, to: edit.range.to, insert: edit.text }));
-                editor.dispatch({ changes });
+                applyMonacoEdits(editor, edits.map((edit) => ({ from: edit.range.from, to: edit.range.to, text: edit.text })));
               },
               applyWorkspaceEdit: async (edit) => {
                 const entries: { path: string; edits: PluginEdit[]; version?: number }[] = [];
@@ -1576,29 +1617,30 @@ export function usePluginRuntime(
                 for (const entry of entries) {
                   const editor = getEditor(entry.path);
                   if (!editor) throw new Error(`No open editor matches ${entry.path}.`);
-                  if (entry.version !== undefined && entry.version !== hostActionsRef.current.getEditorContext(entry.path)?.version) throw new Error(`Document version mismatch for ${entry.path}.`);
+                  if (entry.version !== undefined && entry.version !== editor.getModel()?.getVersionId()) throw new Error(`Document version mismatch for ${entry.path}.`);
                 }
                 for (const entry of entries) {
                   const editor = getEditor(entry.path);
-                  if (!editor) throw new Error(`No open editor matches ${entry.path}.`);
-                  const changes = [...entry.edits]
-                    .sort((a, b) => b.range.from - a.range.from)
-                    .map((item) => ({ from: item.range.from, to: item.range.to, insert: item.text }));
-                  editor.dispatch({ changes });
+                  const model = editor?.getModel();
+                  if (!editor || !model) throw new Error(`No open editor matches ${entry.path}.`);
+                  applyMonacoEdits(editor, entry.edits.map((item) => ({ from: item.range.from, to: item.range.to, text: item.text })));
                 }
               },
               insertSnippet: (snippet, range, path) => {
                 const editor = getEditor(path);
                 if (!editor) throw new Error("No open editor matches that path.");
-                const target = range ?? editor.state.selection.main;
+                const target = range ?? editorSelectionOffsets(editor);
+                if (!target) throw new Error("No open editor matches that path.");
                 const parsed = parseSnippet(snippet);
-                editor.dispatch({ changes: { from: target.from, to: target.to, insert: parsed.text }, selection: { anchor: target.from + parsed.cursor } });
-                editor.focus();
+                applyMonacoEdits(editor, [{ from: target.from, to: target.to, text: parsed.text }], target.from + parsed.cursor);
               },
               revealRange: (range, path) => {
                 const editor = getEditor(path);
-                if (!editor) throw new Error("No open editor matches that path.");
-                editor.dispatch({ effects: CodeMirrorView.scrollIntoView(range.from, { y: "center" }) });
+                const model = editor?.getModel();
+                if (!editor || !model) throw new Error("No open editor matches that path.");
+                const start = model.getPositionAt(range.from);
+                const end = model.getPositionAt(range.to);
+                editor.revealRangeInCenter({ startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column });
                 editor.focus();
               },
               openAt: async (path, line, column = 1) => {
@@ -1606,10 +1648,11 @@ export function usePluginRuntime(
                 await hostActionsRef.current.openFile(path);
                 await new Promise((resolve) => window.setTimeout(resolve, 40));
                 const editor = getEditor(path) ?? getEditor(hostActionsRef.current.getEditorContext(path)?.path);
-                if (!editor) return;
-                const lineInfo = editor.state.doc.line(Math.max(1, Math.min(line, editor.state.doc.lines)));
-                const offset = Math.min(lineInfo.to, lineInfo.from + Math.max(0, column - 1));
-                editor.dispatch({ selection: { anchor: offset }, effects: CodeMirrorView.scrollIntoView(offset, { y: "center" }) });
+                const model = editor?.getModel();
+                if (!editor || !model) return;
+                const target = { lineNumber: Math.max(1, Math.min(line, model.getLineCount())), column: Math.max(1, column) };
+                editor.setPosition(target);
+                editor.revealPositionInCenter(target);
                 editor.focus();
               },
               setLanguage: (languageId, path) => {
@@ -1624,13 +1667,9 @@ export function usePluginRuntime(
                 active.disposables.push(dispose);
                 return typeId;
               },
-              setDecorations: (type, ranges, path) => {
+              setDecorations: (type) => {
+                // TODO(monaco): port plugin decorations to Monaco delta decorations in the plugin API follow-up.
                 if (!decorationTypes.has(type)) throw new Error(`Unknown decoration type: ${type}`);
-                const context = hostActionsRef.current.getEditorContext(path);
-                if (!context) throw new Error("No open editor matches that path.");
-                const editor = getEditor(context.path);
-                if (!editor) throw new Error("No open editor matches that path.");
-                editor.dispatch({ effects: setPluginDecorations.of({ path: context.path, type, ranges }) });
               },
               openDiff: (leftUri, rightUri, title) => showDiffOverlay(leftUri, rightUri, title),
               registerContentProvider: (scheme, provider) => {
@@ -3076,7 +3115,7 @@ function normalizeLocationList(value: unknown): PluginLocationLike[] {
   return values.map((entry) => normalizeLocation(entry as PluginLocationLike)).filter((entry): entry is PluginLocationLike => Boolean(entry));
 }
 
-async function waitForPluginEditor(path: string, attempts = 30): Promise<EditorView | null> {
+async function waitForPluginEditor(path: string, attempts = 30): Promise<Monaco.editor.IStandaloneCodeEditor | null> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const editor = pluginHostActions?.getEditor(path);
     if (editor) return editor;
@@ -3091,16 +3130,20 @@ async function openPluginLocation(location: PluginLocationLike): Promise<boolean
   if (!path) return false;
   await pluginHostActions.openFile(path);
   const editor = await waitForPluginEditor(path);
-  if (!editor) return false;
+  const model = editor?.getModel();
+  if (!editor || !model) return false;
   let offset = location.from;
   if (offset === undefined && location.line !== undefined) {
-    const line = editor.state.doc.line(Math.max(1, Math.min(location.line, editor.state.doc.lines)));
-    offset = Math.min(line.to, line.from + Math.max(0, (location.column ?? 1) - 1));
+    const line = Math.max(1, Math.min(location.line, model.getLineCount()));
+    offset = model.getOffsetAt({ lineNumber: line, column: Math.max(1, location.column ?? 1) });
   }
   if (offset !== undefined) {
-    const anchor = Math.max(0, Math.min(offset, editor.state.doc.length));
-    const head = location.to === undefined ? anchor : Math.max(anchor, Math.min(location.to, editor.state.doc.length));
-    editor.dispatch({ selection: { anchor, head }, effects: CodeMirrorView.scrollIntoView(anchor, { y: "center" }) });
+    const anchor = Math.max(0, Math.min(offset, model.getValueLength()));
+    const head = location.to === undefined ? anchor : Math.max(anchor, Math.min(location.to, model.getValueLength()));
+    const start = model.getPositionAt(anchor);
+    const end = model.getPositionAt(head);
+    editor.setSelection({ startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column });
+    editor.revealPositionInCenter(start);
     editor.focus();
   }
   return true;
@@ -3174,8 +3217,8 @@ async function applyPluginWorkspaceEdit(value: unknown): Promise<boolean> {
       editor = await waitForPluginEditor(entry.path);
     }
     if (!editor) continue;
-    const changes = [...entry.edits].sort((left, right) => right.from - left.from).map((edit) => ({ from: edit.from, to: edit.to ?? edit.from, insert: edit.text }));
-    editor.dispatch({ changes });
+    const changes = entry.edits.map((edit) => ({ from: edit.from, to: edit.to ?? edit.from, text: edit.text }));
+    applyMonacoEdits(editor, changes);
   }
   return true;
 }
@@ -3204,15 +3247,17 @@ export async function pluginRenameSymbol(): Promise<void> {
             editor = await waitForPluginEditor(path);
           }
           if (!editor) continue;
+          const model = editor.getModel();
+          if (!model) continue;
           let from = location.from;
           let to = location.to;
           if (from === undefined && location.line !== undefined) {
-            const line = editor.state.doc.line(Math.max(1, Math.min(location.line, editor.state.doc.lines)));
-            from = Math.min(line.to, line.from + Math.max(0, (location.column ?? 1) - 1));
+            const line = Math.max(1, Math.min(location.line, model.getLineCount()));
+            from = model.getOffsetAt({ lineNumber: line, column: Math.max(1, location.column ?? 1) });
             to = from + context.word.length;
           }
           if (from === undefined) continue;
-          editor.dispatch({ changes: { from, to: to ?? from, insert: nextName } });
+          applyMonacoEdits(editor, [{ from, to: to ?? from, text: nextName }]);
         }
         return;
       }

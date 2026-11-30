@@ -14,52 +14,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import {
-  Decoration,
-  EditorView,
-  highlightActiveLine,
-  highlightActiveLineGutter,
-  keymap,
-  lineNumbers,
-  ViewPlugin,
-  type DecorationSet,
-} from '@codemirror/view';
-import {
-  Annotation,
-  Compartment,
-  EditorSelection,
-  EditorState,
-  RangeSetBuilder,
-  Transaction,
-  type Extension,
-} from '@codemirror/state';
-import {
-  defaultKeymap,
-  history,
-  historyKeymap,
-  indentWithTab,
-} from '@codemirror/commands';
-import {
-  bracketMatching,
-  HighlightStyle,
-  indentOnInput,
-  indentUnit,
-  syntaxHighlighting,
-} from '@codemirror/language';
-import {
-  autocompletion,
-  closeBrackets,
-  closeBracketsKeymap,
-  completionKeymap,
-  type CompletionContext,
-  type CompletionResult,
-} from '@codemirror/autocomplete';
-import {
-  colorPicker,
-  wrapperClassName,
-} from '@replit/codemirror-css-color-picker';
-import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
-import { tags } from '@lezer/highlight';
+import type * as Monaco from 'monaco-editor';
 import { invoke, isTauri, Channel } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { listen } from '@tauri-apps/api/event';
@@ -128,9 +83,18 @@ import './styles/layout-overrides.css';
 import './styles/app-themes.css';
 import { forgetTerminalOutput } from './lib/terminalOutput';
 import {
-  htmlTagCompletion,
-  phpOpenTagCompletion,
+  documentTemplateFor,
+  registerMonacoCompletions,
+  shouldExpandDocumentTemplate,
 } from './lib/editorCompletion';
+import {
+  getMonaco,
+  getOrCreateModel,
+  getModel,
+  disposeModel,
+  languageIdForPath,
+} from './lib/monaco';
+import { applyMonacoTheme } from './lib/monacoTheme';
 import { showArcDialog } from './lib/dialog';
 import {
   usePluginRuntime,
@@ -138,7 +102,6 @@ import {
   type PluginCommandDefinition,
   type PluginContextMenuItem,
   type PluginEditorContext,
-  type PluginLanguageContribution,
   type PluginPanelContribution,
   type PluginStatusItem,
   type PluginToolbarAction,
@@ -377,259 +340,6 @@ function resizeLayout(
   };
 }
 
-function buildCodeHighlighting(theme: ThemeDefinition) {
-  const c = theme.colors;
-  return HighlightStyle.define([
-    { tag: tags.keyword, color: c.keyword },
-    { tag: [tags.controlKeyword, tags.definitionKeyword], color: c.control },
-    { tag: [tags.string, tags.special(tags.string)], color: c.string },
-    { tag: [tags.number, tags.bool, tags.null], color: c.number },
-    {
-      tag: [tags.function(tags.variableName), tags.function(tags.propertyName)],
-      color: c.function,
-    },
-    { tag: [tags.typeName, tags.className, tags.namespace], color: c.type },
-    { tag: [tags.propertyName, tags.attributeName], color: c.property },
-    { tag: [tags.tagName, tags.self], color: c.tag },
-    { tag: tags.attributeValue, color: c.attribute },
-    {
-      tag: [tags.operator, tags.punctuation, tags.separator],
-      color: c.operator,
-    },
-    { tag: tags.comment, color: c.comment, fontStyle: 'italic' },
-    { tag: tags.meta, color: c.meta },
-    {
-      tag: tags.invalid,
-      color: c.invalid,
-      backgroundColor: c.invalidBackground,
-    },
-  ]);
-}
-
-const externalContentUpdate = Annotation.define<boolean>();
-
-const indentGuideMark = Decoration.mark({ class: 'cm-indent-guide' });
-const leadingIndentation = /^[\t ]+/;
-
-function buildIndentGuides(view: EditorView, tabSize: number): DecorationSet {
-  const builder = new RangeSetBuilder<Decoration>();
-  for (const visible of view.visibleRanges) {
-    let position = visible.from;
-    while (position <= visible.to) {
-      const line = view.state.doc.lineAt(position);
-      const indentation = leadingIndentation.exec(line.text)?.[0] ?? '';
-      if (indentation.length >= tabSize)
-        builder.add(line.from, line.from + indentation.length, indentGuideMark);
-      if (line.to >= visible.to) break;
-      position = line.to + 1;
-    }
-  }
-  return builder.finish();
-}
-
-function indentationGuides(tabSize: number) {
-  return ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-
-      constructor(view: EditorView) {
-        this.decorations = buildIndentGuides(view, tabSize);
-      }
-
-      update(update: {
-        docChanged: boolean;
-        viewportChanged: boolean;
-        view: EditorView;
-      }) {
-        if (update.docChanged || update.viewportChanged)
-          this.decorations = buildIndentGuides(update.view, tabSize);
-      }
-    },
-    { decorations: (plugin) => plugin.decorations },
-  );
-}
-
-const phpCompletions = [
-  { label: 'echo', type: 'keyword', detail: 'Output text' },
-  { label: 'function', type: 'keyword', detail: 'Declare a function' },
-  { label: 'class', type: 'keyword', detail: 'Declare a class' },
-  { label: 'public', type: 'keyword', detail: 'Public visibility' },
-  { label: 'private', type: 'keyword', detail: 'Private visibility' },
-  { label: 'protected', type: 'keyword', detail: 'Protected visibility' },
-  { label: 'static', type: 'keyword', detail: 'Static declaration' },
-  { label: 'new', type: 'keyword', detail: 'Create an object' },
-  { label: 'return', type: 'keyword', detail: 'Return from a function' },
-  { label: 'if', type: 'keyword', detail: 'Conditional statement' },
-  { label: 'elseif', type: 'keyword', detail: 'Additional conditional branch' },
-  { label: 'else', type: 'keyword', detail: 'Fallback conditional branch' },
-  { label: 'foreach', type: 'keyword', detail: 'Iterate over an array' },
-  { label: 'for', type: 'keyword', detail: 'For loop' },
-  { label: 'while', type: 'keyword', detail: 'While loop' },
-  { label: 'try', type: 'keyword', detail: 'Start exception handling' },
-  { label: 'catch', type: 'keyword', detail: 'Handle an exception' },
-  { label: 'throw', type: 'keyword', detail: 'Throw an exception' },
-  { label: 'use', type: 'keyword', detail: 'Import a namespace or trait' },
-  { label: 'namespace', type: 'keyword', detail: 'Declare a namespace' },
-  { label: 'interface', type: 'keyword', detail: 'Declare an interface' },
-  { label: 'trait', type: 'keyword', detail: 'Declare a trait' },
-  { label: 'extends', type: 'keyword', detail: 'Extend a class' },
-  { label: 'implements', type: 'keyword', detail: 'Implement an interface' },
-  { label: 'include', type: 'keyword', detail: 'Include a PHP file' },
-  { label: 'require', type: 'keyword', detail: 'Require a PHP file' },
-  {
-    label: 'count',
-    type: 'function',
-    detail: 'Count items in an array or Countable',
-  },
-  {
-    label: 'array_map',
-    type: 'function',
-    detail: 'Apply a callback to array values',
-  },
-  {
-    label: 'array_filter',
-    type: 'function',
-    detail: 'Filter array values using a callback',
-  },
-  {
-    label: 'array_merge',
-    type: 'function',
-    detail: 'Merge one or more arrays',
-  },
-  {
-    label: 'in_array',
-    type: 'function',
-    detail: 'Check whether a value exists in an array',
-  },
-  {
-    label: 'isset',
-    type: 'function',
-    detail: 'Check whether a variable is set',
-  },
-  {
-    label: 'empty',
-    type: 'function',
-    detail: 'Check whether a value is empty',
-  },
-  { label: 'strlen', type: 'function', detail: 'Get string length' },
-  {
-    label: 'str_replace',
-    type: 'function',
-    detail: 'Replace text in a string',
-  },
-  {
-    label: 'explode',
-    type: 'function',
-    detail: 'Split a string into an array',
-  },
-  {
-    label: 'implode',
-    type: 'function',
-    detail: 'Join array values into a string',
-  },
-  {
-    label: 'trim',
-    type: 'function',
-    detail: 'Remove whitespace from a string',
-  },
-  {
-    label: 'htmlspecialchars',
-    type: 'function',
-    detail: 'Escape HTML special characters',
-  },
-  { label: 'json_encode', type: 'function', detail: 'Encode a value as JSON' },
-  { label: 'json_decode', type: 'function', detail: 'Decode a JSON string' },
-  {
-    label: 'preg_match',
-    type: 'function',
-    detail: 'Perform a regular-expression match',
-  },
-  { label: 'filter_var', type: 'function', detail: 'Filter a value' },
-  { label: 'header', type: 'function', detail: 'Send an HTTP response header' },
-  {
-    label: 'http_response_code',
-    type: 'function',
-    detail: 'Get or set HTTP response code',
-  },
-  {
-    label: 'password_hash',
-    type: 'function',
-    detail: 'Create a password hash',
-  },
-  {
-    label: 'password_verify',
-    type: 'function',
-    detail: 'Verify a password against a hash',
-  },
-  {
-    label: 'file_get_contents',
-    type: 'function',
-    detail: 'Read a file into a string',
-  },
-  {
-    label: 'file_put_contents',
-    type: 'function',
-    detail: 'Write data to a file',
-  },
-  { label: 'var_dump', type: 'function', detail: 'Inspect a value' },
-  {
-    label: 'print_r',
-    type: 'function',
-    detail: 'Display structured information',
-  },
-  { label: 'DateTime', type: 'class', detail: 'Date and time representation' },
-  { label: 'Exception', type: 'class', detail: 'Base exception class' },
-  { label: '$this', type: 'variable', detail: 'Current object' },
-  { label: '$_GET', type: 'variable', detail: 'Query-string values' },
-  { label: '$_POST', type: 'variable', detail: 'Submitted form values' },
-  { label: '$_REQUEST', type: 'variable', detail: 'Request values' },
-  {
-    label: '$_SERVER',
-    type: 'variable',
-    detail: 'Server and request information',
-  },
-  { label: '$_SESSION', type: 'variable', detail: 'Session values' },
-  { label: '$_COOKIE', type: 'variable', detail: 'Cookie values' },
-  { label: '$_FILES', type: 'variable', detail: 'Uploaded files' },
-  { label: '$_ENV', type: 'variable', detail: 'Environment values' },
-];
-
-function phpCompletion(context: CompletionContext): CompletionResult | null {
-  if (phpOpenTagCompletion(context)) return null;
-  const word = context.matchBefore(/[$A-Za-z_][\w$]*/);
-  if (!word && !context.explicit) return null;
-  return {
-    from: word?.from ?? context.pos,
-    options: phpCompletions,
-    validFor: /^[$A-Za-z_][\w$]*$/,
-  };
-}
-
-function expandDocumentTemplate(view: EditorView, extension: string): boolean {
-  if (!['html', 'htm', 'php'].includes(extension)) return false;
-  const selection = view.state.selection.main;
-  const length = view.state.doc.length;
-  if (
-    selection.from !== length ||
-    selection.to !== length
-  )
-    return false;
-  const document = view.state.doc.toString();
-  if (!/^\s*!\s*$/.test(document)) return false;
-
-  const phpFile = extension === 'php';
-  const phpBlock = phpFile ? '<?php\n\n?>\n' : '';
-  const template = `${phpBlock}<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1.0">\n  <title>Document</title>\n</head>\n<body>\n\n</body>\n</html>`;
-  const cursor = phpFile
-    ? '<?php\n'.length
-    : template.indexOf('<body>\n') + '<body>\n'.length;
-  view.dispatch({
-    changes: { from: 0, to: document.length, insert: template },
-    selection: { anchor: cursor },
-    scrollIntoView: true,
-  });
-  return true;
-}
 
 const extensionOf = (name: string) =>
   name.split('.').pop()?.toLowerCase() ?? '';
@@ -819,51 +529,6 @@ function PluginToolbarIcon({ name, svg }: { name?: string; svg?: string }) {
   return <Puzzle size={15} />;
 }
 
-async function loadCodeLanguage(extension: string): Promise<Extension> {
-  const aliases: Record<string, string> = {
-    html: 'html',
-    css: 'css',
-    scss: 'scss',
-    javascript: 'js',
-    typescript: 'ts',
-    json: 'json',
-    jsonc: 'jsonc',
-    markdown: 'md',
-    php: 'php',
-  };
-  extension = aliases[extension] ?? extension;
-  if (['html', 'htm', 'svg'].includes(extension)) {
-    const { html, htmlLanguage } = await import('@codemirror/lang-html');
-    return [
-      html(),
-      htmlLanguage.data.of({ autocomplete: htmlTagCompletion }),
-    ];
-  }
-  if (extension === 'php') {
-    const { php, phpLanguage } = await import('@codemirror/lang-php');
-    return [
-      php(),
-      phpLanguage.data.of({ autocomplete: phpCompletion }),
-      EditorState.languageData.of(() => [
-        { autocomplete: phpOpenTagCompletion },
-        { autocomplete: htmlTagCompletion },
-      ]),
-    ];
-  }
-  if (['css', 'scss'].includes(extension))
-    return (await import('@codemirror/lang-css')).css();
-  if (['js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx'].includes(extension)) {
-    return (await import('@codemirror/lang-javascript')).javascript({
-      jsx: true,
-      typescript: ['ts', 'tsx'].includes(extension),
-    });
-  }
-  if (['json', 'jsonc'].includes(extension))
-    return (await import('@codemirror/lang-json')).json();
-  if (['md', 'mdx'].includes(extension))
-    return (await import('@codemirror/lang-markdown')).markdown();
-  return [];
-}
 
 function ImageView({
   path,
@@ -1047,6 +712,8 @@ function ImageView({
   );
 }
 
+let applyingExternalModelEdit = false;
+
 function EditorPane({
   group,
   file,
@@ -1072,11 +739,6 @@ function EditorPane({
   previews,
   onPreviewChange,
   editorViews,
-  pluginLanguages,
-  pluginLanguageOverrides,
-  pluginEditorExtensions,
-  pluginGrammarFor,
-  pluginGrammarVersion,
   onSelectionChange,
   settings,
   theme,
@@ -1107,212 +769,222 @@ function EditorPane({
     key: string,
     patch: Partial<Pick<PreviewTab, 'url' | 'title'>>,
   ) => void;
-  editorViews: { current: Map<string, Map<GroupId, EditorView>> };
-  pluginLanguages: PluginLanguageContribution[];
-  pluginLanguageOverrides: Record<string, string>;
-  pluginEditorExtensions: Extension;
-  pluginGrammarFor: (languageId: string) => Extension | Promise<Extension> | undefined;
-  pluginGrammarVersion: number;
+  editorViews: {
+    current: Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>;
+  };
   onSelectionChange?: (path: string) => void;
   settings: AppSettings;
   theme: ThemeDefinition;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
+  const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
   const snapshot = useRef<{
     path: string;
-    selection: EditorSelection;
-    scrollTop: number;
-    scrollLeft: number;
+    viewState: Monaco.editor.ICodeEditorViewState | null;
   } | null>(null);
-  const [compartments] = useState(() => ({
-    settings: new Compartment(),
-    theme: new Compartment(),
-    language: new Compartment(),
-  }));
   const [dragActive, setDragActive] = useState(false);
 
   useEffect(() => {
     if (!file || !host.current || isImageName(file.name)) {
-      view.current?.destroy();
-      view.current = null;
+      editorRef.current?.dispose();
+      editorRef.current = null;
       return;
     }
 
-    view.current?.destroy();
-    const editor = new EditorView({
-      parent: host.current,
-      state: EditorState.create({
-        doc: file.content,
-        extensions: [
-          history(),
-          highlightSelectionMatches(),
-          compartments.settings.of([]),
-          compartments.theme.of([]),
-          compartments.language.of([]),
-          pluginEditorExtensions,
-          EditorView.updateListener.of((update) => {
-            if (
-              update.docChanged &&
-              !update.transactions.some((transaction) =>
-                transaction.annotation(externalContentUpdate),
-              )
-            ) {
-              onChange(file.path);
-            }
-            if (update.selectionSet || update.docChanged || update.focusChanged)
-              onSelectionChangeRef.current?.(file.path);
-          }),
-          EditorView.domEventHandlers({
-            focus: () => {
-              onActivate(group.id);
-              return false;
-            },
-          }),
-        ],
-        selection:
-          snapshot.current?.path === file.path
-            ? snapshot.current.selection
-            : undefined,
-      }),
-    });
-    view.current = editor;
-    const views = editorViews.current.get(file.path) ?? new Map<GroupId, EditorView>();
-    views.set(group.id, editor);
-    editorViews.current.set(file.path, views);
-    if (snapshot.current?.path === file.path) {
-      const previous = snapshot.current;
-      requestAnimationFrame(() => {
-        if (view.current === editor) {
-          editor.scrollDOM.scrollTop = previous.scrollTop;
-          editor.scrollDOM.scrollLeft = previous.scrollLeft;
+    let cancelled = false;
+    let editor: Monaco.editor.IStandaloneCodeEditor | null = null;
+    let contentSubscription: Monaco.IDisposable | null = null;
+    let cursorSubscription: Monaco.IDisposable | null = null;
+    let focusSubscription: Monaco.IDisposable | null = null;
+    let blurSubscription: Monaco.IDisposable | null = null;
+
+    void getMonaco().then((monaco) => {
+      if (cancelled || !host.current) return;
+      registerMonacoCompletions(monaco);
+      const model = getOrCreateModel(
+        monaco,
+        workspace,
+        file.path,
+        file.content,
+        settings.tabSize,
+      );
+      const languageId = languageIdForPath(file.path);
+      if (model.getLanguageId() !== languageId)
+        monaco.editor.setModelLanguage(model, languageId);
+      if (model.getValue() !== file.content) {
+        applyingExternalModelEdit = true;
+        try {
+          model.applyEdits([
+            { range: model.getFullModelRange(), text: file.content },
+          ]);
+        } finally {
+          applyingExternalModelEdit = false;
         }
+      }
+      applyMonacoTheme(monaco, theme);
+      editor = monaco.editor.create(host.current, {
+        model,
+        automaticLayout: true,
+        editContext: false,
+        fontFamily: resolveEditorFont(settings),
+        fontSize: settings.fontSize,
+        lineHeight: Math.round(settings.fontSize * settings.lineHeight),
+        lineNumbers: settings.lineNumbers ? 'on' : 'off',
+        wordWrap: settings.wordWrap ? 'on' : 'off',
+        autoClosingBrackets: settings.autoCloseBrackets
+          ? 'languageDefined'
+          : 'never',
+        autoClosingQuotes: settings.autoCloseBrackets
+          ? 'languageDefined'
+          : 'never',
+        matchBrackets: settings.bracketMatching ? 'always' : 'never',
+        autoIndent: settings.autoIndent ? 'full' : 'none',
+        renderLineHighlight: settings.activeLine ? 'line' : 'none',
+        guides: {
+          indentation: settings.indentGuides,
+          bracketPairs: settings.indentGuides,
+        },
+        quickSuggestions: settings.autocomplete
+          ? { other: true, comments: false, strings: false }
+          : false,
+        suggestOnTriggerCharacters: settings.autocomplete,
+        parameterHints: { enabled: settings.autocomplete },
+        wordBasedSuggestions: 'off',
+        colorDecorators: ['css', 'scss'].includes(extensionOf(file.name)),
+        occurrencesHighlight: 'singleFile',
+        selectionHighlight: true,
+        formatOnPaste: false,
+        formatOnType: false,
+        minimap: { enabled: false },
+        scrollBeyondLastLine: false,
       });
-    }
+      model.updateOptions({
+        tabSize: settings.tabSize,
+        insertSpaces: true,
+      });
+      editorRef.current = editor;
+      const views =
+        editorViews.current.get(file.path) ??
+        new Map<GroupId, Monaco.editor.IStandaloneCodeEditor>();
+      views.set(group.id, editor);
+      editorViews.current.set(file.path, views);
+      if (snapshot.current?.path === file.path && snapshot.current.viewState)
+        editor.restoreViewState(snapshot.current.viewState);
+      requestAnimationFrame(() => {
+        if (!cancelled && editorRef.current === editor) editor?.focus();
+      });
+      const templateExtension = extensionOf(file.name);
+      const templateLanguage =
+        templateExtension === 'php'
+          ? 'php'
+          : templateExtension === 'html' || templateExtension === 'htm'
+            ? 'html'
+            : null;
+      const template = templateLanguage
+        ? documentTemplateFor(templateLanguage)
+        : null;
+      editor.onKeyDown((event) => {
+        if (
+          event.keyCode !== monaco.KeyCode.Tab ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        )
+          return;
+        const activeModel = editor?.getModel();
+        if (!activeModel || !template || !templateLanguage) return;
+        if (
+          !shouldExpandDocumentTemplate(activeModel.getValue(), templateLanguage)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        editor?.executeEdits('arc-template', [
+          { range: activeModel.getFullModelRange(), text: template.text },
+        ]);
+        const position = activeModel.getPositionAt(template.cursorOffset);
+        editor?.setPosition(position);
+        editor?.revealPositionInCenter(position);
+      });
+      contentSubscription = editor.onDidChangeModelContent(() => {
+        if (applyingExternalModelEdit) return;
+        onChange(file.path);
+        onSelectionChangeRef.current?.(file.path);
+      });
+      cursorSubscription = editor.onDidChangeCursorSelection(() =>
+        onSelectionChangeRef.current?.(file.path),
+      );
+      focusSubscription = editor.onDidFocusEditorText(() => onActivate(group.id));
+      blurSubscription = editor.onDidBlurEditorText(() => {
+        onSelectionChangeRef.current?.(file.path);
+      });
+    });
+
     return () => {
-      onChange(file.path, editor.state.doc.toString());
+      cancelled = true;
+      contentSubscription?.dispose();
+      cursorSubscription?.dispose();
+      focusSubscription?.dispose();
+      blurSubscription?.dispose();
+      if (!editor) return;
+      onChange(file.path, editor.getModel()?.getValue());
       snapshot.current = {
         path: file.path,
-        selection: editor.state.selection,
-        scrollTop: editor.scrollDOM.scrollTop,
-        scrollLeft: editor.scrollDOM.scrollLeft,
+        viewState: editor.saveViewState(),
       };
-      editor.destroy();
       const views = editorViews.current.get(file.path);
       if (views?.get(group.id) === editor) {
         views.delete(group.id);
         if (!views.size) editorViews.current.delete(file.path);
       }
-      if (view.current === editor) view.current = null;
+      editor.dispose();
+      if (editorRef.current === editor) editorRef.current = null;
     };
-  }, [editorViews, file?.path, group.id, onActivate, onChange, pluginEditorExtensions]);
+  }, [
+    editorViews,
+    file?.path,
+    group.id,
+    onActivate,
+    onChange,
+    workspace,
+  ]);
 
   useEffect(() => {
-    const editor = view.current;
-    if (!file || !editor) return;
-    let cancelled = false;
-    const extension = extensionOf(file.name);
-    const override = pluginLanguageOverrides[file.path];
-    const contribution =
-      pluginLanguages.find((entry) => entry.id === override) ??
-      pluginLanguages.find(
-        (entry) =>
-          (entry.extensions ?? []).some(
-            (value) => value.toLowerCase() === extension,
-          ) ||
-          (entry.filenames ?? []).some(
-            (value) => value.toLowerCase() === file.name.toLowerCase(),
-          ),
-      );
-    void (async () => {
-      const language = contribution
-        ? await Promise.resolve(contribution.load())
-        : await loadCodeLanguage(override ?? extension);
-      const grammarIds = [contribution?.id, contribution?.id.split(':').at(-1), override, extension].filter((value): value is string => Boolean(value));
-      const grammar = grammarIds.map((id) => pluginGrammarFor(id)).find(Boolean);
-      const resolvedGrammar = grammar ? await Promise.resolve(grammar) : undefined;
-      return resolvedGrammar ? [language, resolvedGrammar] : language;
-    })()
-      .then((language) => {
-        if (!cancelled && view.current === editor)
-          editor.dispatch({
-            effects: compartments.language.reconfigure(language),
-          });
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [compartments.language, file?.path, file?.name, pluginLanguageOverrides, pluginLanguages, pluginGrammarFor, pluginGrammarVersion]);
-
-  useEffect(() => {
-    const editor = view.current;
-    if (!file || !editor) return;
-    const extension = extensionOf(file.name);
-    const isCss = ['css', 'scss'].includes(extension);
-    editor.dispatch({
-      effects: compartments.settings.reconfigure([
-        EditorState.tabSize.of(settings.tabSize),
-        indentUnit.of(' '.repeat(settings.tabSize)),
-        ...(settings.lineNumbers ? [lineNumbers()] : []),
-        keymap.of([
-          ...(settings.autoCloseBrackets ? closeBracketsKeymap : []),
-          ...completionKeymap,
-          {
-            key: 'Tab',
-            run: (view) => expandDocumentTemplate(view, extension),
-          },
-          ...defaultKeymap,
-          ...searchKeymap,
-          ...historyKeymap,
-          indentWithTab,
-        ]),
-        ...(settings.bracketMatching ? [bracketMatching()] : []),
-        ...(settings.autoCloseBrackets ? [closeBrackets()] : []),
-        ...(settings.autoIndent ? [indentOnInput()] : []),
-        ...(settings.activeLine
-          ? [highlightActiveLine(), highlightActiveLineGutter()]
-          : []),
-        ...(settings.indentGuides && !isCss
-          ? [indentationGuides(settings.tabSize)]
-          : []),
-        ...(settings.wordWrap ? [EditorView.lineWrapping] : []),
-        ...(settings.autocomplete
-          ? [autocompletion({ activateOnTyping: true, activateOnTypingDelay: 50 })]
-          : []),
-        ...(isCss ? [colorPicker] : []),
-        EditorView.theme({
-          '&': { height: '100%' },
-          '.cm-scroller': {
-            overflow: 'auto',
-            fontFamily: resolveEditorFont(settings),
-            fontSize: `${settings.fontSize}px`,
-            lineHeight: String(settings.lineHeight),
-          },
-          [`.${wrapperClassName}`]: {
-            backgroundColor: 'var(--app-input)',
-            marginLeft: '4px',
-            verticalAlign: 'middle',
-            outline: 'none',
-          },
-          [`.${wrapperClassName}:focus-within`]: { outline: 'none' },
-          '.cm-tooltip-autocomplete ul': {
-            fontFamily: resolveEditorFont(settings),
-            fontSize: '12px',
-            maxHeight: '250px',
-          },
-          '.cm-tooltip-autocomplete ul li': {
-            padding: '3px 8px',
-            lineHeight: '20px',
-          },
-          '.cm-focused': { outline: 'none' },
-        }),
-      ]),
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (!file || !editor || !model) return;
+    editor.updateOptions({
+      fontFamily: resolveEditorFont(settings),
+      fontSize: settings.fontSize,
+      lineHeight: Math.round(settings.fontSize * settings.lineHeight),
+      lineNumbers: settings.lineNumbers ? 'on' : 'off',
+      wordWrap: settings.wordWrap ? 'on' : 'off',
+      autoClosingBrackets: settings.autoCloseBrackets
+        ? 'languageDefined'
+        : 'never',
+      autoClosingQuotes: settings.autoCloseBrackets ? 'languageDefined' : 'never',
+      matchBrackets: settings.bracketMatching ? 'always' : 'never',
+      autoIndent: settings.autoIndent ? 'full' : 'none',
+      renderLineHighlight: settings.activeLine ? 'line' : 'none',
+      guides: {
+        indentation: settings.indentGuides,
+        bracketPairs: settings.indentGuides,
+      },
+      quickSuggestions: settings.autocomplete
+        ? { other: true, comments: false, strings: false }
+        : false,
+      suggestOnTriggerCharacters: settings.autocomplete,
+      parameterHints: { enabled: settings.autocomplete },
+      colorDecorators: ['css', 'scss'].includes(extensionOf(file.name)),
+    });
+    model.updateOptions({
+      tabSize: settings.tabSize,
+      insertSpaces: true,
     });
   }, [
-    compartments.settings,
     file?.path,
     file?.name,
     settings.tabSize,
@@ -1331,96 +1003,25 @@ function EditorPane({
   ]);
 
   useEffect(() => {
-    const editor = view.current;
-    if (!file || !editor) return;
-    editor.dispatch({
-      effects: compartments.theme.reconfigure([
-        syntaxHighlighting(buildCodeHighlighting(theme)),
-        EditorView.theme({
-          '&': {
-            backgroundColor: theme.colors.editor,
-            color: theme.colors.text,
-          },
-          '.cm-gutters': {
-            backgroundColor: 'transparent',
-            color: theme.colors.lineNumber,
-            border: 'none',
-            paddingRight: '13px',
-          },
-          '.cm-activeLineGutter': {
-            color: theme.colors.secondaryText,
-            backgroundColor: theme.colors.activeLine,
-          },
-          '.cm-activeLine': { backgroundColor: theme.colors.activeLine },
-          '.cm-cursor': {
-            borderLeftColor: `${theme.colors.cursor} !important`,
-            borderLeftWidth: '2px',
-            opacity: '1',
-            filter: `drop-shadow(0 0 2px ${theme.colors.cursor})`,
-          },
-          '&.cm-focused .cm-cursor': {
-            borderLeftColor: `${theme.colors.cursor} !important`,
-            borderLeftWidth: '2px',
-            opacity: '1',
-          },
-          '.cm-selectionBackground, ::selection': {
-            backgroundColor: `${theme.colors.selection} !important`,
-          },
-          '.cm-tooltip': {
-            border: `1px solid ${theme.colors.border}`,
-            backgroundColor: theme.colors.raised,
-            color: theme.colors.text,
-            boxShadow: 'none',
-          },
-          '.cm-tooltip-autocomplete ul li[aria-selected]': {
-            backgroundColor: theme.colors.selected,
-            color: theme.colors.text,
-          },
-          '.cm-completionIcon': { display: 'none' },
-          '.cm-completionLabel': { color: theme.colors.text },
-          '.cm-completionDetail': {
-            color: theme.colors.muted,
-            fontStyle: 'normal',
-            marginLeft: '12px',
-          },
-        }),
-      ]),
-    });
-  }, [compartments.theme, file?.path, theme]);
+    if (!file) return;
+    void getMonaco().then((monaco) => applyMonacoTheme(monaco, theme));
+  }, [file?.path, theme]);
 
   useEffect(() => {
-    if (!file || !view.current) return;
-    const editor = view.current;
-    const current = editor.state.doc.toString();
-    if (current !== file.content) {
-      const scrollTop = editor.scrollDOM.scrollTop;
-      const scrollLeft = editor.scrollDOM.scrollLeft;
-      const length = file.content.length;
-      const selection = EditorSelection.create(
-        editor.state.selection.ranges.map((range) =>
-          EditorSelection.range(
-            Math.min(range.anchor, length),
-            Math.min(range.head, length),
-          ),
-        ),
-        editor.state.selection.mainIndex,
-      );
-      editor.dispatch({
-        changes: { from: 0, to: current.length, insert: file.content },
-        selection,
-        annotations: [
-          externalContentUpdate.of(true),
-          Transaction.addToHistory.of(false),
-        ],
-      });
-      const restoreScroll = () => {
-        if (view.current !== editor) return;
-        editor.scrollDOM.scrollTop = scrollTop;
-        editor.scrollDOM.scrollLeft = scrollLeft;
-      };
-      restoreScroll();
-      requestAnimationFrame(restoreScroll);
+    const editor = editorRef.current;
+    if (!file || !editor) return;
+    const model = editor.getModel();
+    if (!model || model.getValue() === file.content) return;
+    const viewState = editor.saveViewState();
+    applyingExternalModelEdit = true;
+    try {
+      model.applyEdits([
+        { range: model.getFullModelRange(), text: file.content },
+      ]);
+    } finally {
+      applyingExternalModelEdit = false;
     }
+    if (viewState) editor.restoreViewState(viewState);
   }, [file?.path, file?.revision]);
 
   const filesByPath = useMemo(
@@ -1896,7 +1497,9 @@ function App() {
   const [terminals, setTerminals] = useState<TerminalSession[]>([]);
   const [previews, setPreviews] = useState<PreviewTab[]>([]);
   const previewCounter = useRef(0);
-  const editorViews = useRef(new Map<string, Map<GroupId, EditorView>>());
+  const editorViews = useRef(
+    new Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>(),
+  );
   const lastActiveEditorPath = useRef('');
   const selectionEventAt = useRef(0);
   const [pluginLanguageOverrides, setPluginLanguageOverrides] = useState<
@@ -3655,10 +3258,9 @@ function App() {
     pendingEditorFrame.current = null;
     const changed: { path: string; content: string }[] = [];
     for (const path of paths) {
-      const views = editorViews.current.get(path);
-      const editor = views?.values().next().value;
-      if (!editor) continue;
-      const content = editor.state.doc.toString();
+      const model = getModel(path);
+      if (!model) continue;
+      const content = model.getValue();
       if (fileContents.current.get(path) === content) continue;
       fileContents.current.set(path, content);
       changed.push({ path, content });
@@ -3825,6 +3427,15 @@ function App() {
       }
       pendingEditorContent.current.delete(path);
       if (fileContents.current.get(path) === content) return;
+      const model = getModel(path);
+      if (model && model.getValue() !== content) {
+        applyingExternalModelEdit = true;
+        try {
+          model.applyEdits([{ range: model.getFullModelRange(), text: content }]);
+        } finally {
+          applyingExternalModelEdit = false;
+        }
+      }
       fileContents.current.set(path, content);
       pluginRuntime.emitEvent('editor:changed', { path, content });
       setOpenFiles((current) => {
@@ -3961,6 +3572,9 @@ function App() {
       ) {
         fileContents.current.delete(path);
         lastDiskWrite.current.delete(path);
+        window.setTimeout(() => {
+          if (!editorViews.current.has(path)) disposeModel(path);
+        }, 0);
         setDiskConflicts((current) => {
           if (!current.has(path)) return current;
           const next = new Set(current);
@@ -4645,7 +4259,7 @@ function App() {
       }
       return;
     }
-    const inCodeEditor = Boolean(target.closest('.cm-editor'));
+    const inCodeEditor = Boolean(target.closest('.monaco-editor'));
     if (key === '=' || key === '+' || event.code === 'NumpadAdd') {
       event.preventDefault();
       if (inCodeEditor)
@@ -5278,13 +4892,18 @@ function App() {
     const file = openFiles.find((entry) => entry.path === activePath);
     if (!file) return null;
     const editor = editorViewForPath(activePath);
-    const selection = editor?.state.selection.main;
+    const model = editor?.getModel();
+    const selection = editor?.getSelection();
+    const selectionFrom =
+      model && selection ? model.getOffsetAt(selection.getStartPosition()) : 0;
+    const selectionTo =
+      model && selection ? model.getOffsetAt(selection.getEndPosition()) : 0;
     return {
       path: activePath,
       name: file.name,
       text: fileContents.current.get(activePath) ?? '',
       dirty: file.dirty,
-      selection: { from: selection?.from ?? 0, to: selection?.to ?? 0 },
+      selection: { from: selectionFrom, to: selectionTo },
     };
   };
 
@@ -5292,15 +4911,15 @@ function App() {
     const snapshot = getPluginEditorSnapshot(path);
     if (!snapshot) return null;
     const editor = editorViewForPath(snapshot.path);
-    const line = editor
-      ? editor.state.doc.lineAt(editor.state.selection.main.head)
-      : null;
-    const visibleRanges = editor
-      ? editor.visibleRanges.map((range) => ({
-          from: range.from,
-          to: range.to,
-        }))
-      : [];
+    const model = editor?.getModel();
+    const position = editor?.getPosition();
+    const visibleRanges =
+      editor && model
+        ? editor.getVisibleRanges().map((range) => ({
+            from: model.getOffsetAt(range.getStartPosition()),
+            to: model.getOffsetAt(range.getEndPosition()),
+          }))
+        : [];
     const languageId =
       pluginLanguageOverrides[snapshot.path] ??
       pluginRuntime.languages.find(
@@ -5318,23 +4937,25 @@ function App() {
       uri: `file://${snapshot.path.split('/').map(encodeURIComponent).join('/')}`,
       name: snapshot.name,
       language: languageId,
-      version: editor?.state.doc.length ?? snapshot.text.length,
+      version: model?.getVersionId() ?? snapshot.text.length,
       cursor: {
-        line: line?.number ?? 1,
-        column: line
-          ? (editor?.state.selection.main.head ?? line.from) - line.from + 1
-          : 1,
-        offset: editor?.state.selection.main.head ?? snapshot.selection.from,
+        line: position?.lineNumber ?? 1,
+        column: position?.column ?? 1,
+        offset:
+          model && position
+            ? model.getOffsetAt(position)
+            : snapshot.selection.from,
       },
       selection: snapshot.selection,
-      selections: editor
-        ? editor.state.selection.ranges.map((range) => ({
-            from: range.from,
-            to: range.to,
-          }))
-        : [snapshot.selection],
+      selections:
+        editor && model
+          ? editor.getSelections()?.map((range) => ({
+              from: model.getOffsetAt(range.getStartPosition()),
+              to: model.getOffsetAt(range.getEndPosition()),
+            })) ?? [snapshot.selection]
+          : [snapshot.selection],
       dirty: snapshot.dirty,
-      focused: editor?.hasFocus ?? false,
+      focused: editor?.hasTextFocus() ?? false,
       visibleRanges,
     };
   };
@@ -5454,10 +5075,11 @@ function App() {
     setEditorText: (path, text) => {
       const relativePath = normalizePluginPath(path);
       const editor = editorViewForPath(relativePath);
-      if (editor)
-        editor.dispatch({
-          changes: { from: 0, to: editor.state.doc.length, insert: text },
-        });
+      const model = editor?.getModel();
+      if (model)
+        editor?.executeEdits('plugin', [
+          { range: model.getFullModelRange(), text },
+        ]);
       else if (openFiles.some((file) => file.path === relativePath))
         updateFile(relativePath, text, true);
       else throw new Error(`No open editor matches ${relativePath}.`);
@@ -5701,11 +5323,6 @@ function App() {
       previews={previews}
       onPreviewChange={updatePreview}
       editorViews={editorViews}
-      pluginLanguages={pluginRuntime.languages}
-      pluginLanguageOverrides={pluginLanguageOverrides}
-      pluginEditorExtensions={pluginRuntime.editorExtensions}
-      pluginGrammarFor={pluginRuntime.getGrammar}
-      pluginGrammarVersion={pluginRuntime.grammarVersion}
       onSelectionChange={(path) => {
         const now = performance.now();
         if (now - selectionEventAt.current < 80) return;
