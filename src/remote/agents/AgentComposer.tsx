@@ -489,7 +489,7 @@ export default function AgentComposer({
                 />
               ) : (
                 <span className="agents-file-chip-thumb agents-file-kind-icon">
-                  <FileText size={13} />
+                  <FileText size={15} />
                 </span>
               )}
               <span

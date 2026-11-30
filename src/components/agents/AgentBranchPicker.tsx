@@ -87,7 +87,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
           setOpen((value) => !value);
         }}
       >
-        <GitBranch size={13} />
+        <GitBranch size={15} />
         <span>{status.branch || "No branch"}</span>
       </Button>
       {open ? (
@@ -107,7 +107,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
               onClick={() => void choose(branch)}
             >
               <span>{branch}</span>
-              {branch === status.branch ? <Check size={13} /> : null}
+              {branch === status.branch ? <Check size={15} /> : null}
             </button>
           ))}
           {status.branches.length === 0 ? (

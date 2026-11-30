@@ -83,7 +83,7 @@ function SetupRequirement({ name, command, url, onOpen }: {
   return <div className="github-setup-requirement">
     <div className="github-setup-requirement-heading"><strong>{name}</strong><span>Required</span></div>
     {command && <div className="github-install-command"><code>{command}</code><Button variant="secondary" size="sm" onClick={() => void writeText(command).then(() => setCopied(true)).catch(() => setCopied(false))}>{copied ? "Copied" : "Copy"}</Button></div>}
-    <Button variant="ghost" size="sm" className="github-text-button" onClick={() => onOpen(url)}>Official installation instructions <ExternalLink size={12} /></Button>
+    <Button variant="ghost" size="sm" className="github-text-button" onClick={() => onOpen(url)}>Official installation instructions <ExternalLink size={14} /></Button>
   </div>;
 }
 
@@ -382,7 +382,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
         <p>{authDeviceCode ? "Enter this one-time code on GitHub:" : "Starting secure GitHub sign-in…"}</p>
         {authDeviceCode && <div className="github-device-code"><code>{authDeviceCode}</code><Button variant="secondary" onClick={() => void writeText(authDeviceCode).then(() => setNotice("Device code copied." )).catch((cause) => setAuthError(String(cause)))}>Copy code</Button></div>}
         <span className="github-help">Browser opens automatically. Arc waits here until you approve sign-in.</span>
-        {authDeviceCode && <Button variant="secondary" onClick={() => void openLink("https://github.com/login/device")}><ExternalLink size={13} /> Open GitHub device page</Button>}
+        {authDeviceCode && <Button variant="secondary" onClick={() => void openLink("https://github.com/login/device")}><ExternalLink size={15} /> Open GitHub device page</Button>}
         {authError && <span className="github-auth-error">{authError}</span>}
         <Button variant="ghost" size="sm" className="github-text-button" onClick={() => void cancelAuth()}>Cancel sign-in</Button>
       </div> : <>

@@ -2,10 +2,12 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { migrateStorageNamespace } from "./lib/settings";
+import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/styles.css";
 
 migrateStorageNamespace();
+void document.fonts.load('400 13px Allo');
 
 const disableBrowserBehaviors = () => {
   window.addEventListener("contextmenu", (event) => event.preventDefault());

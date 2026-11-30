@@ -21,7 +21,7 @@
   flex-direction: column;
   gap: 16px;
   padding: 24px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--panel);
 }
 
@@ -56,7 +56,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .remote-link-row {
@@ -92,7 +92,7 @@
   border-radius: 6px;
   background: var(--bg);
   color: var(--accent, var(--app-accent));
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-code);
   font-size: var(--font-lg);
   text-align: left;
   word-break: break-all;
@@ -125,7 +125,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .remote-spin {
@@ -137,7 +137,7 @@
 }
 
 .remote-error {
-  padding: 9px 11px;
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--error, var(--app-error)) 16%, var(--panel));
   color: color-mix(in srgb, var(--error, var(--app-error)) 55%, var(--text));
@@ -150,7 +150,7 @@
   display: grid;
   gap: 8px;
   padding: 20px 24px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--panel);
 }
 
@@ -164,7 +164,7 @@
 .remote-section-heading h2 {
   margin: 0;
   font-size: var(--font-md);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .remote-text-button {
@@ -186,7 +186,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: 6px;
   background: var(--bg);
 }
@@ -199,7 +199,7 @@
 
 .remote-device strong {
   font-size: var(--font-sm);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .remote-device span {

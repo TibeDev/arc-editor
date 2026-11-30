@@ -634,7 +634,7 @@ export default function BuildWizard({
         <Sparkles size={14} />
         <span>Build</span>
         <span className="bw-dot">·</span>
-        <Terminal size={13} />
+        <Terminal size={15} />
         <span>{AGENT_LABELS[settings.agentCli]}</span>
         <IconButton
           label="Change default terminal agent"

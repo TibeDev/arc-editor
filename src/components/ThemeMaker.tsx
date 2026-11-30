@@ -122,7 +122,7 @@ export default function ThemeMaker({
       <section className="theme-preview-area">
         <div className="theme-preview-window" style={{ borderColor: theme.colors.border, background: theme.colors.editor, fontFamily: resolveEditorFont(settings) }}>
           <div className="theme-preview-sidebar" style={{ background: theme.colors.sidebar, borderColor: theme.colors.border }}>
-            <div className="theme-preview-sidebar-heading" style={{ color: theme.colors.secondaryText }}>EXPLORER</div>
+            <div className="theme-preview-sidebar-heading" style={{ color: theme.colors.secondaryText }}>Explorer</div>
             <div className="theme-preview-tree"><span>⌄</span><span>src</span></div>
             <div className="theme-preview-tree child" style={{ color: theme.colors.secondaryText }}><span>◇</span><span>App.tsx</span></div>
             <div className="theme-preview-tree child selected" style={{ background: theme.colors.selected, color: theme.colors.text }}><span>◈</span><span>theme.ts</span></div>

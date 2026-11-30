@@ -24,7 +24,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 9px;
+  margin-bottom: 8px;
 }
 .github-setup-requirement-heading strong {
   font-size: var(--font-md);
@@ -32,8 +32,6 @@
 .github-setup-requirement-heading span {
   color: var(--app-muted);
   font-size: var(--font-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 .github-install-command {
   display: flex;
@@ -45,22 +43,22 @@
   flex: 1;
   overflow-wrap: anywhere;
   color: var(--app-text);
-  font-family: inherit;
+  font-family: var(--font-code);
   font-size: var(--font-sm);
   line-height: 1.5;
 }
 .github-install-command .action-button {
   flex: 0 0 auto;
-  min-height: 26px;
-  padding: 0 9px;
+  min-height: 28px;
+  padding: 0 8px;
 }
 .github-setup-requirement > .github-text-button {
   margin-top: 8px;
   margin-left: 0;
-  padding: 3px 0;
+  padding: 4px 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   text-align: left;
 }
 .github-setup-guide > .github-help {

@@ -256,7 +256,7 @@ export default function PluginPanel({
     <span className={view === "grid" ? "active" : ""}><LayoutGrid size={14} /></span>
   </button>;
 
-  const searchField = (placeholder: string) => <label className="plugin-search"><Search size={13} /><Input value={search} placeholder={placeholder} aria-label={placeholder} onChange={(event) => setSearch(event.target.value)} /></label>;
+  const searchField = (placeholder: string) => <label className="plugin-search"><Search size={15} /><Input value={search} placeholder={placeholder} aria-label={placeholder} onChange={(event) => setSearch(event.target.value)} /></label>;
 
   return <div className="plugin-panel">
     <header className="plugin-header">

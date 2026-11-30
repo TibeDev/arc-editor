@@ -122,10 +122,11 @@ There is **no frontend test runner**; `npm run build` doubles as the typecheck g
 ## UI work
 
 1. Read `DESIGN_SYSTEM.md` before creating or changing UI.
-2. Search `src/ui` for a primitive. Use it, or extend it when a state or variant is genuinely missing.
-3. Read colors, type, spacing, radius, motion, and z-index from `--app-*` and global scale tokens. Never add `--settings-*`, `--macos-*`, `--bw-*`, or local `--theme-*` palettes.
-4. Keep plugin-facing classes: `.action-button`, `.icon-button`, `.arc-plugin-*`, `.arc-dialog*`, `.arc-select*`.
-5. Run `npm run check:ui`, then `npm run build`. Open `http://localhost:1420/?ui` with `npm run dev` to see every primitive and state.
+2. Interface text uses the bundled Allo stack (`--font-ui`, declared in `src/styles/fonts.css` from `src/assets/fonts/AlloVariable.woff2`). Monaco, the terminal, diffs, logs, code blocks, and keycaps use `--font-code`. Do not put Allo on code surfaces or mono on interface text.
+3. Search `src/ui` for a primitive. Use it, or extend it when a state or variant is genuinely missing.
+4. Read colors, type, spacing, radius, motion, and z-index from `--app-*` and global scale tokens. Never add `--settings-*`, `--macos-*`, `--bw-*`, or local `--theme-*` palettes.
+5. Keep plugin-facing classes: `.action-button`, `.icon-button`, `.arc-plugin-*`, `.arc-dialog*`, `.arc-select*`.
+6. Run `npm run check:ui`, then `npm run build`. Open `http://localhost:1420/?ui` with `npm run dev` to see every primitive and state.
 
 ## Docs in the repo
 

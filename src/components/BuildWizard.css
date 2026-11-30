@@ -26,12 +26,12 @@
 }
 
 .bw-header {
-  height: 34px;
-  flex: 0 0 34px;
+  height: 32px;
+  flex: 0 0 32px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   padding: 0 12px;
   border-bottom: 1px solid var(--app-border);
   background: var(--app-raised);
@@ -39,7 +39,7 @@
 }
 .bw-header > span:first-of-type {
   color: var(--app-text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .bw-header svg {
   color: var(--app-accent);
@@ -76,7 +76,7 @@
   display: flex;
   overflow: auto;
   overflow-x: hidden;
-  padding: 26px 28px;
+  padding: 24px 32px;
 }
 
 .bw-question {
@@ -85,38 +85,39 @@
   max-width: 540px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
+  animation: bw-enter var(--motion-base) var(--ease-standard) backwards;
 }
 .bw-question.review {
   max-width: 680px;
 }
 
 .bw-qhead {
-  animation: bw-surface-in 0.4s ease backwards;
-  animation-delay: var(--build-delay, 0s);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   text-align: center;
 }
 .bw-qhead svg {
   color: var(--app-accent);
   flex: 0 0 auto;
-  animation: bw-ink-accent 0.4s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
 .bw-qhead h1 {
   margin: 0;
   font-size: var(--font-2xl);
   line-height: 1.3;
-  font-weight: 600;
+  font-weight: 500;
+}
+.bw-question.review .bw-qhead h1 {
+  font-size: var(--font-3xl);
+  font-variation-settings: "wght" 500, "opsz" 32, "ROND" 60;
 }
 
 .bw-input {
   width: 100%;
   box-sizing: border-box;
-  padding: 10px 12px;
+  padding: 8px 12px;
   color: var(--app-text);
   background: var(--app-raised);
   border: 1px solid var(--app-border);
@@ -129,21 +130,17 @@
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .bw-input-large {
-  padding: 13px 14px;
+  padding: 12px 16px;
   font-size: var(--font-xl);
 }
 .bw-input:focus {
   outline: none;
   border-color: var(--app-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-accent) 18%, transparent);
 }
 .bw-input::placeholder {
   color: var(--app-muted);
 }
 .bw-question .bw-input {
-  --build-delay: 0.06s;
-  animation: bw-surface-in 0.36s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
 
 .bw-list {
@@ -151,23 +148,11 @@
   overflow: auto;
   overflow-x: hidden;
   padding: 2px;
-  border-radius: 9px;
+  border-radius: 10px;
 }
 
 .bw-options .bw-option {
-  animation: bw-surface-in 0.34s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
-.bw-options .bw-option:nth-child(1) { --build-delay: 0.02s; }
-.bw-options .bw-option:nth-child(2) { --build-delay: 0.055s; }
-.bw-options .bw-option:nth-child(3) { --build-delay: 0.09s; }
-.bw-options .bw-option:nth-child(4) { --build-delay: 0.125s; }
-.bw-options .bw-option:nth-child(5) { --build-delay: 0.16s; }
-.bw-options .bw-option:nth-child(6) { --build-delay: 0.195s; }
-.bw-options .bw-option:nth-child(7) { --build-delay: 0.23s; }
-.bw-options .bw-option:nth-child(8) { --build-delay: 0.265s; }
-.bw-options .bw-option:nth-child(9) { --build-delay: 0.3s; }
-.bw-options .bw-option:nth-child(10) { --build-delay: 0.335s; }
 .bw-options {
   display: flex;
   flex-wrap: wrap;
@@ -187,8 +172,8 @@
   flex: 1 1 180px;
   max-width: 240px;
   align-items: center;
-  gap: 9px;
-  padding: 11px 12px;
+  gap: 8px;
+  padding: 12px;
   min-width: 0;
   text-align: left;
   color: var(--app-secondary);
@@ -233,7 +218,7 @@
 }
 .bw-target strong {
   font-size: var(--font-xl);
-  font-weight: 600;
+  font-weight: 500;
 }
 .bw-target svg {
   color: var(--app-accent);
@@ -254,7 +239,7 @@
 .bw-stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .bw-disabled {
   opacity: 0.45;
@@ -271,7 +256,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 8px 8px;
   min-width: 0;
   background: var(--app-raised);
   border: 1px solid var(--app-border);
@@ -287,18 +272,8 @@
   font-size: var(--font-md);
 }
 .bw-color {
-  animation: bw-surface-in 0.34s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
-.bw-colors .bw-color:nth-child(1) { --build-delay: 0.02s; }
-.bw-colors .bw-color:nth-child(2) { --build-delay: 0.055s; }
-.bw-colors .bw-color:nth-child(3) { --build-delay: 0.09s; }
-.bw-colors .bw-color:nth-child(4) { --build-delay: 0.125s; }
-.bw-colors .bw-color:nth-child(5) { --build-delay: 0.16s; }
-.bw-colors .bw-color:nth-child(6) { --build-delay: 0.195s; }
 .bw-color .theme-color-swatch {
-  animation: bw-surface-in 0.34s ease backwards;
-  animation-delay: var(--build-delay, 0s);
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .bw-color .theme-color-picker,
@@ -317,13 +292,11 @@
   gap: 8px;
 }
 .bw-review-grid > div {
-  animation: bw-surface-in 0.34s ease backwards;
-  animation-delay: var(--build-delay, 0s);
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 8px 8px;
   background: var(--app-raised);
   border: 1px solid var(--app-border);
   border-radius: 8px;
@@ -342,48 +315,28 @@
 .bw-review-grid code {
   color: var(--app-muted);
 }
-.bw-review-grid > div:nth-child(1) { --build-delay: 0.02s; }
-.bw-review-grid > div:nth-child(2) { --build-delay: 0.055s; }
-.bw-review-grid > div:nth-child(3) { --build-delay: 0.09s; }
-.bw-review-grid > div:nth-child(4) { --build-delay: 0.125s; }
 .bw-review > .bw-input {
-  --build-delay: 0.18s;
-  animation-delay: var(--build-delay, 0s);
 }
 .bw-review > .bw-error,
 .bw-review > .bw-success {
-  --build-delay: 0.3s;
-  animation: bw-surface-in 0.3s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
 .bw-brief {
-  font-family: var(--editor-font-family, ui-monospace, monospace);
+  font-family: var(--font-code);
   font-size: var(--font-md);
 }
 .bw-stack > .bw-btn {
-  --build-delay: 0.26s;
-  animation: bw-surface-in 0.34s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
 .bw-question > .bw-error {
-  --build-delay: 0.28s;
-  animation: bw-surface-in 0.3s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
 .bw-free-actions {
-  --build-delay: 0.3s;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
 }
 .bw-free-actions .bw-btn {
-  animation: bw-surface-in 0.34s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
 .bw-free-actions .bw-btn * {
-  animation: bw-surface-in 0.34s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
 .bw-option *,
 .bw-color *,
@@ -391,16 +344,14 @@
 .bw-stack > .bw-btn *,
 .bw-review > .bw-error *,
 .bw-review > .bw-success * {
-  animation: bw-surface-in 0.34s ease backwards;
-  animation-delay: var(--build-delay, 0s);
 }
 
 .bw-error,
 .bw-success {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 9px 11px;
+  gap: 8px;
+  padding: 8px 12px;
   border-radius: 8px;
   line-height: 1.45;
 }
@@ -458,8 +409,8 @@
 .bw-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 13px;
+  gap: 8px;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--app-border);
   cursor: pointer;
@@ -471,11 +422,10 @@
   color: var(--app-canvas);
   background: var(--app-accent);
   border-color: var(--app-accent);
-  font-weight: 600;
+  font-weight: 500;
 }
 .bw-btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--app-accent) 88%, var(--app-overlay));
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--app-accent) 32%, transparent);
+  background: var(--app-accent-strong);
 }
 .bw-btn-primary:active:not(:disabled) {
   background: color-mix(in srgb, var(--app-accent) 76%, var(--app-overlay));
@@ -493,7 +443,7 @@
 }
 .bw-btn-ghost {
   align-self: center;
-  padding: 6px 11px;
+  padding: 8px 12px;
   color: var(--app-secondary);
   background: transparent;
 }
@@ -515,37 +465,16 @@
     transform: rotate(360deg);
   }
 }
-@keyframes bw-ink-accent {
+@keyframes bw-enter {
   from {
-    color: transparent;
-  }
-}
-@keyframes bw-surface-in {
-  from {
-    background-color: transparent;
-    border-color: transparent;
-    color: transparent;
+    opacity: 0;
+    transform: translateY(4px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .bw-question,
-  .bw-qhead,
-  .bw-qhead svg,
-  .bw-option,
-  .bw-option .lucide-check,
-  .bw-color .theme-color-swatch,
-  .bw-btn,
   .bw-progress i,
-  .bw-input,
-  .bw-disabled,
-  .bw-option *,
-  .bw-color *,
-  .bw-review-grid > div *,
-  .bw-stack > .bw-btn *,
-    .bw-review > .bw-error *,
-  .bw-review > .bw-success *,
-  .bw-free-actions .bw-btn,
-  .bw-free-actions .bw-btn * {
+  .bw-disabled {
     animation: none !important;
     transition: none !important;
   }
