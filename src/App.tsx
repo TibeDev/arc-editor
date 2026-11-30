@@ -117,6 +117,7 @@ import {
 } from 'react-icons/si';
 import { appDataDir, homeDir, join } from '@tauri-apps/api/path';
 import TitleBar from './components/TitleBar';
+import { IconButton, Input } from './ui';
 import './styles/pluginExtensions.css';
 import './styles/layout-overrides.css';
 import './styles/app-themes.css';
@@ -5826,30 +5827,30 @@ function App() {
       ) ? (
         <section className="welcome-screen">
           <div className="welcome-tools">
-            <button
+            <IconButton
               className="settings-launch"
-              aria-label="New terminal (Ctrl+T)"
+              label="New terminal (Ctrl+T)"
               title="New terminal (Ctrl+T)"
               onClick={() => openTerminal()}
             >
               <TerminalIcon size={15} />
-            </button>
-            <button
+            </IconButton>
+            <IconButton
               className="settings-launch"
-              aria-label="Open plugins"
+              label="Open plugins"
               title="Open plugins"
               onClick={openPluginPanel}
             >
               <Puzzle size={15} />
-            </button>
-            <button
+            </IconButton>
+            <IconButton
               className="settings-launch"
-              aria-label="Open settings (Ctrl+,)"
+              label="Open settings (Ctrl+,)"
               title="Settings (Ctrl+,)"
               onClick={() => setSettingsOpen(true)}
             >
               <SettingsIcon size={15} />
-            </button>
+            </IconButton>
           </div>
           <div className="welcome-content">
             <div className="welcome-name">ARC</div>
@@ -5958,73 +5959,67 @@ function App() {
             >
               <div className="explorer-heading">
                 <div className="explorer-actions">
-                  <button
-                    className="tool-button"
-                    title="Settings (Ctrl+,)"
+                  <IconButton
+                    label="Settings (Ctrl+,)"
                     onClick={() => setSettingsOpen(true)}
                   >
                     <SettingsIcon size={14} />
-                  </button>
+                  </IconButton>
                 </div>
                 <div className="explorer-actions">
-                  <button
-                    className="tool-button"
-                    title="Search files"
+                  <IconButton
+                    label="Search files"
                     onClick={() => {
                       setSearchOpen((value) => !value);
                       setFilter('');
                     }}
                   >
                     <Search size={14} />
-                  </button>
-                  <button
-                    className="tool-button"
-                    title="Open another folder"
+                  </IconButton>
+                  <IconButton
+                    label="Open another folder"
                     onClick={() => void openWorkspace()}
                   >
                     <FolderOpen size={14} />
-                  </button>
-                  <button
-                    className="tool-button"
-                    title="New file (Ctrl+N)"
+                  </IconButton>
+                  <IconButton
+                    label="New file (Ctrl+N)"
                     onClick={() => startCreating('file')}
                   >
                     <FilePlus2 size={14} />
-                  </button>
-                  <button
-                    className="tool-button"
-                    title="New folder (Ctrl+Shift+N)"
+                  </IconButton>
+                  <IconButton
+                    label="New folder (Ctrl+Shift+N)"
                     onClick={() => startCreating('folder')}
                   >
                     <FolderPlus size={14} />
-                  </button>
-                  <button
-                    className="tool-button"
-                    title="Hide file viewer (Ctrl+B)"
+                  </IconButton>
+                  <IconButton
+                    label="Hide file viewer (Ctrl+B)"
                     onClick={() => setViewerOpen(false)}
                   >
                     <PanelLeftClose size={14} />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
               {searchOpen && (
                 <label className="search-row">
                   <Search size={13} />
-                  <input
+                  <Input
                     autoFocus
                     value={filter}
                     onChange={(event) => setFilter(event.target.value)}
                     placeholder="Find file"
                   />
-                  <button
-                    className="tool-button"
+                  <IconButton
+                    label="Close search"
                     onClick={() => {
                       setSearchOpen(false);
                       setFilter('');
                     }}
                   >
                     <X size={13} />
-                  </button>
+                  </IconButton>
                 </label>
               )}
               <div
@@ -6130,38 +6125,38 @@ function App() {
           )}
           {!workspace && (
             <div className="terminal-global-tools">
-              <button
-                className="settings-launch"
-                aria-label="Open folder"
-                title="Open folder"
+              <IconButton
+              className="settings-launch"
+              label="Open folder"
+              title="Open folder"
                 onClick={() => void openWorkspace()}
               >
                 <FolderOpen size={15} />
-              </button>
-              <button
-                className="settings-launch"
-                aria-label="New terminal (Ctrl+T)"
-                title="New terminal (Ctrl+T)"
+              </IconButton>
+              <IconButton
+              className="settings-launch"
+              label="New terminal (Ctrl+T)"
+              title="New terminal (Ctrl+T)"
                 onClick={() => openTerminal()}
               >
                 <TerminalIcon size={15} />
-              </button>
-              <button
-                className="settings-launch"
-                aria-label="Open plugins"
-                title="Open plugins"
+              </IconButton>
+              <IconButton
+              className="settings-launch"
+              label="Open plugins"
+              title="Open plugins"
                 onClick={openPluginPanel}
               >
                 <Puzzle size={15} />
-              </button>
-              <button
-                className="settings-launch"
-                aria-label="Open settings (Ctrl+,)"
-                title="Settings (Ctrl+,)"
+              </IconButton>
+              <IconButton
+              className="settings-launch"
+              label="Open settings (Ctrl+,)"
+              title="Settings (Ctrl+,)"
                 onClick={() => setSettingsOpen(true)}
               >
                 <SettingsIcon size={15} />
-              </button>
+              </IconButton>
             </div>
           )}
           <section className="editor-root">
@@ -6270,7 +6265,7 @@ function App() {
           </section>
           {contextMenu && (
             <div
-              className="context-menu"
+              className="context-menu ui-menu"
               style={{ left: contextMenu.x, top: contextMenu.y }}
               onMouseLeave={() => setContextMenu(null)}
               onClick={(event) => event.stopPropagation()}
