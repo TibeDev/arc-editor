@@ -122,9 +122,6 @@
 .app-theme-arc-modern .tab-close {
   border-radius: var(--radius-xs);
 }
-.app-theme-arc-modern .split-divider span {
-  background: var(--app-highlight);
-}
 
 /* Editor surface */
 .app-theme-arc-modern .editor-pane + .editor-pane {
