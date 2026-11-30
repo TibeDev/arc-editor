@@ -876,42 +876,30 @@ input:focus-visible {
 .split-divider {
   position: relative;
   z-index: var(--z-split);
-  width: 9px;
-  justify-self: center;
-  background: transparent;
+  background: var(--app-border);
   touch-action: none;
   user-select: none;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+.split-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -3.5px;
 }
 .split-divider.vertical {
   cursor: col-resize;
 }
 .split-divider.horizontal {
-  width: auto;
-  height: 9px;
-  align-self: center;
   cursor: row-resize;
 }
+.split-divider.horizontal::before {
+  inset: -3.5px 0;
+}
 .split-divider span {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 2px;
-  background: var(--app-border);
-  transform: translateX(-50%);
-  transition: background var(--motion-fast) var(--ease-standard);
+  display: none;
 }
-.split-divider.horizontal span {
-  top: 50%;
-  right: 0;
-  bottom: auto;
-  left: 0;
-  width: auto;
-  height: 2px;
-  transform: translateY(-50%);
-}
-.split-divider:hover span,
-.split-divider:active span {
+.split-divider:hover,
+.split-divider:active {
   background: var(--app-accent);
 }
 .rename-row input {
