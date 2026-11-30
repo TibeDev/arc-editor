@@ -1696,7 +1696,7 @@ function SplitContainer({
   const applyRatio = (ratio: number) => {
     const element = container.current;
     if (!element) return;
-    const template = `${ratio}fr 5px ${1 - ratio}fr`;
+    const template = `${ratio}fr 1px ${1 - ratio}fr`;
     if (node.direction === 'vertical')
       element.style.gridTemplateColumns = template;
     else element.style.gridTemplateRows = template;
@@ -1741,8 +1741,8 @@ function SplitContainer({
   };
   const template =
     node.direction === 'vertical'
-      ? `${node.ratio}fr 5px ${1 - node.ratio}fr`
-      : `${node.ratio}fr 5px ${1 - node.ratio}fr`;
+      ? `${node.ratio}fr 1px ${1 - node.ratio}fr`
+      : `${node.ratio}fr 1px ${1 - node.ratio}fr`;
 
   return (
     <div

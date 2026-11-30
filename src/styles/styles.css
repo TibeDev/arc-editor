@@ -876,9 +876,15 @@ input:focus-visible {
 .split-divider {
   position: relative;
   z-index: var(--z-split);
-  background: transparent;
+  background: var(--app-border);
   touch-action: none;
   user-select: none;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+.split-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
 }
 .split-divider.vertical {
   cursor: col-resize;
@@ -886,17 +892,14 @@ input:focus-visible {
 .split-divider.horizontal {
   cursor: row-resize;
 }
+.split-divider.horizontal::before {
+  inset: -4px 0;
+}
 .split-divider span {
-  position: absolute;
-  inset: 0 2px;
-  background: var(--app-border);
-  transition: background var(--motion-fast) var(--ease-standard);
+  display: none;
 }
-.split-divider.horizontal span {
-  inset: 2px 0;
-}
-.split-divider:hover span,
-.split-divider:active span {
+.split-divider:hover,
+.split-divider:active {
   background: var(--app-accent);
 }
 .rename-row input {
@@ -1254,21 +1257,24 @@ input:focus-visible {
 .file-explorer-resizer {
   position: relative;
   z-index: var(--z-resizer);
-  width: 5px;
-  flex: 0 0 5px;
-  margin-left: -5px;
+  width: 1px;
+  flex: 0 0 1px;
+  background: var(--app-border);
   cursor: col-resize;
   touch-action: none;
   user-select: none;
-}
-.file-explorer-resizer span {
-  position: absolute;
-  inset: 0 2px;
-  background: var(--app-border);
   transition: background var(--motion-fast) var(--ease-standard);
 }
-.file-explorer-resizer:hover span,
-.file-explorer-resizer:active span {
+.file-explorer-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 -2px;
+}
+.file-explorer-resizer span {
+  display: none;
+}
+.file-explorer-resizer:hover,
+.file-explorer-resizer:active {
   background: var(--app-accent);
 }
 .setting-field input[type="range"] {
@@ -1822,7 +1828,7 @@ input:focus-visible {
   background: #3a4048;
 }
 
-.file-explorer-resizer.collapsed span {
+.file-explorer-resizer.collapsed {
   background: transparent;
 }
 
