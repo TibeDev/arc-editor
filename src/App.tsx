@@ -50,9 +50,14 @@ import {
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
+  completionKeymap,
   type CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
+import {
+  colorPicker,
+  wrapperClassName,
+} from '@replit/codemirror-css-color-picker';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
 import { invoke, isTauri, Channel } from '@tauri-apps/api/core';
@@ -122,6 +127,10 @@ import './styles/pluginExtensions.css';
 import './styles/layout-overrides.css';
 import './styles/app-themes.css';
 import { forgetTerminalOutput } from './lib/terminalOutput';
+import {
+  htmlTagCompletion,
+  phpOpenTagCompletion,
+} from './lib/editorCompletion';
 import { showArcDialog } from './lib/dialog';
 import {
   usePluginRuntime,
@@ -165,6 +174,11 @@ const AgentsWorkspace = lazy(() => import('./components/agents/AgentsWorkspace')
 const WebPreview = lazy(() => import('./components/WebPreview'));
 
 type DiskFile = { name: string; path: string; kind: 'file' | 'directory' };
+type ImportResult = {
+  name: string;
+  path: string | null;
+  error: string | null;
+};
 type FsEvent = {
   root: string;
   kind: 'created' | 'removed' | 'renamed' | 'modified';
@@ -436,7 +450,6 @@ function indentationGuides(tabSize: number) {
 }
 
 const phpCompletions = [
-  { label: '<?php', type: 'keyword', detail: 'Start PHP code' },
   { label: 'echo', type: 'keyword', detail: 'Output text' },
   { label: 'function', type: 'keyword', detail: 'Declare a function' },
   { label: 'class', type: 'keyword', detail: 'Declare a class' },
@@ -582,6 +595,7 @@ const phpCompletions = [
 ];
 
 function phpCompletion(context: CompletionContext): CompletionResult | null {
+  if (phpOpenTagCompletion(context)) return null;
   const word = context.matchBefore(/[$A-Za-z_][\w$]*/);
   if (!word && !context.explicit) return null;
   return {
@@ -818,11 +832,23 @@ async function loadCodeLanguage(extension: string): Promise<Extension> {
     php: 'php',
   };
   extension = aliases[extension] ?? extension;
-  if (['html', 'htm', 'svg'].includes(extension))
-    return (await import('@codemirror/lang-html')).html();
+  if (['html', 'htm', 'svg'].includes(extension)) {
+    const { html, htmlLanguage } = await import('@codemirror/lang-html');
+    return [
+      html(),
+      htmlLanguage.data.of({ autocomplete: htmlTagCompletion }),
+    ];
+  }
   if (extension === 'php') {
     const { php, phpLanguage } = await import('@codemirror/lang-php');
-    return [php(), phpLanguage.data.of({ autocomplete: phpCompletion })];
+    return [
+      php(),
+      phpLanguage.data.of({ autocomplete: phpCompletion }),
+      EditorState.languageData.of(() => [
+        { autocomplete: phpOpenTagCompletion },
+        { autocomplete: htmlTagCompletion },
+      ]),
+    ];
   }
   if (['css', 'scss'].includes(extension))
     return (await import('@codemirror/lang-css')).css();
@@ -1233,6 +1259,7 @@ function EditorPane({
         ...(settings.lineNumbers ? [lineNumbers()] : []),
         keymap.of([
           ...(settings.autoCloseBrackets ? closeBracketsKeymap : []),
+          ...completionKeymap,
           {
             key: 'Tab',
             run: (view) => expandDocumentTemplate(view, extension),
@@ -1252,7 +1279,10 @@ function EditorPane({
           ? [indentationGuides(settings.tabSize)]
           : []),
         ...(settings.wordWrap ? [EditorView.lineWrapping] : []),
-        ...(settings.autocomplete ? [autocompletion()] : []),
+        ...(settings.autocomplete
+          ? [autocompletion({ activateOnTyping: true, activateOnTypingDelay: 50 })]
+          : []),
+        ...(isCss ? [colorPicker] : []),
         EditorView.theme({
           '&': { height: '100%' },
           '.cm-scroller': {
@@ -1261,6 +1291,13 @@ function EditorPane({
             fontSize: `${settings.fontSize}px`,
             lineHeight: String(settings.lineHeight),
           },
+          [`.${wrapperClassName}`]: {
+            backgroundColor: 'var(--app-input)',
+            marginLeft: '4px',
+            verticalAlign: 'middle',
+            outline: 'none',
+          },
+          [`.${wrapperClassName}:focus-within`]: { outline: 'none' },
           '.cm-tooltip-autocomplete ul': {
             fontFamily: resolveEditorFont(settings),
             fontSize: '12px',
@@ -1912,6 +1949,8 @@ function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
+  const osDropTimer = useRef<number | undefined>(undefined);
+  const osDropPath = useRef<string | null>(null);
   const [treeScrollTop, setTreeScrollTop] = useState(0);
   const [treeViewportHeight, setTreeViewportHeight] = useState(480);
   const folderChord = useRef(false);
@@ -4754,6 +4793,137 @@ function App() {
     void moveEntries(paths, destination);
   };
 
+  useEffect(() => {
+    if (!isTauri() || !workspace) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    const stopTimer = () => {
+      window.clearTimeout(osDropTimer.current);
+      osDropTimer.current = undefined;
+      osDropPath.current = null;
+    };
+    const targetAt = (x: number, y: number) => {
+      const element = document.elementFromPoint(x, y) as HTMLElement | null;
+      if (!element?.closest('[data-file-tree]')) return null;
+      const row = element.closest<HTMLElement>('[data-tree-path]');
+      if (!row) return { destination: '', expand: null };
+      const path = row.dataset.treePath ?? '';
+      if (row.dataset.treeKind === 'directory') {
+        return { destination: path, expand: path };
+      }
+      return {
+        destination: path.split('/').slice(0, -1).join('/'),
+        expand: null,
+      };
+    };
+    const hover = (target: { destination: string; expand: string | null }) => {
+      setDropTargetPath(target.destination);
+      if (!target.expand) {
+        stopTimer();
+        return;
+      }
+      if (
+        osDropPath.current === target.expand &&
+        osDropTimer.current !== undefined
+      )
+        return;
+      stopTimer();
+      const path = target.expand;
+      osDropPath.current = path;
+      osDropTimer.current = window.setTimeout(() => {
+        osDropTimer.current = undefined;
+        setExpanded((current) =>
+          current.has(path) ? current : new Set([...current, path]),
+        );
+      }, 700);
+    };
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === 'leave') {
+          stopTimer();
+          setDropTargetPath(null);
+          return;
+        }
+        const scale = /linux/i.test(navigator.platform)
+          ? settings.zoomLevel || 1
+          : window.devicePixelRatio || 1;
+        const target = targetAt(
+          event.payload.position.x / scale,
+          event.payload.position.y / scale,
+        );
+        if (!target) {
+          stopTimer();
+          setDropTargetPath(null);
+          return;
+        }
+        if (event.payload.type === 'enter' || event.payload.type === 'over') {
+          hover(target);
+          return;
+        }
+        stopTimer();
+        setDropTargetPath(null);
+        const paths = event.payload.paths;
+        if (!paths.length) return;
+        setMessage(
+          `Importing ${paths.length} item${paths.length === 1 ? '' : 's'}...`,
+        );
+        void invoke<ImportResult[]>('workspace_import_paths', {
+          workspace,
+          destination: target.destination,
+          sources: paths,
+        })
+          .then(async (results) => {
+            await refreshWorkspace(workspace);
+            if (target.destination) {
+              setExpanded(
+                (current) => new Set([...current, target.destination]),
+              );
+            }
+            const imported = results.filter((result) => result.path);
+            const failed = results.filter((result) => !result.path);
+            const first = imported[0]?.path;
+            if (first) {
+              setSelectedPath(first);
+              setSelectedPaths(new Set([first]));
+              selectionAnchor.current = first;
+            }
+            const warnings = imported.filter((result) => result.error);
+            if (failed.length) {
+              setMessage(
+                `Could not import ${failed
+                  .map(
+                    (result) =>
+                      `${result.name}: ${result.error ?? 'Unknown error'}`,
+                  )
+                  .join('; ')}`,
+              );
+            } else if (warnings.length) {
+              setMessage(
+                `Imported ${imported.length} item${imported.length === 1 ? '' : 's'}. ${warnings
+                  .map((result) => `${result.name}: ${result.error}`)
+                  .join('; ')}`,
+              );
+            } else {
+              setMessage(
+                `Imported ${imported.length} item${imported.length === 1 ? '' : 's'}.`,
+              );
+            }
+          })
+          .catch((error: unknown) => {
+            setMessage(`Could not import: ${String(error)}`);
+          });
+      })
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+      stopTimer();
+    };
+  }, [refreshWorkspace, settings.zoomLevel, workspace]);
+
   const deferredFilter = useDeferredValue(filter);
   const normalizedFilter = deferredFilter.trim().toLowerCase();
   const filteredFiles = useMemo(
@@ -4840,6 +5010,8 @@ function App() {
             <button
               key={file.path}
               className={`tree-row search-result ${selectedPaths.has(file.path) || selectedPath === file.path ? 'selected' : ''}`}
+              data-tree-path={file.path}
+              data-tree-kind={file.kind}
               draggable
               onContextMenu={(event) => {
                 event.preventDefault();
@@ -4982,6 +5154,8 @@ function App() {
               key={node.path}
               className={`tree-row ${isActive ? 'selected' : ''} ${isDropTarget ? 'drop-target-row' : ''}`}
               style={{ paddingLeft: `${10 + depth * 13}px` }}
+              data-tree-path={node.path}
+              data-tree-kind={node.kind}
               draggable
               onContextMenu={(event) => {
                 event.preventDefault();
@@ -6055,6 +6229,7 @@ function App() {
               <div
                 ref={treeScrollRef}
                 className="tree-scroll"
+                data-file-tree
                 onScroll={(event) => {
                   pendingTreeScrollTop.current =
                     Math.floor(event.currentTarget.scrollTop / 24) * 24;
