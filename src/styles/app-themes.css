@@ -122,8 +122,7 @@
 .app-theme-arc-modern .tab-close {
   border-radius: var(--radius-xs);
 }
-.app-theme-arc-modern .split-divider span,
-.app-theme-arc-modern .file-explorer-resizer span {
+.app-theme-arc-modern .split-divider span {
   background: var(--app-highlight);
 }
 

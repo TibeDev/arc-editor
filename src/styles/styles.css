@@ -1261,23 +1261,20 @@ input:focus-visible {
   z-index: var(--z-resizer);
   width: 5px;
   flex: 0 0 5px;
-  display: grid;
-  place-items: center;
-  background: transparent;
-  border-left: 1px solid var(--line);
-  border-right: 1px solid var(--line);
+  margin-left: -3px;
   cursor: col-resize;
   touch-action: none;
   user-select: none;
 }
 .file-explorer-resizer span {
-  width: 1px;
-  height: 100%;
+  position: absolute;
+  inset: 0 2px;
   background: transparent;
+  transition: background var(--motion-fast) var(--ease-standard);
 }
-.file-explorer-resizer:hover,
-.file-explorer-resizer:active {
-  background: #ffffff08;
+.file-explorer-resizer:hover span,
+.file-explorer-resizer:active span {
+  background: var(--app-accent);
 }
 .setting-field input[type="range"] {
   height: 4px;
