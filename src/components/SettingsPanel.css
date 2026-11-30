@@ -254,7 +254,7 @@
 .settings-panel .settings-section h3 {
   margin: 0 0 2px;
   color: var(--app-muted);
-  font-size: 10.5px;
+  font-size: var(--font-md);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -321,7 +321,7 @@
   background: var(--app-accent);
 }
 .settings-panel .setting-toggle input[type="checkbox"]:checked::after {
-  background: #fff;
+  background: var(--app-accent-text);
   transform: translateX(14px);
 }
 .settings-panel .setting-toggle input[type="checkbox"]:focus-visible {
@@ -370,10 +370,10 @@
   line-height: 1.5;
 }
 .settings-main .setting-error {
-  color: #e08a8a;
+  color: var(--app-error);
 }
 .settings-main .setting-warning {
-  color: #d8b46a;
+  color: var(--app-warning);
 }
 .settings-main .font-family-input {
   width: 100%;
@@ -390,7 +390,7 @@
   border-radius: var(--radius-xl);
   background: var(--app-raised);
   color: var(--app-text, var(--text));
-  font-size: 18px;
+  font-size: var(--font-2xl);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -437,7 +437,7 @@
   background: var(--app-raised);
   color: var(--app-text);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--font-md);
 }
 .settings-main .settings-action:hover {
   background: color-mix(
@@ -631,7 +631,7 @@
     inset: 0;
     z-index: 2;
     border: 0;
-    background: #0007;
+    background: var(--app-overlay);
   }
   .settings-nav {
     position: absolute;
@@ -646,7 +646,7 @@
     border-right: 1px solid var(--app-border);
     border-bottom: 0;
     background: var(--app-canvas);
-    box-shadow: 12px 0 40px #0007;
+    box-shadow: 12px 0 40px var(--app-overlay);
     transform: translateX(-100%);
     transition: transform 0.2s ease;
     visibility: hidden;
@@ -695,20 +695,20 @@
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--line, #343a42);
+  border: 1px solid var(--line, var(--app-border));
   border-radius: var(--radius-md, 6px);
-  background: var(--panel, #1d2227);
+  background: var(--panel, var(--app-raised));
   color: var(--text);
   text-align: left;
 }
 
 .settings-provider-card:hover {
-  border-color: var(--muted, #8495a8);
+  border-color: var(--muted, var(--app-muted));
 }
 
 .settings-provider-card.enabled {
-  border-color: var(--accent, #5e6ad2);
-  background: color-mix(in srgb, var(--accent, #5e6ad2) 10%, var(--panel, #1d2227));
+  border-color: var(--accent, var(--app-accent));
+  background: color-mix(in srgb, var(--accent, var(--app-accent)) 10%, var(--panel, var(--app-raised)));
 }
 
 .settings-provider-title {
@@ -728,7 +728,7 @@
   height: 17px;
   padding: 2px;
   border-radius: 999px;
-  background: var(--line, #343a42);
+  background: var(--line, var(--app-border));
 }
 
 .settings-provider-switch i {
@@ -736,15 +736,46 @@
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  background: var(--muted, #8495a8);
+  background: var(--muted, var(--app-muted));
   transition: transform 0.12s ease, background 0.12s ease;
 }
 
 .settings-provider-card.enabled .settings-provider-switch {
-  background: var(--accent, #5e6ad2);
+  background: var(--accent, var(--app-accent));
 }
 
 .settings-provider-card.enabled .settings-provider-switch i {
   transform: translateX(13px);
-  background: #fff;
+  background: var(--app-accent-text);
+}
+
+.settings-dialog {
+  width: min(1080px, 96vw);
+  height: min(820px, calc(100vh - 48px));
+  max-height: calc(100vh - 48px);
+}
+
+.settings-dialog .ui-dialog-header {
+  display: none;
+}
+
+.settings-dialog .ui-dialog-body {
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
+.settings-dialog .settings-panel {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-provider-card .ui-button-content {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
 }

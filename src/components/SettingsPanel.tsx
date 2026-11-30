@@ -9,8 +9,7 @@ import type { AgentProviderInstance } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
-import Select from "../ui/Select";
-import "../styles/controls.css";
+import { Button, Dialog, Field, IconButton, Input, Select } from "../ui";
 import "./SettingsPanel.css";
 
 const settingsCategories = [
@@ -141,7 +140,7 @@ function FontFamilySetting({ label, value, options, fallback, themeDefault, onCh
         if (selected) onChange(selected.value);
       }}
     /></label>
-    <label className="setting-field"><span>Custom {label.toLowerCase()} family</span><input className="font-family-input" type="text" value={customDraft} placeholder="Enter installed font name" onChange={(event) => {
+    <label className="setting-field"><span>Custom {label.toLowerCase()} family</span><Input className="font-family-input" type="text" value={customDraft} placeholder="Enter installed font name" onChange={(event) => {
       setCustomDraft(event.target.value);
       if (event.target.value.trim()) onChange(fontStackFromName(event.target.value, fallback));
     }} onBlur={() => {
@@ -179,7 +178,7 @@ function PluginConfigField({ id, label, property, value, onChange }: {
     return <label className="setting-toggle"><span><strong>{label}</strong>{property.description && <small>{property.description}</small>}</span><input type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} /></label>;
   }
   if (property.type === "number" || property.type === "integer") {
-    return <label className="setting-field"><span>{label}</span><input type="number" value={typeof value === "number" ? value : 0} min={property.minimum} max={property.maximum} onChange={(event) => {
+    return <label className="setting-field"><span>{label}</span><Input type="number" value={typeof value === "number" ? value : 0} min={property.minimum} max={property.maximum} onChange={(event) => {
       const parsed = Number(event.target.value);
       onChange(Number.isFinite(parsed) ? (property.type === "integer" ? Math.trunc(parsed) : parsed) : 0);
     }} />{property.description && <small>{property.description}</small>}</label>;
@@ -195,7 +194,7 @@ function PluginConfigField({ id, label, property, value, onChange }: {
       }
     }} />{property.description && <small>{property.description}</small>}{error && <small className="setting-error">{error}</small>}</label>;
   }
-  return <label className="setting-field"><span>{label}</span><input id={id} type="text" value={typeof value === "string" ? value : value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value)} />{property.description && <small>{property.description}</small>}</label>;
+  return <label className="setting-field"><span>{label}</span><Input id={id} type="text" value={typeof value === "string" ? value : value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value)} />{property.description && <small>{property.description}</small>}</label>;
 }
 
 export default function SettingsPanel({
@@ -273,10 +272,9 @@ export default function SettingsPanel({
   const updatePercent = updateProgress.total
     ? Math.min(100, Math.round((updateProgress.downloaded / updateProgress.total) * 100))
     : null;
-  const transparency = (key: "glassAppTransparency" | "glassSidebarTransparency" | "editorGlassTransparency" | "glassTabsTransparency" | "glassTerminalTransparency" | "glassFloatingTransparency" | "glassSettingsTransparency" | "glassControlsTransparency", label: string) => <label className="setting-field" key={key}>
-    <span>{label} <b>{settings[key]}%</b></span>
+  const transparency = (key: "glassAppTransparency" | "glassSidebarTransparency" | "editorGlassTransparency" | "glassTabsTransparency" | "glassTerminalTransparency" | "glassFloatingTransparency" | "glassSettingsTransparency" | "glassControlsTransparency", label: string) => <Field className="setting-field" key={key} label={<>{label} <b>{settings[key]}%</b></>}>
     <input type="range" min="0" max="100" step="1" value={settings[key]} onChange={(event) => onChange({ [key]: Number(event.target.value) })} />
-  </label>;
+  </Field>;
   const toggle = (key: keyof AppSettings, label: string, description: string) => <label className="setting-toggle" key={key}>
     <span><strong>{label}</strong><small>{description}</small></span>
     <input type="checkbox" checked={Boolean(settings[key])} onChange={(event) => onChange({ [key]: event.target.checked })} />
@@ -354,23 +352,12 @@ export default function SettingsPanel({
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (event.defaultPrevented) return;
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
-  return <div className="settings-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className="settings-panel" role="dialog" aria-modal="true" aria-label="Settings">
-      <button className="settings-close" aria-label="Close settings" title="Close settings" onClick={onClose}><X size={16} /></button>
+  return <Dialog open title="Settings" size="lg" className="settings-dialog" closeOnBackdrop onClose={onClose}>
+    <section className="settings-panel" aria-label="Settings">
+      <IconButton label="Close settings" className="settings-close" onClick={onClose}><X size={16} /></IconButton>
       <div className="settings-mobile-bar">
-        <button
+        <Button
+          variant="ghost"
           className="settings-nav-toggle"
           aria-label="Toggle settings menu"
           aria-expanded={navOpen}
@@ -378,14 +365,14 @@ export default function SettingsPanel({
         >
           <Menu size={16} />
           <span>{selectedCategory.label}</span>
-        </button>
+        </Button>
       </div>
       <div className="settings-layout">
         {navOpen && <button className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
         <nav className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
           <label className="settings-search">
             <Search size={14} aria-hidden="true" />
-            <input type="text" value={categorySearch} placeholder="Search categories" aria-label="Search settings categories" onChange={(event) => {
+            <Input type="text" value={categorySearch} placeholder="Search categories" aria-label="Search settings categories" onChange={(event) => {
               const value = event.target.value;
               setCategorySearch(value);
               const query = value.trim().toLowerCase();
@@ -429,7 +416,7 @@ export default function SettingsPanel({
             })}
             {!visibleCategories.length && <p className="settings-nav-empty">No matching categories.</p>}
           </div>
-          <button className="settings-reset" title="Reset all settings" onClick={() => onChange({ ...DEFAULT_SETTINGS })}><RotateCcw size={13} /> Reset all settings</button>
+          <Button variant="ghost" size="sm" className="settings-reset" title="Reset all settings" onClick={() => onChange({ ...DEFAULT_SETTINGS })}><RotateCcw size={13} /> Reset all settings</Button>
         </nav>
         <section className="settings-main" aria-label={selectedCategory.label}>
           <div className="settings-scroll" key={activeCategory}>
@@ -477,18 +464,18 @@ export default function SettingsPanel({
                 {toggle("titleBarEnabled", "Custom title bar", "Use Arc's title bar. Turn off to use the system window frame.")}
               </section>
               <section className="settings-section" id="settings-section-appearance-editor-colors"><h3>Editor colors</h3>
-                <label className="theme-search"><Search size={13} /><input value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" /></label>
+                <label className="theme-search"><Search size={13} /><Input value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" /></label>
                 <div className="theme-list" role="list" aria-label="Editor color themes">
                   {filteredThemes.map((theme) => <div className={`theme-choice ${settings.selectedTheme === theme.id ? "active" : ""}`} key={theme.id} role="listitem">
                     <button aria-pressed={settings.selectedTheme === theme.id} onClick={() => onChange({ selectedTheme: theme.id })}>
                       <span className="theme-choice-name">{theme.name}<small>{customThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
                       <span className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</span>
                     </button>
-                    {customThemeIds.has(theme.id) && <button className="theme-remove" title={`Remove ${theme.name}`} aria-label={`Remove ${theme.name}`} onClick={() => onDeleteTheme(theme.id)}><Trash2 size={13} /></button>}
+                    {customThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteTheme(theme.id)}><Trash2 size={13} /></IconButton>}
                   </div>)}
                   {!filteredThemes.length && <div className="theme-list-empty">No matching themes.</div>}
                 </div>
-                <button className="settings-action" onClick={onOpenThemeMaker}>Open Theme Maker</button>
+                <Button size="sm" onClick={onOpenThemeMaker}>Open Theme Maker</Button>
               </section>
               <section className="settings-section" id="settings-section-appearance-transparency"><h3>Transparency and blur</h3>
                 {toggle("editorGlassEnabled", "Transparency", "Apply transparency across app surfaces.")}
@@ -505,8 +492,8 @@ export default function SettingsPanel({
               </section>
               <section className="settings-section" id="settings-section-appearance-background"><h3>App background</h3>
                 <div className="settings-button-row">
-                  <button className="settings-action" onClick={() => void chooseEditorBackground()}>Choose image</button>
-                  {settings.editorBackgroundImage && <button className="settings-action" onClick={() => onChange({ editorBackgroundImage: "" })}>Remove</button>}
+                  <Button size="sm" onClick={() => void chooseEditorBackground()}>Choose image</Button>
+                  {settings.editorBackgroundImage && <Button size="sm" onClick={() => onChange({ editorBackgroundImage: "" })}>Remove</Button>}
                 </div>
                 {settings.editorBackgroundImage ? <div className="setting-note">{editorBackgroundName}</div> : <div className="setting-note">Show an image behind the whole app.</div>}
                 {settings.editorBackgroundImage && settings.editorGlassEnabled && <div className="setting-note">Disabled while transparency is enabled. Turn off Transparency above to use it.</div>}
@@ -522,7 +509,7 @@ export default function SettingsPanel({
               <label className="setting-field"><span>Scrollback lines <b>{settings.terminalScrollback}</b></span><input type="range" min="500" max="5000" step="500" value={settings.terminalScrollback} onChange={(event) => onChange({ terminalScrollback: Number(event.target.value) })} /></label>
               <label className="setting-field"><span>Padding <b>{settings.terminalPadding}px</b></span><input type="range" min="0" max="24" step="2" value={settings.terminalPadding} onChange={(event) => onChange({ terminalPadding: Number(event.target.value) })} /></label>
               <label className="setting-field"><span>Selection color</span><ThemeColorPicker label="Selection color" value={terminalSelectionColor} onChange={(value) => onChange({ terminalSelectionColor: value })} /></label>
-              {settings.terminalSelectionColor && <button className="settings-action" onClick={() => onChange({ terminalSelectionColor: "" })}>Use theme selection color</button>}
+              {settings.terminalSelectionColor && <Button size="sm" onClick={() => onChange({ terminalSelectionColor: "" })}>Use theme selection color</Button>}
             </section>}
             {activeCategory === "files" && <section className="settings-section" id="settings-section-files-file-explorer"><h3>File viewer</h3>
               {toggle("showHiddenFiles", "Show hidden files", "Include dotfiles and hidden folders in workspace tree.")}
@@ -531,9 +518,10 @@ export default function SettingsPanel({
               <div className="settings-provider-grid">
                 {agentProviders.map((provider) => {
                   const enabled = settings.agentEnabledProviderIds.includes(provider.id);
-                  return <button
-                    type="button"
+                  return <Button
+                    variant="ghost"
                     key={provider.id}
+                    aria-pressed={enabled}
                     className={`settings-provider-card${enabled ? " enabled" : ""}`}
                     onClick={() => onChange({
                       agentEnabledProviderIds: enabled
@@ -543,7 +531,7 @@ export default function SettingsPanel({
                   >
                     <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong></span>
                     <span className="settings-provider-switch" aria-hidden="true"><i /></span>
-                  </button>;
+                  </Button>;
                 })}
                 {agentProviders.length === 0 && <div className="setting-note">Open Agents once to load providers.</div>}
               </div>
@@ -558,7 +546,7 @@ export default function SettingsPanel({
               ]} /></label>
               <div className="setting-note">The Build tab opens this agent in a terminal. The command must be installed and available on PATH.</div>
               {settings.agentCli === "custom" && <>
-                <label className="setting-field"><span>Command template</span><input type="text" value={settings.agentCommand} placeholder={'my-agent --prompt "{prompt}"'} onChange={(event) => onChange({ agentCommand: event.target.value })} /></label>
+                <label className="setting-field"><span>Command template</span><Input type="text" value={settings.agentCommand} placeholder={'my-agent --prompt "{prompt}"'} onChange={(event) => onChange({ agentCommand: event.target.value })} /></label>
                 <div className="setting-note">Use <kbd>{"{prompt}"}</kbd> where the prompt should go. Without it, Arc appends the prompt.</div>
               </>}
             </section>}
@@ -567,7 +555,7 @@ export default function SettingsPanel({
                 <label className="setting-field"><span>Channel</span><Select value={settings.updateChannel} onChange={(next) => onChange({ updateChannel: next as AppSettings["updateChannel"] })} options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} /></label>
                 <div className="settings-version-row">
                   <span className="setting-note">Current version: {appVersion || "unknown"}</span>
-                  <button className="icon-button" title="Check for updates" aria-label="Check for updates" disabled={updateChecking || updateInstalling} onClick={onCheckForUpdates}>{updateChecking ? <LoaderCircle size={15} className="settings-spin" /> : <RefreshCw size={15} />}</button>
+                  <IconButton label="Check for updates" disabled={updateChecking || updateInstalling} onClick={onCheckForUpdates}>{updateChecking ? <LoaderCircle size={15} className="settings-spin" /> : <RefreshCw size={15} />}</IconButton>
                 </div>
               </section>
               <section className="settings-section" id="settings-section-updates-behavior"><h3>Automatic updates</h3>
@@ -580,7 +568,7 @@ export default function SettingsPanel({
                   <strong>Arc {updateAvailable.version} is available</strong>
                   <div className="setting-note">You have {updateAvailable.currentVersion}.</div>
                   {updateAvailable.notes && <div className="setting-note update-notes">{updateAvailable.notes}</div>}
-                  <button className="settings-action" disabled={updateInstalling || updateChecking} onClick={onInstallUpdate}>Install update</button>
+                  <Button size="sm" disabled={updateInstalling || updateChecking} onClick={onInstallUpdate}>Install update</Button>
                 </div>}
               </section>
             </>}
@@ -595,7 +583,7 @@ export default function SettingsPanel({
             {activeCategory === "remote" && <>
               <section className="settings-section" id="settings-section-remote-server"><h3>Server</h3>
                 <label className="setting-field"><span>Port</span>
-                  <input type="number" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
+                  <Input type="number" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
                 </label>
                 <div className="setting-note">{remoteStatus?.running ? "Server is running." : "Server is stopped. Start it from the Remote Development panel."}</div>
                 {remoteStatus?.running && !remoteStatus.tailscaleEnabled && <div className="setting-note setting-warning">This link uses plain HTTP. Any device on the network can read the link token. Use Tailscale or a trusted network.</div>}
@@ -631,5 +619,5 @@ export default function SettingsPanel({
         </section>
       </div>
     </section>
-  </div>;
+  </Dialog>;
 }
