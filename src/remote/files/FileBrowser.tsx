@@ -141,7 +141,7 @@ function highlightSegments(path: string, text: string): HighlightSegment[] {
     if (!className) continue;
     const from = match.index ?? 0;
     if (from > cursor) segments.push({ text: text.slice(cursor, from) });
-    segments.push({ text: value, className: `cm-tok-${className}` });
+    segments.push({ text: value, className: `remote-tok-${className}` });
     cursor = from + value.length;
   }
   if (cursor < text.length) segments.push({ text: text.slice(cursor) });

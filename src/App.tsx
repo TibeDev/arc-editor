@@ -742,6 +742,8 @@ function EditorPane({
   onSelectionChange,
   settings,
   theme,
+  languageId,
+  languageCommands,
 }: {
   group: EditorGroup;
   file?: EditorFile;
@@ -775,11 +777,23 @@ function EditorPane({
   onSelectionChange?: (path: string) => void;
   settings: AppSettings;
   theme: ThemeDefinition;
+  languageId?: string;
+  languageCommands: {
+    goToDefinition: () => Promise<void>;
+    findReferences: () => Promise<void>;
+    renameSymbol: () => Promise<void>;
+    codeActions: () => Promise<void>;
+    signatureHelp: () => Promise<void>;
+  };
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
+  const languageCommandsRef = useRef(languageCommands);
+  languageCommandsRef.current = languageCommands;
+  const languageIdRef = useRef(languageId);
+  languageIdRef.current = languageId;
   const snapshot = useRef<{
     path: string;
     viewState: Monaco.editor.ICodeEditorViewState | null;
@@ -809,8 +823,9 @@ function EditorPane({
         file.path,
         file.content,
         settings.tabSize,
+        languageIdRef.current,
       );
-      const languageId = languageIdForPath(file.path);
+      const languageId = languageIdRef.current ?? languageIdForPath(file.path);
       if (model.getLanguageId() !== languageId)
         monaco.editor.setModelLanguage(model, languageId);
       if (model.getValue() !== file.content) {
@@ -865,6 +880,15 @@ function EditorPane({
         insertSpaces: true,
       });
       editorRef.current = editor;
+      const commands = () => languageCommandsRef.current;
+      editor.addCommand(monaco.KeyCode.F12, () => { void commands().goToDefinition(); });
+      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => { void commands().findReferences(); });
+      editor.addCommand(monaco.KeyCode.F2, () => { void commands().renameSymbol(); });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => { void commands().codeActions(); });
+      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.RightArrow, () => {
+        void editor?.getAction("editor.action.smartSelect.expand")?.run();
+      });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space, () => { void commands().signatureHelp(); });
       const views =
         editorViews.current.get(file.path) ??
         new Map<GroupId, Monaco.editor.IStandaloneCodeEditor>();
@@ -1001,6 +1025,16 @@ function EditorPane({
     settings.fontSize,
     settings.lineHeight,
   ]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (!file || !model || !languageId) return;
+    if (model.getLanguageId() === languageId) return;
+    void getMonaco().then((monaco) => {
+      if (model.getLanguageId() !== languageId) monaco.editor.setModelLanguage(model, languageId);
+    });
+  }, [file?.path, languageId]);
 
   useEffect(() => {
     if (!file) return;
@@ -4907,6 +4941,23 @@ function App() {
     };
   };
 
+  const editorLanguageForPath = (path: string, name: string) =>
+    pluginLanguageOverrides[path] ??
+    pluginRuntime.languages.find(
+      (language) =>
+        (language.extensions ?? []).some(
+          (value) => value.toLowerCase() === extensionOf(name),
+        ) ||
+        (language.filenames ?? []).some((value) => {
+          const pattern = value.toLowerCase();
+          return (
+            pattern === name.toLowerCase() ||
+            (pattern.startsWith('*.') && name.toLowerCase().endsWith(pattern.slice(1)))
+          );
+        }),
+    )?.id ??
+    languageIdForPath(path);
+
   const getPluginEditorContext = (path?: string): PluginEditorContext | null => {
     const snapshot = getPluginEditorSnapshot(path);
     if (!snapshot) return null;
@@ -4920,18 +4971,7 @@ function App() {
             to: model.getOffsetAt(range.getEndPosition()),
           }))
         : [];
-    const languageId =
-      pluginLanguageOverrides[snapshot.path] ??
-      pluginRuntime.languages.find(
-        (language) =>
-          (language.extensions ?? []).some(
-            (value) => value.toLowerCase() === extensionOf(snapshot.name),
-          ) ||
-          (language.filenames ?? []).some(
-            (value) => value.toLowerCase() === snapshot.name.toLowerCase(),
-          ),
-      )?.id ??
-      extensionOf(snapshot.name);
+    const languageId = editorLanguageForPath(snapshot.path, snapshot.name);
     return {
       path: snapshot.path,
       uri: `file://${snapshot.path.split('/').map(encodeURIComponent).join('/')}`,
@@ -5303,6 +5343,13 @@ function App() {
           ? { ...file, content: fileContents.current.get(file.path) ?? '' }
           : undefined;
       })()}
+      languageId={(() => {
+        const file = openFiles.find(
+          (entry) => entry.path === group.activePath,
+        );
+        return file ? editorLanguageForPath(file.path, file.name) : undefined;
+      })()}
+      languageCommands={pluginRuntime.languageCommands}
       activeTerminal={terminals.find(
         (terminal) => terminal.key === group.activePath,
       )}

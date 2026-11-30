@@ -441,19 +441,19 @@ textarea:focus-visible,
   padding: 10px 12px;
 }
 
-.cm-tok-keyword {
+.remote-tok-keyword {
   color: #c792ea;
 }
 
-.cm-tok-string {
+.remote-tok-string {
   color: #a5d6a7;
 }
 
-.cm-tok-number {
+.remote-tok-number {
   color: #f0bf00;
 }
 
-.cm-tok-comment {
+.remote-tok-comment {
   color: var(--app-muted);
   font-style: italic;
 }

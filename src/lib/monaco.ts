@@ -46,16 +46,22 @@ export function getModel(path: string): Monaco.editor.ITextModel | undefined {
   return models.get(path);
 }
 
+export function pathForModel(model: Monaco.editor.ITextModel): string | undefined {
+  for (const [path, entry] of models) if (entry === model) return path;
+  return undefined;
+}
+
 export function getOrCreateModel(
   monaco: typeof Monaco,
   workspaceRoot: string,
   path: string,
   content: string,
   tabSize: number,
+  languageId?: string,
 ): Monaco.editor.ITextModel {
   const existing = models.get(path);
   if (existing) return existing;
-  const model = monaco.editor.createModel(content, languageIdForPath(path), modelUri(monaco, workspaceRoot, path));
+  const model = monaco.editor.createModel(content, languageId ?? languageIdForPath(path), modelUri(monaco, workspaceRoot, path));
   model.updateOptions({ tabSize, insertSpaces: true });
   models.set(path, model);
   return model;

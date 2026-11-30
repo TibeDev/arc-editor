@@ -4,11 +4,11 @@ Guide for AI coding agents working on Arc. Read this before exploring the codeba
 
 ## What this project is
 
-**Arc** is a desktop workspace for web development: file browser, code editor (CodeMirror 6), terminal (rioterm + PTY), web preview, GitHub panel (git/gh integration), a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
+**Arc** is a desktop workspace for web development: file browser, code editor (Monaco), terminal (rioterm + PTY), web preview, GitHub panel (git/gh integration), a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
 
 - Package name: `arc-ide`, version `0.1.2`, identifier `dev.arc.ide`
 - Stack: **Tauri 2** (Rust backend) + **React 19** + **TypeScript** (strict) + **Vite 6** frontend
-- Editor: **CodeMirror 6**. Terminal: **rioterm** (WASM) + **portable-pty**. Formatting: **Prettier 3** embedded in the app
+- Editor: **Monaco**. Terminal: **rioterm** (WASM) + **portable-pty**. Formatting: **Prettier 3** embedded in the app
 - Other frontend libraries: **JSZip** (plugin ZIP import), **react-markdown** + **remark-gfm** (plugin API docs), **lucide-react** icons
 - Primary dev/target platform: **Linux (Omarchy/Arch)**. Release builds also target Windows and macOS via CI
 - No router, no state library, no frontend test framework. Backend tests live in `src-tauri/src/lib.rs`
