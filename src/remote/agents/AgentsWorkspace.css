@@ -156,7 +156,7 @@
 }
 
 .agents-sidebar-resizer {
-  flex: 0 0 1px;
+  flex: 0 0 2px;
   position: relative;
   z-index: 1;
   background: var(--app-border, #23252a);

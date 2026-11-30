@@ -1257,8 +1257,8 @@ input:focus-visible {
 .file-explorer-resizer {
   position: relative;
   z-index: var(--z-resizer);
-  width: 1px;
-  flex: 0 0 1px;
+  width: 2px;
+  flex: 0 0 2px;
   background: var(--app-border);
   cursor: col-resize;
   touch-action: none;
