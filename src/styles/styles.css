@@ -876,30 +876,42 @@ input:focus-visible {
 .split-divider {
   position: relative;
   z-index: var(--z-split);
-  background: var(--app-border);
+  width: 9px;
+  justify-self: center;
+  background: transparent;
   touch-action: none;
   user-select: none;
-  transition: background var(--motion-fast) var(--ease-standard);
-}
-.split-divider::before {
-  content: "";
-  position: absolute;
-  inset: 0 -4px;
 }
 .split-divider.vertical {
   cursor: col-resize;
 }
 .split-divider.horizontal {
+  width: auto;
+  height: 9px;
+  align-self: center;
   cursor: row-resize;
 }
-.split-divider.horizontal::before {
-  inset: -4px 0;
-}
 .split-divider span {
-  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: var(--app-border);
+  transform: translateX(-50%);
+  transition: background var(--motion-fast) var(--ease-standard);
 }
-.split-divider:hover,
-.split-divider:active {
+.split-divider.horizontal span {
+  top: 50%;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: 2px;
+  transform: translateY(-50%);
+}
+.split-divider:hover span,
+.split-divider:active span {
   background: var(--app-accent);
 }
 .rename-row input {
@@ -1257,24 +1269,26 @@ input:focus-visible {
 .file-explorer-resizer {
   position: relative;
   z-index: var(--z-resizer);
-  width: 2px;
-  flex: 0 0 2px;
-  background: var(--app-border);
+  width: 9px;
+  flex: 0 0 9px;
+  margin: 0 -4.5px;
+  background: transparent;
   cursor: col-resize;
   touch-action: none;
   user-select: none;
-  transition: background var(--motion-fast) var(--ease-standard);
-}
-.file-explorer-resizer::before {
-  content: "";
-  position: absolute;
-  inset: 0 -2px;
 }
 .file-explorer-resizer span {
-  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: var(--app-border);
+  transform: translateX(-50%);
+  transition: background var(--motion-fast) var(--ease-standard);
 }
-.file-explorer-resizer:hover,
-.file-explorer-resizer:active {
+.file-explorer-resizer:hover span,
+.file-explorer-resizer:active span {
   background: var(--app-accent);
 }
 .setting-field input[type="range"] {
@@ -1828,7 +1842,7 @@ input:focus-visible {
   background: #3a4048;
 }
 
-.file-explorer-resizer.collapsed {
+.file-explorer-resizer.collapsed span {
   background: transparent;
 }
 
