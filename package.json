@@ -9,7 +9,8 @@
     "build:remote": "vite build --config vite.remote.config.ts",
     "preview": "vite preview --host 0.0.0.0",
     "tauri": "tauri",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:ui": "node scripts/check-ui.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.6",
