@@ -4451,6 +4451,7 @@ pub fn run() {
             agent::manager::agent_thread_list,
             agent::manager::agent_thread_create,
             agent::manager::agent_thread_open,
+            agent::manager::agent_subagent_open,
             agent::manager::agent_thread_rename,
             agent::manager::agent_thread_set_model,
             agent::manager::agent_thread_set_permission_mode,

@@ -30,6 +30,11 @@ export default function AgentApprovalCard({
         <ShieldAlert size={15} />
         <strong>{approval.title}</strong>
       </header>
+      {approval.subagentId ? (
+        <p className="agents-question-source">
+          Subagent: {approval.sourceTitle ?? "Subagent"}
+        </p>
+      ) : null}
       <p className="agents-approval-detail">{approval.detail}</p>
       {approval.resources?.length ? (
         <ul className="agents-resource-list">

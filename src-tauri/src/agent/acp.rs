@@ -79,17 +79,23 @@ pub fn spawn(
     })
 }
 
+pub fn client_capabilities() -> Value {
+    json!({
+        "fs": { "readTextFile": false, "writeTextFile": false },
+        "terminal": false,
+        "auth": { "terminal": false },
+        "elicitation": { "form": {} },
+        "subagents": {}
+    })
+}
+
 impl AcpClient {
     pub fn initialize(&self) -> Result<Value, String> {
         self.request_with_timeout(
             "initialize",
             json!({
                 "protocolVersion": 1,
-                "clientCapabilities": {
-                    "fs": { "readTextFile": false, "writeTextFile": false },
-                    "terminal": false,
-                    "auth": { "terminal": false }
-                },
+                "clientCapabilities": client_capabilities(),
                 "clientInfo": { "name": "Arc", "version": env!("CARGO_PKG_VERSION") }
             }),
             INITIALIZE_TIMEOUT,
@@ -229,6 +235,14 @@ fn response_result(method: &str, response: Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn advertises_form_elicitation_and_subagents() {
+        let capabilities = client_capabilities();
+        assert_eq!(capabilities["elicitation"]["form"], json!({}));
+        assert_eq!(capabilities["subagents"], json!({}));
+        assert!(capabilities["elicitation"].get("url").is_none());
+    }
 
     #[test]
     fn permission_response_shape() {

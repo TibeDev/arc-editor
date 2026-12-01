@@ -18,6 +18,7 @@ fn scope_for(method: &str) -> &'static str {
         | "agent_provider_status"
         | "agent_thread_list"
         | "agent_thread_open"
+        | "agent_subagent_open"
         | "agent_model_list"
         | "agent_agent_list"
         | "agent_command_list"
@@ -263,6 +264,10 @@ pub async fn dispatch(
             )
             .await,
         ),
+        "agent_subagent_open" => value(manager::agent_subagent_open(
+            app.state::<AgentManager>(),
+            arg_str(&params, "subagentId")?,
+        )),
         "agent_thread_rename" => value(
             manager::agent_thread_rename(
                 app.clone(),

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { IconButton } from "../../ui";
+import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentModel,
   AgentModelRef,
   AgentProject,
   AgentProviderInstance,
+  AgentSubagentDetail,
   AgentThreadDetail,
   OpenInEditor,
   ProviderCommand,
@@ -15,7 +16,9 @@ import type {
 } from "../../lib/agents/types";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
+import AgentApprovalCard from "./AgentApprovalCard";
 import AgentComposer from "./AgentComposer";
+import AgentQuestionCard from "./AgentQuestionCard";
 import AgentTranscript from "./AgentTranscript";
 import OpenInEditorButton from "./OpenInEditorButton";
 
@@ -32,6 +35,8 @@ function formatWorked(startedAt: string, endedAt: string): string {
 
 export default function AgentConversation({
   detail,
+  subagentDetail,
+  onCloseSubagent,
   project,
   projectName,
   projectPath,
@@ -52,6 +57,8 @@ export default function AgentConversation({
   onSaveAllDirty,
 }: {
   detail: AgentThreadDetail;
+  subagentDetail: AgentSubagentDetail | null;
+  onCloseSubagent: () => void;
   project: AgentProject;
   projectName: string;
   projectPath: string;
@@ -142,6 +149,27 @@ export default function AgentConversation({
           entry.modelID === thread.model?.modelID,
       )
     : undefined;
+  const child =
+    subagentDetail && subagentDetail.subagent.threadId === thread.id
+      ? subagentDetail
+      : null;
+  const pending = [
+    ...detail.approvals
+      .filter((approval) => !approval.decision)
+      .map((approval) => ({
+        kind: "approval" as const,
+        createdAt: approval.createdAt,
+        approval,
+      })),
+    ...detail.questions
+      .filter((question) => question.status === "pending")
+      .map((question) => ({
+        kind: "question" as const,
+        createdAt: question.createdAt,
+        question,
+      })),
+  ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
   const selectedModel: AgentModelRef | undefined = (() => {
     const model = models.find(
       (entry) => `${entry.providerID}/${entry.modelID}` === modelKey,
@@ -206,24 +234,54 @@ export default function AgentConversation({
           onChange={onOpenInEditorChange}
         />
       </div>
-      <AgentTranscript
-        items={detail.items}
-        approvals={detail.approvals}
-        questions={detail.questions}
-        activity={
-          busy
-            ? { status: thread.uiStatus, elapsed, label: activity }
-            : undefined
-        }
-        workedFor={busy ? "" : workedFor}
-        onApproval={(approvalId, decision) =>
-          void store.respondApproval(approvalId, decision)
-        }
-        onQuestion={(questionId, answers) =>
-          void store.respondQuestion(questionId, answers)
-        }
-        onRejectQuestion={(questionId) => void store.rejectQuestion(questionId)}
-      />
+      {child ? (
+        <>
+          <div className="agents-subagent-breadcrumb">
+            <Button variant="ghost" size="sm" onClick={onCloseSubagent}>
+              Back
+            </Button>
+            <span>Parent chat / {child.subagent.title}</span>
+          </div>
+          <AgentTranscript items={child.items} />
+        </>
+      ) : (
+        <>
+          <AgentTranscript
+            items={detail.items}
+            questions={detail.questions}
+            activity={
+              busy
+                ? { status: thread.uiStatus, elapsed, label: activity }
+                : undefined
+            }
+            workedFor={busy ? "" : workedFor}
+          />
+          {pending.length ? (
+            <div className="agents-pending">
+              {pending.map((entry) =>
+                entry.kind === "approval" ? (
+                  <AgentApprovalCard
+                    key={entry.approval.id}
+                    approval={entry.approval}
+                    onRespond={(decision) =>
+                      void store.respondApproval(entry.approval.id, decision)
+                    }
+                  />
+                ) : (
+                  <AgentQuestionCard
+                    key={entry.question.id}
+                    question={entry.question}
+                    onRespond={(answers) =>
+                      void store.respondQuestion(entry.question.id, answers)
+                    }
+                    onReject={() =>
+                      void store.rejectQuestion(entry.question.id)
+                    }
+                  />
+                ),
+              )}
+            </div>
+          ) : null}
       <AgentComposer
         onSend={(text) => void send(text)}
         onStop={() => void store.interrupt(thread.id)}
@@ -270,6 +328,8 @@ export default function AgentConversation({
           thread.contextUsage?.size ?? conversationModelEntry?.contextWindow
         }
       />
+        </>
+      )}
     </section>
   );
 }

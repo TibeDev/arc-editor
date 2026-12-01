@@ -45,6 +45,8 @@ pub(crate) struct AgentState {
     items: HashMap<String, Vec<AgentItem>>,
     approvals: HashMap<String, AgentApproval>,
     questions: HashMap<String, AgentQuestion>,
+    subagents: HashMap<String, AgentSubagent>,
+    subagent_parent: HashMap<String, String>,
     user_message_ids: HashSet<String>,
     loaded_threads: HashSet<String>,
     server: Option<ServerHandle>,
@@ -57,6 +59,7 @@ pub(crate) struct AgentState {
     acp: Option<AcpRuntime>,
     acp_sessions: HashMap<String, String>,
     acp_requests: HashMap<String, AcpApprovalRequest>,
+    acp_questions: HashMap<String, Value>,
     event_stop: Option<Arc<AtomicBool>>,
     event_sender: Option<Sender<StreamMessage>>,
     event_streams: Vec<JoinHandle<()>>,
@@ -163,6 +166,12 @@ fn fold_records(state: &mut AgentState, thread_id: &str, records: Vec<AgentRecor
                 if let Some(question) = state.questions.get_mut(&question_id) {
                     question.status = status;
                 }
+            }
+            AgentRecord::Subagent { subagent } => {
+                state
+                    .subagent_parent
+                    .insert(subagent.id.clone(), subagent.thread_id.clone());
+                state.subagents.insert(subagent.id.clone(), subagent);
             }
         }
     }
@@ -298,6 +307,8 @@ impl AgentManager {
             items: HashMap::new(),
             approvals: HashMap::new(),
             questions: HashMap::new(),
+            subagents: HashMap::new(),
+            subagent_parent: HashMap::new(),
             user_message_ids: HashSet::new(),
             loaded_threads: HashSet::new(),
             server: None,
@@ -310,6 +321,7 @@ impl AgentManager {
             acp: None,
             acp_sessions: HashMap::new(),
             acp_requests: HashMap::new(),
+            acp_questions: HashMap::new(),
             event_stop: None,
             event_sender: None,
             event_streams: Vec::new(),
@@ -350,6 +362,26 @@ fn repair_all(state: &mut AgentState) -> Result<(), String> {
     let mut records: Vec<(String, Vec<AgentRecord>)> = Vec::new();
     for thread_id in &thread_ids {
         ensure_thread_loaded(state, thread_id);
+    }
+    let now = iso_now();
+    let stale: Vec<AgentSubagent> = state
+        .subagents
+        .values()
+        .filter(|subagent| matches!(subagent.status.as_str(), "starting" | "running" | "waiting"))
+        .cloned()
+        .collect();
+    for subagent in stale {
+        let next = AgentSubagent {
+            status: "unknown".to_string(),
+            last_activity: Some("Disconnected".to_string()),
+            updated_at: now.clone(),
+            ..subagent
+        };
+        state.subagents.insert(next.id.clone(), next.clone());
+        let thread_id = next.thread_id.clone();
+        state
+            .store
+            .append_record(&thread_id, &AgentRecord::Subagent { subagent: next })?;
     }
     for thread in &mut state.threads {
         let thread_records =
@@ -574,9 +606,10 @@ pub async fn agent_project_add(
     state.projects.push(project.clone());
     save_projects(&state)?;
     if let (Some(api), Some(stop), Some(sender)) = (
-        state.server.as_ref().map(|server| {
-            opencode::Api::new(server.port, &server.password, &server.version)
-        }),
+        state
+            .server
+            .as_ref()
+            .map(|server| opencode::Api::new(server.port, &server.password, &server.version)),
         state.event_stop.clone(),
         state.event_sender.clone(),
     ) {
@@ -676,7 +709,15 @@ pub fn agent_thread_list(
     state: State<'_, AgentManager>,
     project_id: Option<String>,
 ) -> Vec<AgentThreadSummary> {
-    let state = state.lock();
+    let mut state = state.lock();
+    let thread_ids: Vec<String> = state
+        .threads
+        .iter()
+        .map(|thread| thread.id.clone())
+        .collect();
+    for thread_id in &thread_ids {
+        ensure_thread_loaded(&mut state, thread_id);
+    }
     let mut threads: Vec<AgentThreadSummary> = state
         .threads
         .iter()
@@ -692,9 +733,8 @@ pub fn agent_thread_list(
                 .items
                 .get(&thread.id)
                 .map(|items| items.iter().any(|item| item.kind == "user"))
-                .unwrap_or(false)
-                || (!state.loaded_threads.contains(&thread.id)
-                    && state.store.thread_has_user_item(&thread.id));
+                .unwrap_or(false);
+            summary.subagents = subagent_summaries(&state, &thread.id);
             summary
         })
         .collect();
@@ -800,9 +840,10 @@ pub async fn agent_thread_create(
         return Err(error);
     }
     if let (Some(api), Some(stop), Some(sender)) = (
-        state.server.as_ref().map(|server| {
-            opencode::Api::new(server.port, &server.password, &server.version)
-        }),
+        state
+            .server
+            .as_ref()
+            .map(|server| opencode::Api::new(server.port, &server.password, &server.version)),
         state.event_stop.clone(),
         state.event_sender.clone(),
     ) {
@@ -819,13 +860,27 @@ pub async fn agent_thread_open(
     state: State<'_, AgentManager>,
     thread_id: String,
 ) -> Result<AgentThreadDetail, String> {
+    let (thread, index) = {
+        let mut state = state.lock();
+        let index =
+            thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+        ensure_thread_loaded(&mut state, &thread_id);
+        state.threads[index].last_visited_at = Some(iso_now());
+        save_threads(&state)?;
+        (state.threads[index].clone(), index)
+    };
+    backfill_opencode_subagents(&app, &state.inner.clone(), &thread);
     let mut state = state.lock();
-    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     ensure_thread_loaded(&mut state, &thread_id);
-    let now = iso_now();
-    state.threads[index].last_visited_at = Some(now);
-    save_threads(&state)?;
-    let thread = state.threads[index].clone();
+    if index < state.threads.len() && state.threads[index].id == thread_id {
+        state.threads[index].last_visited_at = thread.last_visited_at.clone();
+    }
+    let thread = state
+        .threads
+        .iter()
+        .find(|entry| entry.id == thread_id)
+        .cloned()
+        .unwrap_or(thread);
     let mut runs: Vec<AgentRun> = state
         .runs
         .values()
@@ -848,6 +903,13 @@ pub async fn agent_thread_open(
         .cloned()
         .collect();
     questions.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    let mut subagents: Vec<AgentSubagent> = state
+        .subagents
+        .values()
+        .filter(|subagent| subagent.thread_id == thread_id)
+        .cloned()
+        .collect();
+    subagents.sort_by(|a, b| a.updated_at.cmp(&b.updated_at));
     events::emit(&app, events::THREAD_UPDATED, &thread);
     Ok(AgentThreadDetail {
         thread,
@@ -855,7 +917,34 @@ pub async fn agent_thread_open(
         items,
         approvals,
         questions,
+        subagents,
     })
+}
+
+#[tauri::command]
+pub fn agent_subagent_open(
+    state: State<'_, AgentManager>,
+    subagent_id: String,
+) -> Result<AgentSubagentDetail, String> {
+    let mut state = state.lock();
+    let subagent = state
+        .subagents
+        .get(&subagent_id)
+        .cloned()
+        .ok_or_else(|| "Subagent not found.".to_string())?;
+    ensure_thread_loaded(&mut state, &subagent.thread_id);
+    let items = state
+        .items
+        .get(&subagent.thread_id)
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| item.subagent_id.as_deref() == Some(subagent.id.as_str()))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(AgentSubagentDetail { subagent, items })
 }
 
 #[tauri::command(async)]
@@ -1007,6 +1096,13 @@ pub async fn agent_thread_delete(
     state
         .questions
         .retain(|_, question| question.thread_id != thread_id);
+    state
+        .subagents
+        .retain(|_, subagent| subagent.thread_id != thread_id);
+    let subagent_ids: HashSet<String> = state.subagents.keys().cloned().collect();
+    state
+        .subagent_parent
+        .retain(|id, _| subagent_ids.contains(id));
     let _ = state.store.delete_thread_file(&thread_id);
     let project = project_path(&state, &thread.project_id);
     let worktree = thread.worktree_path.clone();
@@ -1174,13 +1270,7 @@ fn start_opencode_provider(
     directories.dedup();
     let api_for_stream = api.clone();
     for directory in directories {
-        spawn_project_stream(
-            &mut state,
-            &api_for_stream,
-            &stop,
-            &sender,
-            directory,
-        );
+        spawn_project_stream(&mut state, &api_for_stream, &stop, &sender, directory);
     }
     state.server = Some(server);
     state.consumer_thread = Some(consumer_thread);
@@ -1221,7 +1311,8 @@ fn start_codex_provider(
     if let Err(error) = client.request(
         "initialize",
         json!({
-            "clientInfo": { "name": "arc", "title": "Arc", "version": "0.1.4" }
+            "clientInfo": { "name": "arc", "title": "Arc", "version": "0.1.4" },
+            "capabilities": { "experimentalApi": true }
         }),
     ) {
         if let Some(managed) = managed_id {
@@ -1286,6 +1377,13 @@ fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
     }
     state.codex_loaded_threads.clear();
     state.codex_turns.clear();
+    let expired: Vec<String> = state.codex_questions.keys().cloned().collect();
+    for id in expired {
+        expire_question(app, &mut state, &id);
+    }
+    state.codex_questions.clear();
+    state.codex_requests.clear();
+    mark_children_unknown(app, &mut state, None);
     let now = iso_now();
     let run_ids: Vec<String> = state
         .runs
@@ -1325,10 +1423,15 @@ fn handle_codex_request(
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(thread_id) = params
+    let native = params
         .get("threadId")
         .and_then(Value::as_str)
-        .and_then(|native| codex_thread_id(&state, native))
+        .unwrap_or_default();
+    let child = state.subagents.get(native).cloned();
+    let Some(thread_id) = child
+        .as_ref()
+        .map(|entry| entry.thread_id.clone())
+        .or_else(|| codex_thread_id(&state, native))
     else {
         let _ = client.reply(
             &raw_id,
@@ -1376,6 +1479,9 @@ fn handle_codex_request(
                 action: Some("command".to_string()),
                 resources: Some(vec![command]),
                 decision: None,
+                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                provider_session_id: Some(native.to_string()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
                 created_at: iso_now(),
                 resolved_at: None,
             };
@@ -1413,6 +1519,9 @@ fn handle_codex_request(
                 action: Some("fileChange".to_string()),
                 resources: None,
                 decision: None,
+                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                provider_session_id: Some(native.to_string()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
                 created_at: iso_now(),
                 resolved_at: None,
             };
@@ -1440,25 +1549,29 @@ fn handle_codex_request(
                 .into_iter()
                 .filter_map(|question| {
                     let id = question.get("id").and_then(Value::as_str)?.to_string();
-                    let options =
-                        question
-                            .get("options")
-                            .and_then(Value::as_array)
-                            .map(|options| {
-                                options
-                                    .iter()
-                                    .filter_map(|option| {
-                                        let label = option.get("label").and_then(Value::as_str)?;
-                                        Some(AgentQuestionOption {
-                                            label: label.to_string(),
-                                            description: option
-                                                .get("description")
-                                                .and_then(Value::as_str)
-                                                .map(str::to_string),
-                                        })
+                    let options: Option<Vec<AgentQuestionOption>> = question
+                        .get("options")
+                        .and_then(Value::as_array)
+                        .map(|options| {
+                            options
+                                .iter()
+                                .filter_map(|option| {
+                                    let label = option.get("label").and_then(Value::as_str)?;
+                                    Some(AgentQuestionOption {
+                                        label: label.to_string(),
+                                        description: option
+                                            .get("description")
+                                            .and_then(Value::as_str)
+                                            .map(str::to_string),
                                     })
-                                    .collect()
-                            });
+                                })
+                                .collect()
+                        });
+                    let kind = if options.as_ref().is_some_and(|options| !options.is_empty()) {
+                        "select"
+                    } else {
+                        "text"
+                    };
                     Some(AgentQuestionPrompt {
                         id,
                         header: question
@@ -1473,6 +1586,16 @@ fn handle_codex_request(
                             .to_string(),
                         options,
                         multiple: None,
+                        kind: Some(kind.to_string()),
+                        required: question.get("required").and_then(Value::as_bool),
+                        allow_custom: question
+                            .get("isOther")
+                            .or_else(|| question.get("allowCustom"))
+                            .and_then(Value::as_bool),
+                        secret: question.get("isSecret").and_then(Value::as_bool),
+                        default_value: question.get("default").cloned(),
+                        min: question.get("min").and_then(Value::as_f64),
+                        max: question.get("max").and_then(Value::as_f64),
                     })
                 })
                 .collect();
@@ -1488,6 +1611,9 @@ fn handle_codex_request(
                 questions: prompts,
                 answers: None,
                 status: "pending".to_string(),
+                source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                driver: Some("codex".to_string()),
                 created_at: iso_now(),
             };
             state.codex_questions.insert(question.id.clone(), raw_id);
@@ -1513,6 +1639,316 @@ fn handle_codex_request(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn upsert_codex_child(
+    app: &AppHandle,
+    state: &mut AgentState,
+    child_id: &str,
+    parent_native: &str,
+    title: Option<String>,
+    agent: Option<String>,
+    status: &str,
+    activity: Option<String>,
+) {
+    let parent = state.subagents.get(parent_native).cloned();
+    let Some(thread_id) = parent
+        .as_ref()
+        .map(|entry| entry.thread_id.clone())
+        .or_else(|| thread_for_session(state, parent_native))
+    else {
+        return;
+    };
+    let existing = state.subagents.get(child_id).cloned();
+    let title = title
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| existing.as_ref().map(|entry| entry.title.clone()))
+        .or_else(|| agent.clone())
+        .unwrap_or_else(|| "Subagent".to_string());
+    let subagent = AgentSubagent {
+        id: child_id.to_string(),
+        thread_id,
+        parent_subagent_id: parent.map(|entry| entry.id),
+        title,
+        agent: agent.or_else(|| existing.as_ref().and_then(|entry| entry.agent.clone())),
+        status: status.to_string(),
+        last_activity: activity.or_else(|| {
+            existing
+                .as_ref()
+                .and_then(|entry| entry.last_activity.clone())
+        }),
+        started_at: String::new(),
+        updated_at: String::new(),
+    };
+    upsert_subagent(app, state, subagent);
+}
+
+fn codex_item_children(app: &AppHandle, state: &mut AgentState, params: &Value, native: &str) {
+    let Some(item) = params.get("item") else {
+        return;
+    };
+    let item_type = item.get("type").and_then(Value::as_str).unwrap_or("");
+    let status = item
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("running");
+    let child_status = if status.contains("fail") || status.contains("error") {
+        "failed"
+    } else if status.contains("complete") || status.contains("done") {
+        "completed"
+    } else {
+        "running"
+    };
+    match item_type {
+        "subAgentActivity" => {
+            let Some(child_id) = item
+                .get("agentThreadId")
+                .or_else(|| item.get("threadId"))
+                .and_then(Value::as_str)
+            else {
+                return;
+            };
+            let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+            let status = if kind.contains("fail") || kind.contains("error") {
+                "failed"
+            } else if kind.contains("complete") || kind.contains("done") {
+                "completed"
+            } else {
+                "running"
+            };
+            let activity = item
+                .get("message")
+                .or_else(|| item.get("description"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| Some(kind.to_string()).filter(|value| !value.is_empty()));
+            upsert_codex_child(
+                app,
+                state,
+                child_id,
+                native,
+                item.get("title")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                item.get("agentName")
+                    .or_else(|| item.get("agent"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                status,
+                activity,
+            );
+        }
+        "collabAgentToolCall" => {
+            let Some(children) = item.get("receiverThreadIds").and_then(Value::as_array) else {
+                return;
+            };
+            let title = item
+                .get("title")
+                .or_else(|| item.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let agent = item
+                .get("agent")
+                .or_else(|| item.get("tool"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            for child in children {
+                let Some(child_id) = child.as_str() else {
+                    continue;
+                };
+                upsert_codex_child(
+                    app,
+                    state,
+                    child_id,
+                    native,
+                    title.clone(),
+                    agent.clone(),
+                    child_status,
+                    Some("Delegating".to_string()),
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn codex_thread_started_child(
+    app: &AppHandle,
+    state: &mut AgentState,
+    params: &Value,
+    _native: &str,
+) {
+    let info = params.get("thread").unwrap_or(params);
+    let Some(child_id) = info
+        .get("id")
+        .or_else(|| info.get("threadId"))
+        .and_then(Value::as_str)
+    else {
+        return;
+    };
+    let Some(parent_id) = info
+        .get("parentThreadId")
+        .or_else(|| info.get("parentThreadID"))
+        .or_else(|| params.get("parentThreadId"))
+        .and_then(Value::as_str)
+    else {
+        return;
+    };
+    upsert_codex_child(
+        app,
+        state,
+        child_id,
+        parent_id,
+        info.get("title")
+            .or_else(|| info.get("name"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        info.get("agentName")
+            .or_else(|| info.get("agent"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        "starting",
+        Some("Starting".to_string()),
+    );
+}
+
+fn append_subagent_output(
+    app: &AppHandle,
+    state: &mut AgentState,
+    subagent: &AgentSubagent,
+    item_id: &str,
+    delta: &str,
+) {
+    let item_id = format!("{}:{item_id}", subagent.id);
+    let items = state.items.entry(subagent.thread_id.clone()).or_default();
+    let Some(item) = items.iter_mut().find(|item| item.id == item_id) else {
+        return;
+    };
+    let mut output = item
+        .output
+        .as_ref()
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    output.push_str(delta);
+    item.output = Some(Value::String(output));
+    let stored = item.clone();
+    trim_items(items);
+    let _ = state.store.append_record(
+        &subagent.thread_id,
+        &AgentRecord::Item {
+            item: stored.clone(),
+        },
+    );
+    events::emit(app, events::ITEM_UPDATED, &stored);
+}
+
+fn handle_codex_child_notification(
+    app: &AppHandle,
+    state: &mut AgentState,
+    method: &str,
+    params: &Value,
+    subagent: &AgentSubagent,
+) {
+    let run_id = active_run_id(state, &subagent.thread_id).unwrap_or_default();
+    match method {
+        "thread/started" => {
+            codex_thread_started_child(app, state, params, &subagent.id);
+        }
+        "thread/status/changed" => {
+            let status = params
+                .get("status")
+                .and_then(|status| status.get("type"))
+                .and_then(Value::as_str);
+            match status {
+                Some("active") => set_subagent_status(
+                    app,
+                    state,
+                    &subagent.id,
+                    "running",
+                    Some("Running".to_string()),
+                ),
+                Some("idle") => set_subagent_status(
+                    app,
+                    state,
+                    &subagent.id,
+                    "completed",
+                    Some("Done".to_string()),
+                ),
+                Some("systemError") => set_subagent_status(
+                    app,
+                    state,
+                    &subagent.id,
+                    "failed",
+                    Some("Failed".to_string()),
+                ),
+                _ => {}
+            }
+        }
+        "turn/started" => set_subagent_status(
+            app,
+            state,
+            &subagent.id,
+            "running",
+            Some("Running".to_string()),
+        ),
+        "turn/completed" => {
+            let status = params
+                .get("turn")
+                .and_then(|turn| turn.get("status"))
+                .and_then(Value::as_str)
+                .unwrap_or("completed");
+            let next = match status {
+                "completed" => ("completed", "Done"),
+                "interrupted" => ("idle", "Stopped"),
+                _ => ("failed", "Failed"),
+            };
+            set_subagent_status(app, state, &subagent.id, next.0, Some(next.1.to_string()));
+        }
+        "item/agentMessage/delta" => {
+            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                let item_id = params
+                    .get("itemId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("assistant");
+                append_subagent_text(app, state, subagent, &run_id, item_id, delta, false);
+            }
+        }
+        "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
+            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                let item_id = params
+                    .get("itemId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("reasoning");
+                append_subagent_text(app, state, subagent, &run_id, item_id, delta, true);
+            }
+        }
+        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                let item_id = params
+                    .get("itemId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("tool");
+                append_subagent_output(app, state, subagent, item_id, delta);
+            }
+        }
+        "item/started" | "item/completed" => {
+            if let Some(item) = params.get("item") {
+                if let Some(mapped) = codex_item(item, &run_id) {
+                    append_subagent_item(app, state, subagent, mapped);
+                }
+            }
+        }
+        "error" => set_subagent_status(
+            app,
+            state,
+            &subagent.id,
+            "failed",
+            Some("Failed".to_string()),
+        ),
+        _ => {}
+    }
+}
+
 fn handle_codex_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, value: &Value) {
     let method = value.get("method").and_then(Value::as_str).unwrap_or("");
     let params = value.get("params").cloned().unwrap_or(Value::Null);
@@ -1522,14 +1958,33 @@ fn handle_codex_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, va
     let Some(native) = params
         .get("threadId")
         .and_then(Value::as_str)
+        .or_else(|| {
+            params
+                .get("thread")
+                .and_then(|thread| thread.get("id"))
+                .and_then(Value::as_str)
+        })
         .map(str::to_string)
     else {
         return;
     };
+    if let Some(child) = subagent_for_provider_session(&state, &native) {
+        handle_codex_child_notification(app, &mut state, method, &params, &child);
+        return;
+    }
+    if method == "thread/started" {
+        codex_thread_started_child(app, &mut state, &params, &native);
+    }
     let Some(thread_id) = codex_thread_id(&state, &native) else {
         return;
     };
     ensure_thread_loaded(&mut state, &thread_id);
+    if method == "thread/started" {
+        return;
+    }
+    if method == "item/started" || method == "item/completed" {
+        codex_item_children(app, &mut state, &params, &native);
+    }
     let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
     let run_id = state
         .codex_turns
@@ -1708,6 +2163,7 @@ fn append_codex_text(
                 output: None,
                 status: None,
                 message: None,
+                subagent_id: None,
                 created_at: iso_now(),
             });
             items.len() - 1
@@ -1790,6 +2246,7 @@ fn codex_item(item: &Value, run_id: &str) -> Option<AgentItem> {
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         }),
         "reasoning" => Some(AgentItem {
@@ -1803,6 +2260,7 @@ fn codex_item(item: &Value, run_id: &str) -> Option<AgentItem> {
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         }),
         "commandExecution" => Some(AgentItem {
@@ -1822,6 +2280,7 @@ fn codex_item(item: &Value, run_id: &str) -> Option<AgentItem> {
                 .filter(|value| !value.is_null()),
             status: Some(status.to_string()),
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         }),
         "fileChange" => Some(AgentItem {
@@ -1835,6 +2294,7 @@ fn codex_item(item: &Value, run_id: &str) -> Option<AgentItem> {
             output: None,
             status: Some(status.to_string()),
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         }),
         "mcpToolCall" | "functionCall" | "webSearch" => Some(AgentItem {
@@ -1848,6 +2308,7 @@ fn codex_item(item: &Value, run_id: &str) -> Option<AgentItem> {
             output: item.get("result").cloned(),
             status: Some(status.to_string()),
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         }),
         _ => None,
@@ -1923,6 +2384,7 @@ fn codex_send(
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         };
         state
@@ -2373,6 +2835,7 @@ fn start_acp_provider(
     state.active_provider = Some(provider.id.clone());
     state.acp_sessions.clear();
     state.acp_requests.clear();
+    state.acp_questions.clear();
     let status = provider_status(&state);
     events::emit(app, events::PROVIDER_STATUS, &status);
     Ok(status)
@@ -2411,6 +2874,12 @@ fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
     }
     state.acp_sessions.clear();
     state.acp_requests.clear();
+    let expired: Vec<String> = state.acp_questions.keys().cloned().collect();
+    for id in expired {
+        expire_question(app, &mut state, &id);
+    }
+    state.acp_questions.clear();
+    mark_children_unknown(app, &mut state, None);
     let now = iso_now();
     let run_ids: Vec<String> = state
         .runs
@@ -2434,6 +2903,195 @@ fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
     events::emit(app, events::PROVIDER_STATUS, &status);
 }
 
+fn active_driver(state: &AgentState) -> Option<String> {
+    state.active_provider.as_ref().and_then(|id| {
+        state
+            .providers
+            .iter()
+            .find(|provider| provider.id == *id)
+            .map(|provider| provider.driver.clone())
+    })
+}
+
+fn acp_options(schema: &Value) -> Option<Vec<AgentQuestionOption>> {
+    let mut options = Vec::new();
+    if let Some(values) = schema.get("enum").and_then(Value::as_array) {
+        for value in values {
+            let label = value
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| value.to_string());
+            options.push(AgentQuestionOption {
+                label,
+                description: None,
+            });
+        }
+    }
+    for key in ["oneOf", "anyOf"] {
+        let Some(entries) = schema.get(key).and_then(Value::as_array) else {
+            continue;
+        };
+        for entry in entries {
+            let label = entry
+                .get("const")
+                .or_else(|| entry.get("value"))
+                .and_then(Value::as_str)
+                .or_else(|| entry.get("title").and_then(Value::as_str));
+            let Some(label) = label else {
+                continue;
+            };
+            options.push(AgentQuestionOption {
+                label: label.to_string(),
+                description: entry
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            });
+        }
+    }
+    (!options.is_empty()).then_some(options)
+}
+
+fn parse_acp_elicitation(params: &Value) -> Vec<AgentQuestionPrompt> {
+    let Some(properties) = params
+        .get("requestedSchema")
+        .and_then(|schema| schema.get("properties"))
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    let required = params
+        .get("requestedSchema")
+        .and_then(|schema| schema.get("required"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    properties
+        .iter()
+        .map(|(key, schema)| {
+            let schema_type = schema
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("string");
+            let options = acp_options(schema);
+            let kind = if schema_type == "array" {
+                "multiselect"
+            } else if schema_type == "boolean" {
+                "boolean"
+            } else if schema_type == "number" || schema_type == "integer" {
+                "number"
+            } else if options.is_some() {
+                "select"
+            } else {
+                "text"
+            };
+            let title = schema.get("title").and_then(Value::as_str).unwrap_or(key);
+            AgentQuestionPrompt {
+                id: key.clone(),
+                header: title.to_string(),
+                question: schema
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or(title)
+                    .to_string(),
+                options,
+                multiple: (kind == "multiselect").then_some(true),
+                kind: Some(kind.to_string()),
+                required: Some(
+                    required
+                        .iter()
+                        .any(|value| value.as_str() == Some(key.as_str())),
+                ),
+                allow_custom: schema
+                    .get("allowOther")
+                    .and_then(Value::as_bool)
+                    .or(Some(false)),
+                secret: Some(
+                    schema.get("format").and_then(Value::as_str) == Some("password")
+                        || schema
+                            .get("secret")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                ),
+                default_value: schema.get("default").cloned(),
+                min: schema
+                    .get("minimum")
+                    .or_else(|| schema.get("min"))
+                    .and_then(Value::as_f64),
+                max: schema
+                    .get("maximum")
+                    .or_else(|| schema.get("max"))
+                    .and_then(Value::as_f64),
+            }
+        })
+        .collect()
+}
+
+fn handle_acp_elicitation(
+    app: &AppHandle,
+    inner: &Arc<Mutex<AgentState>>,
+    client: &AcpClient,
+    raw_id: Value,
+    params: &Value,
+) {
+    if params.get("mode").and_then(Value::as_str).unwrap_or("form") != "form" {
+        let _ = client.reply_error(&raw_id, -32602, "Arc supports form elicitation only.");
+        return;
+    }
+    let session_id = params
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let prompts = parse_acp_elicitation(params);
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let child = state.subagents.get(session_id).cloned();
+    let Some(thread_id) = child
+        .as_ref()
+        .map(|entry| entry.thread_id.clone())
+        .or_else(|| acp_thread_for_session(&state, session_id))
+    else {
+        let _ = client.reply_error(&raw_id, -32600, "Unknown ACP session.");
+        return;
+    };
+    if prompts.is_empty() {
+        let _ = client.reply(
+            &raw_id,
+            json!({ "action": "decline", "content": Value::Null }),
+        );
+        return;
+    }
+    let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+    let driver = active_driver(&state);
+    let question = AgentQuestion {
+        id: new_id("question"),
+        thread_id: thread_id.clone(),
+        run_id,
+        provider_request_id: raw_id.to_string(),
+        questions: prompts,
+        answers: None,
+        status: "pending".to_string(),
+        source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+        source_title: child.as_ref().map(|entry| entry.title.clone()),
+        driver,
+        created_at: iso_now(),
+    };
+    state.acp_questions.insert(question.id.clone(), raw_id);
+    state
+        .questions
+        .insert(question.id.clone(), question.clone());
+    let _ = state.store.append_record(
+        &thread_id,
+        &AgentRecord::Question {
+            question: question.clone(),
+        },
+    );
+    set_thread_ui(&mut state, &thread_id, "needs-input");
+    let _ = save_threads(&state);
+    events::emit(app, events::QUESTION_REQUESTED, &question);
+}
+
 fn handle_acp_request(
     app: &AppHandle,
     inner: &Arc<Mutex<AgentState>>,
@@ -2444,11 +3102,15 @@ fn handle_acp_request(
     let Some(raw_id) = value.get("id").cloned() else {
         return;
     };
+    let params = value.get("params").cloned().unwrap_or(Value::Null);
+    if method == "elicitation/create" {
+        handle_acp_elicitation(app, inner, client, raw_id, &params);
+        return;
+    }
     if method != "session/request_permission" {
         let _ = client.reply_error(&raw_id, -32601, "Method not supported by Arc.");
         return;
     }
-    let params = value.get("params").cloned().unwrap_or(Value::Null);
     let session_id = params
         .get("sessionId")
         .and_then(Value::as_str)
@@ -2457,6 +3119,7 @@ fn handle_acp_request(
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let child = state.subagents.get(&session_id).cloned();
     let Some(thread_id) = acp_thread_for_session(&state, &session_id) else {
         let _ = client.reply(&raw_id, json!({ "outcome": { "outcome": "cancelled" } }));
         return;
@@ -2527,6 +3190,9 @@ fn handle_acp_request(
                     .collect()
             }),
         decision: None,
+        subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+        provider_session_id: Some(session_id.clone()),
+        source_title: child.as_ref().map(|entry| entry.title.clone()),
         created_at: iso_now(),
         resolved_at: None,
     };
@@ -2552,13 +3218,228 @@ fn handle_acp_request(
 }
 
 fn acp_thread_for_session(state: &AgentState, session_id: &str) -> Option<String> {
-    acp_session_thread(&state.acp_sessions, session_id)
+    acp_session_thread(&state.acp_sessions, session_id).or_else(|| {
+        state
+            .subagents
+            .get(session_id)
+            .map(|child| child.thread_id.clone())
+    })
 }
 
 fn acp_session_thread(sessions: &HashMap<String, String>, session_id: &str) -> Option<String> {
     sessions
         .iter()
         .find_map(|(thread_id, session)| (session == session_id).then(|| thread_id.clone()))
+}
+
+fn append_subagent_text(
+    app: &AppHandle,
+    state: &mut AgentState,
+    subagent: &AgentSubagent,
+    run_id: &str,
+    item_id: &str,
+    delta: &str,
+    reasoning: bool,
+) {
+    let item_id = format!("{}:{}", subagent.id, item_id);
+    let items = state.items.entry(subagent.thread_id.clone()).or_default();
+    let index = match items.iter().position(|item| item.id == item_id) {
+        Some(index) => index,
+        None => {
+            items.push(AgentItem {
+                id: item_id,
+                run_id: run_id.to_string(),
+                kind: "assistant".to_string(),
+                text: Some(String::new()),
+                reasoning: None,
+                name: None,
+                input: None,
+                output: None,
+                status: None,
+                message: None,
+                subagent_id: Some(subagent.id.clone()),
+                created_at: iso_now(),
+            });
+            items.len() - 1
+        }
+    };
+    if reasoning {
+        items[index]
+            .reasoning
+            .get_or_insert_with(String::new)
+            .push_str(delta);
+    } else {
+        items[index]
+            .text
+            .get_or_insert_with(String::new)
+            .push_str(delta);
+    }
+    let stored = items[index].clone();
+    trim_items(items);
+    let _ = state.store.append_record(
+        &subagent.thread_id,
+        &AgentRecord::Item {
+            item: stored.clone(),
+        },
+    );
+    events::emit(app, events::ITEM_UPDATED, &stored);
+}
+
+fn apply_acp_subagent_update(
+    app: &AppHandle,
+    state: &mut AgentState,
+    update: &Value,
+    kind: &str,
+    subagent: &AgentSubagent,
+) {
+    let run_id = active_run_id(state, &subagent.thread_id).unwrap_or_default();
+    match kind {
+        "agent_message_chunk" => {
+            if let Some(text) = update
+                .get("content")
+                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
+                .and_then(|content| content.get("text"))
+                .and_then(Value::as_str)
+            {
+                let item_id = update
+                    .get("messageId")
+                    .and_then(Value::as_str)
+                    .map(|id| format!("acp-{id}"))
+                    .unwrap_or_else(|| format!("acp-{run_id}-message"));
+                append_subagent_text(app, state, subagent, &run_id, &item_id, text, false);
+                set_subagent_status(
+                    app,
+                    state,
+                    &subagent.id,
+                    "running",
+                    Some("Writing".to_string()),
+                );
+            }
+        }
+        "agent_thought_chunk" => {
+            if let Some(text) = update
+                .get("content")
+                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
+                .and_then(|content| content.get("text"))
+                .and_then(Value::as_str)
+            {
+                let item_id = update
+                    .get("messageId")
+                    .and_then(Value::as_str)
+                    .map(|id| format!("acp-{id}-thought"))
+                    .unwrap_or_else(|| format!("acp-{run_id}-thought"));
+                append_subagent_text(app, state, subagent, &run_id, &item_id, text, true);
+            }
+        }
+        "tool_call" => {
+            if let Some(item) = acp_tool_item(update, &run_id) {
+                set_subagent_status(
+                    app,
+                    state,
+                    &subagent.id,
+                    "running",
+                    Some("Running tool".to_string()),
+                );
+                append_subagent_item(app, state, subagent, item);
+            }
+        }
+        "tool_call_update" => {
+            let Some(tool_id) = update.get("toolCallId").and_then(Value::as_str) else {
+                return;
+            };
+            let item_id = format!("{}:{tool_id}", subagent.id);
+            let existing = state
+                .items
+                .get(&subagent.thread_id)
+                .and_then(|items| items.iter().find(|item| item.id == item_id))
+                .cloned();
+            let mut item = existing.unwrap_or_else(|| AgentItem {
+                id: tool_id.to_string(),
+                run_id: run_id.clone(),
+                kind: "tool".to_string(),
+                text: None,
+                reasoning: None,
+                name: Some("tool".to_string()),
+                input: None,
+                output: None,
+                status: Some("running".to_string()),
+                message: None,
+                subagent_id: None,
+                created_at: iso_now(),
+            });
+            if let Some(title) = update.get("title").and_then(Value::as_str) {
+                item.name = Some(title.to_string());
+            } else if let Some(name) = update.get("name").and_then(Value::as_str) {
+                item.name = Some(name.to_string());
+            }
+            if let Some(status) = update.get("status").and_then(Value::as_str) {
+                item.status = Some(acp_tool_status(status).to_string());
+            }
+            if let Some(raw_input) = update.get("rawInput").filter(|value| !value.is_null()) {
+                item.input = Some(raw_input.clone());
+            }
+            if let Some(raw_output) = update.get("rawOutput").filter(|value| !value.is_null()) {
+                item.output = Some(raw_output.clone());
+            }
+            if let Some(text) = update.get("content").and_then(acp_content_text) {
+                item.output = Some(Value::String(text));
+            }
+            let status = item.status.clone().unwrap_or_else(|| "running".to_string());
+            append_subagent_item(app, state, subagent, item);
+            if status == "running" {
+                set_subagent_status(
+                    app,
+                    state,
+                    &subagent.id,
+                    "running",
+                    Some("Running tool".to_string()),
+                );
+            }
+        }
+        "plan" => {
+            let text = update
+                .get("entries")
+                .and_then(Value::as_array)
+                .map(|entries| {
+                    entries
+                        .iter()
+                        .filter_map(|entry| {
+                            entry.get("content").and_then(Value::as_str).map(|content| {
+                                let status = entry
+                                    .get("status")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("pending");
+                                format!("[{status}] {content}")
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            if !text.is_empty() {
+                append_subagent_item(
+                    app,
+                    state,
+                    subagent,
+                    AgentItem {
+                        id: format!("acp-{run_id}-plan"),
+                        run_id,
+                        kind: "info".to_string(),
+                        text: Some(text),
+                        reasoning: None,
+                        name: None,
+                        input: None,
+                        output: None,
+                        status: None,
+                        message: None,
+                        subagent_id: None,
+                        created_at: iso_now(),
+                    },
+                );
+            }
+        }
+        _ => {}
+    }
 }
 
 fn handle_acp_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, value: &Value) {
@@ -2580,6 +3461,77 @@ fn handle_acp_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, valu
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if kind == "subagent_update" {
+        let Some(child_id) = update.get("sessionId").and_then(Value::as_str) else {
+            return;
+        };
+        let parent = state.subagents.get(session_id).cloned();
+        let Some(thread_id) = parent
+            .as_ref()
+            .map(|entry| entry.thread_id.clone())
+            .or_else(|| acp_session_thread(&state.acp_sessions, session_id))
+        else {
+            return;
+        };
+        let state_value = update.get("state").cloned().unwrap_or(Value::Null);
+        let stop_reason = state_value.get("stopReason").and_then(Value::as_str);
+        let status = match stop_reason {
+            Some("error") => "failed",
+            Some("cancelled") => "idle",
+            _ => match state_value.get("state").and_then(Value::as_str) {
+                Some("running") => "running",
+                Some("requires_action") => "waiting",
+                Some("idle") => "idle",
+                Some("completed") => "completed",
+                Some("unknown") => "unknown",
+                _ => "starting",
+            },
+        };
+        let agent = update
+            .get("agent")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| {
+                update
+                    .get("capabilities")
+                    .and_then(|capabilities| capabilities.get("agent"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            });
+        let title = update
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|title| !title.trim().is_empty())
+            .map(str::to_string)
+            .or_else(|| agent.clone())
+            .unwrap_or_else(|| "Subagent".to_string());
+        let subagent = AgentSubagent {
+            id: child_id.to_string(),
+            thread_id,
+            parent_subagent_id: parent.map(|entry| entry.id),
+            title,
+            agent,
+            status: status.to_string(),
+            last_activity: update
+                .get("description")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| {
+                    state_value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                }),
+            started_at: String::new(),
+            updated_at: String::new(),
+        };
+        upsert_subagent(app, &mut state, subagent);
+        return;
+    }
+    if let Some(subagent) = state.subagents.get(session_id).cloned() {
+        apply_acp_subagent_update(app, &mut state, update, kind, &subagent);
+        return;
+    }
     let Some(thread_id) = acp_thread_for_session(&state, session_id) else {
         return;
     };
@@ -2646,6 +3598,7 @@ fn handle_acp_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, valu
                 output: None,
                 status: Some("running".to_string()),
                 message: None,
+                subagent_id: None,
                 created_at: iso_now(),
             });
             if let Some(title) = update.get("title").and_then(Value::as_str) {
@@ -2703,6 +3656,7 @@ fn handle_acp_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, valu
                         output: None,
                         status: None,
                         message: None,
+                        subagent_id: None,
                         created_at: iso_now(),
                     },
                 );
@@ -2773,6 +3727,7 @@ fn acp_tool_item(item: &Value, run_id: &str) -> Option<AgentItem> {
             .to_string(),
         ),
         message: None,
+        subagent_id: None,
         created_at: iso_now(),
     })
 }
@@ -2849,6 +3804,7 @@ fn acp_send(
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         };
         state
@@ -2977,13 +3933,7 @@ fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessMan
     if let Some(server) = state.server.as_ref() {
         let api = opencode::Api::new(server.port, &server.password, &server.version);
         if !api.v2() {
-            let _ = opencode::request(
-                &api,
-                "POST",
-                "/instance/dispose",
-                None,
-                Some(json!({})),
-            );
+            let _ = opencode::request(&api, "POST", "/instance/dispose", None, Some(json!({})));
         }
     }
     if let Some(mut server) = state.server.take() {
@@ -3000,6 +3950,20 @@ fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessMan
     }
     state.codex_loaded_threads.clear();
     state.codex_turns.clear();
+    if let Some(runtime) = state.acp.as_ref() {
+        for raw_id in state.acp_questions.values() {
+            let _ = runtime.client.reply(raw_id, json!({ "action": "cancel" }));
+        }
+    }
+    let expired: Vec<String> = state
+        .codex_questions
+        .keys()
+        .chain(state.acp_questions.keys())
+        .cloned()
+        .collect();
+    for id in expired {
+        expire_question(app, &mut state, &id);
+    }
     state.codex_requests.clear();
     state.codex_questions.clear();
     if let Some(mut runtime) = state.acp.take() {
@@ -3014,6 +3978,8 @@ fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessMan
     }
     state.acp_sessions.clear();
     state.acp_requests.clear();
+    state.acp_questions.clear();
+    mark_children_unknown(app, &mut state, None);
     for run in state.runs.values_mut() {
         if active_run(run.status.as_str()) {
             run.status = "stopped".to_string();
@@ -3059,6 +4025,76 @@ fn spawn_project_stream(
         opencode::event_stream_loop(&api, &stop, &project_stop, sender, Some(&directory));
     });
     state.event_streams.push(handle);
+}
+
+fn backfill_opencode_subagents(
+    app: &AppHandle,
+    inner: &Arc<Mutex<AgentState>>,
+    thread: &AgentThread,
+) {
+    let Some(root_session) = thread.native_session_id.clone() else {
+        return;
+    };
+    let (api, project) = {
+        let state = inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let is_opencode = state
+            .providers
+            .iter()
+            .find(|provider| provider.id == thread.provider_instance_id)
+            .map(|provider| provider.driver == "opencode")
+            .unwrap_or(false);
+        if !is_opencode {
+            return;
+        }
+        let Some(server) = state.server.as_ref() else {
+            return;
+        };
+        let api = opencode::Api::new(server.port, &server.password, &server.version);
+        let Some(project) = thread_working_path(&state, thread) else {
+            return;
+        };
+        (api, project)
+    };
+    let mut visited = HashSet::new();
+    let mut queue = vec![(root_session, None::<String>)];
+    while let Some((parent_id, parent_subagent_id)) = queue.pop() {
+        if !visited.insert(parent_id.clone()) || visited.len() > 200 {
+            continue;
+        }
+        let Ok(children) = opencode::session_children(&api, &project, &parent_id) else {
+            continue;
+        };
+        for child in children {
+            let title = child
+                .title
+                .clone()
+                .or_else(|| child.agent.clone())
+                .unwrap_or_else(|| "Subagent".to_string());
+            let mut state = inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let status = state
+                .subagents
+                .get(&child.id)
+                .map(|entry| entry.status.clone())
+                .unwrap_or_else(|| "idle".to_string());
+            let subagent = AgentSubagent {
+                id: child.id.clone(),
+                thread_id: thread.id.clone(),
+                parent_subagent_id: parent_subagent_id.clone(),
+                title,
+                agent: child.agent.clone(),
+                status,
+                last_activity: None,
+                started_at: String::new(),
+                updated_at: String::new(),
+            };
+            upsert_subagent(app, &mut state, subagent);
+            queue.push((child.id.clone(), Some(child.id)));
+        }
+    }
 }
 
 #[tauri::command(async)]
@@ -3308,6 +4344,7 @@ pub async fn agent_thread_send(
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         };
         state
@@ -3332,12 +4369,7 @@ pub async fn agent_thread_send(
     }
     let mut native = thread.native_session_id.clone();
     if native.is_none() {
-        match opencode::create_session(
-            &api,
-            &project,
-            &thread.title,
-            thread.model.as_ref(),
-        ) {
+        match opencode::create_session(&api, &project, &thread.title, thread.model.as_ref()) {
             Ok(session) => {
                 native = Some(session.clone());
                 let mut state = state.lock();
@@ -3360,19 +4392,14 @@ pub async fn agent_thread_send(
         return Err(error);
     }
     let outgoing = handoff::compose(seed.as_ref(), &text);
-    let message_id = match opencode::send_prompt(
-        &api,
-        &project,
-        &native,
-        &outgoing,
-        thread.model.as_ref(),
-    ) {
-        Ok(id) => id,
-        Err(error) => {
-            fail_run(&app, &state.inner, &thread_id, &run_id, &error);
-            return Err(error);
-        }
-    };
+    let message_id =
+        match opencode::send_prompt(&api, &project, &native, &outgoing, thread.model.as_ref()) {
+            Ok(id) => id,
+            Err(error) => {
+                fail_run(&app, &state.inner, &thread_id, &run_id, &error);
+                return Err(error);
+            }
+        };
     let mut state = state.lock();
     clear_handoff_pending(&app, &mut state, &thread_id);
     if let Some(run) = state.runs.get_mut(&run_id) {
@@ -3462,6 +4489,7 @@ fn fail_run(
         output: None,
         status: None,
         message: Some(error.to_string()),
+        subagent_id: None,
         created_at: iso_now(),
     };
     state
@@ -3513,9 +4541,7 @@ pub async fn agent_thread_interrupt(
         let api = state
             .server
             .as_ref()
-            .map(|server| {
-                opencode::Api::new(server.port, &server.password, &server.version)
-            })
+            .map(|server| opencode::Api::new(server.port, &server.password, &server.version))
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
         (thread, project, run_id, api)
     };
@@ -3675,16 +4701,15 @@ pub async fn agent_approval_respond(
             .ok_or_else(|| "Chat not found.".to_string())?;
         let project =
             thread_working_path(&state, thread).ok_or_else(|| "Project not found.".to_string())?;
-        let session = thread
-            .native_session_id
+        let session = approval
+            .provider_session_id
             .clone()
+            .or_else(|| thread.native_session_id.clone())
             .ok_or_else(|| "Provider session not found.".to_string())?;
         let api = state
             .server
             .as_ref()
-            .map(|server| {
-                opencode::Api::new(server.port, &server.password, &server.version)
-            })
+            .map(|server| opencode::Api::new(server.port, &server.password, &server.version))
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
         (approval, project, session, api)
     };
@@ -3713,6 +4738,43 @@ pub async fn agent_approval_respond(
     Ok(())
 }
 
+fn resolve_question(
+    app: &AppHandle,
+    state: &mut AgentState,
+    question_id: &str,
+    status: &str,
+    answers: Option<Value>,
+) -> Result<(), String> {
+    let Some(question) = state.questions.get(question_id) else {
+        return Err("Question not found.".to_string());
+    };
+    let secret = question_has_secret(question);
+    let answers = if secret { None } else { answers };
+    let Some(stored) = state.questions.get_mut(question_id) else {
+        return Err("Question not found.".to_string());
+    };
+    stored.status = status.to_string();
+    stored.answers = answers.clone();
+    let stored = stored.clone();
+    if answers.is_some() {
+        state.store.append_record(
+            &stored.thread_id,
+            &AgentRecord::Question {
+                question: stored.clone(),
+            },
+        )?;
+    }
+    state.store.append_record(
+        &stored.thread_id,
+        &AgentRecord::QuestionResolved {
+            question_id: stored.id.clone(),
+            status: status.to_string(),
+        },
+    )?;
+    events::emit(app, events::QUESTION_RESOLVED, &stored);
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub async fn agent_question_respond(
     app: AppHandle,
@@ -3720,26 +4782,56 @@ pub async fn agent_question_respond(
     question_id: String,
     answers: Value,
 ) -> Result<(), String> {
-    let codex_reply = {
+    let (question, codex, acp, api, session, directory) = {
         let state = state.lock();
-        state.codex.as_ref().and_then(|runtime| {
-            state.codex_questions.get(&question_id).map(|raw| {
-                (
-                    runtime.client.clone(),
-                    raw.clone(),
-                    state.questions.get(&question_id).cloned(),
-                )
-            })
-        })
+        let question = state
+            .questions
+            .get(&question_id)
+            .cloned()
+            .ok_or_else(|| "Question not found.".to_string())?;
+        let normalized = validate_question_answers(&question, &answers)?;
+        let codex = state
+            .codex
+            .as_ref()
+            .zip(state.codex_questions.get(&question_id))
+            .map(|(runtime, raw)| (runtime.client.clone(), raw.clone()));
+        let acp = state
+            .acp
+            .as_ref()
+            .zip(state.acp_questions.get(&question_id))
+            .map(|(runtime, raw)| (runtime.client.clone(), raw.clone()));
+        let thread = state
+            .threads
+            .iter()
+            .find(|thread| thread.id == question.thread_id)
+            .cloned();
+        let session = question.source_subagent_id.clone().or_else(|| {
+            thread
+                .as_ref()
+                .and_then(|thread| thread.native_session_id.clone())
+        });
+        let directory = thread
+            .as_ref()
+            .and_then(|thread| thread_working_path(&state, thread));
+        let api = state
+            .server
+            .as_ref()
+            .map(|server| opencode::Api::new(server.port, &server.password, &server.version));
+        (normalized, codex, acp, api, session, directory)
     };
-    if let Some((client, raw_id, question)) = codex_reply {
+    if let Some((client, raw_id)) = codex {
         let mut mapped = serde_json::Map::new();
-        if let Value::Object(values) = &answers {
+        let answer_text = |value: &Value| {
+            value
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| value.to_string())
+        };
+        if let Value::Object(values) = &question {
             for (key, value) in values {
                 let list = match value {
-                    Value::Array(values) => Value::Array(values.clone()),
-                    Value::String(value) => json!([value]),
-                    other => json!([other]),
+                    Value::Array(values) => values.iter().map(answer_text).collect::<Vec<_>>(),
+                    other => vec![answer_text(other)],
                 };
                 mapped.insert(key.clone(), json!({ "answers": list }));
             }
@@ -3747,64 +4839,42 @@ pub async fn agent_question_respond(
         client.reply(&raw_id, json!({ "answers": mapped }))?;
         let mut state = state.lock();
         state.codex_questions.remove(&question_id);
-        if question.is_some() {
-            if let Some(stored) = state.questions.get_mut(&question_id) {
-                stored.status = "answered".to_string();
-                stored.answers = Some(answers.clone());
-                let stored = stored.clone();
-                state.store.append_record(
-                    &stored.thread_id,
-                    &AgentRecord::QuestionResolved {
-                        question_id: stored.id.clone(),
-                        status: "answered".to_string(),
-                    },
-                )?;
-                events::emit(&app, events::QUESTION_RESOLVED, &stored);
-            }
-        }
+        resolve_question(&app, &mut state, &question_id, "answered", Some(question))?;
         return Ok(());
     }
-    let (question, api, session) = {
-        let state = state.lock();
-        let question = state
+    if let Some((client, raw_id)) = acp {
+        client.reply(&raw_id, json!({ "action": "accept", "content": question }))?;
+        let mut state = state.lock();
+        state.acp_questions.remove(&question_id);
+        resolve_question(&app, &mut state, &question_id, "answered", Some(question))?;
+        return Ok(());
+    }
+    {
+        let mut state = state.lock();
+        let stored = state
             .questions
             .get(&question_id)
             .cloned()
             .ok_or_else(|| "Question not found.".to_string())?;
-        let session = state
-            .threads
-            .iter()
-            .find(|thread| thread.id == question.thread_id)
-            .and_then(|thread| thread.native_session_id.clone())
-            .ok_or_else(|| "Provider session not found.".to_string())?;
-        let api = state
-            .server
-            .as_ref()
-            .map(|server| {
+        let api = match api {
+            Some(api) => api,
+            None => {
+                let server = state
+                    .server
+                    .as_ref()
+                    .ok_or_else(|| "OpenCode is not running.".to_string())?;
                 opencode::Api::new(server.port, &server.password, &server.version)
-            })
-            .ok_or_else(|| "OpenCode is not running.".to_string())?;
-        (question, api, session)
-    };
-    opencode::reply_question(
-        &api,
-        &session,
-        &question.provider_request_id,
-        answers.clone(),
-    )?;
-    let mut state = state.lock();
-    if let Some(question) = state.questions.get_mut(&question_id) {
-        question.status = "answered".to_string();
-        question.answers = Some(answers);
-        let question = question.clone();
-        state.store.append_record(
-            &question.thread_id,
-            &AgentRecord::QuestionResolved {
-                question_id: question.id.clone(),
-                status: "answered".to_string(),
-            },
+            }
+        };
+        let session = session.ok_or_else(|| "Provider session not found.".to_string())?;
+        opencode::reply_question(
+            &api,
+            directory.as_deref(),
+            &session,
+            &stored.provider_request_id,
+            json!(opencode_question_answers(&stored, &question)),
         )?;
-        events::emit(&app, events::QUESTION_RESOLVED, &question);
+        resolve_question(&app, &mut state, &question_id, "answered", Some(question))?;
     }
     Ok(())
 }
@@ -3815,68 +4885,78 @@ pub async fn agent_question_reject(
     state: State<'_, AgentManager>,
     question_id: String,
 ) -> Result<(), String> {
-    let codex_reply = {
-        let state = state.lock();
-        state.codex.as_ref().and_then(|runtime| {
-            state
-                .codex_questions
-                .get(&question_id)
-                .map(|raw| (runtime.client.clone(), raw.clone()))
-        })
-    };
-    if let Some((client, raw_id)) = codex_reply {
-        client.reply(&raw_id, json!({ "answers": {} }))?;
-        let mut state = state.lock();
-        state.codex_questions.remove(&question_id);
-        if let Some(question) = state.questions.get_mut(&question_id) {
-            question.status = "rejected".to_string();
-            let question = question.clone();
-            state.store.append_record(
-                &question.thread_id,
-                &AgentRecord::QuestionResolved {
-                    question_id: question.id.clone(),
-                    status: "rejected".to_string(),
-                },
-            )?;
-            events::emit(&app, events::QUESTION_RESOLVED, &question);
-        }
-        return Ok(());
-    }
-    let (question, api, session) = {
+    let (codex, acp, api, session, request_id, directory) = {
         let state = state.lock();
         let question = state
             .questions
             .get(&question_id)
             .cloned()
             .ok_or_else(|| "Question not found.".to_string())?;
-        let session = state
+        let codex = state
+            .codex
+            .as_ref()
+            .zip(state.codex_questions.get(&question_id))
+            .map(|(runtime, raw)| (runtime.client.clone(), raw.clone()));
+        let acp = state
+            .acp
+            .as_ref()
+            .zip(state.acp_questions.get(&question_id))
+            .map(|(runtime, raw)| (runtime.client.clone(), raw.clone()));
+        let thread = state
             .threads
             .iter()
             .find(|thread| thread.id == question.thread_id)
-            .and_then(|thread| thread.native_session_id.clone())
-            .ok_or_else(|| "Provider session not found.".to_string())?;
+            .cloned();
+        let session = question.source_subagent_id.clone().or_else(|| {
+            thread
+                .as_ref()
+                .and_then(|thread| thread.native_session_id.clone())
+        });
+        let directory = thread
+            .as_ref()
+            .and_then(|thread| thread_working_path(&state, thread));
         let api = state
             .server
             .as_ref()
-            .map(|server| {
-                opencode::Api::new(server.port, &server.password, &server.version)
-            })
-            .ok_or_else(|| "OpenCode is not running.".to_string())?;
-        (question, api, session)
+            .map(|server| opencode::Api::new(server.port, &server.password, &server.version));
+        (
+            codex,
+            acp,
+            api,
+            session,
+            question.provider_request_id,
+            directory,
+        )
     };
-    opencode::reject_question(&api, &session, &question.provider_request_id)?;
-    let mut state = state.lock();
-    if let Some(question) = state.questions.get_mut(&question_id) {
-        question.status = "rejected".to_string();
-        let question = question.clone();
-        state.store.append_record(
-            &question.thread_id,
-            &AgentRecord::QuestionResolved {
-                question_id: question.id.clone(),
-                status: "rejected".to_string(),
-            },
-        )?;
-        events::emit(&app, events::QUESTION_RESOLVED, &question);
+    if let Some((client, raw_id)) = codex {
+        client.reply(&raw_id, json!({ "answers": {} }))?;
+        let mut state = state.lock();
+        state.codex_questions.remove(&question_id);
+        resolve_question(&app, &mut state, &question_id, "rejected", None)?;
+        return Ok(());
+    }
+    if let Some((client, raw_id)) = acp {
+        client.reply(&raw_id, json!({ "action": "decline" }))?;
+        let mut state = state.lock();
+        state.acp_questions.remove(&question_id);
+        resolve_question(&app, &mut state, &question_id, "rejected", None)?;
+        return Ok(());
+    }
+    {
+        let mut state = state.lock();
+        let api = match api {
+            Some(api) => api,
+            None => {
+                let server = state
+                    .server
+                    .as_ref()
+                    .ok_or_else(|| "OpenCode is not running.".to_string())?;
+                opencode::Api::new(server.port, &server.password, &server.version)
+            }
+        };
+        let session = session.ok_or_else(|| "Provider session not found.".to_string())?;
+        opencode::reject_question(&api, directory.as_deref(), &session, &request_id)?;
+        resolve_question(&app, &mut state, &question_id, "rejected", None)?;
     }
     Ok(())
 }
@@ -3900,18 +4980,20 @@ fn consume_events(
     stop: Arc<AtomicBool>,
     port: u16,
 ) {
-    let mut pending: HashMap<String, (String, String)> = HashMap::new();
+    let mut pending: HashMap<String, PendingDelta> = HashMap::new();
     loop {
         match receiver.recv_timeout(Duration::from_millis(32)) {
             Ok(StreamMessage::Event(event)) => {
                 let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
                 if kind == "message.part.delta" {
-                    if let Some((item_id, thread_id, delta)) = delta_parts(&inner, &event) {
+                    if let Some((key, (thread_id, subagent_id, item_id, delta))) =
+                        delta_parts(&inner, &event)
+                    {
                         let entry = pending
-                            .entry(item_id)
-                            .or_insert_with(|| (thread_id, String::new()));
-                        entry.1.push_str(&delta);
-                        if entry.1.len() >= 8 * 1024 {
+                            .entry(key)
+                            .or_insert_with(|| (thread_id, subagent_id, item_id, String::new()));
+                        entry.3.push_str(&delta);
+                        if entry.3.len() >= 8 * 1024 {
                             flush_pending(&app, &inner, &mut pending);
                         }
                     }
@@ -3943,6 +5025,139 @@ fn thread_for_session(state: &AgentState, session_id: &str) -> Option<String> {
         .map(|thread| thread.id.clone())
 }
 
+fn subagent_for_provider_session(state: &AgentState, session_id: &str) -> Option<AgentSubagent> {
+    state.subagents.get(session_id).cloned()
+}
+
+fn root_thread_for_provider_session(state: &AgentState, session_id: &str) -> Option<String> {
+    thread_for_session(state, session_id).or_else(|| {
+        state
+            .subagents
+            .get(session_id)
+            .map(|child| child.thread_id.clone())
+    })
+}
+
+fn subagent_summaries(state: &AgentState, thread_id: &str) -> Vec<AgentSubagentSummary> {
+    let mut subagents: Vec<AgentSubagentSummary> = state
+        .subagents
+        .values()
+        .filter(|subagent| subagent.thread_id == thread_id)
+        .map(AgentSubagentSummary::from)
+        .collect();
+    subagents.sort_by(|a, b| a.updated_at.cmp(&b.updated_at));
+    subagents
+}
+
+fn upsert_subagent(app: &AppHandle, state: &mut AgentState, subagent: AgentSubagent) {
+    let now = iso_now();
+    let existing = state.subagents.get(&subagent.id).cloned();
+    let next = AgentSubagent {
+        started_at: existing
+            .as_ref()
+            .map(|entry| entry.started_at.clone())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| {
+                if subagent.started_at.is_empty() {
+                    now.clone()
+                } else {
+                    subagent.started_at.clone()
+                }
+            }),
+        status: if subagent.status.is_empty() {
+            existing
+                .as_ref()
+                .map(|entry| entry.status.clone())
+                .unwrap_or_else(|| "starting".to_string())
+        } else {
+            subagent.status.clone()
+        },
+        last_activity: subagent.last_activity.clone().or_else(|| {
+            existing
+                .as_ref()
+                .and_then(|entry| entry.last_activity.clone())
+        }),
+        title: if subagent.title.is_empty() {
+            existing
+                .as_ref()
+                .map(|entry| entry.title.clone())
+                .unwrap_or_default()
+        } else {
+            subagent.title.clone()
+        },
+        agent: subagent
+            .agent
+            .clone()
+            .or_else(|| existing.as_ref().and_then(|entry| entry.agent.clone())),
+        updated_at: now,
+        id: subagent.id,
+        thread_id: subagent.thread_id,
+        parent_subagent_id: subagent.parent_subagent_id.or_else(|| {
+            existing
+                .as_ref()
+                .and_then(|entry| entry.parent_subagent_id.clone())
+        }),
+    };
+    ensure_thread_loaded(state, &next.thread_id);
+    state
+        .subagent_parent
+        .insert(next.id.clone(), next.thread_id.clone());
+    state.subagents.insert(next.id.clone(), next.clone());
+    let _ = state.store.append_record(
+        &next.thread_id,
+        &AgentRecord::Subagent {
+            subagent: next.clone(),
+        },
+    );
+    events::emit(app, events::SUBAGENT_UPDATED, &next);
+}
+
+fn set_subagent_status(
+    app: &AppHandle,
+    state: &mut AgentState,
+    id: &str,
+    status: &str,
+    activity: Option<String>,
+) {
+    let Some(existing) = state.subagents.get(id).cloned() else {
+        return;
+    };
+    if existing.status == status && existing.last_activity == activity {
+        return;
+    }
+    let next = AgentSubagent {
+        status: status.to_string(),
+        last_activity: activity,
+        updated_at: iso_now(),
+        ..existing
+    };
+    upsert_subagent(app, state, next);
+}
+
+fn mark_children_unknown(app: &AppHandle, state: &mut AgentState, thread_id: Option<&str>) {
+    let ids: Vec<String> = state
+        .subagents
+        .values()
+        .filter(|subagent| thread_id.is_none_or(|id| subagent.thread_id == id))
+        .filter(|subagent| matches!(subagent.status.as_str(), "starting" | "running" | "waiting"))
+        .map(|subagent| subagent.id.clone())
+        .collect();
+    for id in ids {
+        set_subagent_status(app, state, &id, "unknown", Some("Disconnected".to_string()));
+    }
+}
+
+fn append_subagent_item(
+    app: &AppHandle,
+    state: &mut AgentState,
+    subagent: &AgentSubagent,
+    mut item: AgentItem,
+) {
+    item.subagent_id = Some(subagent.id.clone());
+    item.id = format!("{}:{}", subagent.id, item.id);
+    upsert_part_item(app, state, &subagent.thread_id, item);
+}
+
 fn event_session(value: &Value) -> Option<&str> {
     let props = value.get("properties")?;
     props
@@ -3965,7 +5180,9 @@ fn event_session(value: &Value) -> Option<&str> {
         .or_else(|| props.get("session").and_then(Value::as_str))
 }
 
-fn delta_parts(inner: &Arc<Mutex<AgentState>>, event: &Value) -> Option<(String, String, String)> {
+type PendingDelta = (String, Option<String>, String, String);
+
+fn delta_parts(inner: &Arc<Mutex<AgentState>>, event: &Value) -> Option<(String, PendingDelta)> {
     let props = event.get("properties")?;
     let session = event_session(event)?;
     let delta = props
@@ -3980,26 +5197,30 @@ fn delta_parts(inner: &Arc<Mutex<AgentState>>, event: &Value) -> Option<(String,
     let state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let thread_id = thread_for_session(&state, session)?;
-    Some((item_id, thread_id, delta.to_string()))
+    let subagent = subagent_for_provider_session(&state, session);
+    let thread_id = root_thread_for_provider_session(&state, session)?;
+    let subagent_id = subagent.as_ref().map(|entry| entry.id.clone());
+    let stored_id = match &subagent_id {
+        Some(id) => format!("{id}:{item_id}"),
+        None => item_id,
+    };
+    let key = format!("{session}:{stored_id}");
+    Some((key, (thread_id, subagent_id, stored_id, delta.to_string())))
 }
 
 fn flush_pending(
     app: &AppHandle,
     inner: &Arc<Mutex<AgentState>>,
-    pending: &mut HashMap<String, (String, String)>,
+    pending: &mut HashMap<String, PendingDelta>,
 ) {
     if pending.is_empty() {
         return;
     }
-    let entries: Vec<(String, String, String)> = pending
-        .drain()
-        .map(|(item_id, (thread_id, delta))| (item_id, thread_id, delta))
-        .collect();
+    let entries: Vec<PendingDelta> = pending.drain().map(|(_, entry)| entry).collect();
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    for (item_id, thread_id, delta) in entries {
+    for (thread_id, subagent_id, item_id, delta) in entries {
         ensure_thread_loaded(&mut state, &thread_id);
         let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
         let items = state.items.entry(thread_id.clone()).or_default();
@@ -4018,6 +5239,7 @@ fn flush_pending(
                     output: None,
                     status: None,
                     message: None,
+                    subagent_id,
                     created_at: iso_now(),
                 });
                 items.len() - 1
@@ -4073,6 +5295,7 @@ fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, port: u16
             events::emit(app, events::THREAD_UPDATED, &thread);
         }
     }
+    mark_children_unknown(app, &mut state, None);
     let _ = save_threads(&state);
     let status = status_payload(
         &state,
@@ -4253,6 +5476,7 @@ fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         }),
         "reasoning" => Some(AgentItem {
@@ -4266,6 +5490,7 @@ fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: iso_now(),
         }),
         "tool" => {
@@ -4293,6 +5518,7 @@ fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
                     .filter(|value| !value.is_null()),
                 status: Some(status.to_string()),
                 message: None,
+                subagent_id: None,
                 created_at: iso_now(),
             })
         }
@@ -4300,17 +5526,240 @@ fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
     }
 }
 
+fn event_session_info_id(event: &Value) -> Option<&str> {
+    let props = event.get("properties")?;
+    props
+        .get("info")
+        .and_then(|info| info.get("id"))
+        .and_then(Value::as_str)
+}
+
+fn create_subagent_from_session_event(app: &AppHandle, state: &mut AgentState, event: &Value) {
+    let Some(props) = event.get("properties") else {
+        return;
+    };
+    let info = props.get("info").unwrap_or(props);
+    let Some(id) = info.get("id").and_then(Value::as_str) else {
+        return;
+    };
+    let Some(parent_id) = info
+        .get("parentID")
+        .or_else(|| info.get("parentId"))
+        .and_then(Value::as_str)
+    else {
+        return;
+    };
+    let parent = state.subagents.get(parent_id).cloned();
+    let Some(thread_id) = parent
+        .as_ref()
+        .map(|entry| entry.thread_id.clone())
+        .or_else(|| thread_for_session(state, parent_id))
+    else {
+        return;
+    };
+    let existing = state.subagents.get(id).cloned();
+    let agent = info.get("agent").and_then(|agent| {
+        agent.as_str().map(str::to_string).or_else(|| {
+            agent
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+    });
+    let title = info
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|title| !title.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| agent.clone())
+        .unwrap_or_else(|| "Subagent".to_string());
+    let subagent = AgentSubagent {
+        id: id.to_string(),
+        thread_id,
+        parent_subagent_id: parent.map(|entry| entry.id),
+        title,
+        agent,
+        status: existing
+            .as_ref()
+            .map(|entry| entry.status.clone())
+            .unwrap_or_else(|| "starting".to_string()),
+        last_activity: existing
+            .as_ref()
+            .and_then(|entry| entry.last_activity.clone()),
+        started_at: String::new(),
+        updated_at: String::new(),
+    };
+    upsert_subagent(app, state, subagent);
+}
+
+fn apply_subagent_event(
+    app: &AppHandle,
+    state: &mut AgentState,
+    event: &Value,
+    subagent: &AgentSubagent,
+) {
+    let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+    let props = event.get("properties").cloned().unwrap_or(Value::Null);
+    let run_id = active_run_id(state, &subagent.thread_id).unwrap_or_default();
+    match kind {
+        "session.idle" => {
+            set_subagent_status(
+                app,
+                state,
+                &subagent.id,
+                "completed",
+                Some("Done".to_string()),
+            );
+        }
+        "session.execution.succeeded" | "session.execution.interrupted" => {
+            set_subagent_status(
+                app,
+                state,
+                &subagent.id,
+                "completed",
+                Some("Done".to_string()),
+            );
+        }
+        "session.execution.failed" | "session.error" => {
+            set_subagent_status(
+                app,
+                state,
+                &subagent.id,
+                "failed",
+                Some("Failed".to_string()),
+            );
+        }
+        "session.execution.started" => {
+            set_subagent_status(
+                app,
+                state,
+                &subagent.id,
+                "running",
+                Some("Running".to_string()),
+            );
+        }
+        "session.status" => {
+            let status = props
+                .get("status")
+                .and_then(|status| status.get("type"))
+                .and_then(Value::as_str)
+                .or_else(|| props.get("status").and_then(Value::as_str));
+            match status {
+                Some("busy" | "running" | "working") => set_subagent_status(
+                    app,
+                    state,
+                    &subagent.id,
+                    "running",
+                    Some("Running".to_string()),
+                ),
+                Some("idle") => set_subagent_status(
+                    app,
+                    state,
+                    &subagent.id,
+                    "completed",
+                    Some("Done".to_string()),
+                ),
+                _ => {}
+            }
+        }
+        "message.part.updated" => {
+            let Some(part) = props.get("part") else {
+                return;
+            };
+            if let Some(item) = part_item(part, &run_id) {
+                append_subagent_item(app, state, subagent, item);
+            }
+        }
+        "session.compacted" => {
+            append_subagent_item(
+                app,
+                state,
+                subagent,
+                AgentItem {
+                    id: new_id("info"),
+                    run_id,
+                    kind: "info".to_string(),
+                    text: Some("Session compacted.".to_string()),
+                    reasoning: None,
+                    name: None,
+                    input: None,
+                    output: None,
+                    status: None,
+                    message: None,
+                    subagent_id: None,
+                    created_at: iso_now(),
+                },
+            );
+        }
+        "file.edited" => {
+            let path = props
+                .get("file")
+                .and_then(Value::as_str)
+                .or_else(|| props.get("path").and_then(Value::as_str))
+                .unwrap_or("file");
+            append_subagent_item(
+                app,
+                state,
+                subagent,
+                AgentItem {
+                    id: new_id("info"),
+                    run_id,
+                    kind: "info".to_string(),
+                    text: Some(format!("Edited {path}")),
+                    reasoning: None,
+                    name: None,
+                    input: None,
+                    output: None,
+                    status: None,
+                    message: None,
+                    subagent_id: None,
+                    created_at: iso_now(),
+                },
+            );
+        }
+        _ => {}
+    }
+}
+
 fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
     let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
-    let Some(session) = event_session(event) else {
+    let session = event_session(event).or_else(|| event_session_info_id(event));
+    let Some(session) = session else {
         return;
     };
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(thread_id) = thread_for_session(&state, session) else {
+    if let Some(subagent) = subagent_for_provider_session(&state, session) {
+        if matches!(
+            kind,
+            "session.idle"
+                | "session.status"
+                | "session.error"
+                | "session.execution.started"
+                | "session.execution.succeeded"
+                | "session.execution.failed"
+                | "session.execution.interrupted"
+                | "message.updated"
+                | "message.part.updated"
+                | "session.compacted"
+                | "file.edited"
+        ) {
+            apply_subagent_event(app, &mut state, event, &subagent);
+            return;
+        }
+    }
+    if matches!(
+        kind,
+        "session.created" | "session.updated" | "session.forked"
+    ) {
+        create_subagent_from_session_event(app, &mut state, event);
+        return;
+    }
+    let Some(thread_id) = root_thread_for_provider_session(&state, session) else {
         return;
     };
+    let child = subagent_for_provider_session(&state, session);
     ensure_thread_loaded(&mut state, &thread_id);
     let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
     let props = event.get("properties").cloned().unwrap_or(Value::Null);
@@ -4454,7 +5903,7 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
                     .find(|thread| thread.id == thread_id)
                     .cloned();
                 if let Some(thread) = thread {
-                    let session = thread.native_session_id.clone();
+                    let session = Some(session.to_string());
                     let project = thread_working_path(&state, &thread);
                     let api = state.server.as_ref().map(|server| {
                         opencode::Api::new(server.port, &server.password, &server.version)
@@ -4486,6 +5935,9 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
                 action: Some(action),
                 resources: (!resources.is_empty()).then_some(resources),
                 decision: None,
+                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                provider_session_id: Some(session.to_string()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
                 created_at: iso_now(),
                 resolved_at: None,
             };
@@ -4549,6 +6001,9 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
                 questions,
                 answers: None,
                 status: "pending".to_string(),
+                source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                driver: Some("opencode".to_string()),
                 created_at: iso_now(),
             };
             state
@@ -4604,6 +6059,7 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
                 output: None,
                 status: None,
                 message: None,
+                subagent_id: None,
                 created_at: iso_now(),
             };
             state
@@ -4633,6 +6089,7 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
                 output: None,
                 status: None,
                 message: None,
+                subagent_id: None,
                 created_at: iso_now(),
             };
             state
@@ -4647,6 +6104,21 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
         }
         _ => {}
     }
+}
+
+fn question_kind(value: &Value) -> Option<String> {
+    value
+        .get("kind")
+        .and_then(Value::as_str)
+        .or_else(|| value.get("type").and_then(Value::as_str))
+        .map(|kind| match kind {
+            "multiselect" => "multiselect",
+            "select" | "enum" => "select",
+            "number" | "integer" => "number",
+            "boolean" | "bool" => "boolean",
+            _ => "text",
+        })
+        .map(str::to_string)
 }
 
 fn parse_questions(props: &Value) -> Vec<AgentQuestionPrompt> {
@@ -4684,6 +6156,7 @@ fn parse_questions(props: &Value) -> Vec<AgentQuestionPrompt> {
                         })
                         .collect()
                 });
+            let kind = question_kind(&value);
             Some(AgentQuestionPrompt {
                 id: value
                     .get("id")
@@ -4698,9 +6171,173 @@ fn parse_questions(props: &Value) -> Vec<AgentQuestionPrompt> {
                 question,
                 options,
                 multiple: value.get("multiple").and_then(Value::as_bool),
+                kind,
+                required: value.get("required").and_then(Value::as_bool),
+                allow_custom: value
+                    .get("custom")
+                    .or_else(|| value.get("allowCustom"))
+                    .or_else(|| value.get("allow_custom"))
+                    .or_else(|| value.get("isOther"))
+                    .and_then(Value::as_bool)
+                    .or(Some(true)),
+                secret: value
+                    .get("secret")
+                    .or_else(|| value.get("isSecret"))
+                    .and_then(Value::as_bool),
+                default_value: value
+                    .get("default")
+                    .or_else(|| value.get("defaultValue"))
+                    .cloned(),
+                min: value
+                    .get("min")
+                    .or_else(|| value.get("minimum"))
+                    .and_then(Value::as_f64),
+                max: value
+                    .get("max")
+                    .or_else(|| value.get("maximum"))
+                    .and_then(Value::as_f64),
             })
         })
         .collect()
+}
+
+fn expire_question(app: &AppHandle, state: &mut AgentState, question_id: &str) {
+    let Some(question) = state.questions.get_mut(question_id) else {
+        return;
+    };
+    if question.status != "pending" {
+        return;
+    }
+    question.status = "expired".to_string();
+    let question = question.clone();
+    let _ = state.store.append_record(
+        &question.thread_id,
+        &AgentRecord::QuestionResolved {
+            question_id: question.id.clone(),
+            status: "expired".to_string(),
+        },
+    );
+    events::emit(app, events::QUESTION_RESOLVED, &question);
+}
+
+fn question_has_secret(question: &AgentQuestion) -> bool {
+    question
+        .questions
+        .iter()
+        .any(|prompt| prompt.secret.unwrap_or(false))
+}
+
+fn opencode_question_answers(question: &AgentQuestion, answers: &Value) -> Vec<Vec<String>> {
+    question
+        .questions
+        .iter()
+        .map(|prompt| match answers.get(prompt.id.as_str()) {
+            Some(Value::Array(items)) => items.iter().map(answer_label).collect(),
+            Some(Value::Null) | None => Vec::new(),
+            Some(value) => vec![answer_label(value)],
+        })
+        .collect()
+}
+
+fn answer_label(value: &Value) -> String {
+    value
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| value.to_string())
+}
+
+fn validate_question_answers(question: &AgentQuestion, answers: &Value) -> Result<Value, String> {
+    let values = answers
+        .as_object()
+        .ok_or_else(|| "Answers must be an object.".to_string())?;
+    let mut normalized = serde_json::Map::new();
+    for prompt in &question.questions {
+        let kind = prompt
+            .kind
+            .as_deref()
+            .unwrap_or(if prompt.options.is_some() {
+                if prompt.multiple.unwrap_or(false) {
+                    "multiselect"
+                } else {
+                    "select"
+                }
+            } else {
+                "text"
+            });
+        let value = values.get(&prompt.id);
+        let empty = match value {
+            None | Some(Value::Null) => true,
+            Some(Value::String(text)) => text.trim().is_empty(),
+            Some(Value::Array(items)) => items.is_empty(),
+            _ => false,
+        };
+        if empty {
+            if prompt.required.unwrap_or(false) {
+                return Err(format!("Answer required: {}.", prompt.header));
+            }
+            continue;
+        }
+        let value = value.unwrap();
+        match kind {
+            "number" => {
+                let number = value
+                    .as_f64()
+                    .or_else(|| value.as_str().and_then(|text| text.parse::<f64>().ok()))
+                    .ok_or_else(|| format!("Enter a number for {}.", prompt.header))?;
+                if prompt.min.is_some_and(|min| number < min) {
+                    return Err(format!("{} is below the minimum.", prompt.header));
+                }
+                if prompt.max.is_some_and(|max| number > max) {
+                    return Err(format!("{} is above the maximum.", prompt.header));
+                }
+                normalized.insert(prompt.id.clone(), json!(number));
+            }
+            "boolean" => {
+                let flag = value
+                    .as_bool()
+                    .ok_or_else(|| format!("Choose true or false for {}.", prompt.header))?;
+                normalized.insert(prompt.id.clone(), json!(flag));
+            }
+            "select" => {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| format!("Choose an option for {}.", prompt.header))?;
+                if let Some(options) = prompt.options.as_ref() {
+                    if !prompt.allow_custom.unwrap_or(false)
+                        && !options.iter().any(|option| option.label == text)
+                    {
+                        return Err(format!("Unknown answer for {}.", prompt.header));
+                    }
+                }
+                normalized.insert(prompt.id.clone(), json!(text));
+            }
+            "multiselect" => {
+                let list = value
+                    .as_array()
+                    .ok_or_else(|| format!("Choose one or more options for {}.", prompt.header))?;
+                if let Some(options) = prompt.options.as_ref() {
+                    for entry in list {
+                        let text = entry
+                            .as_str()
+                            .ok_or_else(|| format!("Unknown answer for {}.", prompt.header))?;
+                        if !prompt.allow_custom.unwrap_or(false)
+                            && !options.iter().any(|option| option.label == text)
+                        {
+                            return Err(format!("Unknown answer for {}.", prompt.header));
+                        }
+                    }
+                }
+                normalized.insert(prompt.id.clone(), value.clone());
+            }
+            _ => {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| format!("Enter text for {}.", prompt.header))?;
+                normalized.insert(prompt.id.clone(), json!(text));
+            }
+        }
+    }
+    Ok(Value::Object(normalized))
 }
 
 #[cfg(test)]
@@ -4817,12 +6454,171 @@ mod tests {
                 "header": "Pick",
                 "question": "Which one?",
                 "options": [{ "label": "A", "description": "first" }],
-                "multiple": false
+                "multiple": false,
+                "type": "number",
+                "required": true,
+                "custom": true,
+                "isSecret": true,
+                "default": 2,
+                "min": 1,
+                "max": 4
             }]
         });
         let questions = parse_questions(&props);
         assert_eq!(questions.len(), 1);
         assert_eq!(questions[0].options.as_ref().unwrap().len(), 1);
+        assert_eq!(questions[0].kind.as_deref(), Some("number"));
+        assert_eq!(questions[0].required, Some(true));
+        assert_eq!(questions[0].allow_custom, Some(true));
+        assert_eq!(questions[0].secret, Some(true));
+        assert_eq!(questions[0].min, Some(1.0));
+        assert_eq!(questions[0].max, Some(4.0));
+        let defaults = parse_questions(&json!({
+            "questions": [{ "id": "q2", "question": "Free text?" }]
+        }));
+        assert_eq!(defaults[0].allow_custom, Some(true));
+    }
+
+    #[test]
+    fn maps_opencode_answers_in_question_order() {
+        let prompt = |id: &str, kind: &str, multiple: Option<bool>| AgentQuestionPrompt {
+            id: id.into(),
+            header: id.into(),
+            question: id.into(),
+            options: None,
+            multiple,
+            kind: Some(kind.into()),
+            required: None,
+            allow_custom: Some(true),
+            secret: None,
+            default_value: None,
+            min: None,
+            max: None,
+        };
+        let question = AgentQuestion {
+            id: "question-1".into(),
+            thread_id: "thread-1".into(),
+            run_id: "run-1".into(),
+            provider_request_id: "req-1".into(),
+            questions: vec![
+                prompt("pick", "multiselect", Some(true)),
+                prompt("other", "select", None),
+                prompt("free", "text", None),
+            ],
+            answers: None,
+            status: "pending".into(),
+            source_subagent_id: None,
+            source_title: None,
+            driver: None,
+            created_at: "now".into(),
+        };
+        let answers = json!({ "pick": ["A", "B"], "other": "Sample one" });
+        assert_eq!(
+            opencode_question_answers(&question, &answers),
+            vec![
+                vec!["A".to_string(), "B".to_string()],
+                vec!["Sample one".to_string()],
+                Vec::new(),
+            ]
+        );
+    }
+
+    #[test]
+    fn maps_acp_form_fields() {
+        let params = json!({
+            "mode": "form",
+            "sessionId": "session-1",
+            "requestedSchema": {
+                "type": "object",
+                "required": ["choice"],
+                "properties": {
+                    "choice": {
+                        "type": "string",
+                        "title": "Choice",
+                        "description": "Pick one",
+                        "enum": ["a", "b"]
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "title": "Tags"
+                    },
+                    "count": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 3
+                    },
+                    "enabled": {
+                        "type": "boolean"
+                    }
+                }
+            }
+        });
+        let prompts = parse_acp_elicitation(&params);
+        assert_eq!(prompts.len(), 4);
+        let choice = prompts.iter().find(|prompt| prompt.id == "choice").unwrap();
+        assert_eq!(choice.kind.as_deref(), Some("select"));
+        assert_eq!(choice.options.as_ref().unwrap().len(), 2);
+        assert_eq!(choice.required, Some(true));
+        let tags = prompts.iter().find(|prompt| prompt.id == "tags").unwrap();
+        assert_eq!(tags.kind.as_deref(), Some("multiselect"));
+        let count = prompts.iter().find(|prompt| prompt.id == "count").unwrap();
+        assert_eq!(count.kind.as_deref(), Some("number"));
+        assert_eq!(count.min, Some(1.0));
+        assert_eq!(count.max, Some(3.0));
+    }
+
+    #[test]
+    fn validates_question_answers() {
+        let question = AgentQuestion {
+            id: "question-1".into(),
+            thread_id: "thread-1".into(),
+            run_id: "run-1".into(),
+            provider_request_id: "req-1".into(),
+            questions: vec![
+                AgentQuestionPrompt {
+                    id: "name".into(),
+                    header: "Name".into(),
+                    question: "Name?".into(),
+                    options: None,
+                    multiple: None,
+                    kind: Some("text".into()),
+                    required: Some(true),
+                    allow_custom: None,
+                    secret: None,
+                    default_value: None,
+                    min: None,
+                    max: None,
+                },
+                AgentQuestionPrompt {
+                    id: "count".into(),
+                    header: "Count".into(),
+                    question: "Count?".into(),
+                    options: None,
+                    multiple: None,
+                    kind: Some("number".into()),
+                    required: Some(true),
+                    allow_custom: None,
+                    secret: None,
+                    default_value: None,
+                    min: Some(2.0),
+                    max: Some(4.0),
+                },
+            ],
+            answers: None,
+            status: "pending".into(),
+            source_subagent_id: None,
+            source_title: None,
+            driver: None,
+            created_at: "now".into(),
+        };
+        assert!(validate_question_answers(&question, &json!({})).is_err());
+        assert!(
+            validate_question_answers(&question, &json!({ "name": "Arc", "count": 1 })).is_err()
+        );
+        assert!(
+            validate_question_answers(&question, &json!({ "name": "Arc", "count": 3 })).is_ok()
+        );
     }
 
     #[test]
