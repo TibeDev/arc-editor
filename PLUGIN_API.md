@@ -604,6 +604,10 @@ console.log(server.url);
 await server.close();
 ```
 
+`socket.onData` receives a `Uint8Array`. Arc moves socket bytes as base64 internally, so large reads no longer arrive as JSON number arrays.
+
+When an HTTP server listens on a loopback address, Arc answers `403` to requests whose `Host` header is not `127.0.0.1`, `localhost`, or `[::1]` (with an optional port). This blocks DNS rebinding from web pages. Servers bound to other addresses receive every request.
+
 ### Networking
 
 ```js

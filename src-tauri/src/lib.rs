@@ -5,6 +5,7 @@ mod remote;
 mod tray;
 
 use agent::ids::percent_encode_path;
+use base64::Engine as _;
 use notify_debouncer_full::{
     new_debouncer,
     notify::{event::EventKind, event::ModifyKind, event::RenameMode, Event, RecommendedWatcher},
@@ -217,7 +218,7 @@ struct TerminalExit {
 #[derive(Serialize, Clone)]
 struct PluginSocketData {
     id: String,
-    data: Vec<u8>,
+    data: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -1252,6 +1253,7 @@ fn stream_process_output(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 fn plugin_process_spawn(
     app: tauri::AppHandle,
@@ -1341,7 +1343,15 @@ fn plugin_process_spawn(
                     break;
                 };
                 match child.try_wait() {
-                    Ok(Some(status)) => Some(status),
+                    Ok(Some(status)) => {
+                        if let Some(managed) = process.managed {
+                            if let Some(processes) = app_exit.try_state::<process::ProcessManager>()
+                            {
+                                processes.unregister(managed);
+                            }
+                        }
+                        Some(status)
+                    }
                     Ok(None) => None,
                     Err(ref error) => {
                         let _ = app_exit.emit(
@@ -1369,11 +1379,6 @@ fn plugin_process_spawn(
                     status.code(),
                     process_exit_signal(&status)
                 );
-                if let Some(managed) = process.managed {
-                    if let Some(processes) = app_exit.try_state::<process::ProcessManager>() {
-                        processes.unregister(managed);
-                    }
-                }
                 if let Some(state) = app_exit.try_state::<PluginProcessState>() {
                     if let Ok(mut processes) = state.0.lock() {
                         processes.remove(&exit_id);
@@ -1441,6 +1446,16 @@ fn plugin_process_stop(
         return Ok(());
     };
     let timeout = Duration::from_millis(timeout_ms.unwrap_or(2000));
+    let exited = process
+        .child
+        .lock()
+        .map_err(|error| error.to_string())?
+        .try_wait()
+        .map_err(|error| error.to_string())?
+        .is_some();
+    if exited {
+        return Ok(());
+    }
     if let Some(managed) = process.managed {
         processes.stop(managed, timeout);
     }
@@ -1695,7 +1710,8 @@ fn plugin_socket_connect(
                             "plugin-socket-data",
                             PluginSocketData {
                                 id: read_id.clone(),
-                                data: buffer[..length].to_vec(),
+                                data: base64::engine::general_purpose::STANDARD
+                                    .encode(&buffer[..length]),
                             },
                         )
                         .is_err()
@@ -1762,9 +1778,9 @@ fn plugin_socket_close(state: State<'_, PluginSocketState>, id: String) -> Resul
     Ok(())
 }
 
-fn read_http_request(
-    stream: &mut TcpStream,
-) -> Result<(String, String, HashMap<String, String>, Vec<u8>), String> {
+type HttpRequestParts = (String, String, HashMap<String, String>, Vec<u8>);
+
+fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequestParts, String> {
     const MAX_HTTP_BODY: usize = 16 * 1024 * 1024;
     stream
         .set_read_timeout(Some(Duration::from_secs(15)))
@@ -1876,10 +1892,22 @@ fn handle_plugin_http_connection(
     server_id: String,
     pending: Arc<Mutex<HashMap<String, std::sync::mpsc::Sender<HttpReply>>>>,
     mut stream: TcpStream,
+    loopback: bool,
 ) {
     let Ok((method, url, headers, body)) = read_http_request(&mut stream) else {
         return;
     };
+    if !plugin_http_host_allowed(loopback, &headers) {
+        let _ = write_http_response(
+            &mut stream,
+            HttpReply {
+                status: 403,
+                headers: HashMap::from([("content-type".to_string(), "text/plain".to_string())]),
+                body: b"Host is not allowed.".to_vec(),
+            },
+        );
+        return;
+    }
     let request_id = format!(
         "request-{}",
         PLUGIN_REQUEST_COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -1924,10 +1952,9 @@ fn plugin_http_server_start(
     listener
         .set_nonblocking(true)
         .map_err(|error| error.to_string())?;
-    let port = listener
-        .local_addr()
-        .map_err(|error| error.to_string())?
-        .port();
+    let local_addr = listener.local_addr().map_err(|error| error.to_string())?;
+    let port = local_addr.port();
+    let loopback = local_addr.ip().is_loopback();
     let id = format!(
         "{plugin_id}-{}-{}",
         now_millis(),
@@ -1967,7 +1994,7 @@ fn plugin_http_server_start(
                     let pending = thread_pending.clone();
                     std::thread::spawn(move || {
                         let _slot = slot;
-                        handle_plugin_http_connection(app, server_id, pending, stream)
+                        handle_plugin_http_connection(app, server_id, pending, stream, loopback)
                     });
                 }
                 Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -3610,7 +3637,15 @@ fn allowed_local_host(value: &str) -> bool {
         Some((name, port)) if port.chars().all(|character| character.is_ascii_digit()) => name,
         _ => host.as_str(),
     };
-    matches!(name, "127.0.0.1" | "localhost")
+    matches!(name, "127.0.0.1" | "localhost" | "[::1]")
+}
+
+fn plugin_http_host_allowed(loopback: bool, headers: &HashMap<String, String>) -> bool {
+    !loopback
+        || headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("host"))
+            .is_some_and(|(_, value)| allowed_local_host(value))
 }
 
 fn handle_local_request(mut stream: TcpStream, root: &Path, generation: &AtomicU64) {
@@ -3913,7 +3948,7 @@ fn directory_listing(root: &Path, directory: &Path) -> String {
             ))
         })
         .collect::<Vec<_>>();
-    entries.sort_by(|left, right| left.0.to_lowercase().cmp(&right.0.to_lowercase()));
+    entries.sort_by_key(|left| left.0.to_lowercase());
     let relative = directory.strip_prefix(root).unwrap_or(Path::new(""));
     let parent = if relative.as_os_str().is_empty() {
         String::new()
@@ -5148,7 +5183,7 @@ mod tests {
         .is_none());
 
         assert!(
-            map_fs_event(
+            !map_fs_event(
                 &filter,
                 &root,
                 &event(
@@ -5156,8 +5191,7 @@ mod tests {
                     vec![root.join("nested.txt")],
                 ),
             )
-            .is_none()
-                == false // removed events must pass; metadata is gone anyway
+            .is_none() // removed events must pass; metadata is gone anyway
         );
 
         assert!(map_fs_event(
@@ -5190,7 +5224,7 @@ mod tests {
             relative_watch_path(&root, &root.join("kid").join("deep",)),
             "kid/deep"
         );
-        assert_eq!(relative_watch_path(&root, &Path::new("/etc")), "");
+        assert_eq!(relative_watch_path(&root, Path::new("/etc")), "");
 
         drop(fs::remove_dir_all(root));
     }
@@ -5362,6 +5396,20 @@ mod tests {
             .get_envs()
             .any(|(key, value)| key == "GIT_TERMINAL_PROMPT"
                 && value == Some(std::ffi::OsStr::new("0"))));
+    }
+
+    #[test]
+    fn loopback_plugin_servers_check_the_host_header() {
+        let headers = |host: &str| HashMap::from([("Host".to_string(), host.to_string())]);
+        assert!(plugin_http_host_allowed(true, &headers("127.0.0.1:8080")));
+        assert!(plugin_http_host_allowed(true, &headers("localhost")));
+        assert!(plugin_http_host_allowed(true, &headers("[::1]:9000")));
+        assert!(!plugin_http_host_allowed(
+            true,
+            &headers("evil.example:8080")
+        ));
+        assert!(!plugin_http_host_allowed(true, &HashMap::new()));
+        assert!(plugin_http_host_allowed(false, &headers("evil.example")));
     }
 
     #[test]

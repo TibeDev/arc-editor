@@ -2770,9 +2770,9 @@ fn codex_send(
         )?;
         let thread = state.threads[index].clone();
         save_threads(&state)?;
-        events::emit(&app, events::THREAD_UPDATED, &thread);
-        events::emit(&app, events::RUN_UPDATED, &run);
-        events::emit(&app, events::ITEM_UPDATED, &user_item);
+        events::emit(app, events::THREAD_UPDATED, &thread);
+        events::emit(app, events::RUN_UPDATED, &run);
+        events::emit(app, events::ITEM_UPDATED, &user_item);
         let loaded = state.codex_loaded_threads.contains(&thread.id);
         (
             run_id,
@@ -2789,7 +2789,7 @@ fn codex_send(
         Some(native) => {
             if let Err(error) = client.request("thread/resume", json!({ "threadId": native })) {
                 fail_run(
-                    &app,
+                    app,
                     &manager.inner,
                     &thread_id,
                     &run_id,
@@ -2823,13 +2823,13 @@ fn codex_send(
                         state.threads[index].native_session_id = Some(id.clone());
                         let _ = save_threads(&state);
                         let thread = state.threads[index].clone();
-                        events::emit(&app, events::THREAD_UPDATED, &thread);
+                        events::emit(app, events::THREAD_UPDATED, &thread);
                     }
                     state.codex_loaded_threads.insert(id.clone());
                     id
                 }
                 Err(error) => {
-                    fail_run(&app, &manager.inner, &thread_id, &run_id, &error);
+                    fail_run(app, &manager.inner, &thread_id, &run_id, &error);
                     return Err(error);
                 }
             }
@@ -2845,7 +2845,7 @@ fn codex_send(
     ) {
         Ok(response) => response,
         Err(error) => {
-            fail_run(&app, &manager.inner, &thread_id, &run_id, &error);
+            fail_run(app, &manager.inner, &thread_id, &run_id, &error);
             return Err(error);
         }
     };
@@ -2868,7 +2868,7 @@ fn codex_send(
         let _ = state
             .store
             .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
-        events::emit(&app, events::RUN_UPDATED, &run);
+        events::emit(app, events::RUN_UPDATED, &run);
     }
     save_threads(&state)?;
     Ok(run_id)
@@ -3078,18 +3078,14 @@ fn acp_models_for_provider(
     result
 }
 
-fn acp_launch(
-    driver: &str,
-    binary_path: Option<&str>,
-) -> Result<
-    (
-        std::path::PathBuf,
-        Vec<String>,
-        Vec<(String, String)>,
-        String,
-    ),
+type AcpLaunch = (
+    std::path::PathBuf,
+    Vec<String>,
+    Vec<(String, String)>,
     String,
-> {
+);
+
+fn acp_launch(driver: &str, binary_path: Option<&str>) -> Result<AcpLaunch, String> {
     let resolve = |name: &str| provider_process::resolve_binary(name, binary_path);
     match driver {
         "cursor" => Ok((
@@ -4317,7 +4313,7 @@ fn acp_send(
                 match client.request("session/new", json!({ "cwd": project, "mcpServers": [] })) {
                     Ok(response) => response,
                     Err(error) => {
-                        fail_run(&app, &manager.inner, &thread_id, &run_id, &error);
+                        fail_run(app, &manager.inner, &thread_id, &run_id, &error);
                         return Err(error);
                     }
                 };
@@ -4327,7 +4323,7 @@ fn acp_send(
                 .map(str::to_string)
             else {
                 let error = "The ACP provider did not return a session id.".to_string();
-                fail_run(&app, &manager.inner, &thread_id, &run_id, &error);
+                fail_run(app, &manager.inner, &thread_id, &run_id, &error);
                 return Err(error);
             };
             let mut state = manager.lock();
@@ -4339,7 +4335,7 @@ fn acp_send(
                 state.threads[index].native_session_id = Some(session.clone());
                 let _ = save_threads(&state);
                 let thread = state.threads[index].clone();
-                events::emit(&app, events::THREAD_UPDATED, &thread);
+                events::emit(app, events::THREAD_UPDATED, &thread);
             }
             session
         }
@@ -6371,10 +6367,8 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
                 Some("busy" | "running" | "working") => {
                     set_thread_ui(&mut state, &thread_id, "working");
                 }
-                Some("idle") => {
-                    if active_run_id(&state, &thread_id).is_none() {
-                        set_thread_ui(&mut state, &thread_id, "idle");
-                    }
+                Some("idle") if active_run_id(&state, &thread_id).is_none() => {
+                    set_thread_ui(&mut state, &thread_id, "idle");
                 }
                 _ => {}
             }

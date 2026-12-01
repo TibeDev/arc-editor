@@ -199,16 +199,15 @@ fn request_token(headers: &HeaderMap) -> Option<String> {
     bearer_token(headers).or_else(|| session_token(headers))
 }
 
-fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(String, Vec<String>), Response> {
-    let token = request_token(headers).ok_or_else(unauthorized)?;
+fn authorize(state: &AppState, headers: &HeaderMap) -> Option<(String, Vec<String>)> {
+    let token = request_token(headers)?;
     let session = state
         .ctx
         .auth
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .find(&token)
-        .ok_or_else(unauthorized)?;
-    Ok((token, session.scopes))
+        .find(&token)?;
+    Some((token, session.scopes))
 }
 
 fn session_cookie(token: &str, headers: &HeaderMap) -> String {
@@ -295,7 +294,7 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if !origin_matches(&headers, &host) {
         return bad_request("Origin is not allowed.");
     }
-    let Ok((token, _)) = authorize(&state, &headers) else {
+    let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     let csrf = headers
@@ -332,21 +331,21 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
         .into_response()
 }
 
-fn check_request_origin(ctx: &Ctx, headers: &HeaderMap) -> Result<(), Response> {
+fn check_request_origin(ctx: &Ctx, headers: &HeaderMap) -> Result<(), &'static str> {
     let Some(host) = host_allowed(ctx, headers) else {
-        return Err(bad_request("Host is not allowed."));
+        return Err("Host is not allowed.");
     };
     if !origin_matches(headers, &host) {
-        return Err(bad_request("Origin is not allowed."));
+        return Err("Origin is not allowed.");
     }
     Ok(())
 }
 
 async fn bootstrap(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = check_request_origin(&state.ctx, &headers) {
-        return response;
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
     }
-    let Ok((token, _)) = authorize(&state, &headers) else {
+    let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     let mut body = crate::remote::bootstrap(&state.ctx);
@@ -361,10 +360,10 @@ async fn tree(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if let Err(response) = check_request_origin(&state.ctx, &headers) {
-        return response;
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
     }
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {
@@ -385,10 +384,10 @@ async fn file(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if let Err(response) = check_request_origin(&state.ctx, &headers) {
-        return response;
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
     }
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {
@@ -418,10 +417,10 @@ async fn meta(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if let Err(response) = check_request_origin(&state.ctx, &headers) {
-        return response;
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
     }
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {

@@ -902,6 +902,14 @@ async function loadBuiltinIcon(iconPath: string): Promise<string | undefined> {
   return loader();
 }
 
+function decodeBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1)
+    bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
 const PLUGIN_TRUST_WARNING =
   "Plugins run with full access to your computer, including your files, terminals, and agents. Only install plugins you trust.";
 
@@ -4281,9 +4289,9 @@ async function connectPluginSocket(
     if (closed) stop();
     else unlisteners.push(stop);
   };
-  track(await listen<{ id: string; data: number[] }>("plugin-socket-data", (event) => {
+  track(await listen<{ id: string; data: string }>("plugin-socket-data", (event) => {
     if (closed || event.payload.id !== id) return;
-    const bytes = new Uint8Array(event.payload.data);
+    const bytes = decodeBase64(event.payload.data);
     dataListeners.forEach((listener) => listener(bytes));
   }));
   track(await listen<{ id: string; error: string }>("plugin-socket-error", (event) => {

@@ -565,7 +565,7 @@ mod tests {
         let mut text = String::new();
         let mut emitted = 0;
         for index in 0..1000u64 {
-            text.push_str("x");
+            text.push('x');
             let now = start + Duration::from_micros(index * 500);
             if store.stream_item_at("thread-1", &assistant(&text), now) {
                 emitted += 1;
