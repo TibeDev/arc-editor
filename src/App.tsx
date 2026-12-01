@@ -3460,7 +3460,7 @@ function App() {
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
         event.preventDefault();
-        if (await dirtyGuardRef.current()) return;
+        if (!(await dirtyGuardRef.current())) return;
         try {
           await invoke(
             settingsRef.current.closeToTray ? 'app_hide_to_tray' : 'app_quit',
