@@ -160,7 +160,8 @@ export default function AgentsWorkspace({
   const enabledProviders = state.providers.filter((provider) =>
     enabledProviderIds.includes(provider.id),
   );
-  const defaultProviderId = enabledProviders[0]?.id || "";
+  const defaultProviderId =
+    enabledProviders.find((provider) => provider.kind !== "terminal")?.id || "";
 
   const activeProject = state.projects.find(
     (project) => project.id === state.activeProjectId,
@@ -240,8 +241,12 @@ export default function AgentsWorkspace({
       ) {
         await store.openThreadForProject(projectId, draft.id);
       }
-    } else {
+    } else if (defaultProviderId) {
       await store.createThreadFor(projectId, defaultProviderId);
+    } else {
+      store.setError(
+        "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+      );
     }
     if (narrow) closeNarrowSidebar();
   };

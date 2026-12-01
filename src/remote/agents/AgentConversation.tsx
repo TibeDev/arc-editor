@@ -21,6 +21,7 @@ import AgentComposer from "./AgentComposer";
 import AgentQuestionCard from "./AgentQuestionCard";
 import AgentTranscript from "./AgentTranscript";
 import OpenInEditorButton from "./OpenInEditorButton";
+import ProviderIcon from "./ProviderIcon";
 
 
 function formatWorked(startedAt: string, endedAt: string): string {
@@ -106,6 +107,10 @@ export default function AgentConversation({
   const models = modelsByProvider[providerId] ?? [];
   const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
+  const terminalProvider = providers.find(
+    (entry) =>
+      entry.id === thread.providerInstanceId && entry.kind === "terminal",
+  );
   const activeRun = [...detail.runs]
     .reverse()
     .find((run) =>
@@ -248,6 +253,15 @@ export default function AgentConversation({
           </div>
           <AgentTranscript items={child.items} />
         </>
+      ) : terminalProvider ? (
+        <section className="agents-empty-conversation">
+          <ProviderIcon driver={terminalProvider.driver} size={28} />
+          <h2>{terminalProvider.label}</h2>
+          <p>
+            {terminalProvider.label} chats run in a terminal on the desktop.
+            Open this chat in Arc on your computer.
+          </p>
+        </section>
       ) : (
         <>
           <AgentTranscript

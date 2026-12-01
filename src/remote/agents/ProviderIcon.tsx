@@ -84,6 +84,26 @@ export default function ProviderIcon({
       </svg>
     );
   }
+  if (driver === "freepi" || driver === "freebuff") {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        aria-hidden="true"
+      >
+        {driver === "freepi" ? (
+          <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="3" />
+        ) : (
+          <circle cx="8" cy="8" r="6.25" />
+        )}
+        <path d="M6.25 11.25V4.75H10M6.25 8H9.25" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
   if (driver === "pi") {
     return (
       <svg

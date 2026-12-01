@@ -17,6 +17,8 @@ pub struct AgentProviderInstance {
     pub id: String,
     pub driver: String,
     pub label: String,
+    #[serde(default)]
+    pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

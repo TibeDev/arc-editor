@@ -70,6 +70,7 @@ pub(crate) struct AgentState {
     warnings: Vec<String>,
     notify_enabled: bool,
     active_thread: Option<String>,
+    terminal_generations: HashMap<String, u32>,
 }
 
 struct CodexRuntime {
@@ -235,6 +236,195 @@ fn save_threads(state: &AgentState) -> Result<(), String> {
     )
 }
 
+impl AgentState {
+    fn new(
+        store: AgentStore,
+        projects: Vec<AgentProject>,
+        providers: Vec<AgentProviderInstance>,
+        threads: Vec<AgentThread>,
+        warnings: Vec<String>,
+    ) -> Self {
+        Self {
+            store,
+            projects,
+            providers,
+            threads,
+            runs: HashMap::new(),
+            items: HashMap::new(),
+            approvals: HashMap::new(),
+            questions: HashMap::new(),
+            subagents: HashMap::new(),
+            subagent_parent: HashMap::new(),
+            user_message_ids: HashSet::new(),
+            loaded_threads: HashSet::new(),
+            server: None,
+            codex: None,
+            active_provider: None,
+            codex_requests: HashMap::new(),
+            codex_questions: HashMap::new(),
+            codex_turns: HashMap::new(),
+            codex_loaded_threads: HashSet::new(),
+            acp: None,
+            acp_sessions: HashMap::new(),
+            acp_requests: HashMap::new(),
+            acp_questions: HashMap::new(),
+            event_stop: None,
+            event_sender: None,
+            event_streams: Vec::new(),
+            event_project_stops: HashMap::new(),
+            consumer_thread: None,
+            restart_attempts: Vec::new(),
+            warnings,
+            notify_enabled: true,
+            active_thread: None,
+            terminal_generations: HashMap::new(),
+        }
+    }
+}
+
+fn seed_providers(providers: &mut Vec<AgentProviderInstance>) {
+    for (driver, id, label) in [
+        ("opencode", "opencode-default", "OpenCode"),
+        ("codex", "codex-default", "Codex"),
+        ("claude", "claude-default", "Claude"),
+        ("cursor", "cursor-default", "Cursor"),
+        ("grok", "grok-default", "Grok"),
+        ("antigravity", "antigravity-default", "Antigravity"),
+        ("muse-code", "muse-code-default", "Muse Code"),
+        ("pi", "pi-default", "Pi"),
+        ("freepi", "freepi-default", "FreePi"),
+        ("freebuff", "freebuff-default", "Freebuff"),
+    ] {
+        if !providers.iter().any(|provider| provider.driver == driver) {
+            providers.push(AgentProviderInstance {
+                id: id.to_string(),
+                driver: driver.to_string(),
+                label: label.to_string(),
+                kind: String::new(),
+                binary_path: None,
+                config_dir: None,
+                created_at: iso_now(),
+            });
+        }
+    }
+    for provider in providers.iter_mut() {
+        provider.kind = provider_kind(&provider.driver).to_string();
+    }
+}
+
+pub fn provider_kind(driver: &str) -> &'static str {
+    if is_terminal_driver(driver) {
+        "terminal"
+    } else {
+        "protocol"
+    }
+}
+
+fn is_terminal_driver(driver: &str) -> bool {
+    matches!(driver, "freepi" | "freebuff")
+}
+
+fn terminal_binary(driver: &str) -> Option<&'static str> {
+    match driver {
+        "freepi" => Some("free-pi-cli"),
+        "freebuff" => Some("freebuff"),
+        _ => None,
+    }
+}
+
+fn terminal_launch_args(driver: &str, resume: bool) -> Vec<&'static str> {
+    if resume && is_terminal_driver(driver) {
+        vec!["--continue"]
+    } else {
+        Vec::new()
+    }
+}
+
+fn shell_quote_unix(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn shell_quote(value: &str) -> String {
+    if cfg!(target_os = "windows") {
+        format!("\"{value}\"")
+    } else {
+        shell_quote_unix(value)
+    }
+}
+
+fn terminal_command(binary: &str, args: &[&str]) -> String {
+    let mut command = shell_quote(binary);
+    for arg in args {
+        command.push(' ');
+        command.push_str(arg);
+    }
+    command
+}
+
+fn provider_for_thread<'a>(
+    state: &'a AgentState,
+    thread: &AgentThread,
+) -> Option<&'a AgentProviderInstance> {
+    state
+        .providers
+        .iter()
+        .find(|provider| provider.id == thread.provider_instance_id)
+}
+
+fn provider_is_terminal(state: &AgentState, provider_id: &str) -> bool {
+    state
+        .providers
+        .iter()
+        .find(|provider| provider.id == provider_id)
+        .map(|provider| is_terminal_driver(&provider.driver))
+        .unwrap_or(false)
+}
+
+fn terminal_start_error(provider: &AgentProviderInstance) -> Option<String> {
+    is_terminal_driver(&provider.driver).then(|| {
+        format!(
+            "{} runs in the chat terminal and has no background provider.",
+            provider.label
+        )
+    })
+}
+
+fn terminal_switch_error(
+    has_items: bool,
+    from: Option<&AgentProviderInstance>,
+    to: &AgentProviderInstance,
+) -> Option<String> {
+    if !has_items {
+        return None;
+    }
+    let from_terminal = from
+        .map(|provider| is_terminal_driver(&provider.driver))
+        .unwrap_or(false);
+    if !from_terminal && !is_terminal_driver(&to.driver) {
+        return None;
+    }
+    Some(format!("Start a new chat to use {}.", to.label))
+}
+
+fn resolve_start_provider(
+    state: &AgentState,
+    requested: Option<&str>,
+) -> Result<AgentProviderInstance, String> {
+    let provider = match requested {
+        Some(id) => state.providers.iter().find(|provider| provider.id == id),
+        None => state
+            .providers
+            .iter()
+            .find(|provider| !is_terminal_driver(&provider.driver)),
+    }
+    .cloned()
+    .ok_or_else(|| "Provider instance not found.".to_string())?;
+    if let Some(error) = terminal_start_error(&provider) {
+        return Err(error);
+    }
+    Ok(provider)
+}
+
 impl AgentManager {
     pub fn new(app: &AppHandle) -> Result<Self, String> {
         let data_dir = app
@@ -287,62 +477,9 @@ impl AgentManager {
             }
         };
 
-        for (driver, id, label) in [
-            ("opencode", "opencode-default", "OpenCode"),
-            ("codex", "codex-default", "Codex"),
-            ("claude", "claude-default", "Claude"),
-            ("cursor", "cursor-default", "Cursor"),
-            ("grok", "grok-default", "Grok"),
-            ("antigravity", "antigravity-default", "Antigravity"),
-            ("muse-code", "muse-code-default", "Muse Code"),
-            ("pi", "pi-default", "Pi"),
-        ] {
-            if !providers.iter().any(|provider| provider.driver == driver) {
-                providers.push(AgentProviderInstance {
-                    id: id.to_string(),
-                    driver: driver.to_string(),
-                    label: label.to_string(),
-                    binary_path: None,
-                    config_dir: None,
-                    created_at: iso_now(),
-                });
-            }
-        }
+        seed_providers(&mut providers);
 
-        let mut state = AgentState {
-            store,
-            projects,
-            providers,
-            threads,
-            runs: HashMap::new(),
-            items: HashMap::new(),
-            approvals: HashMap::new(),
-            questions: HashMap::new(),
-            subagents: HashMap::new(),
-            subagent_parent: HashMap::new(),
-            user_message_ids: HashSet::new(),
-            loaded_threads: HashSet::new(),
-            server: None,
-            codex: None,
-            active_provider: None,
-            codex_requests: HashMap::new(),
-            codex_questions: HashMap::new(),
-            codex_turns: HashMap::new(),
-            codex_loaded_threads: HashSet::new(),
-            acp: None,
-            acp_sessions: HashMap::new(),
-            acp_requests: HashMap::new(),
-            acp_questions: HashMap::new(),
-            event_stop: None,
-            event_sender: None,
-            event_streams: Vec::new(),
-            event_project_stops: HashMap::new(),
-            consumer_thread: None,
-            restart_attempts: Vec::new(),
-            warnings,
-            notify_enabled: true,
-            active_thread: None,
-        };
+        let mut state = AgentState::new(store, projects, providers, threads, warnings);
         if let Err(error) = save_providers(&state) {
             state.warnings.push(error);
         }
@@ -729,7 +866,16 @@ pub async fn agent_project_set_trust(
 
 #[tauri::command]
 pub fn agent_provider_list(state: State<'_, AgentManager>) -> Vec<AgentProviderInstance> {
-    state.lock().providers.clone()
+    state
+        .lock()
+        .providers
+        .iter()
+        .cloned()
+        .map(|mut provider| {
+            provider.kind = provider_kind(&provider.driver).to_string();
+            provider
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -994,19 +1140,24 @@ pub async fn agent_thread_set_provider(
     provider_instance_id: String,
 ) -> Result<AgentThread, String> {
     let mut state = state.lock();
-    if !state
+    let target = state
         .providers
         .iter()
-        .any(|provider| provider.id == provider_instance_id)
-    {
-        return Err("Provider instance not found.".to_string());
-    }
+        .find(|provider| provider.id == provider_instance_id)
+        .cloned()
+        .ok_or_else(|| "Provider instance not found.".to_string())?;
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     if state.threads[index].provider_instance_id == provider_instance_id {
         return Ok(state.threads[index].clone());
     }
     if active_run_id(&state, &thread_id).is_some() {
         return Err("Stop the running agent before switching providers.".to_string());
+    }
+    ensure_thread_loaded(&mut state, &thread_id);
+    let has_items = thread_has_messages(&state, &thread_id);
+    let current = provider_for_thread(&state, &state.threads[index]).cloned();
+    if let Some(error) = terminal_switch_error(has_items, current.as_ref(), &target) {
+        return Err(error);
     }
     state.threads[index].provider_instance_id = provider_instance_id.clone();
     state.threads[index].native_session_id = None;
@@ -1136,6 +1287,139 @@ pub async fn agent_thread_delete(
     Ok(())
 }
 
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTerminalLaunch {
+    pub session_id: String,
+    pub cwd: String,
+    pub command: String,
+    pub resumed: bool,
+}
+
+fn terminal_session_id(state: &AgentState, thread_id: &str) -> String {
+    match state.terminal_generations.get(thread_id) {
+        Some(generation) if *generation > 0 => format!("agent-terminal:{thread_id}:{generation}"),
+        _ => format!("agent-terminal:{thread_id}"),
+    }
+}
+
+#[tauri::command]
+pub fn agent_terminal_session(
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    advance: Option<bool>,
+) -> String {
+    let mut state = state.lock();
+    if advance.unwrap_or(false) {
+        *state
+            .terminal_generations
+            .entry(thread_id.clone())
+            .or_insert(0) += 1;
+    }
+    terminal_session_id(&state, &thread_id)
+}
+
+fn record_terminal_start(
+    state: &mut AgentState,
+    thread_id: &str,
+    label: &str,
+) -> Result<(AgentThread, AgentItem), String> {
+    let index = thread_index(state, thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    let now = iso_now();
+    let item = AgentItem {
+        id: new_id("info"),
+        run_id: String::new(),
+        kind: "info".to_string(),
+        text: Some(format!("Started {label} in the terminal.")),
+        reasoning: None,
+        name: None,
+        input: None,
+        output: None,
+        status: None,
+        message: None,
+        subagent_id: None,
+        created_at: now.clone(),
+    };
+    state
+        .store
+        .append_record(thread_id, &AgentRecord::Item { item: item.clone() })?;
+    state
+        .items
+        .entry(thread_id.to_string())
+        .or_default()
+        .push(item.clone());
+    if state.threads[index].title == "New chat" {
+        state.threads[index].title = format!("{label} session");
+    }
+    state.threads[index].updated_at = now;
+    save_threads(state)?;
+    Ok((state.threads[index].clone(), item))
+}
+
+#[tauri::command(async)]
+pub async fn agent_terminal_launch(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    fresh: Option<bool>,
+) -> Result<AgentTerminalLaunch, String> {
+    let (provider, cwd, resumed, session_id) = {
+        let mut state = state.lock();
+        let index =
+            thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+        let thread = state.threads[index].clone();
+        if thread.archived_at.is_some() {
+            return Err("Unarchive this chat before opening its terminal.".to_string());
+        }
+        if !project_trusted(&state, &thread.project_id) {
+            return Err("Grant trust to this project before starting a terminal.".to_string());
+        }
+        let provider = provider_for_thread(&state, &thread)
+            .cloned()
+            .ok_or_else(|| "Provider instance not found.".to_string())?;
+        if !is_terminal_driver(&provider.driver) {
+            return Err(format!("{} does not run in a terminal.", provider.label));
+        }
+        let cwd = thread_working_path(&state, &thread).ok_or_else(|| {
+            if thread.worktree_path.is_some() {
+                "This chat's worktree folder is missing.".to_string()
+            } else {
+                "Project not found.".to_string()
+            }
+        })?;
+        ensure_thread_loaded(&mut state, &thread_id);
+        let resumed = thread_has_messages(&state, &thread_id);
+        let session_id = terminal_session_id(&state, &thread_id);
+        (provider, cwd, resumed, session_id)
+    };
+    let executable = terminal_binary(&provider.driver)
+        .ok_or_else(|| format!("{} does not run in a terminal.", provider.label))?;
+    let binary = provider_process::resolve_binary(executable, provider.binary_path.as_deref())
+        .map_err(|_| {
+            format!(
+                "{} CLI not found. Install it and make sure `{executable}` is on PATH.",
+                provider.label
+            )
+        })?;
+    let args = terminal_launch_args(&provider.driver, resumed && !fresh.unwrap_or(false));
+    let command = terminal_command(&binary.to_string_lossy(), &args);
+    if !resumed {
+        let mut state = state.lock();
+        if !thread_has_messages(&state, &thread_id) {
+            let (thread, item) = record_terminal_start(&mut state, &thread_id, &provider.label)?;
+            drop(state);
+            events::emit(&app, events::THREAD_UPDATED, &thread);
+            events::emit(&app, events::ITEM_UPDATED, &item);
+        }
+    }
+    Ok(AgentTerminalLaunch {
+        session_id,
+        cwd,
+        command,
+        resumed,
+    })
+}
+
 #[tauri::command]
 pub fn agent_provider_status(state: State<'_, AgentManager>) -> ProviderStatus {
     provider_status(&state.lock())
@@ -1205,12 +1489,7 @@ fn start_provider(
 ) -> Result<ProviderStatus, String> {
     let provider = {
         let state = manager.lock();
-        let provider = match requested {
-            Some(id) => state.providers.iter().find(|provider| provider.id == id),
-            None => state.providers.first(),
-        }
-        .cloned()
-        .ok_or_else(|| "Provider instance not found.".to_string())?;
+        let provider = resolve_start_provider(&state, requested)?;
         if let Some(server) = state.server.as_ref() {
             let api = opencode::Api::new(server.port, &server.password, &server.version);
             if server.instance_id == provider.id && opencode::health(&api).is_ok() {
@@ -4306,6 +4585,9 @@ pub async fn agent_model_list(
         )
     };
     if let Some(provider) = requested_provider {
+        if is_terminal_driver(&provider.driver) {
+            return Ok(Vec::new());
+        }
         if active_provider_id.as_deref() != Some(provider.id.as_str()) {
             if is_acp_driver(&provider.driver) {
                 return acp_models_for_provider(&provider, &processes);
@@ -4351,10 +4633,13 @@ pub async fn agent_model_list(
 #[tauri::command(async)]
 pub async fn agent_agent_list(
     state: State<'_, AgentManager>,
-    _provider_instance_id: String,
+    provider_instance_id: String,
 ) -> Result<Vec<AgentOption>, String> {
     {
         let state = state.lock();
+        if provider_is_terminal(&state, &provider_instance_id) {
+            return Ok(Vec::new());
+        }
         if state.codex.is_some() || state.acp.is_some() {
             return Ok(Vec::new());
         }
@@ -4366,10 +4651,13 @@ pub async fn agent_agent_list(
 #[tauri::command(async)]
 pub async fn agent_command_list(
     state: State<'_, AgentManager>,
-    _provider_instance_id: String,
+    provider_instance_id: String,
 ) -> Result<Vec<ProviderCommand>, String> {
     {
         let state = state.lock();
+        if provider_is_terminal(&state, &provider_instance_id) {
+            return Ok(Vec::new());
+        }
         if state.codex.is_some() || state.acp.is_some() {
             return Ok(Vec::new());
         }
@@ -4381,10 +4669,13 @@ pub async fn agent_command_list(
 #[tauri::command(async)]
 pub async fn agent_skill_list(
     state: State<'_, AgentManager>,
-    _provider_instance_id: String,
+    provider_instance_id: String,
 ) -> Result<Vec<ProviderSkill>, String> {
     {
         let state = state.lock();
+        if provider_is_terminal(&state, &provider_instance_id) {
+            return Ok(Vec::new());
+        }
         if state.codex.is_some() || state.acp.is_some() {
             return Ok(Vec::new());
         }
@@ -4420,6 +4711,14 @@ pub async fn agent_thread_send(
     {
         let mut state = state.lock();
         if let Some(index) = thread_index(&state, &thread_id) {
+            if let Some(provider) = provider_for_thread(&state, &state.threads[index]) {
+                if is_terminal_driver(&provider.driver) {
+                    return Err(format!(
+                        "{} runs in the chat terminal. Type in the terminal instead.",
+                        provider.label
+                    ));
+                }
+            }
             ensure_thread_loaded(&mut state, &thread_id);
             if !thread_has_messages(&state, &thread_id) {
                 let title: String = text.trim().chars().take(120).collect();
@@ -6576,6 +6875,197 @@ fn validate_question_answers(question: &AgentQuestion, answers: &Value) -> Resul
 mod tests {
     use super::*;
 
+    fn terminal_test_state(label: &str) -> (AgentState, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("arc-terminal-{label}-{}", random_hex(6)));
+        let store = AgentStore::new(root.clone()).unwrap();
+        let mut providers = Vec::new();
+        seed_providers(&mut providers);
+        let project = AgentProject {
+            id: "project-1".into(),
+            path: root.to_string_lossy().into_owned(),
+            name: "project".into(),
+            trusted: true,
+            created_at: "now".into(),
+            updated_at: "now".into(),
+        };
+        let thread = AgentThread {
+            id: "thread-1".into(),
+            project_id: "project-1".into(),
+            provider_instance_id: "freepi-default".into(),
+            title: "New chat".into(),
+            model: None,
+            permission_mode: PERMISSION_MODE_SUPERVISED.into(),
+            native_session_id: None,
+            worktree_path: None,
+            handoff_pending: false,
+            ui_status: "idle".into(),
+            created_at: "now".into(),
+            updated_at: "now".into(),
+            last_visited_at: None,
+            archived_at: None,
+            pinned_at: None,
+            context_usage: None,
+        };
+        let state = AgentState::new(store, vec![project], providers, vec![thread], Vec::new());
+        (state, root)
+    }
+
+    fn provider(state: &AgentState, id: &str) -> AgentProviderInstance {
+        state
+            .providers
+            .iter()
+            .find(|provider| provider.id == id)
+            .cloned()
+            .unwrap()
+    }
+
+    #[test]
+    fn seeds_terminal_providers_once() {
+        let mut providers = Vec::new();
+        seed_providers(&mut providers);
+        seed_providers(&mut providers);
+        for driver in ["freepi", "freebuff"] {
+            let matches: Vec<_> = providers
+                .iter()
+                .filter(|provider| provider.driver == driver)
+                .collect();
+            assert_eq!(matches.len(), 1, "{driver}");
+            assert_eq!(matches[0].kind, "terminal");
+        }
+        assert_eq!(
+            providers
+                .iter()
+                .find(|provider| provider.driver == "codex")
+                .unwrap()
+                .kind,
+            "protocol"
+        );
+        let mut stale = vec![AgentProviderInstance {
+            kind: "terminal".into(),
+            ..providers[0].clone()
+        }];
+        seed_providers(&mut stale);
+        assert_eq!(stale[0].kind, "protocol");
+    }
+
+    #[test]
+    fn maps_provider_kinds() {
+        assert_eq!(provider_kind("freepi"), "terminal");
+        assert_eq!(provider_kind("freebuff"), "terminal");
+        for driver in ["opencode", "codex", "claude", "pi"] {
+            assert_eq!(provider_kind(driver), "protocol", "{driver}");
+        }
+        assert_eq!(terminal_binary("freepi"), Some("free-pi-cli"));
+        assert_eq!(terminal_binary("freebuff"), Some("freebuff"));
+        assert_eq!(terminal_binary("pi"), None);
+    }
+
+    #[test]
+    fn refuses_to_start_terminal_providers() {
+        let (mut state, root) = terminal_test_state("start");
+        state.active_provider = Some("codex-default".into());
+        let error = resolve_start_provider(&state, Some("freepi-default")).unwrap_err();
+        assert!(
+            error.starts_with("FreePi runs in the chat terminal"),
+            "{error}"
+        );
+        assert!(resolve_start_provider(&state, Some("freebuff-default")).is_err());
+        assert_eq!(state.active_provider.as_deref(), Some("codex-default"));
+        assert_eq!(
+            resolve_start_provider(&state, None).unwrap().driver,
+            "opencode"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn limits_terminal_provider_switches() {
+        let (state, root) = terminal_test_state("switch");
+        let freepi = provider(&state, "freepi-default");
+        let freebuff = provider(&state, "freebuff-default");
+        let codex = provider(&state, "codex-default");
+        let claude = provider(&state, "claude-default");
+        assert!(terminal_switch_error(false, Some(&codex), &freepi).is_none());
+        assert!(terminal_switch_error(false, Some(&freepi), &codex).is_none());
+        assert_eq!(
+            terminal_switch_error(true, Some(&codex), &freepi).as_deref(),
+            Some("Start a new chat to use FreePi.")
+        );
+        assert_eq!(
+            terminal_switch_error(true, Some(&freepi), &codex).as_deref(),
+            Some("Start a new chat to use Codex.")
+        );
+        assert!(terminal_switch_error(true, Some(&freepi), &freebuff).is_some());
+        assert!(terminal_switch_error(true, Some(&codex), &claude).is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn quotes_terminal_binaries_for_unix_shells() {
+        assert_eq!(
+            shell_quote_unix("/usr/bin/free-pi-cli"),
+            "'/usr/bin/free-pi-cli'"
+        );
+        assert_eq!(
+            shell_quote_unix("/home/me/my tools/it's/freebuff"),
+            "'/home/me/my tools/it'\\''s/freebuff'"
+        );
+    }
+
+    #[test]
+    fn advances_terminal_session_ids() {
+        let (mut state, root) = terminal_test_state("session");
+        assert_eq!(
+            terminal_session_id(&state, "thread-1"),
+            "agent-terminal:thread-1"
+        );
+        state.terminal_generations.insert("thread-1".into(), 2);
+        assert_eq!(
+            terminal_session_id(&state, "thread-1"),
+            "agent-terminal:thread-1:2"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn builds_terminal_launch_arguments() {
+        for driver in ["freepi", "freebuff"] {
+            assert!(terminal_launch_args(driver, false).is_empty(), "{driver}");
+            assert_eq!(terminal_launch_args(driver, true), vec!["--continue"]);
+        }
+        assert!(terminal_launch_args("codex", true).is_empty());
+        if !cfg!(target_os = "windows") {
+            assert_eq!(
+                terminal_command("/opt/free pi", &["--continue"]),
+                "'/opt/free pi' --continue"
+            );
+        }
+    }
+
+    #[test]
+    fn terminal_start_survives_reload() {
+        let (mut state, root) = terminal_test_state("reload");
+        state.items.insert("thread-1".into(), Vec::new());
+        state.loaded_threads.insert("thread-1".into());
+        let (thread, item) = record_terminal_start(&mut state, "thread-1", "FreePi").unwrap();
+        assert_eq!(thread.title, "FreePi session");
+        assert_eq!(item.kind, "info");
+        assert!(thread_has_messages(&state, "thread-1"));
+
+        let store = AgentStore::new(root.clone()).unwrap();
+        let threads = store
+            .load_index::<ThreadsIndex>("threads.json")
+            .unwrap()
+            .unwrap()
+            .threads;
+        assert_eq!(threads[0].title, "FreePi session");
+        let mut reloaded = AgentState::new(store, Vec::new(), Vec::new(), threads, Vec::new());
+        ensure_thread_loaded(&mut reloaded, "thread-1");
+        assert!(thread_has_messages(&reloaded, "thread-1"));
+        assert_eq!(reloaded.items["thread-1"][0].id, item.id);
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[test]
     fn derives_thread_summaries() {
         let thread = AgentThread {
@@ -6616,7 +7106,7 @@ mod tests {
         for driver in ["claude", "cursor", "grok", "antigravity", "muse-code", "pi"] {
             assert!(is_acp_driver(driver), "{driver}");
         }
-        for driver in ["opencode", "codex"] {
+        for driver in ["opencode", "codex", "freepi", "freebuff"] {
             assert!(!is_acp_driver(driver), "{driver}");
         }
     }

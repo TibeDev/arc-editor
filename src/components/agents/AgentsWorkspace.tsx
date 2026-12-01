@@ -11,6 +11,7 @@ import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
+import type { AppSettings, ThemeDefinition } from "../../lib/settings";
 import { Button, IconButton } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
@@ -39,6 +40,8 @@ export default function AgentsWorkspace({
   addProjectMode = "pick",
   openInEditor = "arc",
   onOpenInEditorChange = () => undefined,
+  theme,
+  terminalSettings,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -57,6 +60,8 @@ export default function AgentsWorkspace({
   addProjectMode?: "pick" | "path";
   openInEditor?: OpenInEditor;
   onOpenInEditorChange?: (editor: OpenInEditor) => void;
+  theme: ThemeDefinition;
+  terminalSettings: AppSettings;
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
@@ -184,7 +189,11 @@ export default function AgentsWorkspace({
   const enabledProviders = state.providers.filter((provider) =>
     enabledProviderIds.includes(provider.id),
   );
-  const defaultProviderId = enabledProviders[0]?.id || "";
+  const defaultProviderId =
+    (
+      enabledProviders.find((provider) => provider.kind !== "terminal") ??
+      enabledProviders[0]
+    )?.id || "";
 
   const activeProject = state.projects.find(
     (project) => project.id === state.activeProjectId,
@@ -380,6 +389,9 @@ export default function AgentsWorkspace({
             dirtyPaths={editorDirtyPaths}
             confirmDirtyFiles={confirmDirtyFiles}
             onSaveAllDirty={onSaveAllDirty}
+            visible={visible !== false}
+            theme={theme}
+            terminalSettings={terminalSettings}
           />
         ) : !enabledProviders.length ? (
           <section className="agents-empty-conversation">
