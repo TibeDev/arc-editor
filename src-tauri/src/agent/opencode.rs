@@ -726,22 +726,19 @@ fn form_questions(data: &Value) -> Value {
                     let key = field.get("key").and_then(Value::as_str)?;
                     let title = field.get("title").and_then(Value::as_str).unwrap_or(key);
                     let field_type = field.get("type").and_then(Value::as_str).unwrap_or("text");
-                    let kind = match field_type {
-                        "select" => "select",
-                        "multiselect" => "multiselect",
-                        "number" | "integer" => "number",
-                        "boolean" | "bool" => "boolean",
-                        _ => "text",
-                    };
                     let options = field.get("options").and_then(Value::as_array).map(|options| {
                         options
                             .iter()
                             .filter_map(|option| {
+                                let value = option.get("value").and_then(Value::as_str);
                                 let label = option
                                     .get("label")
                                     .and_then(Value::as_str)
-                                    .or_else(|| option.get("value").and_then(Value::as_str))?;
+                                    .or(value)?;
                                 let mut entry = json!({ "label": label });
+                                if let Some(value) = value {
+                                    entry["value"] = json!(value);
+                                }
                                 if let Some(description) =
                                     option.get("description").and_then(Value::as_str)
                                 {
@@ -751,6 +748,14 @@ fn form_questions(data: &Value) -> Value {
                             })
                             .collect::<Vec<_>>()
                     });
+                    let kind = match field_type {
+                        "select" => "select",
+                        "multiselect" => "multiselect",
+                        "number" | "integer" => "number",
+                        "boolean" | "bool" => "boolean",
+                        _ if options.is_some() => "select",
+                        _ => "text",
+                    };
                     let required = field
                         .get("required")
                         .and_then(Value::as_bool)
@@ -764,6 +769,7 @@ fn form_questions(data: &Value) -> Value {
                         .or_else(|| field.get("allow_custom"))
                         .or_else(|| field.get("other"))
                         .or_else(|| field.get("freeform"))
+                        .or_else(|| field.get("custom"))
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
                     let secret = field
@@ -782,8 +788,8 @@ fn form_questions(data: &Value) -> Value {
                         "allowCustom": allow_custom,
                         "secret": secret,
                         "defaultValue": field.get("default").cloned(),
-                        "min": field.get("min").cloned(),
-                        "max": field.get("max").cloned(),
+                        "min": field.get("min").or_else(|| field.get("minimum")).cloned(),
+                        "max": field.get("max").or_else(|| field.get("maximum")).cloned(),
                     }))
                 })
                 .collect()
@@ -799,6 +805,11 @@ impl V2Bridge {
         let session = data
             .get("sessionID")
             .and_then(Value::as_str)
+            .or_else(|| {
+                data.get("form")
+                    .and_then(|form| form.get("sessionID"))
+                    .and_then(Value::as_str)
+            })
             .unwrap_or_default();
         let message = data
             .get("assistantMessageID")
@@ -1241,15 +1252,36 @@ mod tests {
                         "title": "Choose one",
                         "type": "multiselect",
                         "options": [{ "value": "a", "label": "A" }]
+                    }, {
+                        "key": "size",
+                        "title": "Size",
+                        "type": "string",
+                        "custom": true,
+                        "options": [{ "value": "s", "label": "Small" }]
+                    }, {
+                        "key": "count",
+                        "title": "Count",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9
                     }]
                 }
             }
         }));
         assert_eq!(asked["type"], "question.asked");
+        assert_eq!(asked["properties"]["sessionID"], "ses_1");
         assert_eq!(asked["properties"]["id"], "frm_1");
         assert_eq!(asked["properties"]["questions"][0]["id"], "choice");
         assert_eq!(asked["properties"]["questions"][0]["multiple"], true);
         assert_eq!(asked["properties"]["questions"][0]["kind"], "multiselect");
+        assert_eq!(
+            asked["properties"]["questions"][0]["options"][0]["value"],
+            "a"
+        );
+        assert_eq!(asked["properties"]["questions"][1]["kind"], "select");
+        assert_eq!(asked["properties"]["questions"][1]["allowCustom"], true);
+        assert_eq!(asked["properties"]["questions"][2]["kind"], "number");
+        assert_eq!(asked["properties"]["questions"][2]["min"], 1);
         let permission = event(json!({
             "type": "permission.asked",
             "data": { "sessionID": "ses_1", "id": "per_1", "action": "shell", "resources": ["*"] }

@@ -140,6 +140,7 @@ export type AgentApproval = {
 export type AgentQuestionOption = {
   label: string;
   description?: string;
+  value?: string;
 };
 
 export type AgentQuestionKind =

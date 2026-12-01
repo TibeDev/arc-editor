@@ -1563,6 +1563,10 @@ fn handle_codex_request(
                                             .get("description")
                                             .and_then(Value::as_str)
                                             .map(str::to_string),
+                                        value: option
+                                            .get("value")
+                                            .and_then(Value::as_str)
+                                            .map(str::to_string),
                                     })
                                 })
                                 .collect()
@@ -2924,6 +2928,7 @@ fn acp_options(schema: &Value) -> Option<Vec<AgentQuestionOption>> {
             options.push(AgentQuestionOption {
                 label,
                 description: None,
+                value: None,
             });
         }
     }
@@ -2946,6 +2951,7 @@ fn acp_options(schema: &Value) -> Option<Vec<AgentQuestionOption>> {
                     .get("description")
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                value: None,
             });
         }
     }
@@ -3027,6 +3033,145 @@ fn parse_acp_elicitation(params: &Value) -> Vec<AgentQuestionPrompt> {
         .collect()
 }
 
+fn acp_custom_question(value: &Value) -> Option<&Value> {
+    if value.get("kind").and_then(Value::as_str) == Some("ask_user_question") {
+        value.get("id")
+    } else {
+        None
+    }
+}
+
+fn parse_grok_questions(params: &Value) -> Vec<AgentQuestionPrompt> {
+    let Some(questions) = params.get("questions").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    questions
+        .iter()
+        .filter_map(|value| {
+            let text = value.get("question").and_then(Value::as_str)?.to_string();
+            let options: Option<Vec<AgentQuestionOption>> = value
+                .get("options")
+                .and_then(Value::as_array)
+                .map(|options| {
+                    options
+                        .iter()
+                        .filter_map(|option| {
+                            let label = option.get("label").and_then(Value::as_str)?;
+                            Some(AgentQuestionOption {
+                                label: label.to_string(),
+                                description: option
+                                    .get("description")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string),
+                                value: None,
+                            })
+                        })
+                        .collect()
+                });
+            let multiple = value
+                .get("multiSelect")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let kind = if multiple {
+                "multiselect"
+            } else if options.is_some() {
+                "select"
+            } else {
+                "text"
+            };
+            Some(AgentQuestionPrompt {
+                id: text.clone(),
+                header: "Question".to_string(),
+                question: text,
+                options,
+                multiple: multiple.then_some(true),
+                kind: Some(kind.to_string()),
+                required: Some(true),
+                allow_custom: Some(false),
+                secret: Some(false),
+                default_value: None,
+                min: None,
+                max: None,
+            })
+        })
+        .collect()
+}
+
+fn register_acp_question(
+    app: &AppHandle,
+    state: &mut AgentState,
+    thread_id: String,
+    child: Option<AgentSubagent>,
+    raw_id: Value,
+    prompts: Vec<AgentQuestionPrompt>,
+    custom: bool,
+) {
+    let run_id = active_run_id(state, &thread_id).unwrap_or_default();
+    let driver = active_driver(state);
+    let question = AgentQuestion {
+        id: new_id("question"),
+        thread_id: thread_id.clone(),
+        run_id,
+        provider_request_id: raw_id.to_string(),
+        questions: prompts,
+        answers: None,
+        status: "pending".to_string(),
+        source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+        source_title: child.as_ref().map(|entry| entry.title.clone()),
+        driver,
+        created_at: iso_now(),
+    };
+    let stored = if custom {
+        json!({ "id": raw_id, "kind": "ask_user_question" })
+    } else {
+        raw_id
+    };
+    state.acp_questions.insert(question.id.clone(), stored);
+    state
+        .questions
+        .insert(question.id.clone(), question.clone());
+    let _ = state.store.append_record(
+        &thread_id,
+        &AgentRecord::Question {
+            question: question.clone(),
+        },
+    );
+    set_thread_ui(state, &thread_id, "needs-input");
+    let _ = save_threads(state);
+    events::emit(app, events::QUESTION_REQUESTED, &question);
+}
+
+fn handle_acp_custom_question(
+    app: &AppHandle,
+    inner: &Arc<Mutex<AgentState>>,
+    client: &AcpClient,
+    raw_id: Value,
+    params: &Value,
+) {
+    let session_id = params
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let prompts = parse_grok_questions(params);
+    let mut state = inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let child = state.subagents.get(session_id).cloned();
+    let Some(thread_id) = child
+        .as_ref()
+        .map(|entry| entry.thread_id.clone())
+        .or_else(|| acp_thread_for_session(&state, session_id))
+    else {
+        let _ = client.reply_error(&raw_id, -32600, "Unknown ACP session.");
+        return;
+    };
+    if prompts.is_empty() {
+        let _ = client.reply(&raw_id, json!({ "outcome": "skip_interview" }));
+        return;
+    }
+    register_acp_question(app, &mut state, thread_id, child, raw_id, prompts, true);
+}
+
 fn handle_acp_elicitation(
     app: &AppHandle,
     inner: &Arc<Mutex<AgentState>>,
@@ -3062,34 +3207,7 @@ fn handle_acp_elicitation(
         );
         return;
     }
-    let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
-    let driver = active_driver(&state);
-    let question = AgentQuestion {
-        id: new_id("question"),
-        thread_id: thread_id.clone(),
-        run_id,
-        provider_request_id: raw_id.to_string(),
-        questions: prompts,
-        answers: None,
-        status: "pending".to_string(),
-        source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-        source_title: child.as_ref().map(|entry| entry.title.clone()),
-        driver,
-        created_at: iso_now(),
-    };
-    state.acp_questions.insert(question.id.clone(), raw_id);
-    state
-        .questions
-        .insert(question.id.clone(), question.clone());
-    let _ = state.store.append_record(
-        &thread_id,
-        &AgentRecord::Question {
-            question: question.clone(),
-        },
-    );
-    set_thread_ui(&mut state, &thread_id, "needs-input");
-    let _ = save_threads(&state);
-    events::emit(app, events::QUESTION_REQUESTED, &question);
+    register_acp_question(app, &mut state, thread_id, child, raw_id, prompts, false);
 }
 
 fn handle_acp_request(
@@ -3105,6 +3223,10 @@ fn handle_acp_request(
     let params = value.get("params").cloned().unwrap_or(Value::Null);
     if method == "elicitation/create" {
         handle_acp_elicitation(app, inner, client, raw_id, &params);
+        return;
+    }
+    if method == "_x.ai/ask_user_question" {
+        handle_acp_custom_question(app, inner, client, raw_id, &params);
         return;
     }
     if method != "session/request_permission" {
@@ -3951,8 +4073,14 @@ fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessMan
     state.codex_loaded_threads.clear();
     state.codex_turns.clear();
     if let Some(runtime) = state.acp.as_ref() {
-        for raw_id in state.acp_questions.values() {
-            let _ = runtime.client.reply(raw_id, json!({ "action": "cancel" }));
+        for stored in state.acp_questions.values() {
+            if let Some(raw_id) = acp_custom_question(stored) {
+                let _ = runtime
+                    .client
+                    .reply(raw_id, json!({ "outcome": "skip_interview" }));
+            } else {
+                let _ = runtime.client.reply(stored, json!({ "action": "cancel" }));
+            }
         }
     }
     let expired: Vec<String> = state
@@ -4842,8 +4970,15 @@ pub async fn agent_question_respond(
         resolve_question(&app, &mut state, &question_id, "answered", Some(question))?;
         return Ok(());
     }
-    if let Some((client, raw_id)) = acp {
-        client.reply(&raw_id, json!({ "action": "accept", "content": question }))?;
+    if let Some((client, stored)) = acp {
+        if let Some(raw_id) = acp_custom_question(&stored) {
+            client.reply(
+                raw_id,
+                json!({ "outcome": "accepted", "answers": question }),
+            )?;
+        } else {
+            client.reply(&stored, json!({ "action": "accept", "content": question }))?;
+        }
         let mut state = state.lock();
         state.acp_questions.remove(&question_id);
         resolve_question(&app, &mut state, &question_id, "answered", Some(question))?;
@@ -4867,12 +5002,17 @@ pub async fn agent_question_respond(
             }
         };
         let session = session.ok_or_else(|| "Provider session not found.".to_string())?;
+        let answers = if api.v2() {
+            opencode_question_answers_v2(&stored, &question)
+        } else {
+            json!(opencode_question_answers(&stored, &question))
+        };
         opencode::reply_question(
             &api,
             directory.as_deref(),
             &session,
             &stored.provider_request_id,
-            json!(opencode_question_answers(&stored, &question)),
+            answers,
         )?;
         resolve_question(&app, &mut state, &question_id, "answered", Some(question))?;
     }
@@ -4935,8 +5075,12 @@ pub async fn agent_question_reject(
         resolve_question(&app, &mut state, &question_id, "rejected", None)?;
         return Ok(());
     }
-    if let Some((client, raw_id)) = acp {
-        client.reply(&raw_id, json!({ "action": "decline" }))?;
+    if let Some((client, stored)) = acp {
+        if let Some(raw_id) = acp_custom_question(&stored) {
+            client.reply(raw_id, json!({ "outcome": "skip_interview" }))?;
+        } else {
+            client.reply(&stored, json!({ "action": "decline" }))?;
+        }
         let mut state = state.lock();
         state.acp_questions.remove(&question_id);
         resolve_question(&app, &mut state, &question_id, "rejected", None)?;
@@ -6152,6 +6296,10 @@ fn parse_questions(props: &Value) -> Vec<AgentQuestionPrompt> {
                                     .get("description")
                                     .and_then(Value::as_str)
                                     .map(str::to_string),
+                                value: option
+                                    .get("value")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string),
                             })
                         })
                         .collect()
@@ -6244,6 +6392,31 @@ fn answer_label(value: &Value) -> String {
         .as_str()
         .map(str::to_string)
         .unwrap_or_else(|| value.to_string())
+}
+
+fn opencode_question_answers_v2(question: &AgentQuestion, answers: &Value) -> Value {
+    let mut values = serde_json::Map::new();
+    for prompt in &question.questions {
+        let Some(value) = answers.get(&prompt.id) else {
+            continue;
+        };
+        let map_value = |value: &Value| match value.as_str() {
+            Some(text) => prompt
+                .options
+                .as_ref()
+                .and_then(|options| options.iter().find(|option| option.label == text))
+                .and_then(|option| option.value.clone())
+                .map(|value| json!(value))
+                .unwrap_or_else(|| json!(text)),
+            None => value.clone(),
+        };
+        let mapped = match value {
+            Value::Array(items) => Value::Array(items.iter().map(map_value).collect()),
+            other => map_value(other),
+        };
+        values.insert(prompt.id.clone(), mapped);
+    }
+    Value::Object(values)
 }
 
 fn validate_question_answers(question: &AgentQuestion, answers: &Value) -> Result<Value, String> {
@@ -6521,6 +6694,70 @@ mod tests {
                 Vec::new(),
             ]
         );
+    }
+
+    #[test]
+    fn maps_opencode_v2_answers_to_option_values() {
+        let prompt =
+            |id: &str, kind: &str, options: Option<Vec<AgentQuestionOption>>| AgentQuestionPrompt {
+                id: id.into(),
+                header: id.into(),
+                question: id.into(),
+                options,
+                multiple: None,
+                kind: Some(kind.into()),
+                required: None,
+                allow_custom: Some(false),
+                secret: None,
+                default_value: None,
+                min: None,
+                max: None,
+            };
+        let question = AgentQuestion {
+            id: "question-1".into(),
+            thread_id: "thread-1".into(),
+            run_id: "run-1".into(),
+            provider_request_id: "req-1".into(),
+            questions: vec![
+                prompt(
+                    "size",
+                    "select",
+                    Some(vec![AgentQuestionOption {
+                        label: "Small".into(),
+                        description: None,
+                        value: Some("s".into()),
+                    }]),
+                ),
+                prompt("count", "number", None),
+            ],
+            answers: None,
+            status: "pending".into(),
+            source_subagent_id: None,
+            source_title: None,
+            driver: None,
+            created_at: "now".into(),
+        };
+        let answers = json!({ "size": "Small", "count": 3.0 });
+        assert_eq!(
+            opencode_question_answers_v2(&question, &answers),
+            json!({ "size": "s", "count": 3.0 })
+        );
+    }
+
+    #[test]
+    fn maps_grok_questions_by_text() {
+        let params = json!({
+            "questions": [
+                { "question": "Pick", "options": [{ "label": "A" }], "multiSelect": null },
+                { "question": "Tags", "multiSelect": true }
+            ]
+        });
+        let prompts = parse_grok_questions(&params);
+        assert_eq!(prompts[0].id, "Pick");
+        assert_eq!(prompts[0].kind.as_deref(), Some("select"));
+        assert_eq!(prompts[1].id, "Tags");
+        assert_eq!(prompts[1].kind.as_deref(), Some("multiselect"));
+        assert_eq!(prompts[1].multiple, Some(true));
     }
 
     #[test]

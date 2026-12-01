@@ -51,6 +51,8 @@
   padding: 16px;
   overflow-y: auto;
   background: var(--app-surface, #08090a);
+  container-type: inline-size;
+  container-name: agents-sidebar;
 }
 
 .agents-sidebar-top {
@@ -1773,7 +1775,7 @@
   min-width: 0;
 }
 
-.agents-thread-item-has-subagents {
+.agents-thread-list li.agents-thread-item-has-subagents {
   flex-direction: column;
   align-items: stretch;
 }
@@ -1797,6 +1799,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .agents-subagent-list::before {
@@ -1811,38 +1814,90 @@
 
 .agents-subagent-row {
   padding-left: calc(var(--agents-subagent-depth, 0) * 12px);
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.agents-subagent-row:hover {
+  background: var(--app-hover, var(--app-hover));
+}
+
+.agents-subagent-row.active,
+.agents-subagent-row.active:hover {
+  background: var(--app-selected, var(--app-selected));
 }
 
 .agents-subagent-button {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 32px;
   justify-content: flex-start;
   padding: 4px 8px;
+  overflow: hidden;
   color: var(--app-secondary, var(--app-secondary));
   font-size: var(--font-lg);
   text-align: left;
+}
+
+.action-button.agents-subagent-button:hover:not(:disabled),
+.action-button.agents-subagent-button[aria-current="true"] {
+  background: transparent;
+  color: var(--app-text, var(--app-text));
 }
 
 .agents-subagent-button .ui-button-content {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  flex: 1 1 0%;
+  width: auto;
+  max-width: 100%;
   min-width: 0;
+  overflow: hidden;
 }
 
-.agents-subagent-button span:not(.agents-status-icon) {
-  flex: 1;
+.agents-subagent-title {
+  flex: 1 1 0%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.agents-subagent-button small {
-  flex: 0 0 auto;
+.agents-subagent-activity {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 42%;
+  overflow: hidden;
   color: var(--app-muted, var(--app-muted));
   font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-subagent-more {
+  padding-left: 8px;
+}
+
+.action-button.agents-subagent-showall {
+  min-height: 28px;
+  padding: 0 8px;
+  color: var(--app-muted, var(--app-muted));
+  font-size: var(--font-sm);
+  font-weight: 400;
+}
+
+.action-button.agents-subagent-showall:hover:not(:disabled) {
+  background: transparent;
+  color: var(--app-text, var(--app-text));
+}
+
+@container agents-sidebar (max-width: 220px) {
+  .agents-subagent-activity {
+    display: none;
+  }
 }
 
 .agents-subagent-breadcrumb {

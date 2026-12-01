@@ -184,25 +184,30 @@ export default function AgentSidebar({
   };
 
   const renderSubagents = (
+    threadId: string,
     subagents: AgentThreadSummary["subagents"],
     parentId: string | undefined,
     depth: number,
-  ): ReactNode => {
+    rows: ReactNode[],
+  ) => {
     const children = subagents.filter(
       (subagent) => (subagent.parentSubagentId ?? undefined) === parentId,
     );
-    if (!children.length) return null;
-    const showAll = subagentShowAll.has(parentId ?? "root");
-    const visible = showAll ? children : children.slice(0, 20);
-    return visible.map((subagent) => {
-      const nested = subagents.some(
-        (entry) => entry.parentSubagentId === subagent.id,
-      );
-      return (
+    if (!children.length) return;
+    const showAllKey = `${threadId}:${parentId ?? "root"}`;
+    const visible = subagentShowAll.has(showAllKey)
+      ? children
+      : children.slice(0, 20);
+    for (const subagent of visible) {
+      rows.push(
         <li
           key={subagent.id}
-          className="agents-subagent-row"
-          style={{ "--agents-subagent-depth": depth } as CSSProperties}
+          className={`agents-subagent-row${subagent.id === activeSubagentId ? " active" : ""}`}
+          style={
+            {
+              "--agents-subagent-depth": Math.min(depth, 2),
+            } as CSSProperties
+          }
         >
           <Button
             variant="ghost"
@@ -213,19 +218,37 @@ export default function AgentSidebar({
             onClick={() => onOpenSubagent(subagent.id)}
           >
             <AgentStatusDot status={subagent.status} />
-            <span>{subagent.title || subagent.agent || "Subagent"}</span>
+            <span className="agents-subagent-title">
+              {subagent.title || subagent.agent || "Subagent"}
+            </span>
             {subagent.lastActivity ? (
-              <small>{subagent.lastActivity}</small>
+              <span className="agents-subagent-activity">
+                {subagent.lastActivity}
+              </span>
             ) : null}
           </Button>
-          {nested ? (
-            <ul className="agents-subagent-list">
-              {renderSubagents(subagents, subagent.id, depth + 1)}
-            </ul>
-          ) : null}
-        </li>
+        </li>,
       );
-    });
+      renderSubagents(threadId, subagents, subagent.id, depth + 1, rows);
+    }
+    if (children.length > visible.length) {
+      rows.push(
+        <li key={`${showAllKey}:more`} className="agents-subagent-more">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="agents-subagent-showall"
+            onClick={() =>
+              setSubagentShowAll((current) =>
+                new Set(current).add(showAllKey),
+              )
+            }
+          >
+            Show all
+          </Button>
+        </li>,
+      );
+    }
   };
 
   const renderThread = (thread: AgentThreadSummary) => {
@@ -257,10 +280,21 @@ export default function AgentSidebar({
     const provider = providers.find(
       (entry) => entry.id === thread.providerInstanceId,
     );
+    const subagents = thread.subagents.filter(
+      (subagent) =>
+        subagent.status === "starting" ||
+        subagent.status === "running" ||
+        subagent.status === "waiting" ||
+        subagent.status === "unknown",
+    );
+    const subagentRows: ReactNode[] = [];
+    if (expandedSubagentThreads.has(thread.id)) {
+      renderSubagents(thread.id, subagents, undefined, 0, subagentRows);
+    }
     return (
       <li
         key={thread.id}
-        className={`${thread.id === activeThreadId ? "active" : ""}${thread.subagents.length ? " agents-thread-item-has-subagents" : ""}`}
+        className={`${thread.id === activeThreadId ? "active" : ""}${subagents.length ? " agents-thread-item-has-subagents" : ""}`}
         onContextMenu={(event) => {
           event.preventDefault();
           setContextMenu({
@@ -271,7 +305,7 @@ export default function AgentSidebar({
         }}
       >
         <div className="agents-thread-row">
-        {thread.subagents.length ? (
+        {subagents.length ? (
           <IconButton
             label={`${expandedSubagentThreads.has(thread.id) ? "Hide" : "Show"} subagents for ${thread.title}`}
             className="agents-thread-chevron"
@@ -357,24 +391,7 @@ export default function AgentSidebar({
             id={`agents-subagents-${thread.id}`}
             className="agents-subagent-list"
           >
-            {renderSubagents(thread.subagents, undefined, 0)}
-            {thread.subagents.filter(
-              (subagent) => !subagent.parentSubagentId,
-            ).length > 20 && !subagentShowAll.has("root") ? (
-              <li className="agents-subagent-row">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    setSubagentShowAll((current) =>
-                      new Set(current).add("root"),
-                    )
-                  }
-                >
-                  Show all
-                </Button>
-              </li>
-            ) : null}
+            {subagentRows}
           </ul>
         ) : null}
       </li>
