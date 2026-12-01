@@ -167,7 +167,7 @@ export default function RemoteApp() {
 
   const showAgents = () => {
     setTab("agents");
-    setSidebarHidden(true);
+    if (!wide) setSidebarHidden(true);
   };
 
   const showFiles = () => {
@@ -402,7 +402,8 @@ export default function RemoteApp() {
             openInEditor={openInEditor}
             onOpenInEditorChange={setOpenInEditor}
             allowOpenInEditor={false}
-            showSidebarToggle={false}
+            allowWorktreeOpen={false}
+            showSidebarToggle={wide}
             stopProviderOnUnmount={false}
             addProjectMode="path"
           />
