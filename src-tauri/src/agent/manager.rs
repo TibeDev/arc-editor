@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -584,7 +584,7 @@ fn thread_working_path(state: &AgentState, thread: &AgentThread) -> Option<Strin
 }
 
 fn create_worktree(project: &str, root: &Path, thread_id: &str) -> Option<String> {
-    let inside = Command::new("git")
+    let inside = crate::git_command()
         .arg("-C")
         .arg(project)
         .args(["rev-parse", "--is-inside-work-tree"])
@@ -596,14 +596,14 @@ fn create_worktree(project: &str, root: &Path, thread_id: &str) -> Option<String
     fs::create_dir_all(root).ok()?;
     let path = root.join(thread_id);
     let path_string = path.to_string_lossy().into_owned();
-    let created = Command::new("git")
+    let created = crate::git_command()
         .arg("-C")
         .arg(project)
         .args(["worktree", "add", "--detach", &path_string, "HEAD"])
         .output()
         .ok()?;
     if !created.status.success() {
-        let _ = Command::new("git")
+        let _ = crate::git_command()
             .arg("-C")
             .arg(project)
             .args(["worktree", "remove", "--force", &path_string])
@@ -617,12 +617,12 @@ fn remove_worktree(project: &str, path: &str) {
     if !Path::new(path).exists() {
         return;
     }
-    let _ = Command::new("git")
+    let _ = crate::git_command()
         .arg("-C")
         .arg(project)
         .args(["worktree", "remove", "--force", path])
         .output();
-    let _ = Command::new("git")
+    let _ = crate::git_command()
         .arg("-C")
         .arg(project)
         .args(["worktree", "prune"])
@@ -6936,6 +6936,7 @@ fn validate_question_answers(question: &AgentQuestion, answers: &Value) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn acp_runs_without_message_ids_get_separate_items() {

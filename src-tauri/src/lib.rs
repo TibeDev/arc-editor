@@ -115,7 +115,48 @@ struct PluginProcess {
 }
 
 #[derive(Default)]
-struct PluginSocketState(Mutex<HashMap<String, Arc<Mutex<PluginSocketConnection>>>>);
+struct PluginSocketState(Mutex<HashMap<String, Arc<PluginSocket>>>);
+
+struct PluginSocket {
+    writer: Mutex<PluginSocketConnection>,
+    closer: PluginSocketCloser,
+}
+
+enum PluginSocketCloser {
+    Tcp(TcpStream),
+    #[cfg(unix)]
+    Unix(std::os::unix::net::UnixStream),
+    None,
+}
+
+impl PluginSocketCloser {
+    fn for_connection(connection: &PluginSocketConnection) -> Self {
+        match connection {
+            PluginSocketConnection::Tcp(stream) => {
+                stream.try_clone().map(Self::Tcp).unwrap_or(Self::None)
+            }
+            #[cfg(unix)]
+            PluginSocketConnection::Unix(stream) => {
+                stream.try_clone().map(Self::Unix).unwrap_or(Self::None)
+            }
+            #[cfg(windows)]
+            PluginSocketConnection::Pipe(_) => Self::None,
+        }
+    }
+
+    fn shutdown(&self) {
+        match self {
+            Self::Tcp(stream) => {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+            #[cfg(unix)]
+            Self::Unix(stream) => {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+            Self::None => {}
+        }
+    }
+}
 
 enum PluginSocketConnection {
     Tcp(TcpStream),
@@ -1044,7 +1085,7 @@ fn unique_import_destination(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_process_is_running(names: Vec<String>) -> Result<bool, String> {
     if names.is_empty()
         || names.iter().any(|name| {
@@ -1309,7 +1350,7 @@ fn plugin_process_spawn(
     Ok(id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_process_write(
     state: State<'_, PluginProcessState>,
     id: String,
@@ -1329,7 +1370,7 @@ fn plugin_process_write(
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_process_close_stdin(
     state: State<'_, PluginProcessState>,
     id: String,
@@ -1531,7 +1572,7 @@ fn find_executable(executable: &str) -> Option<PathBuf> {
     None
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_process_which(executable: String) -> Result<Option<String>, String> {
     Ok(find_executable(&executable).map(|path| path.to_string_lossy().into_owned()))
 }
@@ -1596,11 +1637,13 @@ fn plugin_socket_connect(
         }
         _ => return Err(format!("Unsupported socket transport: {transport}")),
     };
-    state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .insert(id.clone(), Arc::new(Mutex::new(connection)));
+    state.0.lock().map_err(|error| error.to_string())?.insert(
+        id.clone(),
+        Arc::new(PluginSocket {
+            closer: PluginSocketCloser::for_connection(&connection),
+            writer: Mutex::new(connection),
+        }),
+    );
     let read_id = id.clone();
     std::thread::spawn(move || {
         let mut reader = reader;
@@ -1652,7 +1695,7 @@ fn plugin_socket_write(
         .get(&id)
         .cloned()
         .ok_or_else(|| "Socket is not connected.".to_string())?;
-    let mut socket = socket.lock().map_err(|error| error.to_string())?;
+    let mut socket = socket.writer.lock().map_err(|error| error.to_string())?;
     match &mut *socket {
         PluginSocketConnection::Tcp(stream) => {
             stream.write_all(&data).map_err(|error| error.to_string())
@@ -1668,7 +1711,7 @@ fn plugin_socket_write(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_socket_close(state: State<'_, PluginSocketState>, id: String) -> Result<(), String> {
     let socket = state
         .0
@@ -1676,21 +1719,7 @@ fn plugin_socket_close(state: State<'_, PluginSocketState>, id: String) -> Resul
         .map_err(|error| error.to_string())?
         .remove(&id);
     if let Some(socket) = socket {
-        if let Ok(mut socket) = socket.lock() {
-            match &mut *socket {
-                PluginSocketConnection::Tcp(stream) => {
-                    let _ = stream.shutdown(Shutdown::Both);
-                }
-                #[cfg(unix)]
-                PluginSocketConnection::Unix(stream) => {
-                    let _ = stream.shutdown(Shutdown::Both);
-                }
-                #[cfg(windows)]
-                PluginSocketConnection::Pipe(file) => {
-                    let _ = file;
-                }
-            }
-        }
+        socket.closer.shutdown();
     }
     Ok(())
 }
@@ -1845,7 +1874,7 @@ fn handle_plugin_http_connection(
     let _ = write_http_response(&mut stream, reply);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_http_server_start(
     app: tauri::AppHandle,
     state: State<'_, PluginHttpServerState>,
@@ -1878,6 +1907,9 @@ fn plugin_http_server_start(
         while !thread_stop.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    if stream.set_nonblocking(false).is_err() {
+                        continue;
+                    }
                     let Some(slot) = acquire_connection_slot(&thread_connections) else {
                         let _ = write_http_response(
                             &mut stream,
@@ -1922,7 +1954,7 @@ fn plugin_http_server_start(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_http_respond(
     state: State<'_, PluginHttpServerState>,
     id: String,
@@ -1949,7 +1981,7 @@ fn plugin_http_respond(
     sender.send(reply).map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn plugin_http_server_stop(
     state: State<'_, PluginHttpServerState>,
     id: String,
@@ -2381,11 +2413,84 @@ fn external_command(program: &str) -> Command {
 }
 
 fn gh_command() -> Command {
-    external_command("gh")
+    let mut command = external_command("gh");
+    command.env("GIT_TERMINAL_PROMPT", "0");
+    command
 }
 
-fn git_command() -> Command {
-    external_command("git")
+pub(crate) fn git_command() -> Command {
+    let mut command = external_command("git");
+    command.env("GIT_TERMINAL_PROMPT", "0");
+    command
+}
+
+const NETWORK_COMMAND_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Output, String> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Could not run {program}: {error}"))?;
+    let stdout = child.stdout.take().map(|mut stdout| {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = stdout.read_to_end(&mut buffer);
+            buffer
+        })
+    });
+    let stderr = child.stderr.take().map(|mut stderr| {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = stderr.read_to_end(&mut buffer);
+            buffer
+        })
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() >= deadline => {
+                kill_command_tree(&mut child);
+                let _ = child.wait();
+                let minutes = timeout.as_secs() / 60;
+                return Err(if minutes > 0 {
+                    format!("{program} did not finish within {minutes} minutes.")
+                } else {
+                    format!(
+                        "{program} did not finish within {} seconds.",
+                        timeout.as_secs()
+                    )
+                });
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(25)),
+            Err(error) => {
+                kill_command_tree(&mut child);
+                let _ = child.wait();
+                return Err(format!("Could not run {program}: {error}"));
+            }
+        }
+    };
+    Ok(Output {
+        status,
+        stdout: stdout
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default(),
+        stderr: stderr
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default(),
+    })
+}
+
+fn kill_command_tree(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Result<Output, String> {
@@ -2796,11 +2901,9 @@ fn github_fetch(root: String) -> Result<(), String> {
     let root = resolve_git_root(Path::new(&root))?;
     let remote = github_remote_name(&root)
         .ok_or_else(|| "Add a GitHub remote before checking for updates.".to_string())?;
-    let output = git_command()
-        .args(["fetch", &remote])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("Could not run Git: {error}"))?;
+    let mut command = git_command();
+    command.args(["fetch", &remote]).current_dir(root);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
     require_success(output)?;
     Ok(())
 }
@@ -2815,11 +2918,11 @@ fn github_pull(root: String) -> Result<(), String> {
     if branch.is_empty() {
         return Err("Create or switch to a branch before pulling.".to_string());
     }
-    let output = git_command()
+    let mut command = git_command();
+    command
         .args(["pull", "--rebase", &remote, &branch])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("Could not run Git: {error}"))?;
+        .current_dir(root);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
     require_success(output)?;
     Ok(())
 }
@@ -2834,11 +2937,11 @@ fn github_push(root: String) -> Result<(), String> {
     if branch.is_empty() {
         return Err("Create or switch to a branch before pushing.".to_string());
     }
-    let output = git_command()
+    let mut command = git_command();
+    command
         .args(["push", "--set-upstream", &remote, &branch])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("Could not run Git: {error}"))?;
+        .current_dir(root);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
     require_success(output)?;
     Ok(())
 }
@@ -2945,13 +3048,13 @@ fn github_create_repo(root: String, name: String, visibility: String) -> Result<
         "origin".to_string()
     };
     let visibility_flag = format!("--{visibility}");
-    let create = gh_command()
+    let mut command = gh_command();
+    command
         .args(["repo", "create", name, "--source"])
         .arg(&repo_root)
         .args(["--remote", &remote, &visibility_flag])
-        .current_dir(&repo_root)
-        .output()
-        .map_err(|error| format!("Could not run GitHub CLI: {error}"))?;
+        .current_dir(&repo_root);
+    let create = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
     require_success(create)?;
     let has_commit = git_output(&repo_root, &["rev-parse", "--verify", "HEAD"])
         .map(|output| output.status.success())
@@ -2960,10 +3063,11 @@ fn github_create_repo(root: String, name: String, visibility: String) -> Result<
         let branch = git_output(&repo_root, &["branch", "--show-current"])?;
         let branch = String::from_utf8_lossy(&branch.stdout).trim().to_string();
         if !branch.is_empty() {
-            let push = git_command()
+            let mut command = git_command();
+            command
                 .args(["push", "--set-upstream", &remote, &branch])
-                .current_dir(&repo_root)
-                .output()
+                .current_dir(&repo_root);
+            let push = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)
                 .map_err(|error| format!("Repository created, but push failed: {error}"))?;
             if !push.status.success() {
                 return Err(format!(
@@ -3039,7 +3143,7 @@ fn editor_program(editor: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_project_in_editor(path: String, editor: String) -> Result<(), String> {
     let (program, label) =
         editor_program(&editor).ok_or_else(|| "Unsupported editor.".to_string())?;
@@ -3110,17 +3214,16 @@ fn github_list_repos() -> Result<Vec<GithubRepo>, String> {
     if find_executable("gh").is_none() {
         return Err("GitHub CLI is not installed.".to_string());
     }
-    let output = gh_command()
-        .args([
-            "repo",
-            "list",
-            "--limit",
-            "200",
-            "--json",
-            "nameWithOwner,description,isPrivate,updatedAt",
-        ])
-        .output()
-        .map_err(|error| format!("Could not run GitHub CLI: {error}"))?;
+    let mut command = gh_command();
+    command.args([
+        "repo",
+        "list",
+        "--limit",
+        "200",
+        "--json",
+        "nameWithOwner,description,isPrivate,updatedAt",
+    ]);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
     if !output.status.success() {
         return Err(output_message(&output));
     }
@@ -3160,11 +3263,9 @@ fn github_clone_repo(slug: String, parent: Option<String>) -> Result<String, Str
         return Err("Clone folder is not a folder.".to_string());
     }
     let target = clone_target(&parent, name)?;
-    let output = gh_command()
-        .args(["repo", "clone", &slug])
-        .arg(&target)
-        .output()
-        .map_err(|error| format!("Could not run GitHub CLI: {error}"))?;
+    let mut command = gh_command();
+    command.args(["repo", "clone", &slug]).arg(&target);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
     if !output.status.success() {
         if target.is_dir()
             && fs::read_dir(&target)
@@ -3330,6 +3431,9 @@ fn create_local_http_server(root: PathBuf) -> Result<LocalHttpServer, String> {
         while !server_stop.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    if stream.set_nonblocking(false).is_err() {
+                        continue;
+                    }
                     let Some(slot) = acquire_connection_slot(&server_connections) else {
                         respond_live_request(
                             &mut stream,
@@ -5158,6 +5262,67 @@ mod tests {
             assert!(validate_branch_name(&root, "bad..name").is_err());
         }
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn accepted_streams_block_after_nonblocking_accept() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = thread::spawn(move || {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            thread::sleep(Duration::from_millis(150));
+            stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline);
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        let mut buffer = [0_u8; 18];
+        stream.read_exact(&mut buffer).unwrap();
+        assert_eq!(&buffer, b"GET / HTTP/1.1\r\n\r\n");
+        client.join().unwrap();
+    }
+
+    #[test]
+    fn run_with_timeout_stops_slow_commands() {
+        if find_executable("sleep").is_none() {
+            return;
+        }
+        let mut command = external_command("sleep");
+        command.arg("5");
+        let started = Instant::now();
+        let error = run_with_timeout(command, Duration::from_millis(200)).unwrap_err();
+        assert!(error.contains("did not finish"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let mut quick = external_command("sleep");
+        quick.arg("0");
+        assert!(run_with_timeout(quick, Duration::from_secs(5))
+            .unwrap()
+            .status
+            .success());
+    }
+
+    #[test]
+    fn git_commands_disable_terminal_prompts() {
+        let command = git_command();
+        assert!(command
+            .get_envs()
+            .any(|(key, value)| key == "GIT_TERMINAL_PROMPT"
+                && value == Some(std::ffi::OsStr::new("0"))));
+        let command = gh_command();
+        assert!(command
+            .get_envs()
+            .any(|(key, value)| key == "GIT_TERMINAL_PROMPT"
+                && value == Some(std::ffi::OsStr::new("0"))));
     }
 
     #[test]
