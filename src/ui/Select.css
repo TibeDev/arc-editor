@@ -185,11 +185,15 @@
 .theme-maker-panel .arc-select-trigger {
   height: var(--control-height-md);
   padding: 0 8px;
-  border-color: transparent;
+  border-color: var(--app-border);
   border-radius: var(--radius-xs);
-  background: var(--app-raised);
+  background: var(--app-input);
   color: var(--app-text);
   font-size: var(--font-md);
+}
+
+.theme-maker-panel .arc-select-caret {
+  opacity: 1;
 }
 
 @media (max-width: 640px) {

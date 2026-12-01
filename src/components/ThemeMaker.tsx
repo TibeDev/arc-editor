@@ -207,8 +207,10 @@ export default function ThemeMaker({
           <strong>Theme maker</strong>
         </div>
         <div className="theme-maker-panel-source">
+          <span className="theme-maker-source-label">Based on</span>
           <Select
-            ariaLabel="Theme being edited"
+            ariaLabel="Base theme"
+            title="Choose a theme to base this one on"
             size="sm"
             value={sourceValue}
             placeholder="New theme"
