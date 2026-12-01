@@ -1484,6 +1484,11 @@ function App() {
   const [customThemeIds, setCustomThemeIds] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMakerOpen, setThemeMakerOpen] = useState(false);
+  const [themePreview, setThemePreview] = useState<ThemeDefinition | null>(null);
+  const [builderInitialTarget, setBuilderInitialTarget] = useState<
+    'plugin' | 'theme' | undefined
+  >(undefined);
+  const [builderIntentKey, setBuilderIntentKey] = useState(0);
   const [appVersion, setAppVersion] = useState('');
   const [availableUpdate, setAvailableUpdate] = useState<
     (UpdateInfo & { channel: UpdateChannel; manual: boolean }) | null
@@ -1649,9 +1654,18 @@ function App() {
       container.scrollTop = Math.max(0, top - 24);
     }
   }, [newItemKind, selectedDirectory, visibleTreeNodes]);
-  const activeTheme =
+  const savedActiveTheme =
     themes.find((entry) => entry.id === settings.selectedTheme) ??
     DEFAULT_THEME;
+  const activeTheme =
+    themeMakerOpen && themePreview ? themePreview : savedActiveTheme;
+  const handleThemePreview = useCallback(
+    (theme: ThemeDefinition | null) => setThemePreview(theme),
+    [],
+  );
+  useEffect(() => {
+    if (!themeMakerOpen) setThemePreview(null);
+  }, [themeMakerOpen]);
   const dynamicThemeCss = useMemo(
     () => themeCss(activeTheme, settings),
     [
@@ -2043,7 +2057,8 @@ function App() {
         setCustomThemeIds((current) => new Set([...current, saved.id]));
       updateSettings({ selectedTheme: saved.id });
       setThemeMakerOpen(false);
-      setSettingsOpen(true);
+      setSettingsOpen(false);
+      setThemePreview(null);
       setMessage(`Saved theme: ${saved.name}`);
     } catch (error) {
       setMessage(`Could not save theme: ${String(error)}`);
@@ -2672,6 +2687,7 @@ function App() {
   };
 
   const openBuilderPanel = () => {
+    setBuilderInitialTarget(undefined);
     const targetGroupId = activeGroupId;
     setGroups((current) =>
       current.map((group) =>
@@ -2689,6 +2705,12 @@ function App() {
     setSettingsOpen(false);
     setThemeMakerOpen(false);
     setMessage('');
+  };
+
+  const openBuilderForTheme = () => {
+    openBuilderPanel();
+    setBuilderInitialTarget('theme');
+    setBuilderIntentKey((value) => value + 1);
   };
 
   const openPreview = (url = '') => {
@@ -5381,6 +5403,8 @@ function App() {
       builderPanel={
         <Suspense fallback={<div className="editor-empty" />}>
           <BuildWizard
+            key={builderIntentKey}
+            initialTarget={builderInitialTarget}
             settings={settings}
             onLaunch={launchBuilderAgent}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -5439,30 +5463,31 @@ function App() {
   };
 
   const themeMaker = themeMakerOpen ? (
-    <div className="theme-maker-overlay">
-      <Suspense fallback={null}>
-        <ThemeMaker
-          initialTheme={activeTheme}
-          themes={themes}
-          settings={settings}
-          onBack={() => {
-            setThemeMakerOpen(false);
-            setSettingsOpen(true);
-          }}
-          onSave={(theme) =>
-            void persistTheme(theme, customThemeIds.has(theme.id))
-          }
-          onCreate={(theme, name) => void createTheme(theme, name)}
-          onOpenFolder={(theme) => void openThemeFolder(theme)}
-          errorMessage={
-            message.startsWith('Could not') ||
-            message.startsWith('A theme named')
-              ? message
-              : ''
-          }
-        />
-      </Suspense>
-    </div>
+    <Suspense fallback={null}>
+      <ThemeMaker
+        initialTheme={activeTheme}
+        themes={themes}
+        customThemeIds={customThemeIds}
+        settings={settings}
+        onPreview={handleThemePreview}
+        onSave={(theme) =>
+          void persistTheme(theme, customThemeIds.has(theme.id))
+        }
+        onCreate={(theme, name) => void createTheme(theme, name)}
+        onOpenFolder={(theme) => void openThemeFolder(theme)}
+        onOpenBuilder={openBuilderForTheme}
+        onClose={() => {
+          setThemePreview(null);
+          setThemeMakerOpen(false);
+        }}
+        errorMessage={
+          message.startsWith('Could not') ||
+          message.startsWith('A theme named')
+            ? message
+            : ''
+        }
+      />
+    </Suspense>
   ) : null;
 
   const toolbarDragProps = (id: string) => ({
@@ -5635,7 +5660,7 @@ function App() {
 
   return (
     <main
-      className={`app-shell app-theme-${settings.appTheme} ${settings.editorGlassEnabled ? 'editor-glass-enabled' : ''} ${editorBackgroundUrl ? 'has-editor-background' : ''}       ${settings.titleBarEnabled ? '' : 'titlebar-off'} ${themeMakerOpen ? 'theme-maker-active' : ''}`}
+      className={`app-shell app-theme-${settings.appTheme} ${settings.editorGlassEnabled ? 'editor-glass-enabled' : ''} ${editorBackgroundUrl ? 'has-editor-background' : ''}       ${settings.titleBarEnabled ? '' : 'titlebar-off'}`}
       style={{
         fontFamily: resolveInterfaceFont(settings),
         '--editor-background-image': editorBackgroundUrl

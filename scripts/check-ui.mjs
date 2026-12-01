@@ -7,6 +7,7 @@ const update = process.argv.includes("--update");
 
 const structuralAllowlist = [
   "src/components/ThemeColorPicker.tsx",
+  "src/components/ThemeMaker.tsx",
   "src/components/TerminalView.tsx",
   "src/components/TitleBar.tsx",
   "src/remote/files/FileBrowser.tsx",

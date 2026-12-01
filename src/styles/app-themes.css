@@ -1,7 +1,7 @@
 /* App themes: presentation only. Colors come from the editor color theme. */
 
 /* Modern: Linear-inspired, precision-engineered dark workspace. */
-:is(.app-shell, .theme-maker-page).app-theme-arc-modern {
+.app-shell.app-theme-arc-modern {
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
