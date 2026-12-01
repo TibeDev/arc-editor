@@ -25,7 +25,15 @@ src/                     Frontend (React + TS)
   components/agents/     Agents editor panel UI (sidebar, transcript, composer, approvals, questions)
   styles/                Global and shared CSS
 src-tauri/               Rust backend (Tauri 2)
-  src/lib.rs             Tauri commands + tests
+  src/lib.rs             run(), generate_handler!, shared helpers (external_command, AppImage env, editors, tray, blur)
+  src/terminal.rs        PTY terminal commands
+  src/workspace.rs       Workspace gating, import, save, plugin trash
+  src/github.rs          git/gh commands, run_with_timeout
+  src/watcher.rs         Workspace file watcher
+  src/preview.rs         Local preview server, frame check
+  src/updater.rs         Updater commands
+  src/http.rs            Shared HTTP request reader, response writer, connection slots, loopback Host check
+  src/plugin/            process.rs (plugin processes) and net.rs (sockets, HTTP server, secrets)
   src/process.rs         Managed child-process registry (process groups / Windows job objects)
   src/agent/             Rust AgentManager, OpenCode adapter, persistence, recovery, permissions
   src/main.rs            Entry: NVIDIA/Wayland workaround + app-data migration
@@ -62,9 +70,9 @@ dist/                    Build output (gitignored)
 | `styles/` | Global styles, shared controls, theme CSS variables |
 | `components/*.css` | Colocated styles per component (e.g. `GithubPanel.auth.css`) |
 
-### Backend (`src-tauri/src/lib.rs`)
+### Backend (`src-tauri/src/`)
 
-All Tauri commands, registered in `run()` via `generate_handler!`:
+Tauri commands live in the modules listed above and are registered in `run()` in `lib.rs` via `generate_handler!`. `lib.rs` glob-imports each module, and moved items are `pub(crate)`:
 
 - **Terminal**: `terminal_spawn`, `terminal_write`, `terminal_resize`, `terminal_close` — portable-pty sessions, output streamed via `terminal-output` event
 - **Workspace access gating**: `workspace_pick`, `workspace_access_allowed`, `workspace_grant_access`, `workspace_allow_hidden_paths`, `save_builder_prompt` — session workspace permissions and Build-tab prompt files. `workspace_grant_access` grants a folder only when `workspace_pick` returned it this session or the user accepts a native Rust confirmation dialog; it returns whether access was granted
@@ -79,7 +87,7 @@ All Tauri commands, registered in `run()` via `generate_handler!`:
 - **Updates**: `updater_check`, `updater_install` — signed GitHub release endpoints, Stable/Beta channels
 - **Window**: `set_native_background_blur` (window-vibrancy; Linux build pins a git rev, see `Cargo.toml`)
 
-Unit tests live in `#[cfg(test)] mod tests` at the bottom of `lib.rs` (git status parsing, GitHub remote URLs, local server serving/traversal/reload, URL encoding, frame headers, connection limits, watcher event mapping/ignore rules, updater channels/events, AppImage env handling).
+Unit tests live in a `#[cfg(test)] mod tests` at the bottom of each module, with shared helpers in `lib.rs` `test_support` (git status parsing, GitHub remote URLs, local server serving/traversal/reload, URL encoding, frame headers, connection limits, watcher event mapping/ignore rules, updater channels/events, AppImage env handling).
 
 `main.rs` sets `__NV_DISABLE_EXPLICIT_SYNC=1` on NVIDIA/Wayland and migrates app data dir `dev.glasswing.ide` → `dev.arc.ide`.
 
