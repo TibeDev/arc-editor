@@ -1,14 +1,15 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { invoke } from "@tauri-apps/api/core";
 import {
   copyText,
   isAllowedExternalHref,
   isBlockedHref,
   isHttpHref,
 } from "../../lib/agents/sanitize";
+import { useAgentsHost } from "./host";
 
 export default function AgentMarkdown({ text }: { text: string }) {
+  const host = useAgentsHost();
   return (
     <div className="agents-markdown">
       <ReactMarkdown
@@ -25,9 +26,7 @@ export default function AgentMarkdown({ text }: { text: string }) {
                   href={value}
                   onClick={(event) => {
                     event.preventDefault();
-                    void invoke("open_external_url", { url: value }).catch(() =>
-                      copyText(value),
-                    );
+                    host.openExternalUrl(value);
                   }}
                 >
                   {children}

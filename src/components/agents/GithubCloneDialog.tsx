@@ -1,31 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { Badge, Button, Dialog, Input } from "../../ui";
 import { agentsApi } from "../../lib/agents/api";
-import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { GithubCliStatus, GithubRepo } from "../../lib/agents/types";
-import {
-  forgetTerminalOutput,
-  subscribeTerminalOutput,
-  terminalOutputReady,
-} from "../../lib/terminalOutput";
+import { useAgentsHost } from "./host";
 
 export default function GithubCloneDialog({
   onClose,
 }: {
   onClose: () => void;
 }) {
+  const host = useAgentsHost();
   const [status, setStatus] = useState<GithubCliStatus | null>(null);
   const [repos, setRepos] = useState<GithubRepo[]>([]);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [authSessionId, setAuthSessionId] = useState<string | null>(null);
+  const [authActive, setAuthActive] = useState(false);
   const [deviceCode, setDeviceCode] = useState("");
-  const authSession = useRef<{ id: string; unsubscribe: () => void; enterSent: boolean } | null>(null);
+  const stopAuth = useRef<(() => void) | null>(null);
+
+  const endAuth = () => {
+    stopAuth.current?.();
+    stopAuth.current = null;
+  };
 
   const refresh = async () => {
     setBusy(true);
@@ -46,18 +46,11 @@ export default function GithubCloneDialog({
 
   useEffect(() => {
     void refresh();
-    return () => {
-      const session = authSession.current;
-      if (!session) return;
-      session.unsubscribe();
-      void invoke("terminal_close", { id: session.id });
-      forgetTerminalOutput(session.id);
-      authSession.current = null;
-    };
+    return endAuth;
   }, []);
 
   useEffect(() => {
-    if (!authSessionId) return;
+    if (!authActive) return;
     let inFlight = false;
     const interval = window.setInterval(() => {
       if (inFlight) return;
@@ -67,14 +60,8 @@ export default function GithubCloneDialog({
         .then((next) => {
           setStatus(next);
           if (!next.authenticated) return;
-          const session = authSession.current;
-          if (session) {
-            session.unsubscribe();
-            void invoke("terminal_close", { id: session.id });
-            forgetTerminalOutput(session.id);
-            authSession.current = null;
-          }
-          setAuthSessionId(null);
+          endAuth();
+          setAuthActive(false);
           setDeviceCode("");
           void refresh();
         })
@@ -84,48 +71,22 @@ export default function GithubCloneDialog({
         });
     }, 1500);
     return () => window.clearInterval(interval);
-  }, [authSessionId]);
+  }, [authActive]);
 
   const beginAuth = async () => {
-    const id = `agent-github-auth-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    if (!host.startGithubAuth) return;
     setError("");
     setDeviceCode("");
     setBusy(true);
+    endAuth();
     try {
-      await terminalOutputReady();
-      let output = "";
-      const unsubscribe = subscribeTerminalOutput(id, (data) => {
-        output = `${output}${data}`.slice(-12000);
-        const plain = output
-          .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-          .replace(/\r/g, "\n");
-        const match =
-          plain.match(/one-time code\s*:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i) ??
-          plain.match(/\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/i);
-        const session = authSession.current;
-        if (match && session?.id === id) {
-          setDeviceCode(match[1].toUpperCase());
-          if (!session.enterSent) {
-            session.enterSent = true;
-            void invoke("terminal_write", { id, data: "\r" });
-          }
-        }
-      });
-      authSession.current = { id, unsubscribe, enterSent: false };
-      setAuthSessionId(id);
-      await invoke("terminal_spawn", {
-        id,
-        cwd: null,
-        command:
-          "gh auth login --hostname github.com --git-protocol https --web && echo __ARC_GH_AUTH_DONE__ || echo __ARC_GH_AUTH_FAILED__",
-      });
+      stopAuth.current = await host.startGithubAuth((code) =>
+        setDeviceCode(code),
+      );
+      setAuthActive(true);
     } catch (cause) {
-      authSession.current?.unsubscribe();
-      authSession.current = null;
-      setAuthSessionId(null);
+      setAuthActive(false);
       setError(cause instanceof Error ? cause.message : String(cause));
-      await invoke("terminal_close", { id }).catch(() => undefined);
-      forgetTerminalOutput(id);
     } finally {
       setBusy(false);
     }
@@ -135,11 +96,9 @@ export default function GithubCloneDialog({
     setBusy(true);
     setError("");
     try {
-      const parent = await agentsApi.pickProject();
-      if (!parent) return;
-      const path = await agentsApi.githubCloneRepo(repo.nameWithOwner, parent);
-      const project = await store.addProject(path);
-      if (project) await ensureProjectTrusted(project);
+      const project = await host.cloneProject(repo.nameWithOwner);
+      if (!project) return;
+      await ensureProjectTrusted(project);
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -160,6 +119,21 @@ export default function GithubCloneDialog({
             <LoaderCircle size={15} className="github-spin" /> Checking GitHub
             setup…
           </p>
+        ) : !host.startGithubAuth &&
+          (!status?.ghInstalled || !status.authenticated) ? (
+          <div className="agents-dialog-hint">
+            <p>Connect GitHub in Arc on your computer, then check again.</p>
+            <div className="agents-dialog-actions">
+              <Button
+                type="button"
+                className="action-button"
+                disabled={busy}
+                onClick={() => void refresh()}
+              >
+                Check again
+              </Button>
+            </div>
+          </div>
         ) : !status?.ghInstalled ? (
           <div className="agents-dialog-hint">
             <p>GitHub CLI is not installed.</p>
@@ -168,11 +142,7 @@ export default function GithubCloneDialog({
               <Button
                 type="button"
                 className="action-button action-button--secondary"
-                onClick={() =>
-                  void invoke("open_external_url", {
-                    url: "https://cli.github.com",
-                  })
-                }
+                onClick={() => host.openExternalUrl("https://cli.github.com")}
               >
                 <ExternalLink size={14} /> GitHub CLI download
               </Button>
@@ -189,7 +159,7 @@ export default function GithubCloneDialog({
         ) : !status.authenticated ? (
           <div className="agents-dialog-hint">
             <p>Sign in with GitHub to list your repositories.</p>
-            {authSessionId ? (
+            {authActive ? (
               <>
                 {deviceCode ? (
                   <p>
@@ -204,9 +174,7 @@ export default function GithubCloneDialog({
                     type="button"
                     className="action-button action-button--secondary"
                     onClick={() =>
-                      void invoke("open_external_url", {
-                        url: "https://github.com/login/device",
-                      })
+                      host.openExternalUrl("https://github.com/login/device")
                     }
                   >
                     <ExternalLink size={14} /> Open GitHub device page

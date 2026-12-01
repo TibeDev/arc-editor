@@ -133,7 +133,7 @@ const PluginPanel = lazy(() => import('./components/PluginPanel'));
 const RemotePanel = lazy(() => import('./components/RemotePanel'));
 const ThemeMaker = lazy(() => import('./components/ThemeMaker'));
 const BuildWizard = lazy(() => import('./components/BuildWizard'));
-const AgentsWorkspace = lazy(() => import('./components/agents/AgentsWorkspace'));
+const AgentsWorkspace = lazy(() => import('./components/agents/DesktopAgentsWorkspace'));
 const WebPreview = lazy(() => import('./components/WebPreview'));
 
 type DiskFile = { name: string; path: string; kind: 'file' | 'directory' };

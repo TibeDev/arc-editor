@@ -4,6 +4,7 @@ import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
 import { Button, Input } from "../../ui";
 import ProviderIcon from "./ProviderIcon";
 import usePopoverMaxHeight from "./usePopoverMaxHeight";
+import { useAgentsHost } from "./host";
 
 export default function AgentModelPicker({
   providers,
@@ -22,6 +23,7 @@ export default function AgentModelPicker({
   onModelChange: (key: string) => void;
   providerRunning: boolean;
 }) {
+  const host = useAgentsHost();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -34,9 +36,9 @@ export default function AgentModelPicker({
   const protocolProviders = providers.filter(
     (entry) => entry.kind !== "terminal",
   );
-  const terminalProviders = providers.filter(
-    (entry) => entry.kind === "terminal",
-  );
+  const terminalProviders = host.renderTerminalPane
+    ? providers.filter((entry) => entry.kind === "terminal")
+    : [];
   const fallbackName = terminal
     ? provider.label
     : modelKey

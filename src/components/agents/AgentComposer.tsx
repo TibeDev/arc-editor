@@ -1,10 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { appDataDir, join } from "@tauri-apps/api/path";
-import { open } from "@tauri-apps/plugin-dialog";
-import { mkdir, writeFile } from "@tauri-apps/plugin-fs";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
+import { useAgentsHost, type AgentsHostFiles } from "./host";
 import type {
   AgentContextUsage,
   AgentModel,
@@ -87,7 +83,10 @@ function newAttachmentId(): string {
   );
 }
 
-async function savePastedImage(file: File): Promise<PendingAttachment> {
+async function savePastedImage(
+  file: File,
+  files: AgentsHostFiles | undefined,
+): Promise<PendingAttachment> {
   const thumbnail = URL.createObjectURL(file);
   const existingPath = (file as File & { path?: string }).path;
   const extension = file.type.split("/")[1] || "png";
@@ -95,17 +94,12 @@ async function savePastedImage(file: File): Promise<PendingAttachment> {
   if (existingPath) {
     return { key: `path:${existingPath}`, name, path: existingPath, thumbnail };
   }
-  try {
-    const directory = await join(await appDataDir(), "agent", "attachments");
-    await mkdir(directory, { recursive: true });
-    const safeName = name.replace(/[^\w.-]+/g, "-");
-    const suffix = Math.random().toString(36).slice(2, 8);
-    const path = await join(directory, `${Date.now()}-${suffix}-${safeName}`);
-    await writeFile(path, new Uint8Array(await file.arrayBuffer()));
-    return { key: imageKey(file), name, path, thumbnail };
-  } catch {
-    return { key: imageKey(file), name, thumbnail };
-  }
+  const path = files
+    ? await files.saveImage(file, name).catch(() => undefined)
+    : undefined;
+  return path
+    ? { key: imageKey(file), name, path, thumbnail }
+    : { key: imageKey(file), name, thumbnail };
 }
 
 function tokenLeftOfText(range: Range): { node: Text; token: HTMLElement } | null {
@@ -191,8 +185,7 @@ export default function AgentComposer({
   const skipBeforeInputRef = useRef(false);
   const pickingFilesRef = useRef(false);
   const insertFilesRef = useRef<(paths: string[]) => void>(() => undefined);
-  const hasTauri =
-    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const hostFiles = useAgentsHost().files;
 
   const hints = useMemo(() => {
     const trimmed = value.trimStart();
@@ -340,6 +333,12 @@ export default function AgentComposer({
       remove.textContent = "×";
       remove.setAttribute("role", "button");
       remove.setAttribute("aria-label", `Remove ${attachment.name}`);
+      remove.tabIndex = 0;
+      remove.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        removeAttachment(attachment.id, true);
+      });
       token.append(label, remove);
       range.insertNode(token);
       range.setStartAfter(token);
@@ -442,31 +441,16 @@ export default function AgentComposer({
   }, []);
 
   useEffect(() => {
-    if (!hasTauri) return;
-    let unlisten: (() => void) | undefined;
-    let disposed = false;
-    void getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type !== "drop") return;
-        const box = boxRef.current?.getBoundingClientRect();
-        if (!box) return;
-        const scale = window.devicePixelRatio || 1;
-        const x = event.payload.position.x / scale;
-        const y = event.payload.position.y / scale;
-        if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
-          return;
-        }
-        insertFilesRef.current(event.payload.paths);
-      })
-      .then((stop) => {
-        if (disposed) stop();
-        else unlisten = stop;
-      });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
+    if (!hostFiles) return;
+    return hostFiles.onDropPaths((paths, x, y) => {
+      const box = boxRef.current?.getBoundingClientRect();
+      if (!box) return;
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
+        return;
+      }
+      insertFilesRef.current(paths);
+    });
+  }, [hostFiles]);
 
   const replaceEditorText = (text: string) => {
     const editor = editorRef.current;
@@ -483,19 +467,11 @@ export default function AgentComposer({
   };
 
   const pickFiles = async () => {
-    if (!hasTauri) return;
-    if (pickingFilesRef.current) return;
+    if (!hostFiles || pickingFilesRef.current) return;
     pickingFilesRef.current = true;
     try {
-      const selected = await open({
-        title: "Attach files",
-        multiple: true,
-        directory: false,
-      });
-      const paths = Array.isArray(selected) ? selected : selected ? [selected] : [];
-      insertFiles(paths.filter((path): path is string => typeof path === "string"));
+      insertFiles(await hostFiles.pickFiles());
     } catch {
-      // User cancelled or the dialog is unavailable.
     } finally {
       pickingFilesRef.current = false;
     }
@@ -579,18 +555,25 @@ export default function AgentComposer({
                   <FileText size={15} />
                 </span>
               )}
-              <button
-                type="button"
-                className="agents-file-chip-name"
-                title={attachment.path ?? attachment.name}
-                onClick={() => {
-                  if (attachment.path) {
-                    void revealItemInDir(attachment.path).catch(() => undefined);
-                  }
-                }}
-              >
-                {attachment.name}
-              </button>
+              {hostFiles ? (
+                <button
+                  type="button"
+                  className="agents-file-chip-name"
+                  title={attachment.path ?? attachment.name}
+                  onClick={() => {
+                    if (attachment.path) hostFiles.reveal(attachment.path);
+                  }}
+                >
+                  {attachment.name}
+                </button>
+              ) : (
+                <span
+                  className="agents-file-chip-name"
+                  title={attachment.path ?? attachment.name}
+                >
+                  {attachment.name}
+                </span>
+              )}
               <button
                 type="button"
                 className="agents-file-chip-remove"
@@ -634,7 +617,7 @@ export default function AgentComposer({
           const file = target.closest<HTMLElement>("[data-file-path]");
           if (!file?.dataset.filePath) return;
           event.preventDefault();
-          void revealItemInDir(file.dataset.filePath).catch(() => undefined);
+          hostFiles?.reveal(file.dataset.filePath);
         }}
       >
         <div
@@ -644,6 +627,8 @@ export default function AgentComposer({
           role="textbox"
           aria-multiline="true"
           aria-label="Chat message"
+          aria-placeholder="Ask anything. @ files, $ skills, / commands"
+          enterKeyHint="send"
           data-placeholder="Ask anything. @ files, $ skills, / commands"
           onInput={syncValue}
           onPaste={(event) => {
@@ -669,7 +654,9 @@ export default function AgentComposer({
                 return true;
               });
               if (images.length) {
-                void Promise.all(images.map(savePastedImage)).then(
+                void Promise.all(
+                  images.map((image) => savePastedImage(image, hostFiles)),
+                ).then(
                   insertAttachments,
                 );
               }
@@ -713,6 +700,7 @@ export default function AgentComposer({
             }
           }}
           onKeyDown={(event) => {
+            if (event.defaultPrevented) return;
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               submit();
@@ -736,7 +724,7 @@ export default function AgentComposer({
           }}
         />
         <div className="agents-composer-toolbar">
-          {hasTauri && (
+          {hostFiles && (
             <IconButton
               label="Attach files"
               onClick={() => void pickFiles()}
