@@ -718,7 +718,6 @@ export default function SettingsPanel({
               >
                 <span className="settings-search-result-label">{entry.label}</span>
                 <span className="settings-search-result-path">{category?.label ?? entry.category} / {entry.section}</span>
-                {entry.description && <span className="settings-search-result-description">{entry.description}</span>}
               </Button>;
             })}
             {!searchResults.length && <div className="settings-search-empty">

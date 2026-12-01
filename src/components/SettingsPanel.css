@@ -111,6 +111,7 @@
   gap: 2px;
   padding: var(--space-xs);
   overflow-y: auto;
+  overflow-x: hidden;
   border: 1px solid var(--app-border);
   border-radius: var(--radius-lg);
   background: var(--app-surface);
@@ -120,6 +121,7 @@
 .settings-search-result {
   width: 100%;
   min-height: 0;
+  flex: 0 0 auto;
   justify-content: flex-start;
   padding: var(--space-sm) var(--space-lg);
   border-radius: var(--radius-sm);
@@ -143,12 +145,6 @@
 .settings-search-result-path {
   color: var(--app-muted);
   font-size: var(--font-sm);
-}
-
-.settings-search-result-description {
-  color: var(--app-muted);
-  font-size: var(--font-md);
-  line-height: var(--leading-normal);
 }
 
 .settings-search-result.is-active {

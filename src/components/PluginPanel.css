@@ -300,6 +300,12 @@
   align-content: start;
   overflow-y: auto;
 }
+.plugin-card-list:has(> .ui-empty-state) {
+  place-content: center;
+}
+.plugin-card-list > .ui-empty-state {
+  grid-column: 1 / -1;
+}
 .plugin-view-grid .plugin-card-list {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   grid-auto-rows: 200px;
