@@ -72,9 +72,9 @@
   gap: 8px;
 }
 
-.remote-qr-toggle {
+.remote-link-entry .remote-qr-toggle {
   flex: 0 0 auto;
-  height: auto;
+  align-self: center;
 }
 
 .remote-qr-toggle.active {

@@ -1,17 +1,17 @@
 # Graph Report - vdb-ide  (2026-12-01)
 
 ## Corpus Check
-- 158 files · ~218,867 words
+- 158 files · ~218,933 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 35 file(s) not represented in the graph (top: .css 30, (none) 2, .icns 1)
 
 ## Summary
-- 2742 nodes · 6116 edges · 130 communities (122 shown, 8 thin omitted)
+- 2742 nodes · 6115 edges · 131 communities (123 shown, 8 thin omitted)
 - Extraction: 94% EXTRACTED · 6% INFERRED · 0% AMBIGUOUS · INFERRED: 340 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `6f9ef386`
+- Built from commit: `a1d340af`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -28,7 +28,7 @@
 - AppHandle
 - Git and GitHub Commands
 - SettingsPanel.tsx
-- @tauri-apps/api
+- WebPreview.tsx
 - Tauri App Configuration
 - Component catalog
 - monacoPlugins.ts
@@ -46,7 +46,7 @@
 - opencode.rs
 - Audit fix plan
 - now_millis
-- Plugin API on Monaco
+- monaco.ts
 - config.rs
 - handoff.rs
 - themeCss
@@ -68,12 +68,12 @@
 - AuthStore
 - Root TS References
 - Arc Tailscale Remote Access and Mobile Plan
-- GithubPanel.tsx
+- RemoteApp.tsx
 - showArcDialog
 - FileBrowser.tsx
 - Arc Binary Target
 - server.rs
-- RemoteApp.tsx
+- showArcDialog
 - Web View Panel Research
 - Should fix
 - Third-party notices
@@ -83,7 +83,7 @@
 - package.json
 - TerminalView.tsx
 - store.ts
-- provider_process.rs
+- acp.rs
 - lucide-react
 - 3. Proposed Architecture
 - Replace CodeMirror 6 with Monaco
@@ -101,9 +101,9 @@
 - 8. Implementation Roadmap
 - 6. Project and conversation management
 - 8. Recommended technical architecture
-- Button
+- provider_process.rs
 - 13. Testing strategy
-- monaco.ts
+- monacoTheme.ts
 - 5. Skills and MCP compatibility
 - vite
 - Architecture
@@ -120,7 +120,7 @@
 - plugin_socket_connect
 - AppSettings
 - Unified UI and design system plan
-- types.ts
+- remote/agents/OpenInEditorButton.tsx
 - 3. Drop files and folders from the OS into the file explorer
 - RemotePanel.tsx
 - 1. Current Architecture
@@ -144,6 +144,7 @@
 - parseManifest
 - Test and verification plan
 - 15. Final recommendation
+- codex.rs
 
 ## God Nodes (most connected - your core abstractions)
 1. `usePluginRuntime()` - 79 edges
@@ -152,22 +153,22 @@
 4. `AgentManager` - 47 edges
 5. `iso_now()` - 46 edges
 6. `emit()` - 44 edges
-7. `lucide-react` - 43 edges
+7. `lucide-react` - 44 edges
 8. `App()` - 41 edges
 9. `dispatch()` - 35 edges
 10. `ProcessManager` - 32 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Phase 2 — Row and spacing system` --references--> `SettingRow()`  [INFERRED]
-  research/settings-ux-redesign.md → src/components/SettingsPanel.tsx
 - `Phase 5: Decorations, diagnostics, language, keys` --references--> `EditorPane()`  [INFERRED]
   plans/plugin-api-monaco.md → src/App.tsx
-- `Current findings` --references--> `languageIdForPath()`  [INFERRED]
-  plans/plugin-api-monaco.md → src/lib/monaco.ts
 - `Color tokens` --references--> `themeCss()`  [INFERRED]
   DESIGN_SYSTEM.md → src/lib/settings.ts
 - `Automated` --references--> `themeCss()`  [INFERRED]
   plans/unified-ui-design-system.md → src/lib/settings.ts
+- `3.4 Make terminal history eviction linear` --references--> `forgetTerminalOutput()`  [INFERRED]
+  plans/audit-fixes.md → src/lib/terminalOutput.ts
+- `1. Update `AgentSidebar.tsx`` --references--> `showArcDialog()`  [INFERRED]
+  plans/agents-chats-projects-redesign.md → src/lib/dialog.ts
 
 ## Import Cycles
 - None detected.
@@ -176,7 +177,7 @@
 - **Arc Desktop App Icon Family (5 sizes, same artwork)** — src_tauri_icons_128x128_arc_app_icon_128, src_tauri_icons_128x128_2x_arc_app_icon_256, src_tauri_icons_32x32_arc_app_icon_32, src_tauri_icons_64x64_arc_app_icon_64, src_tauri_icons_icon_arc_app_icon_master [EXTRACTED 1.00]
 - **Arc Plugin Extension Pipeline** — arc_agent_kit_plugin_anatomy, arc_agent_kit_validation, plugin_api_namespaces, plugin_api_ui_contributions, agents_plugin_runtime [INFERRED 0.85]
 
-## Communities (130 total, 8 thin omitted)
+## Communities (131 total, 8 thin omitted)
 
 ### Community 0 - "Plugin Runtime Core"
 Cohesion: 0.02
@@ -187,11 +188,11 @@ Cohesion: 0.03
 Nodes (54): AllFeatures, APPIMAGE_ENV_REMOVE, APPIMAGE_PATH_LISTS, check_frame_headers(), compares_update_versions_semantically(), decode_url_path(), disable_damage_compositing(), FeatureIdentifier (+46 more)
 
 ### Community 2 - "App Shell and Editor"
-Cohesion: 0.05
-Nodes (60): prettier@^3.9.10, Phase 1: Foundation modules, File changes, prettier, 2.2 Current render tree, AgentsWorkspace, App(), askDirtyChoice() (+52 more)
+Cohesion: 0.06
+Nodes (53): prettier@^3.9.10, prettier, 2.2 Current render tree, AgentsWorkspace, App(), askDirtyChoice(), collectGroupIds(), confirmDialog() (+45 more)
 
 ### Community 3 - "Managed Process Registry"
-Cohesion: 0.08
+Cohesion: 0.09
 Nodes (10): create(), JobHandle, log(), ManagedProcess, prepare_command(), Registry, STOP_GRACE, stops_the_whole_process_group() (+2 more)
 
 ### Community 4 - "steps"
@@ -203,16 +204,16 @@ Cohesion: 0.06
 Nodes (45): Architecture, addPluginLanguageProvider(), configurationEntries(), configurationStorageKey(), connectPluginSocket(), currentVisibility(), editorSelectionOffsets(), extensionOf() (+37 more)
 
 ### Community 6 - "Agent Kit Build Wizard"
-Cohesion: 0.14
-Nodes (27): BuilderLaunch, BuildWizard(), COLOR_LABELS, META, MODES, QuestionId, artifactPath(), BuilderTarget (+19 more)
+Cohesion: 0.13
+Nodes (28): BuildWizard, BuilderLaunch, BuildWizard(), COLOR_LABELS, META, MODES, QuestionId, artifactPath() (+20 more)
 
 ### Community 7 - "Agent context usage"
 Cohesion: 0.11
 Nodes (17): Acceptance criteria, ACP, Agent context usage, Assumptions and unresolved decisions, Backend flow, Codex, Composer rendering, Frontend (+9 more)
 
 ### Community 8 - "remote/agents/AgentComposer.tsx"
-Cohesion: 0.12
-Nodes (25): Frontend, ProviderCommand, ProviderSkill, invoke(), listen(), tauriTransport(), Transport, transport() (+17 more)
+Cohesion: 0.15
+Nodes (17): react, AgentBranchPicker(), BranchStatus, AgentComposer(), Attachment, fileName(), imageKey(), newAttachmentId() (+9 more)
 
 ### Community 9 - "AppHandle"
 Cohesion: 0.13
@@ -223,12 +224,12 @@ Cohesion: 0.17
 Nodes (28): describe_change(), git_command(), git_config_value(), git_output(), github_commit(), github_configure_identity(), github_create_branch(), github_create_repo() (+20 more)
 
 ### Community 11 - "SettingsPanel.tsx"
-Cohesion: 0.11
-Nodes (26): ThemeMaker, hexWithRgb(), hsvFromRgb(), rgbFromHex(), rgbFromHsv(), ThemeColorPicker(), sample, ThemeMaker() (+18 more)
+Cohesion: 0.09
+Nodes (31): ThemeMaker, hexWithRgb(), hsvFromRgb(), rgbFromHex(), rgbFromHsv(), ThemeColorPicker(), sample, ThemeMaker() (+23 more)
 
-### Community 12 - "@tauri-apps/api"
-Cohesion: 0.18
-Nodes (11): @tauri-apps/api@^2.8.0, @tauri-apps/api, WebPreview, ResizeDirection, resizeHandles, TitleBar(), withWindow(), normalizeUrl() (+3 more)
+### Community 12 - "WebPreview.tsx"
+Cohesion: 0.40
+Nodes (5): WebPreview, normalizeUrl(), PreviewTab, Props, WebPreview()
 
 ### Community 13 - "Tauri App Configuration"
 Cohesion: 0.08
@@ -298,9 +299,9 @@ Nodes (30): 1.1 Confine remote static assets, 1.2 Add session expiry, 1.3 Write 
 Cohesion: 0.13
 Nodes (20): copy_directory(), copy_import_directory(), destination_within_workspace(), import_destinations_skip_existing_names(), import_destinations_stay_inside_the_workspace(), import_name(), import_names_use_copy_suffixes(), import_skips_symlinks_and_special_files() (+12 more)
 
-### Community 30 - "Plugin API on Monaco"
-Cohesion: 0.12
-Nodes (15): Acceptance criteria, Assumptions, Current findings, Goal, Implementation phases, Phase 0: Confirm baseline, Phase 2: Core providers, Phase 3: Editing providers (+7 more)
+### Community 30 - "monaco.ts"
+Cohesion: 0.06
+Nodes (38): monaco-editor@^0.58.0, Implementation phases, Initialization and workers, Phase 0: Compatibility spike (0.5-1 day), Phase 1: Foundation modules, Phase 2: Editor pane swap, Phase 3: Parity features, Phase 4: Themes and CSS (+30 more)
 
 ### Community 31 - "config.rs"
 Cohesion: 0.17
@@ -336,11 +337,11 @@ Nodes (14): actual, baselinePath, componentsHex, counts, failures, files, hexSco
 
 ### Community 39 - "index.ts"
 Cohesion: 0.11
-Nodes (12): react-dom, BadgeProps, ButtonProps, CardProps, EmptyStateProps, FieldProps, IconButtonProps, InputProps (+4 more)
+Nodes (13): react-dom, BadgeProps, ButtonProps, CardProps, DialogProps, EmptyStateProps, FieldProps, IconButtonProps (+5 more)
 
 ### Community 40 - "components/agents/AgentConversation.tsx"
-Cohesion: 0.23
-Nodes (13): AddProjectDialog(), AgentConversation(), formatWorked(), AgentSidebar(), AgentsWorkspace(), GithubCloneDialog(), OpenInEditorButton(), forgetTerminalOutput() (+5 more)
+Cohesion: 0.17
+Nodes (17): lucide-react, AddProjectDialog(), AgentConversation(), formatWorked(), AgentSidebar(), AgentsWorkspace(), COLORS, EditorIcon() (+9 more)
 
 ### Community 41 - "PluginPanel.tsx"
 Cohesion: 0.13
@@ -374,9 +375,9 @@ Nodes (12): AuthStore, distinguishes_expired_and_live_sessions(), is_expired(), 
 Cohesion: 0.06
 Nodes (35): 10. Recommendation, 1. Why this fits Arc, 2.1 Remote server, 2.2 Remote web client, 2.3 Native app, 2.4 Gaps, 2. Current state, 3.1 Route model (+27 more)
 
-### Community 52 - "GithubPanel.tsx"
-Cohesion: 0.12
-Nodes (15): GithubPanel, GithubChange, githubFailedWorkspaces, githubLoadedWorkspaces, GithubPanel(), githubPendingLoads, GithubStatus, githubStatusCache (+7 more)
+### Community 52 - "RemoteApp.tsx"
+Cohesion: 0.15
+Nodes (20): 3.5 Shared frontend transport abstraction, Frontend, useAgentsStore(), invoke(), listen(), setTransport(), tauriTransport(), Transport (+12 more)
 
 ### Community 53 - "showArcDialog"
 Cohesion: 0.08
@@ -390,9 +391,9 @@ Nodes (21): ARCHIVE_EXTENSIONS, CODE_EXTENSIONS, CodeView(), downloadBlob(), Ent
 Cohesion: 0.09
 Nodes (39): access(), allows_detected_magic_dns(), allows_tailnet_ip(), APP_ORIGINS, AppState, authorize(), bad_request(), bearer_token() (+31 more)
 
-### Community 59 - "RemoteApp.tsx"
-Cohesion: 0.11
-Nodes (34): Dialog, Acceptance Criteria, Reference Sources, Current state (verified), Dialog theming fix, Goal, Phase 2: Primitives (3–4 days), store (+26 more)
+### Community 59 - "showArcDialog"
+Cohesion: 0.18
+Nodes (18): Dialog, Acceptance Criteria, Reference Sources, Current state (verified), Dialog theming fix, Goal, Phase 2: Primitives (3–4 days), ensureProjectTrusted() (+10 more)
 
 ### Community 60 - "Web View Panel Research"
 Cohesion: 0.06
@@ -419,20 +420,20 @@ Cohesion: 0.10
 Nodes (25): dependencies, jszip@^3.10.2, lucide-react@^0.468.0, qrcode.react@^4.2.0, react@^19.0.0, react-dom@^19.0.0, react-icons@^5.7.0, react-markdown@^10.1.0 (+17 more)
 
 ### Community 67 - "TerminalView.tsx"
-Cohesion: 0.08
-Nodes (22): TerminalView, backgroundAlpha(), colorChannels(), isDark(), TerminalSession, TerminalSettings, terminalTheme(), TerminalView() (+14 more)
+Cohesion: 0.05
+Nodes (36): TerminalView, GithubChange, githubFailedWorkspaces, githubLoadedWorkspaces, GithubPanel(), githubPendingLoads, GithubStatus, githubStatusCache (+28 more)
 
 ### Community 68 - "store.ts"
-Cohesion: 0.13
-Nodes (30): Current project findings, Data model, Types, 3.1 Files, agentsApi, AgentsEventHandlers, AgentsState, fail() (+22 more)
+Cohesion: 0.11
+Nodes (40): Current project findings, Data model, Types, 3.1 Files, agentsApi, AgentsEventHandlers, AgentsState, fail() (+32 more)
 
-### Community 69 - "provider_process.rs"
-Cohesion: 0.06
-Nodes (25): AcpClient, INITIALIZE_TIMEOUT, REQUEST_TIMEOUT, response_result(), SpawnedAcp, CodexClient, REQUEST_TIMEOUT, SpawnedCodex (+17 more)
+### Community 69 - "acp.rs"
+Cohesion: 0.17
+Nodes (5): AcpClient, INITIALIZE_TIMEOUT, REQUEST_TIMEOUT, response_result(), SpawnedAcp
 
 ### Community 70 - "lucide-react"
-Cohesion: 0.25
-Nodes (15): react-markdown, AgentMarkdown(), ALLOWED_HOSTS, copyText(), isAllowedExternalHref(), isBlockedHref(), isHttpHref(), AgentUiStatus (+7 more)
+Cohesion: 0.15
+Nodes (25): react-markdown, AgentApprovalCard(), AgentMarkdown(), AgentQuestionCard(), AgentStatusDot(), LABELS, AgentTranscript(), CopyButton() (+17 more)
 
 ### Community 71 - "3. Proposed Architecture"
 Cohesion: 0.20
@@ -440,7 +441,7 @@ Nodes (10): 3.10 Multiple clients, 3.11 Performance and resource use, 3.1 Core d
 
 ### Community 72 - "Replace CodeMirror 6 with Monaco"
 Cohesion: 0.11
-Nodes (19): Assumptions and open decisions, Current state, Feature parity matrix, Goal, Implementation phases, Phase 0: Compatibility spike (0.5-1 day), Phase 3: Parity features, Phase 4: Themes and CSS (+11 more)
+Nodes (19): Architecture, Assumptions and open decisions, Current state, Editor instance and models, Editor options from settings, Feature parity matrix, Goal, Language setup (+11 more)
 
 ### Community 73 - "7. Recommended UI/UX"
 Cohesion: 0.17
@@ -498,17 +499,17 @@ Nodes (8): 6.1 Concepts, 6.2 T3 project and conversation management, 6.3 Arc cur
 Cohesion: 0.25
 Nodes (8): 8.1 Layers, 8.2 Responsibilities, 8.3 Command and event contract, 8.4 Sequence: send and approve, 8.5 Provider adapter boundary, 8.6 Reuse of Arc primitives, 8.7 Explicit non-goals for v1, 8. Recommended technical architecture
 
-### Community 87 - "Button"
-Cohesion: 0.17
-Nodes (14): lucide-react, react, AgentApprovalCard(), AgentQuestionCard(), AgentStatusDot(), LABELS, AgentTranscript(), CopyButton() (+6 more)
+### Community 87 - "provider_process.rs"
+Cohesion: 0.15
+Nodes (17): accepts_supported_versions(), extracts_version_token_from_prefixed_output(), identifies_foreign_credentials(), is_foreign_credential(), login_shell_lookup(), MAX_MAJOR, MIN_VERSION, parse_listening_port() (+9 more)
 
 ### Community 88 - "13. Testing strategy"
 Cohesion: 0.29
 Nodes (7): 13.1 Rust, 13.2 Frontend, 13.3 Provider contract tests, 13.4 Security tests, 13.5 Performance tests, 13.6 Platform matrix, 13. Testing strategy
 
-### Community 89 - "monaco.ts"
-Cohesion: 0.08
-Nodes (27): monaco-editor@^0.58.0, Architecture, Editor instance and models, Editor options from settings, Initialization and workers, Language setup, Phase 2: Editor pane swap, Remote file viewer (+19 more)
+### Community 89 - "monacoTheme.ts"
+Cohesion: 0.29
+Nodes (9): vitest, applyMonacoTheme(), buildMonacoTheme(), colorHash(), monacoThemeBase(), monacoThemeId(), darkTheme, lightTheme (+1 more)
 
 ### Community 90 - "5. Skills and MCP compatibility"
 Cohesion: 0.29
@@ -536,7 +537,7 @@ Nodes (5): 4.1 Integration shapes, 4.2 Comparison, 4.3 Provider strategy recomme
 
 ### Community 96 - "UiGallery.tsx"
 Cohesion: 0.12
-Nodes (5): migrateStorageNamespace(), start(), Example(), Section(), UiGallery()
+Nodes (6): BUILTIN_THEMES, migrateStorageNamespace(), start(), Example(), Section(), UiGallery()
 
 ### Community 97 - "channel-pointer"
 Cohesion: 0.50
@@ -570,9 +571,9 @@ Nodes (13): "Open in" split button, 14. Sources and references, 9.1 Core types, 
 Cohesion: 0.20
 Nodes (9): Assumptions, Explicitly out of scope, Goal, In scope, Requirements and acceptance criteria, Scope, Suggested order of work, Unified UI and design system plan (+1 more)
 
-### Community 106 - "types.ts"
-Cohesion: 0.16
-Nodes (14): Implementation phases, COLORS, EditorIcon(), PATHS, LABELS, AgentContextUsage, AgentQuestionOption, AgentQuestionPrompt (+6 more)
+### Community 106 - "remote/agents/OpenInEditorButton.tsx"
+Cohesion: 0.38
+Nodes (5): COLORS, EditorIcon(), PATHS, LABELS, OpenInEditorButton()
 
 ### Community 107 - "3. Drop files and folders from the OS into the file explorer"
 Cohesion: 0.07
@@ -583,8 +584,8 @@ Cohesion: 0.29
 Nodes (7): RemotePanel, REMOTE_CHANGED_EVENT, remoteApi, RemoteRoute, RemoteSession, RemoteStatus, TailscaleInfo
 
 ### Community 109 - "1. Current Architecture"
-Cohesion: 0.25
-Nodes (9): 1.1 Process and state ownership, 1.2 How the current editor project works, 1.3 How the Agents workspace works, 1.4 Existing network and HTTP code, 1.5 What can be reused without restructuring, 1.6 What needs structural work, 1. Current Architecture, 3.5 Shared frontend transport abstraction (+1 more)
+Cohesion: 0.29
+Nodes (8): 1.1 Process and state ownership, 1.2 How the current editor project works, 1.3 How the Agents workspace works, 1.4 Existing network and HTTP code, 1.5 What can be reused without restructuring, 1.6 What needs structural work, 1. Current Architecture, subscribeAgents()
 
 ### Community 110 - "editorCompletion.ts"
 Cohesion: 0.14
@@ -599,8 +600,8 @@ Cohesion: 0.25
 Nodes (8): Implementation phases, Phase 1 - Desktop data plumbing, Phase 2 - Desktop sidebar and conversation top bar, Phase 3 - Desktop backend commands, Phase 4 - Dialog theme + title bar fullscreen, Phase 5 - Remote SPA, Phase 6 - `arc-mobile` app, Phase 7 - Documentation and graph
 
 ### Community 113 - "components/agents/AgentComposer.tsx"
-Cohesion: 0.13
-Nodes (18): AgentBranchPicker(), BranchStatus, AgentComposer(), Attachment, fileName(), formatCompactTokens(), imageKey(), newAttachmentId() (+10 more)
+Cohesion: 0.11
+Nodes (22): @tauri-apps/api@^2.8.0, Implementation phases, @tauri-apps/api, AgentBranchPicker(), BranchStatus, AgentComposer(), Attachment, fileName() (+14 more)
 
 ### Community 114 - "AI Workspace Implementation Plan — Phase 1"
 Cohesion: 0.25
@@ -666,25 +667,29 @@ Nodes (4): Automated, Manual matrix, Per-surface completion criteria, Test and v
 Cohesion: 0.50
 Nodes (4): 15. Final recommendation, Decisions needed before implementation, Why not the alternatives, Why this is the best approach for Arc
 
+### Community 130 - "codex.rs"
+Cohesion: 0.20
+Nodes (3): CodexClient, REQUEST_TIMEOUT, SpawnedCodex
+
 ## Knowledge Gaps
 - **27 isolated node(s):** `Finished`, `Progress`, `Started`, `Approval`, `ApprovalResolved` (+22 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1060 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1061 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **8 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `react` connect `Button` to `Plugin Runtime Core`, `App Shell and Editor`, `Agent Kit Build Wizard`, `remote/agents/AgentComposer.tsx`, `SettingsPanel.tsx`, `@tauri-apps/api`, `index.ts`, `components/agents/AgentConversation.tsx`, `PluginPanel.tsx`, `GithubPanel.tsx`, `FileBrowser.tsx`, `RemoteApp.tsx`, `package.json`, `TerminalView.tsx`, `store.ts`, `lucide-react`, `SettingsPanel.tsx`, `UiGallery.tsx`, `types.ts`, `RemotePanel.tsx`, `components/agents/AgentComposer.tsx`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+- **Why does `AI Workspace Research: Multi-Agent Project Management for Arc Editor` connect `AI Workspace Research: Multi-Agent Project Management for Arc Editor` to `15. Final recommendation`, `AppSettings`, `7. Recommended UI/UX`, `3. T3 Code architecture analysis`, `2. Existing Arc Editor architecture`, `6. Project and conversation management`, `8. Recommended technical architecture`, `13. Testing strategy`, `5. Skills and MCP compatibility`, `10. Security and performance considerations`, `4. Provider integration comparison`?**
+  _High betweenness centrality (0.037) - this node is a cross-community bridge._
 - **Are the 8 inferred relationships involving `usePluginRuntime()` (e.g. with `pluginCodeActions()` and `pluginConditionMatches()`) actually correct?**
   _`usePluginRuntime()` has 8 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `Finished`, `Progress`, `Started` to the rest of the system?**
   _27 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Plugin Runtime Core` be split into smaller, more focused modules?**
   _Cohesion score 0.02460582895365504 - nodes in this community are weakly interconnected._
-- **Why does `AI Workspace Research: Multi-Agent Project Management for Arc Editor` connect `AI Workspace Research: Multi-Agent Project Management for Arc Editor` to `15. Final recommendation`, `AppSettings`, `7. Recommended UI/UX`, `3. T3 Code architecture analysis`, `2. Existing Arc Editor architecture`, `6. Project and conversation management`, `8. Recommended technical architecture`, `13. Testing strategy`, `5. Skills and MCP compatibility`, `10. Security and performance considerations`, `4. Provider integration comparison`?**
+- **Why does `react` connect `remote/agents/AgentComposer.tsx` to `Plugin Runtime Core`, `App Shell and Editor`, `Agent Kit Build Wizard`, `SettingsPanel.tsx`, `WebPreview.tsx`, `index.ts`, `components/agents/AgentConversation.tsx`, `PluginPanel.tsx`, `RemoteApp.tsx`, `FileBrowser.tsx`, `showArcDialog`, `package.json`, `TerminalView.tsx`, `store.ts`, `lucide-react`, `SettingsPanel.tsx`, `UiGallery.tsx`, `remote/agents/OpenInEditorButton.tsx`, `RemotePanel.tsx`, `components/agents/AgentComposer.tsx`?**
   _High betweenness centrality (0.032) - this node is a cross-community bridge._
 - **Should `Rust Backend Commands` be split into smaller, more focused modules?**
   _Cohesion score 0.02969187675070028 - nodes in this community are weakly interconnected._
 - **Why does `requestWorkspaceAccess()` connect `2. Milestone 1A — Foundation` to `App Shell and Editor`, `1. Current Architecture`?**
-  _High betweenness centrality (0.030) - this node is a cross-community bridge._
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._

@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { X } from "lucide-react";
+import IconButton from "./IconButton";
 import "./Dialog.css";
 
 export type DialogProps = {
@@ -10,6 +12,7 @@ export type DialogProps = {
   size?: "sm" | "md" | "lg";
   initialFocusRef?: RefObject<HTMLElement | null>;
   closeOnBackdrop?: boolean;
+  closeButton?: boolean;
   className?: string;
   children?: ReactNode;
 };
@@ -29,6 +32,7 @@ export default function Dialog({
   size = "md",
   initialFocusRef,
   closeOnBackdrop = true,
+  closeButton = false,
   className = "",
   children,
 }: DialogProps) {
@@ -73,6 +77,15 @@ export default function Dialog({
         if (closeOnBackdrop && event.target === event.currentTarget) onClose();
       }}
     >
+      {closeButton && (
+        <IconButton
+          label="Close dialog"
+          className="ui-dialog-close"
+          onClick={onClose}
+        >
+          <X size={16} />
+        </IconButton>
+      )}
       <div className="ui-dialog-header">
         <h2 className="ui-dialog-title" id={titleId}>
           {title}
