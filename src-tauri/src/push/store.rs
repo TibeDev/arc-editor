@@ -56,7 +56,13 @@ impl Default for PushStore {
 impl PushStore {
     pub fn load(path: &Path) -> Self {
         if let Some(dir) = path.parent() {
-            let _ = fs::remove_file(dir.join(LEGACY_FCM_FILE_NAME));
+            match fs::remove_file(dir.join(LEGACY_FCM_FILE_NAME)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    eprintln!("arc: could not remove the legacy FCM credential file: {error}");
+                }
+            }
         }
         let Ok(text) = fs::read_to_string(path) else {
             return Self::default();
