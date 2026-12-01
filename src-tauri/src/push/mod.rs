@@ -1,8 +1,5 @@
-pub mod fcm;
 pub mod store;
 pub mod web;
-
-use std::path::Path;
 
 use tauri::{AppHandle, Manager, State};
 
@@ -14,7 +11,7 @@ pub fn notify_finished(app: &AppHandle, thread_id: &str, status: &str) {
     };
     let state = state.inner().clone();
     let snapshot = state.snapshot();
-    if snapshot.web.is_empty() && snapshot.devices.is_empty() {
+    if snapshot.web.is_empty() {
         return;
     }
     let body = body_for(status);
@@ -30,7 +27,7 @@ pub fn test(app: &AppHandle) -> Result<String, String> {
         .map(|state| state.inner().clone())
         .ok_or_else(|| "Push notifications are not available.".to_string())?;
     let snapshot = state.snapshot();
-    if snapshot.web.is_empty() && snapshot.devices.is_empty() {
+    if snapshot.web.is_empty() {
         return Err("No push targets are registered yet.".to_string());
     }
     let report = deliver(
@@ -63,7 +60,6 @@ fn deliver(
 ) -> Report {
     let mut report = Report { sent: 0, failed: 0 };
     let mut gone_endpoints = Vec::new();
-    let mut gone_tokens = Vec::new();
     if let Some(private) = snapshot.vapid_private.as_deref() {
         if let Some(payload) = web::payload(thread_id, title, body) {
             for subscription in &snapshot.web {
@@ -78,31 +74,7 @@ fn deliver(
             }
         }
     }
-    if !snapshot.devices.is_empty() {
-        match snapshot
-            .fcm_service_account
-            .as_deref()
-            .and_then(fcm::Sender::prepare)
-        {
-            Some(sender) => {
-                for device in &snapshot.devices {
-                    match sender.send(device, thread_id, title, body) {
-                        fcm::Delivery::Sent => report.sent += 1,
-                        fcm::Delivery::Unregistered => gone_tokens.push(device.token.clone()),
-                        fcm::Delivery::Failed(code) => {
-                            report.failed += 1;
-                            eprintln!("[push] device delivery failed status={code}")
-                        }
-                    }
-                }
-            }
-            None => {
-                report.failed += snapshot.devices.len();
-                eprintln!("[push] device delivery skipped: FCM service account is unavailable");
-            }
-        }
-    }
-    state.remove_endpoints(&gone_endpoints, &gone_tokens);
+    state.remove_endpoints(&gone_endpoints);
     report
 }
 
@@ -117,20 +89,6 @@ fn body_for(status: &str) -> String {
 #[tauri::command]
 pub fn push_status(state: State<'_, PushState>) -> PushStatus {
     state.status()
-}
-
-#[tauri::command]
-pub fn push_fcm_set_service_account(
-    app: AppHandle,
-    state: State<'_, PushState>,
-    path: String,
-) -> Result<PushStatus, String> {
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("Could not resolve app data: {error}"))?;
-    state.set_service_account(Path::new(&path), &data_dir)?;
-    Ok(state.status())
 }
 
 #[tauri::command]

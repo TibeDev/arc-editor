@@ -4494,7 +4494,6 @@ pub fn run() {
             agent::manager::agent_active_thread_set,
             agent::manager::agent_notification_test,
             push::push_status,
-            push::push_fcm_set_service_account,
             push::push_test,
             app_hide_to_tray,
             app_quit

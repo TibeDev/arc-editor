@@ -27,8 +27,8 @@ fn scope_for(method: &str) -> &'static str {
         | "github_cli_status"
         | "github_list_repos"
         | "github_status" => "agents:read",
-        "push_vapid_public" | "push_web_subscribe" | "push_device_register" => "agents:read",
-        "push_web_unsubscribe" | "push_device_unregister" => "agents:admin",
+        "push_vapid_public" | "push_web_subscribe" => "agents:read",
+        "push_web_unsubscribe" => "agents:admin",
         "agent_project_add"
         | "agent_project_remove"
         | "agent_project_set_trust"
@@ -139,15 +139,6 @@ pub async fn dispatch(
         "push_web_unsubscribe" => value(
             app.state::<PushState>()
                 .web_unsubscribe(&arg_str(&params, "endpoint")?),
-        ),
-        "push_device_register" => value(app.state::<PushState>().device_register(
-            arg_str(&params, "token")?,
-            arg_str(&params, "platform")?,
-            opt_str(&params, "label").unwrap_or_default(),
-        )),
-        "push_device_unregister" => value(
-            app.state::<PushState>()
-                .device_unregister(&arg_str(&params, "token")?),
         ),
         "agent_project_list" => Ok(json!(manager::agent_project_list(
             app.state::<AgentManager>()

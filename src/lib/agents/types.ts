@@ -225,7 +225,4 @@ export type ProviderStatus = {
 
 export type PushStatus = {
   webSubscriptions: number;
-  devices: number;
-  fcmProjectId: string | null;
-  fcmConfigured: boolean;
 };

@@ -288,9 +288,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/agent/manager.rs": {
-    "mtime": 1796153856.665594,
-    "seen": 1796153906.3989446,
-    "ast_hash": "f19a7a9a9b4d9c2db1bf44cb84cd0b02",
+    "mtime": 1796153933.5730994,
+    "seen": 1796153950.5745497,
+    "ast_hash": "ddf88b035f723c5d8a6775310404a0ae",
     "semantic_hash": ""
   },
   "src-tauri/src/agent/mod.rs": {
