@@ -2,6 +2,8 @@
 
 Status: proposal only. No source changes yet.
 
+Update 2026-12-01: Android moved from FCM to a direct foreground-service connection. See `plans/mobile-agent-notifications-direct.md`; that plan supersedes the Android FCM parts of this one. Desktop OS notifications and browser Web Push stay as described here.
+
 Date: 2026-12-01.
 
 Related plan: `plans/background-agents-and-tray.md` (close-to-tray and surviving window close).

@@ -200,7 +200,6 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "notificationsEnabled", label: "Enable notifications", description: "Show status messages and plugin toasts.", category: "notifications", section: "Behavior", keywords: ["notifications", "toasts", "status"] },
   { id: "agentNotifications", label: "Agent notifications", description: "Show a system notification when a chat finishes.", category: "notifications", section: "Agent notifications", keywords: ["agent", "chat", "notification", "finished", "complete"] },
   { id: "closeToTray", label: "Keep Arc running in the tray", description: "Closing the window hides Arc while agents and the remote server keep running.", category: "notifications", section: "Background", keywords: ["tray", "background", "close", "quit"] },
-  { id: "fcmServiceAccount", label: "Firebase service account", description: "Server credentials for Android push notifications.", category: "notifications", section: "Android push", keywords: ["firebase", "fcm", "android", "push", "service account"] },
   { id: "notificationAutoDismiss", label: "Auto-dismiss notifications", description: "Close status messages and plugin toasts by themselves.", category: "notifications", section: "Behavior", keywords: ["notifications", "dismiss", "timer"], when: (settings) => settings.notificationsEnabled },
   { id: "notificationDuration", label: "Auto-dismiss after", category: "notifications", section: "Behavior", keywords: ["notifications", "duration", "timer"], when: (settings) => settings.notificationsEnabled && settings.notificationAutoDismiss },
   { id: "updateChannel", label: "Channel", description: "Choose between stable and beta releases.", category: "updates", section: "Version and channel", keywords: ["stable", "beta", "release", "channel"] },
@@ -437,7 +436,6 @@ export default function SettingsPanel({
   const [remoteError, setRemoteError] = useState("");
   const [remoteBusy, setRemoteBusy] = useState(false);
   const [pushStatus, setPushStatus] = useState<PushStatus | null>(null);
-  const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState("");
   const [notificationTestError, setNotificationTestError] = useState("");
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
@@ -606,25 +604,6 @@ export default function SettingsPanel({
       if (typeof selected === "string") onChange({ editorBackgroundImage: selected });
     } catch {
       // Dialog is unavailable outside Tauri.
-    }
-  };
-
-  const chooseServiceAccount = async () => {
-    setPushError("");
-    try {
-      const selected = await open({
-        multiple: false,
-        directory: false,
-        title: "Choose the Firebase service account JSON",
-        filters: [{ name: "JSON", extensions: ["json"] }],
-      });
-      if (typeof selected !== "string") return;
-      setPushBusy(true);
-      setPushStatus(await agentsApi.setFcmServiceAccount(selected));
-    } catch (cause) {
-      setPushError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setPushBusy(false);
     }
   };
 
@@ -973,23 +952,13 @@ export default function SettingsPanel({
                 </SettingRow>
                 {notificationTestError && <p className="settings-note settings-note-error">{notificationTestError}</p>}
               </SettingsSection>
-              <SettingsSection title="Android push">
+              <SettingsSection title="Browser push">
                 <SettingRow
-                  id="fcmServiceAccount"
-                  label="Firebase service account"
-                  description="Server credentials for closed-app Android push. This is the FCM service-account JSON, not the google-services.json used by the mobile app."
-                >
-                  <div className="settings-inline">
-                    <Button size="sm" disabled={pushBusy} onClick={() => void chooseServiceAccount()}>Choose JSON</Button>
-                    {pushStatus?.fcmProjectId && <span className="settings-note">Project: {pushStatus.fcmProjectId}</span>}
-                  </div>
-                </SettingRow>
-                <SettingRow
-                  id="fcmTest"
+                  id="browserPushTest"
                   label="Send push test"
-                  description={pushStatus ? `${pushStatus.devices} device(s) and ${pushStatus.webSubscriptions} browser subscription(s) registered.` : "Push status is unavailable."}
+                  description={pushStatus ? `${pushStatus.webSubscriptions} browser subscription(s) registered.` : "Push status is unavailable."}
                 >
-                  <Button size="sm" disabled={pushBusy} onClick={() => void sendTestPush()}>Send test</Button>
+                  <Button size="sm" onClick={() => void sendTestPush()}>Send test</Button>
                 </SettingRow>
                 {pushError && <p className="settings-note settings-note-error">{pushError}</p>}
               </SettingsSection>

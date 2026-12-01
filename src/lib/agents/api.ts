@@ -113,8 +113,6 @@ export const agentsApi = {
     invoke<void>("agent_active_thread_set", { threadId }),
   testNotification: () => invoke<void>("agent_notification_test"),
   pushStatus: () => invoke<PushStatus>("push_status"),
-  setFcmServiceAccount: (path: string) =>
-    invoke<PushStatus>("push_fcm_set_service_account", { path }),
   testPush: () => invoke<string>("push_test"),
   githubCliStatus: () => invoke<GithubCliStatus>("github_cli_status"),
   githubListRepos: () => invoke<GithubRepo[]>("github_list_repos"),

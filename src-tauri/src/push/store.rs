@@ -10,11 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::ids::iso_now;
 
-pub const STORE_VERSION: u32 = 1;
+pub const STORE_VERSION: u32 = 2;
 pub const MAX_WEB_SUBSCRIPTIONS: usize = 32;
-pub const MAX_DEVICES: usize = 32;
 pub const MAX_ENDPOINT_BYTES: usize = 2048;
-const FCM_FILE_NAME: &str = "fcm-service-account.json";
+const LEGACY_FCM_FILE_NAME: &str = "fcm-service-account.json";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -22,17 +21,6 @@ pub struct WebSubscription {
     pub endpoint: String,
     pub p256dh: String,
     pub auth: String,
-    #[serde(default)]
-    pub created_at: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct PushDevice {
-    pub token: String,
-    pub platform: String,
-    #[serde(default)]
-    pub label: String,
     #[serde(default)]
     pub created_at: String,
 }
@@ -48,10 +36,6 @@ pub struct PushStore {
     pub vapid_public: Option<String>,
     #[serde(default)]
     pub web: Vec<WebSubscription>,
-    #[serde(default)]
-    pub devices: Vec<PushDevice>,
-    #[serde(default)]
-    pub fcm_service_account: Option<String>,
 }
 
 fn default_version() -> u32 {
@@ -65,14 +49,21 @@ impl Default for PushStore {
             vapid_private: None,
             vapid_public: None,
             web: Vec::new(),
-            devices: Vec::new(),
-            fcm_service_account: None,
         }
     }
 }
 
 impl PushStore {
     pub fn load(path: &Path) -> Self {
+        if let Some(dir) = path.parent() {
+            match fs::remove_file(dir.join(LEGACY_FCM_FILE_NAME)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    eprintln!("arc: could not remove the legacy FCM credential file: {error}");
+                }
+            }
+        }
         let Ok(text) = fs::read_to_string(path) else {
             return Self::default();
         };
@@ -125,34 +116,6 @@ impl PushStore {
 
     pub fn remove_web(&mut self, endpoint: &str) {
         self.web.retain(|entry| entry.endpoint != endpoint);
-    }
-
-    pub fn add_device(
-        &mut self,
-        token: String,
-        platform: String,
-        label: String,
-    ) -> Result<(), String> {
-        if token.is_empty() || token.len() > MAX_ENDPOINT_BYTES {
-            return Err("Device token is invalid.".to_string());
-        }
-        if self.devices.iter().any(|entry| entry.token == token) {
-            return Ok(());
-        }
-        if self.devices.len() >= MAX_DEVICES {
-            self.devices.remove(0);
-        }
-        self.devices.push(PushDevice {
-            token,
-            platform,
-            label,
-            created_at: iso_now(),
-        });
-        Ok(())
-    }
-
-    pub fn remove_device(&mut self, token: &str) {
-        self.devices.retain(|entry| entry.token != token);
     }
 }
 
@@ -230,100 +193,28 @@ impl PushState {
         self.save(&store)
     }
 
-    pub fn device_register(
-        &self,
-        token: String,
-        platform: String,
-        label: String,
-    ) -> Result<(), String> {
-        let mut store = self.lock();
-        store.add_device(token, platform, label)?;
-        self.save(&store)
-    }
-
-    pub fn device_unregister(&self, token: &str) -> Result<(), String> {
-        let mut store = self.lock();
-        store.remove_device(token);
-        self.save(&store)
-    }
-
-    pub fn set_service_account(&self, source: &Path, data_dir: &Path) -> Result<String, String> {
-        let text = fs::read_to_string(source)
-            .map_err(|error| format!("Could not read the service account file: {error}"))?;
-        let account: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|error| format!("The service account file is not valid JSON: {error}"))?;
-        let project_id = account
-            .get("project_id")
-            .and_then(serde_json::Value::as_str)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| "The service account file has no project_id.".to_string())?;
-        if account
-            .get("private_key")
-            .and_then(serde_json::Value::as_str)
-            .is_none()
-            || account
-                .get("client_email")
-                .and_then(serde_json::Value::as_str)
-                .is_none()
-        {
-            return Err("The service account file is missing FCM credentials.".to_string());
-        }
-        let destination = data_dir.join(FCM_FILE_NAME);
-        {
-            let mut options = OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options
-                .open(&destination)
-                .map_err(|error| format!("Could not copy the service account file: {error}"))?;
-            file.write_all(text.as_bytes())
-                .and_then(|_| file.sync_all())
-                .map_err(|error| format!("Could not copy the service account file: {error}"))?;
-        }
-        let mut store = self.lock();
-        store.fcm_service_account = Some(destination.to_string_lossy().into_owned());
-        self.save(&store)?;
-        Ok(project_id.to_string())
-    }
-
     pub fn snapshot(&self) -> Snapshot {
         let store = self.lock();
         Snapshot {
             vapid_private: store.vapid_private.clone(),
             web: store.web.clone(),
-            devices: store.devices.clone(),
-            fcm_service_account: store.fcm_service_account.clone(),
         }
     }
 
     pub fn status(&self) -> PushStatus {
         let store = self.lock();
-        let project_id = store
-            .fcm_service_account
-            .as_deref()
-            .and_then(project_id_from_file);
         PushStatus {
             web_subscriptions: store.web.len(),
-            devices: store.devices.len(),
-            fcm_project_id: project_id.clone(),
-            fcm_configured: project_id.is_some(),
         }
     }
 
-    pub fn remove_endpoints(&self, endpoints: &[String], tokens: &[String]) {
-        if endpoints.is_empty() && tokens.is_empty() {
+    pub fn remove_endpoints(&self, endpoints: &[String]) {
+        if endpoints.is_empty() {
             return;
         }
         let mut store = self.lock();
         for endpoint in endpoints {
             store.remove_web(endpoint);
-        }
-        for token in tokens {
-            store.remove_device(token);
         }
         let _ = self.save(&store);
     }
@@ -333,17 +224,12 @@ impl PushState {
 pub struct Snapshot {
     pub vapid_private: Option<String>,
     pub web: Vec<WebSubscription>,
-    pub devices: Vec<PushDevice>,
-    pub fcm_service_account: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PushStatus {
     pub web_subscriptions: usize,
-    pub devices: usize,
-    pub fcm_project_id: Option<String>,
-    pub fcm_configured: bool,
 }
 
 fn is_allowed_push_endpoint(endpoint: &str) -> bool {
@@ -373,15 +259,6 @@ fn is_allowed_push_endpoint(endpoint: &str) -> bool {
     ) || host.ends_with(".notify.windows.com")
 }
 
-fn project_id_from_file(path: &str) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    value
-        .get("project_id")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn pruning_removes_endpoint_and_token() {
+    fn pruning_removes_endpoint() {
         let dir = temp_dir();
         let state = PushState::new(&dir).unwrap();
         state
@@ -418,16 +295,35 @@ mod tests {
                 "auth".into(),
             )
             .unwrap();
-        state
-            .device_register("token".into(), "android".into(), "Pixel".into())
-            .unwrap();
-        state.remove_endpoints(
-            &["https://fcm.googleapis.com/1".to_string()],
-            &["token".to_string()],
-        );
-        let status = state.status();
-        assert_eq!(status.web_subscriptions, 0);
-        assert_eq!(status.devices, 0);
+        state.remove_endpoints(&["https://fcm.googleapis.com/1".to_string()]);
+        assert_eq!(state.status().web_subscriptions, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loads_v1_store_and_removes_legacy_secret() {
+        let dir = temp_dir();
+        fs::create_dir_all(&dir).unwrap();
+        let secret = dir.join(LEGACY_FCM_FILE_NAME);
+        fs::write(&secret, "{\"project_id\":\"legacy\"}").unwrap();
+        fs::write(
+            dir.join("push.json"),
+            serde_json::json!({
+                "version": 1,
+                "web": [{
+                    "endpoint": "https://fcm.googleapis.com/1",
+                    "p256dh": "key",
+                    "auth": "auth"
+                }],
+                "devices": [{ "token": "old", "platform": "android" }],
+                "fcmServiceAccount": secret.to_string_lossy()
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let state = PushState::new(&dir).unwrap();
+        assert_eq!(state.status().web_subscriptions, 1);
+        assert!(!secret.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
