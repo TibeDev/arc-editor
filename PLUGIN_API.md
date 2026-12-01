@@ -317,8 +317,9 @@ The local HTTP server is scoped to your plugin ID and stops when plugin deactiva
 - Plugin source is a self-contained JavaScript ES module. Do not use bare package imports.
 - `activate(api)` may be asynchronous and may return a cleanup function.
 - Contributions, event subscriptions, and styles disappear when plugin disables.
-- Plugin JavaScript runs with broad access to Arc and Tauri APIs. Install plugins only from trusted sources.
+- Plugin JavaScript runs with broad access to Arc and Tauri APIs. Install plugins only from trusted sources. Arc asks for confirmation before it installs, imports, or updates a plugin. Built-in plugins skip that prompt.
 - Prefer public `api.*` methods over direct `api.invoke` calls. Native command names may change.
+- `api.invoke` refuses host-only commands and throws `Command <name> is not available to plugins.` The blocked commands are `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, and every command that starts with `plugin_secret_`, `remote_`, or `push_`. Use `api.secrets` for plugin secrets.
 - Plugin IDs and contribution IDs use lowercase letters, numbers, dots, underscores, and hyphens.
 
 ## Extended API

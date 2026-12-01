@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { assertPluginCommandAllowed, isPluginCommandBlocked } from "./pluginInvoke";
+
+describe("plugin invoke denylist", () => {
+  it("blocks host-only commands", () => {
+    for (const command of [
+      "workspace_grant_access",
+      "workspace_allow_hidden_paths",
+      "updater_check",
+      "updater_install",
+      "plugin_secret_get",
+      "plugin_secret_set",
+      "remote_start",
+      "remote_link_reset",
+      "push_web_subscribe",
+    ])
+      expect(isPluginCommandBlocked(command)).toBe(true);
+    expect(() => assertPluginCommandAllowed("workspace_grant_access")).toThrow(
+      "Command workspace_grant_access is not available to plugins.",
+    );
+  });
+
+  it("allows plugin commands", () => {
+    for (const command of ["plugin_process_spawn", "github_status", "terminal_write"])
+      expect(isPluginCommandBlocked(command)).toBe(false);
+  });
+});

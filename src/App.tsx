@@ -221,12 +221,7 @@ async function requestWorkspaceAccess(root: string): Promise<boolean> {
     root,
   });
   if (alreadyAllowed) return true;
-  const approved = window.confirm(
-    `Arc needs permission to read and edit files in this folder and its subfolders:\n\n${root}\n\nGrant access for this app session?`,
-  );
-  if (!approved) return false;
-  await invoke('workspace_grant_access', { root });
-  return true;
+  return invoke<boolean>('workspace_grant_access', { root });
 }
 
 const parsedShortcuts = new Map<

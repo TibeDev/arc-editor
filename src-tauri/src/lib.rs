@@ -172,6 +172,9 @@ struct PluginHttpServerState(Mutex<HashMap<String, PluginHttpServer>>);
 #[derive(Default)]
 pub struct WorkspaceState(pub Mutex<Option<PathBuf>>);
 
+#[derive(Default)]
+struct PickedWorkspaces(Mutex<HashSet<PathBuf>>);
+
 struct PluginHttpServer {
     stop: Arc<AtomicBool>,
     pending: Arc<Mutex<HashMap<String, std::sync::mpsc::Sender<HttpReply>>>>,
@@ -741,14 +744,18 @@ async fn workspace_pick(app: tauri::AppHandle) -> Result<Option<String>, String>
     } else {
         dialog.blocking_pick_folder()
     };
-    folder
-        .map(|folder| {
-            folder
-                .into_path()
-                .map(|path| path.to_string_lossy().into_owned())
-                .map_err(|error| error.to_string())
-        })
-        .transpose()
+    let Some(folder) = folder else {
+        return Ok(None);
+    };
+    let path = folder.into_path().map_err(|error| error.to_string())?;
+    if let Ok(canonical) = path.canonicalize() {
+        app.state::<PickedWorkspaces>()
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(canonical);
+    }
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 static SAVE_PROMPT_BUSY: AtomicBool = AtomicBool::new(false);
@@ -798,8 +805,8 @@ fn workspace_access_allowed(app: tauri::AppHandle, root: String) -> Result<bool,
     Ok(app.fs_scope().is_allowed(root))
 }
 
-#[tauri::command]
-fn workspace_grant_access(app: tauri::AppHandle, root: String) -> Result<(), String> {
+#[tauri::command(async)]
+fn workspace_grant_access(app: tauri::AppHandle, root: String) -> Result<bool, String> {
     let root = PathBuf::from(root)
         .canonicalize()
         .map_err(|error| format!("Could not access folder: {error}"))?;
@@ -808,11 +815,42 @@ fn workspace_grant_access(app: tauri::AppHandle, root: String) -> Result<(), Str
     }
     let scope = app.fs_scope();
     if scope.is_allowed(&root) {
-        return Ok(());
+        return Ok(true);
+    }
+    let picked = app
+        .state::<PickedWorkspaces>()
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .contains(&root);
+    if !picked && !confirm_workspace_access(&app, &root) {
+        return Ok(false);
     }
     scope
-        .allow_directory(root, true)
-        .map_err(|error| error.to_string())
+        .allow_directory(&root, true)
+        .map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
+fn confirm_workspace_access(app: &tauri::AppHandle, root: &Path) -> bool {
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+    let dialog = app
+        .dialog()
+        .message(format!(
+            "Arc needs permission to read and edit files in this folder and its subfolders:\n\n{}\n\nGrant access for this app session?",
+            root.display()
+        ))
+        .title("Allow folder access?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Allow".to_string(),
+            "Cancel".to_string(),
+        ));
+    let dialog = match app.get_webview_window("main") {
+        Some(window) => dialog.parent(&window),
+        None => dialog,
+    };
+    dialog.blocking_show()
 }
 
 #[derive(serde::Deserialize)]
@@ -4621,6 +4659,7 @@ pub fn run() {
         .manage(PluginHttpServerState::default())
         .manage(WatcherState::default())
         .manage(WorkspaceState::default())
+        .manage(PickedWorkspaces::default())
         .manage(PendingUpdate(Mutex::new(None)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
