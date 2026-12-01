@@ -180,6 +180,14 @@ fn fold_records(state: &mut AgentState, thread_id: &str, records: Vec<AgentRecor
     state.loaded_threads.insert(thread_id.to_string());
 }
 
+fn thread_has_messages(state: &AgentState, thread_id: &str) -> bool {
+    state
+        .items
+        .get(thread_id)
+        .map(|items| !items.is_empty())
+        .unwrap_or(false)
+}
+
 fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) {
     if state.loaded_threads.contains(thread_id) {
         return;
@@ -729,11 +737,7 @@ pub fn agent_thread_list(
         })
         .map(|thread| {
             let mut summary = AgentThreadSummary::from(thread);
-            summary.has_messages = state
-                .items
-                .get(&thread.id)
-                .map(|items| items.iter().any(|item| item.kind == "user"))
-                .unwrap_or(false);
+            summary.has_messages = thread_has_messages(&state, &thread.id);
             summary.subagents = subagent_summaries(&state, &thread.id);
             summary
         })
@@ -766,13 +770,7 @@ pub async fn agent_thread_create(
         .threads
         .iter()
         .filter(|thread| thread.project_id == project_id)
-        .any(|thread| {
-            state
-                .items
-                .get(&thread.id)
-                .map(|items| !items.iter().any(|item| item.kind == "user"))
-                .unwrap_or(true)
-        });
+        .any(|thread| !thread_has_messages(&state, &thread.id));
     if has_empty_chat {
         return Err("Send a message in your empty chat before creating a new one.".to_string());
     }
@@ -4370,12 +4368,7 @@ pub async fn agent_thread_send(
         let mut state = state.lock();
         if let Some(index) = thread_index(&state, &thread_id) {
             ensure_thread_loaded(&mut state, &thread_id);
-            let has_user = state
-                .items
-                .get(&thread_id)
-                .map(|items| items.iter().any(|item| item.kind == "user"))
-                .unwrap_or(false);
-            if !has_user {
+            if !thread_has_messages(&state, &thread_id) {
                 let title: String = text.trim().chars().take(120).collect();
                 state.threads[index].title = title;
                 save_threads(&state)?;
@@ -4480,6 +4473,12 @@ pub async fn agent_thread_send(
             .entry(thread_id.clone())
             .or_default()
             .push(local_user.clone());
+        state.store.append_record(
+            &thread_id,
+            &AgentRecord::Item {
+                item: local_user.clone(),
+            },
+        )?;
         events::emit(&app, events::THREAD_UPDATED, &thread);
         events::emit(&app, events::RUN_UPDATED, &run);
         events::emit(&app, events::ITEM_UPDATED, &local_user);
@@ -5946,27 +5945,8 @@ fn apply_event(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, event: &Value) {
             let Some(message_id) = info.get("id").and_then(Value::as_str) else {
                 return;
             };
-            if role == "user" && state.user_message_ids.insert(message_id.to_string()) {
-                let stored = state
-                    .items
-                    .entry(thread_id.clone())
-                    .or_default()
-                    .iter()
-                    .find(|item| {
-                        item.kind == "user"
-                            && item.id.starts_with("local-")
-                            && item.run_id == run_id
-                    })
-                    .cloned();
-                if let Some(stored) = stored {
-                    let _ = state.store.append_record(
-                        &thread_id,
-                        &AgentRecord::Item {
-                            item: stored.clone(),
-                        },
-                    );
-                    events::emit(app, events::ITEM_UPDATED, &stored);
-                }
+            if role == "user" {
+                state.user_message_ids.insert(message_id.to_string());
             }
             if role == "assistant" {
                 if let Some(tokens) = info.get("tokens") {
