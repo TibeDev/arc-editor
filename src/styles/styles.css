@@ -466,18 +466,61 @@ input:focus-visible {
 }
 .message {
   position: fixed;
-  right: 12px;
-  bottom: 12px;
-  z-index: var(--z-message);
-  padding: 8px 8px;
+  right: var(--space-lg);
+  bottom: var(--space-lg);
+  z-index: var(--z-toast);
+  width: min(360px, calc(100vw - var(--space-2xl)));
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
   border: 1px solid var(--app-border);
-  background: var(--app-raised);
-  color: var(--app-secondary);
-  font-size: var(--font-sm);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--app-raised) 94%, transparent);
+  box-shadow: var(--app-shadow-md);
+  -webkit-backdrop-filter: var(--glass-surface-filter);
+  backdrop-filter: var(--glass-surface-filter);
+  color: var(--app-text);
+  font-size: var(--font-md);
+  line-height: var(--leading-normal);
   cursor: pointer;
+  animation: message-in var(--motion-base) var(--ease-standard);
+}
+.message-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-circle);
+  background: var(--app-accent);
+}
+.message-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.message-dismiss {
+  flex: 0 0 auto;
 }
 .message.error {
-  color: var(--app-error);
+  border-color: color-mix(in srgb, var(--app-error) 45%, var(--app-border));
+}
+.message.error .message-dot {
+  background: var(--app-error);
+}
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-sm));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .message {
+    animation: none;
+  }
 }
 .update-banner {
   position: fixed;

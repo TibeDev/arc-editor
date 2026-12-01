@@ -139,31 +139,58 @@
 }
 .arc-plugin-toast {
   position: fixed;
-  right: 18px;
-  bottom: 44px;
-  z-index: var(--z-toast, 130);
+  right: var(--space-lg);
+  bottom: calc(var(--space-lg) + var(--control-height-md));
+  z-index: var(--z-toast);
   max-width: 420px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: 0 14px 40px #0008;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--app-raised) 94%, transparent);
+  box-shadow: var(--app-shadow-md);
+  -webkit-backdrop-filter: var(--glass-surface-filter);
+  backdrop-filter: var(--glass-surface-filter);
+  color: var(--app-text);
   font-size: var(--font-md);
+  line-height: var(--leading-normal);
+  animation: message-in var(--motion-base) var(--ease-standard);
 }
 .arc-plugin-toast.warning {
-  border-color: var(--app-warning);
+  border-color: color-mix(in srgb, var(--app-warning) 55%, var(--app-border));
 }
 .arc-plugin-toast.error {
-  border-color: var(--app-error);
+  border-color: color-mix(in srgb, var(--app-error) 55%, var(--app-border));
 }
 .arc-plugin-toast button {
-  padding: 4px 8px;
-  background: var(--selected);
-  color: var(--text);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-sm);
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+.arc-plugin-toast button:hover {
+  background: var(--app-hover);
+}
+.arc-plugin-toast button:last-child {
+  width: var(--control-height-sm);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: var(--font-lg);
+}
+.arc-plugin-toast button:last-child:hover {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .arc-plugin-toast {
+    animation: none;
+  }
 }
 .arc-plugin-diff {
   width: min(1100px, 96vw);

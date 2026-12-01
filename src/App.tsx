@@ -6131,6 +6131,7 @@ function App() {
             {message && settings.notificationsEnabled && (
               <div
                 className={`message ${message.startsWith('Could not') ? 'error' : ''}`}
+                role={message.startsWith('Could not') ? 'alert' : 'status'}
                 onMouseDown={(event) => {
                   event.currentTarget.style.cursor = 'default';
                 }}
@@ -6153,7 +6154,15 @@ function App() {
                   );
                 }}
               >
-                {message}
+                <span className="message-dot" aria-hidden="true" />
+                <span className="message-text">{message}</span>
+                <IconButton
+                  className="message-dismiss"
+                  label="Dismiss notification"
+                  size="sm"
+                >
+                  <X size={13} />
+                </IconButton>
               </div>
             )}
           </section>
