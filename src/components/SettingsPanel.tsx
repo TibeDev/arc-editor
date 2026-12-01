@@ -9,8 +9,10 @@ import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
-import { Button, Dialog, IconButton, Input, Select } from "../ui";
+import { Badge, Button, Dialog, IconButton, Input, Select } from "../ui";
 import "./SettingsPanel.css";
+
+const TERMINAL_PROVIDER_NOTE = "Runs the CLI in the chat; no transcript or notifications.";
 
 type SettingsCategoryId =
   | "appearance"
@@ -190,7 +192,7 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "terminalShowTitle", label: "Show shell title", description: "Use the title reported by the running shell in its tab.", category: "terminal", section: "Behavior", keywords: ["title", "shell", "tab"] },
   { id: "terminalScrollback", label: "Scrollback lines", category: "terminal", section: "Behavior", keywords: ["scrollback", "history", "lines"] },
   { id: "terminalPadding", label: "Padding", category: "terminal", section: "Behavior", keywords: ["padding", "spacing"] },
-  { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents.", category: "ai", section: "Agents", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok"] },
+  { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents.", category: "ai", section: "Agents", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
   { id: "agentCli", label: "Default agent", description: "The Build tab opens this agent in a terminal.", category: "ai", section: "Terminal agent", keywords: ["agent", "cli", "terminal", "build"] },
   { id: "agentCommand", label: "Command template", category: "ai", section: "Terminal agent", keywords: ["agent", "command", "prompt", "custom"], when: (settings) => settings.agentCli === "custom" },
   { id: "showHiddenFiles", label: "Show hidden files", description: "Include dotfiles and hidden folders in workspace tree.", category: "files", section: "Explorer", keywords: ["hidden files", "dotfiles", "hidden", "explorer"] },
@@ -889,10 +891,12 @@ export default function SettingsPanel({
                   <div className="settings-provider-grid">
                     {agentProviders.map((provider) => {
                       const enabled = settings.agentEnabledProviderIds.includes(provider.id);
+                      const terminal = provider.kind === "terminal";
                       return <Button
                         variant="ghost"
                         key={provider.id}
                         aria-pressed={enabled}
+                        title={terminal ? TERMINAL_PROVIDER_NOTE : undefined}
                         className={`settings-provider-card${enabled ? " enabled" : ""}`}
                         onClick={() => onChange({
                           agentEnabledProviderIds: enabled
@@ -900,12 +904,13 @@ export default function SettingsPanel({
                             : [...settings.agentEnabledProviderIds, provider.id],
                         })}
                       >
-                        <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong></span>
+                        <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong>{terminal && <Badge>Terminal</Badge>}</span>
                         <span className="settings-provider-switch" aria-hidden="true"><i /></span>
                       </Button>;
                     })}
                     {agentProviders.length === 0 && <p className="settings-note">Open Agents once to load providers.</p>}
                   </div>
+                  {agentProviders.some((provider) => provider.kind === "terminal") && <p className="settings-note">Terminal providers: {TERMINAL_PROVIDER_NOTE}</p>}
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Terminal agent">

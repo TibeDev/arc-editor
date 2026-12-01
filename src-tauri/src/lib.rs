@@ -4481,6 +4481,8 @@ pub fn run() {
             agent::manager::agent_thread_set_provider,
             agent::manager::agent_thread_delete,
             agent::manager::agent_thread_send,
+            agent::manager::agent_terminal_launch,
+            agent::manager::agent_terminal_session,
             agent::manager::agent_thread_interrupt,
             agent::manager::agent_model_list,
             agent::manager::agent_agent_list,

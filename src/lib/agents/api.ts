@@ -12,6 +12,7 @@ import type {
   AgentRun,
   AgentSubagent,
   AgentSubagentDetail,
+  AgentTerminalLaunch,
   AgentThread,
   AgentThreadDetail,
   AgentThreadSummary,
@@ -82,6 +83,11 @@ export const agentsApi = {
       text,
       model: model ?? null,
     }),
+  terminalLaunch: (threadId: string, fresh = false) =>
+    invoke<AgentTerminalLaunch>("agent_terminal_launch", { threadId, fresh }),
+  terminalSession: (threadId: string, advance = false) =>
+    invoke<string>("agent_terminal_session", { threadId, advance }),
+  terminalClose: (id: string) => invoke<void>("terminal_close", { id }),
   interrupt: (threadId: string) =>
     invoke<void>("agent_thread_interrupt", { threadId }),
   models: (providerInstanceId: string) =>

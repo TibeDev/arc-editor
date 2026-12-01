@@ -5367,6 +5367,8 @@ function App() {
         onOpenInEditorChange={(editor) =>
           updateSettings({ agentOpenInEditor: editor })
         }
+        theme={activeTheme}
+        terminalSettings={settings}
       />
     </Suspense>
   );

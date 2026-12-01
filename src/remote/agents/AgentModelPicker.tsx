@@ -118,7 +118,9 @@ export default function AgentModelPicker({
           </div>
           <div className="agents-model-popover-providers">
             <h4>Provider</h4>
-            {providers.map((entry) => (
+            {providers
+              .filter((entry) => entry.kind !== "terminal")
+              .map((entry) => (
               <button
                 type="button"
                 key={entry.id}

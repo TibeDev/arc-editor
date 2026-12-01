@@ -12,6 +12,7 @@ import type {
   AgentRun,
   AgentSubagent,
   AgentSubagentDetail,
+  AgentTerminalLaunch,
   AgentThread,
   AgentThreadDetail,
   AgentThreadSummary,
@@ -61,6 +62,46 @@ const initialState: AgentsState = {
 };
 
 let state: AgentsState = initialState;
+
+function isTerminalProvider(providerId: string | undefined): boolean {
+  return (
+    state.providers.find((provider) => provider.id === providerId)?.kind ===
+    "terminal"
+  );
+}
+
+function threadHasMessages(providerId: string, items: AgentItem[]): boolean {
+  return isTerminalProvider(providerId)
+    ? items.length > 0
+    : items.some((item) => item.kind === "user");
+}
+
+function terminalThreadIds(threadIds: string[]): string[] {
+  return threadIds.filter((threadId) => {
+    const thread = state.threads.find((entry) => entry.id === threadId);
+    return !thread || isTerminalProvider(thread.providerInstanceId);
+  });
+}
+
+async function closeTerminals(threadIds: string[]) {
+  await Promise.all(
+    terminalThreadIds(threadIds).map((threadId) =>
+      agentsApi
+        .terminalSession(threadId)
+        .then((sessionId) => agentsApi.terminalClose(sessionId))
+        .catch(() => undefined),
+    ),
+  );
+}
+
+async function advanceTerminals(threadIds: string[]) {
+  await Promise.all(
+    terminalThreadIds(threadIds).map((threadId) =>
+      agentsApi.terminalSession(threadId, true).catch(() => ""),
+    ),
+  );
+}
+
 const subscribers = new Set<() => void>();
 let listenersStarted: Promise<void> | null = null;
 
@@ -106,7 +147,7 @@ function upsertThread(thread: AgentThread) {
     hasMessages:
       existing?.hasMessages ??
       (state.detail?.thread.id === thread.id &&
-        state.detail.items.some((item) => item.kind === "user")),
+        threadHasMessages(thread.providerInstanceId, state.detail.items)),
     subagents: existing?.subagents ?? [],
   };
   const exists = state.threads.some((entry) => entry.id === thread.id);
@@ -148,7 +189,10 @@ function upsertItem(item: AgentItem) {
     setState({ subagentDetail: { ...state.subagentDetail, items } });
     return;
   }
-  if (item.kind === "user") {
+  if (
+    item.kind === "user" ||
+    isTerminalProvider(state.detail.thread.providerInstanceId)
+  ) {
     setState({
       threads: state.threads.map((thread) =>
         thread.id === state.detail?.thread.id && !thread.hasMessages
@@ -398,7 +442,16 @@ export const store = {
   },
   async removeProject(projectId: string) {
     try {
-      await agentsApi.removeProject(projectId);
+      const threadIds = state.threads
+        .filter((thread) => thread.projectId === projectId)
+        .map((thread) => thread.id);
+      await closeTerminals(threadIds);
+      try {
+        await agentsApi.removeProject(projectId);
+      } catch (error) {
+        await advanceTerminals(threadIds);
+        throw error;
+      }
       await store.refreshProjects();
       if (state.activeProjectId === projectId) {
         setState({
@@ -475,7 +528,10 @@ export const store = {
           thread.id === threadId
             ? {
                 ...thread,
-                hasMessages: detail.items.some((item) => item.kind === "user"),
+                hasMessages: threadHasMessages(
+                  detail.thread.providerInstanceId,
+                  detail.items,
+                ),
               }
             : thread,
         ),
@@ -530,6 +586,7 @@ export const store = {
   },
   async ensureModels(providerId: string) {
     if (!providerId || state.modelsByProvider[providerId]) return;
+    if (isTerminalProvider(providerId)) return;
     if (!state.status?.running || state.status.instanceId !== providerId) {
       await store.startProvider(providerId);
       return;
@@ -538,6 +595,7 @@ export const store = {
   },
   async loadProviderModels(providerId: string) {
     if (!providerId || state.modelsByProvider[providerId]) return;
+    if (isTerminalProvider(providerId)) return;
     try {
       const models = await agentsApi.models(providerId);
       setState({
@@ -558,6 +616,10 @@ export const store = {
   async archiveThread(threadId: string, archived: boolean) {
     try {
       await agentsApi.archiveThread(threadId, archived);
+      if (archived) {
+        await closeTerminals([threadId]);
+        await advanceTerminals([threadId]);
+      }
       await store.refreshThreads();
       if (archived && state.activeThreadId === threadId) {
         setState({
@@ -573,7 +635,13 @@ export const store = {
   },
   async deleteThread(threadId: string) {
     try {
-      await agentsApi.deleteThread(threadId);
+      await closeTerminals([threadId]);
+      try {
+        await agentsApi.deleteThread(threadId);
+      } catch (error) {
+        await advanceTerminals([threadId]);
+        throw error;
+      }
       if (state.activeThreadId === threadId) {
         setState({
           activeThreadId: null,
@@ -624,7 +692,35 @@ export const store = {
       fail(error);
     }
   },
+  async launchTerminal(
+    threadId: string,
+    fresh = false,
+  ): Promise<AgentTerminalLaunch> {
+    const launch = await agentsApi.terminalLaunch(threadId, fresh);
+    setState({
+      error: "",
+      threads: state.threads.map((thread) =>
+        thread.id === threadId && !thread.hasMessages
+          ? { ...thread, hasMessages: true }
+          : thread,
+      ),
+    });
+    return launch;
+  },
+  async restartTerminal(
+    threadId: string,
+    sessionId: string,
+  ): Promise<AgentTerminalLaunch> {
+    await agentsApi.terminalClose(sessionId).catch(() => undefined);
+    await agentsApi.terminalSession(threadId, true);
+    return store.launchTerminal(threadId, true);
+  },
   async send(threadId: string, text: string, model?: AgentModelRef) {
+    if (isTerminalProvider(
+      state.threads.find((thread) => thread.id === threadId)?.providerInstanceId,
+    )) {
+      return;
+    }
     setState({
       threads: state.threads.map((thread) =>
         thread.id === threadId ? { ...thread, uiStatus: "working" } : thread,

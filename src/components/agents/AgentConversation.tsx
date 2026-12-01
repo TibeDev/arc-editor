@@ -14,11 +14,13 @@ import type {
   ProviderSkill,
   ProviderStatus,
 } from "../../lib/agents/types";
+import type { AppSettings, ThemeDefinition } from "../../lib/settings";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import AgentApprovalCard from "./AgentApprovalCard";
 import AgentComposer from "./AgentComposer";
 import AgentQuestionCard from "./AgentQuestionCard";
+import AgentTerminalPane from "./AgentTerminalPane";
 import AgentTranscript from "./AgentTranscript";
 import OpenInEditorButton from "./OpenInEditorButton";
 
@@ -56,6 +58,9 @@ export default function AgentConversation({
   dirtyPaths,
   confirmDirtyFiles,
   onSaveAllDirty,
+  visible = true,
+  theme,
+  terminalSettings,
 }: {
   detail: AgentThreadDetail;
   subagentDetail: AgentSubagentDetail | null;
@@ -79,6 +84,9 @@ export default function AgentConversation({
   dirtyPaths: string[];
   confirmDirtyFiles: boolean;
   onSaveAllDirty: () => Promise<boolean>;
+  visible?: boolean;
+  theme: ThemeDefinition;
+  terminalSettings: AppSettings;
 }) {
   const thread = detail.thread;
   const [providerId, setProviderId] = useState(thread.providerInstanceId);
@@ -106,6 +114,22 @@ export default function AgentConversation({
   const models = modelsByProvider[providerId] ?? [];
   const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
+  const selectedProvider = providers.find((entry) => entry.id === providerId);
+  const terminalProvider =
+    selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
+  const started = detail.items.length > 0;
+  const composerProviders = started
+    ? providers.filter((entry) => entry.kind !== "terminal")
+    : providers;
+  const changeProvider = (nextProviderId: string) => {
+    setProviderId(nextProviderId);
+    setModelKey(
+      nextProviderId === thread.providerInstanceId && thread.model
+        ? `${thread.model.providerID}/${thread.model.modelID}`
+        : "",
+    );
+    void store.loadProviderModels(nextProviderId);
+  };
   const activeRun = [...detail.runs]
     .reverse()
     .find((run) =>
@@ -248,6 +272,20 @@ export default function AgentConversation({
           </div>
           <AgentTranscript items={child.items} />
         </>
+      ) : terminalProvider ? (
+        <AgentTerminalPane
+          key={`${thread.id}:${terminalProvider.id}`}
+          thread={thread}
+          project={project}
+          provider={terminalProvider}
+          providers={providers}
+          started={started}
+          workingPath={thread.worktreePath ?? projectPath}
+          visible={visible}
+          theme={theme}
+          terminalSettings={terminalSettings}
+          onProviderChange={changeProvider}
+        />
       ) : (
         <>
           <AgentTranscript
@@ -292,18 +330,12 @@ export default function AgentConversation({
         busy={busy}
         commands={commands}
         skills={skills}
-        providers={providers}
+        providers={composerProviders}
         providerId={providerId}
         projectPath={projectPath}
         onProviderChange={(nextProviderId) => {
           if (busy) return;
-          setProviderId(nextProviderId);
-          setModelKey(
-            nextProviderId === thread.providerInstanceId && thread.model
-              ? `${thread.model.providerID}/${thread.model.modelID}`
-              : "",
-          );
-          void store.loadProviderModels(nextProviderId);
+          changeProvider(nextProviderId);
         }}
         models={models}
         modelKey={modelKey}

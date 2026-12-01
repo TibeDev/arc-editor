@@ -7,9 +7,12 @@ export type AgentProject = {
   updatedAt: string;
 };
 
+export type AgentProviderKind = "protocol" | "terminal";
+
 export type AgentProviderInstance = {
   id: string;
-  driver: "opencode" | "codex" | "claude";
+  driver: string;
+  kind: AgentProviderKind;
   label: string;
   binaryPath?: string;
   configDir?: string;
@@ -225,4 +228,11 @@ export type ProviderStatus = {
 
 export type PushStatus = {
   webSubscriptions: number;
+};
+
+export type AgentTerminalLaunch = {
+  sessionId: string;
+  cwd: string;
+  command: string;
+  resumed: boolean;
 };
