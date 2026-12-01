@@ -533,9 +533,8 @@ async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
                     if let Ok(info) = tauri::async_runtime::spawn_blocking(tailscale::info).await {
                         *lock(&refresher.tailscale) = info;
                     }
-                    if lock(&refresher.auth).prune_expired() {
-                        sync_push_sessions(&refresher);
-                    }
+                    lock(&refresher.auth).prune_expired();
+                    sync_push_sessions(&refresher);
                 }
             }
         }

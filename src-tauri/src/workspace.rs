@@ -543,19 +543,30 @@ pub(crate) fn move_to_plugin_trash(
             return Err("Trash destination already exists.".to_string());
         }
         let metadata = fs::symlink_metadata(source).map_err(|error| error.to_string())?;
-        if metadata.is_dir() {
-            copy_directory(source, &destination)?;
-            fs::remove_dir_all(source).map_err(|error| error.to_string())?;
+        let copied = if metadata.is_dir() {
+            copy_directory(source, &destination)
         } else if metadata.file_type().is_symlink() {
-            copy_symlink(source, &destination)?;
-            fs::remove_file(source).map_err(|error| error.to_string())?;
+            copy_symlink(source, &destination)
         } else {
             fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&destination)
-                .map_err(|error| error.to_string())?;
-            fs::copy(source, &destination).map_err(|error| error.to_string())?;
+                .and_then(|_| fs::copy(source, &destination))
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        };
+        if let Err(error) = copied {
+            if metadata.is_dir() {
+                let _ = fs::remove_dir_all(&destination);
+            } else {
+                let _ = fs::remove_file(&destination);
+            }
+            return Err(error);
+        }
+        if metadata.is_dir() {
+            fs::remove_dir_all(source).map_err(|error| error.to_string())?;
+        } else {
             fs::remove_file(source).map_err(|error| error.to_string())?;
         }
     }
