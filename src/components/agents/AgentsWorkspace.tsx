@@ -26,6 +26,7 @@ export default function AgentsWorkspace({
   editorDirtyPaths,
   confirmDirtyFiles,
   onOpenProjectInEditor,
+  onRevealProject,
   onSaveAllDirty,
   enabledProviderIds,
   sidebarWidth,
@@ -42,6 +43,7 @@ export default function AgentsWorkspace({
   editorDirtyPaths: string[];
   confirmDirtyFiles: boolean;
   onOpenProjectInEditor: (path: string) => void;
+  onRevealProject?: (path: string) => void;
   onSaveAllDirty: () => Promise<boolean>;
   enabledProviderIds: string[];
   sidebarWidth: number;
@@ -274,6 +276,7 @@ export default function AgentsWorkspace({
             onOpenProjectInEditor={(path, editor) =>
               void openInEditorPath(path, editor)
             }
+            onRevealProject={onRevealProject}
             onNewThread={(projectId) => void createThreadFor(projectId)}
             openInEditor={openInEditor}
             onOpenThread={(threadId) => {

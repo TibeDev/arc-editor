@@ -4,6 +4,8 @@ import {
   Archive,
   ChevronDown,
   ChevronRight,
+  FolderOpen,
+  FolderPlus,
   PanelLeftClose,
   Pencil,
   Plus,
@@ -12,12 +14,13 @@ import {
   X,
 } from "lucide-react";
 import { showArcDialog } from "../../lib/dialog";
-import { Button, IconButton } from "../../ui";
 import type {
   AgentProject,
   AgentProviderInstance,
   AgentThreadSummary,
+  OpenInEditor,
 } from "../../lib/agents/types";
+import { Button, IconButton, Input } from "../../ui";
 import AgentStatusDot from "./AgentStatusDot";
 import ProviderIcon from "./ProviderIcon";
 
@@ -32,6 +35,8 @@ export default function AgentSidebar({
   onAddProject,
   onSelectProject,
   onRemoveProject,
+  onOpenProjectInEditor,
+  onRevealProject,
   onNewThread,
   onOpenThread,
   onDeleteThread,
@@ -39,6 +44,7 @@ export default function AgentSidebar({
   onArchiveThread,
   onHide,
   showHide = true,
+  openInEditor = "arc",
   onClose,
 }: {
   projects: AgentProject[];
@@ -51,6 +57,8 @@ export default function AgentSidebar({
   onAddProject: () => void;
   onSelectProject: (projectId: string) => void;
   onRemoveProject: (projectId: string) => void;
+  onOpenProjectInEditor: (path: string, editor: OpenInEditor) => void;
+  onRevealProject?: (path: string) => void;
   onNewThread: (projectId: string) => void;
   onOpenThread: (threadId: string) => void;
   onDeleteThread: (threadId: string) => void;
@@ -58,6 +66,7 @@ export default function AgentSidebar({
   onArchiveThread: (threadId: string, archived: boolean) => void;
   onHide?: () => void;
   showHide?: boolean;
+  openInEditor?: OpenInEditor;
   onClose?: () => void;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(
@@ -355,6 +364,18 @@ export default function AgentSidebar({
               <Archive size={15} />
               {thread.archivedAt ? "Unarchive" : "Archive"}
             </button>
+            {thread.worktreePath ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setContextMenu(null);
+                  onOpenProjectInEditor(thread.worktreePath!, openInEditor);
+                }}
+              >
+                <FolderPlus size={15} /> Open worktree
+              </button>
+            ) : null}
             <button
               type="button"
               role="menuitem"
@@ -392,29 +413,25 @@ export default function AgentSidebar({
       <div className="agents-sidebar-top">
         <span>Workspace</span>
         {onClose ? (
-          <button
-            type="button"
-            className="agents-icon-button"
-            aria-label="Close projects and chats"
+          <IconButton
+            label="Close projects and chats"
             onClick={onClose}
           >
             <X size={18} />
-          </button>
+          </IconButton>
         ) : showHide && onHide ? (
-          <button
-            type="button"
-            className="agents-icon-button"
+          <IconButton
+            label="Hide projects and chats"
             title="Hide projects and chats"
-            aria-label="Hide projects and chats"
             onClick={onHide}
           >
             <PanelLeftClose size={18} />
-          </button>
+          </IconButton>
         ) : null}
       </div>
       <label className="agents-sidebar-search">
         <Search size={16} />
-        <input
+        <Input
           type="search"
           value={query}
           placeholder="Search projects and chats"
@@ -422,30 +439,27 @@ export default function AgentSidebar({
           onChange={(event) => setQuery(event.target.value)}
         />
         {query ? (
-          <button
-            type="button"
-            aria-label="Clear search"
+          <IconButton
+            label="Clear search"
             onClick={() => setQuery("")}
           >
             <X size={15} />
-          </button>
+          </IconButton>
         ) : null}
       </label>
       <section className="agents-sidebar-section">
         <header>
           <h2>Projects</h2>
-          <button
-            type="button"
-            className="agents-icon-button"
+          <IconButton
+            label="Add project"
             title="Add project"
-            aria-label="Add project"
             onClick={() => {
               setContextMenu(null);
               onAddProject();
             }}
           >
             <Plus size={17} />
-          </button>
+          </IconButton>
         </header>
         <ul className="agents-project-list">
           {visibleProjects.map((project) => {
@@ -470,10 +484,9 @@ export default function AgentSidebar({
                 className={`agents-project-item${project.id === activeProjectId ? " active" : ""}`}
               >
                 <div className="agents-project-row">
-                  <button
-                    type="button"
-                    className="agents-icon-button agents-project-chevron"
-                    aria-label={isExpanded ? "Collapse chats" : "Expand chats"}
+                  <IconButton
+                    label={isExpanded ? "Collapse chats" : "Expand chats"}
+                    className="agents-project-chevron"
                     aria-expanded={isExpanded}
                     onClick={() => toggleProject(project.id)}
                   >
@@ -482,7 +495,7 @@ export default function AgentSidebar({
                     ) : (
                       <ChevronRight size={15} />
                     )}
-                  </button>
+                  </IconButton>
                   <button
                     type="button"
                     className="agents-project-button"
@@ -509,24 +522,30 @@ export default function AgentSidebar({
                       <span className="agents-untrusted-pill">Untrusted</span>
                     ) : null}
                   </button>
-                  <button
-                    type="button"
-                    className="agents-icon-button"
-                    aria-label={`New chat in ${project.name}`}
+                  <IconButton
+                    label={`New chat in ${project.name}`}
                     title="New chat"
                     onClick={() => onNewThread(project.id)}
                   >
                     <Plus size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="agents-icon-button agents-project-menu-button"
-                    aria-label={`Remove ${project.name}`}
+                  </IconButton>
+                  {onRevealProject ? (
+                    <IconButton
+                      label={`Open ${project.name} in file explorer`}
+                      title="Open in file explorer"
+                      onClick={() => onRevealProject(project.path)}
+                    >
+                      <FolderOpen size={16} />
+                    </IconButton>
+                  ) : null}
+                  <IconButton
+                    label={`Remove ${project.name}`}
+                    className="agents-project-menu-button"
                     title="Remove project"
                     onClick={() => void confirmRemoveProject(project)}
                   >
                     <Trash2 size={16} />
-                  </button>
+                  </IconButton>
                 </div>
                 {isExpanded ? (
                   <>

@@ -5335,6 +5335,7 @@ function App() {
           .map((file) => file.path)}
         confirmDirtyFiles={settings.agentConfirmDirtyFiles}
         onOpenProjectInEditor={(path) => void openWorkspaceAtPath(path)}
+        onRevealProject={(path) => void openPath(path)}
         onSaveAllDirty={() => saveDirtyRef.current()}
         enabledProviderIds={settings.agentEnabledProviderIds}
         sidebarWidth={settings.agentSidebarWidth}

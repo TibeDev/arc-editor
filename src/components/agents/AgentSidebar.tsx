@@ -13,7 +13,6 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentProject,
@@ -37,6 +36,7 @@ export default function AgentSidebar({
   onSelectProject,
   onRemoveProject,
   onOpenProjectInEditor,
+  onRevealProject,
   onNewThread,
   onOpenThread,
   onDeleteThread,
@@ -58,6 +58,7 @@ export default function AgentSidebar({
   onSelectProject: (projectId: string) => void;
   onRemoveProject: (projectId: string) => void;
   onOpenProjectInEditor: (path: string, editor: OpenInEditor) => void;
+  onRevealProject?: (path: string) => void;
   onNewThread: (projectId: string) => void;
   onOpenThread: (threadId: string) => void;
   onDeleteThread: (threadId: string) => void;
@@ -528,15 +529,15 @@ export default function AgentSidebar({
                   >
                     <Plus size={16} />
                   </IconButton>
-                  <IconButton
-                    label={`Open ${project.name} in file explorer`}
-                    title="Open in file explorer"
-                    onClick={() =>
-                      void openPath(project.path).catch(() => undefined)
-                    }
-                  >
-                    <FolderOpen size={16} />
-                  </IconButton>
+                  {onRevealProject ? (
+                    <IconButton
+                      label={`Open ${project.name} in file explorer`}
+                      title="Open in file explorer"
+                      onClick={() => onRevealProject(project.path)}
+                    >
+                      <FolderOpen size={16} />
+                    </IconButton>
+                  ) : null}
                   <IconButton
                     label={`Remove ${project.name}`}
                     className="agents-project-menu-button"

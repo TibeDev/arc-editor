@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Copy, Info, Wrench } from "lucide-react";
+import { Button } from "../../ui";
 import type {
   AgentItem,
   AgentQuestion,
   AgentUiStatus,
 } from "../../lib/agents/types";
-import { copyText } from "../../lib/agents/sanitize";
-import { Button } from "../../ui";
 import AgentMarkdown from "./AgentMarkdown";
 import AgentQuestionCard from "./AgentQuestionCard";
 import AgentStatusDot from "./AgentStatusDot";
+import { copyText } from "../../lib/agents/sanitize";
 
 function formatValue(value: unknown): string {
   if (value === undefined) return "";
@@ -158,7 +158,7 @@ export default function AgentTranscript({
   const hidden = Math.max(0, combined.length - 500);
   const visible = hidden ? combined.slice(hidden) : combined;
   return (
-    <div className="agents-transcript" role="log" aria-live="off" ref={scroller}>
+    <div className="agents-transcript" role="log" aria-live="polite" ref={scroller}>
       {hidden ? (
         <p className="agents-transcript-truncated">
           {hidden} earlier items are kept on disk.
