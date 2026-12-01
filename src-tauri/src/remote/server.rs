@@ -648,6 +648,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    #[test]
+    fn serves_the_service_worker_with_javascript_content_type() {
+        let root = static_root("service-worker");
+        std::fs::write(root.join("sw.js"), "self").unwrap();
+        let resolved = resolve_static_asset(&root, "/sw.js").expect("service worker");
+        assert_eq!(resolved, root.join("sw.js").canonicalize().unwrap());
+        assert_eq!(content_type(&resolved), "text/javascript; charset=utf-8");
+        assert!(resolve_static_asset(&root, "/../sw.js").is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[cfg(unix)]
     #[test]
     fn rejects_static_symlinks_that_leave_the_root() {

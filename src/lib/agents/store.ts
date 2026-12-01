@@ -468,6 +468,7 @@ export const store = {
     try {
       const detail = await agentsApi.openThread(threadId);
       setState({
+        activeProjectId: detail.thread.projectId,
         detail,
         error: "",
         threads: state.threads.map((thread) =>

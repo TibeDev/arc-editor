@@ -5,7 +5,7 @@ import { APP_THEME_OPTIONS, appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME,
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
 import { agentsApi } from "../lib/agents/api";
-import type { AgentProviderInstance } from "../lib/agents/types";
+import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
@@ -198,6 +198,9 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "remoteAutoStart", label: "Start automatically", description: "Start the remote server whenever Arc opens.", category: "remote", section: "Server", keywords: ["auto start", "remote server", "startup"] },
   { id: "remoteTailscale", label: "Show Tailscale link", category: "remote", section: "Tailscale", keywords: ["tailscale", "link", "remote", "network"] },
   { id: "notificationsEnabled", label: "Enable notifications", description: "Show status messages and plugin toasts.", category: "notifications", section: "Behavior", keywords: ["notifications", "toasts", "status"] },
+  { id: "agentNotifications", label: "Agent notifications", description: "Show a system notification when a chat finishes.", category: "notifications", section: "Agent notifications", keywords: ["agent", "chat", "notification", "finished", "complete"] },
+  { id: "closeToTray", label: "Keep Arc running in the tray", description: "Closing the window hides Arc while agents and the remote server keep running.", category: "notifications", section: "Background", keywords: ["tray", "background", "close", "quit"] },
+  { id: "fcmServiceAccount", label: "Firebase service account", description: "Server credentials for Android push notifications.", category: "notifications", section: "Android push", keywords: ["firebase", "fcm", "android", "push", "service account"] },
   { id: "notificationAutoDismiss", label: "Auto-dismiss notifications", description: "Close status messages and plugin toasts by themselves.", category: "notifications", section: "Behavior", keywords: ["notifications", "dismiss", "timer"], when: (settings) => settings.notificationsEnabled },
   { id: "notificationDuration", label: "Auto-dismiss after", category: "notifications", section: "Behavior", keywords: ["notifications", "duration", "timer"], when: (settings) => settings.notificationsEnabled && settings.notificationAutoDismiss },
   { id: "updateChannel", label: "Channel", description: "Choose between stable and beta releases.", category: "updates", section: "Version and channel", keywords: ["stable", "beta", "release", "channel"] },
@@ -433,6 +436,10 @@ export default function SettingsPanel({
   const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
   const [remoteError, setRemoteError] = useState("");
   const [remoteBusy, setRemoteBusy] = useState(false);
+  const [pushStatus, setPushStatus] = useState<PushStatus | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState("");
+  const [notificationTestError, setNotificationTestError] = useState("");
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -454,6 +461,10 @@ export default function SettingsPanel({
     if (activeCategory !== "remote") return;
     setRemoteError("");
     void remoteApi.status().then(setRemoteStatus).catch((cause: unknown) => setRemoteError(String(cause)));
+  }, [activeCategory]);
+  useEffect(() => {
+    if (activeCategory !== "notifications") return;
+    void agentsApi.pushStatus().then(setPushStatus).catch(() => setPushStatus(null));
   }, [activeCategory]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -595,6 +606,45 @@ export default function SettingsPanel({
       if (typeof selected === "string") onChange({ editorBackgroundImage: selected });
     } catch {
       // Dialog is unavailable outside Tauri.
+    }
+  };
+
+  const chooseServiceAccount = async () => {
+    setPushError("");
+    try {
+      const selected = await open({
+        multiple: false,
+        directory: false,
+        title: "Choose the Firebase service account JSON",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (typeof selected !== "string") return;
+      setPushBusy(true);
+      setPushStatus(await agentsApi.setFcmServiceAccount(selected));
+    } catch (cause) {
+      setPushError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const sendTestNotification = async () => {
+    setNotificationTestError("");
+    try {
+      await agentsApi.testNotification();
+    } catch (cause) {
+      setNotificationTestError(
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    }
+  };
+
+  const sendTestPush = async () => {
+    setPushError("");
+    try {
+      await agentsApi.testPush();
+    } catch (cause) {
+      setPushError(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
@@ -912,7 +962,37 @@ export default function SettingsPanel({
                 <SettingToggleRow id="remoteTailscale" label="Show Tailscale link" checked={remoteStatus?.tailscaleEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteTailscale(enabled)} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Notifications" description="In-app status messages and plugin toasts." hidden={activeCategory !== "notifications"}>
+            <SettingsPage title="Notifications" description="In-app status messages, chat completion alerts, and background behavior." hidden={activeCategory !== "notifications"}>
+              <SettingsSection title="Background">
+                {toggle("closeToTray", "Keep Arc running in the tray", "Closing the window hides Arc. Agents and the remote server keep running. Quit from the tray to stop them.")}
+              </SettingsSection>
+              <SettingsSection title="Agent notifications">
+                {toggle("agentNotifications", "Notify when a chat finishes", "Show a system notification when a chat finishes while you are not looking at it.")}
+                <SettingRow id="agentNotificationTest" label="Send test notification" description="Checks that Arc can reach the system notification service.">
+                  <Button size="sm" onClick={() => void sendTestNotification()}>Send test</Button>
+                </SettingRow>
+                {notificationTestError && <p className="settings-note settings-note-error">{notificationTestError}</p>}
+              </SettingsSection>
+              <SettingsSection title="Android push">
+                <SettingRow
+                  id="fcmServiceAccount"
+                  label="Firebase service account"
+                  description="Server credentials for closed-app Android push. This is the FCM service-account JSON, not the google-services.json used by the mobile app."
+                >
+                  <div className="settings-inline">
+                    <Button size="sm" disabled={pushBusy} onClick={() => void chooseServiceAccount()}>Choose JSON</Button>
+                    {pushStatus?.fcmProjectId && <span className="settings-note">Project: {pushStatus.fcmProjectId}</span>}
+                  </div>
+                </SettingRow>
+                <SettingRow
+                  id="fcmTest"
+                  label="Send push test"
+                  description={pushStatus ? `${pushStatus.devices} device(s) and ${pushStatus.webSubscriptions} browser subscription(s) registered.` : "Push status is unavailable."}
+                >
+                  <Button size="sm" disabled={pushBusy} onClick={() => void sendTestPush()}>Send test</Button>
+                </SettingRow>
+                {pushError && <p className="settings-note settings-note-error">{pushError}</p>}
+              </SettingsSection>
               <SettingsSection title="Behavior">
                 {toggle("notificationsEnabled", "Enable notifications", "Show status messages and plugin toasts.")}
                 {settings.notificationsEnabled && <>

@@ -34,6 +34,7 @@ export default function AgentsWorkspace({
   onSidebarWidthChange,
   onSidebarHiddenChange,
   stopProviderOnUnmount = true,
+  visible,
   allowOpenInEditor = true,
   allowWorktreeOpen = true,
   addProjectMode = "pick",
@@ -52,6 +53,7 @@ export default function AgentsWorkspace({
   onSidebarWidthChange: (width: number) => void;
   onSidebarHiddenChange: (hidden: boolean) => void;
   stopProviderOnUnmount?: boolean;
+  visible?: boolean;
   allowOpenInEditor?: boolean;
   allowWorktreeOpen?: boolean;
   addProjectMode?: "pick" | "path";
@@ -60,6 +62,8 @@ export default function AgentsWorkspace({
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
+  const activeThreadRef = useRef(state.activeThreadId);
+  activeThreadRef.current = state.activeThreadId;
   const [narrow, setNarrow] = useState(false);
   const [narrowSidebarOpen, setNarrowSidebarOpen] = useState(false);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -143,6 +147,41 @@ export default function AgentsWorkspace({
   useEffect(() => {
     void store.ensureLoaded();
   }, []);
+  useEffect(() => {
+    if (visible === undefined) return;
+    void agentsApi.setActiveThread(visible ? state.activeThreadId : null);
+  }, [visible, state.activeThreadId]);
+  useEffect(() => {
+    if (visible === undefined) return;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        void agentsApi.setActiveThread(null);
+      } else if (visible) {
+        void agentsApi.setActiveThread(activeThreadRef.current);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      void agentsApi.setActiveThread(null);
+    };
+  }, [visible]);
+  useEffect(() => {
+    if (visible === undefined) return;
+    const resync = () => {
+      if (!visible) return;
+      void (async () => {
+        try {
+          await agentsApi.reconcile();
+          await store.refreshThreads();
+          const active = store.getSnapshot().activeThreadId;
+          if (active) await store.openThread(active);
+        } catch {}
+      })();
+    };
+    window.addEventListener("focus", resync);
+    return () => window.removeEventListener("focus", resync);
+  }, [visible]);
   useEffect(() => {
     if (!stopProviderOnUnmount) return;
     return () => {

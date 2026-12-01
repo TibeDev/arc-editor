@@ -735,6 +735,7 @@ function EditorPane({
   remotePanel,
   builderPanel,
   agentsPanel,
+  agentsVisible,
   pluginViews,
   previews,
   onPreviewChange,
@@ -764,7 +765,8 @@ function EditorPane({
   pluginPanel: ReactNode;
   remotePanel: ReactNode;
   builderPanel: ReactNode;
-  agentsPanel: ReactNode;
+  agentsPanel: (visible: boolean) => ReactNode;
+  agentsVisible: boolean;
   pluginViews: PluginPanelContribution[];
   previews: PreviewTab[];
   onPreviewChange: (
@@ -1302,7 +1304,7 @@ function EditorPane({
           className={`agents-host ${group.activePath === AGENTS_TAB_KEY ? 'active' : ''}`}
           aria-hidden={group.activePath !== AGENTS_TAB_KEY}
         >
-          {agentsPanel}
+          {agentsPanel(agentsVisible)}
         </div>
       )}
       {!file &&
@@ -1705,6 +1707,13 @@ function App() {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [settings]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke('agent_notification_prefs_set', {
+      enabled: settings.agentNotifications,
+    }).catch(() => undefined);
+  }, [settings.agentNotifications]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3450,8 +3459,15 @@ function App() {
     let disposed = false;
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
-        if (await dirtyGuardRef.current()) return;
         event.preventDefault();
+        if (await dirtyGuardRef.current()) return;
+        try {
+          await invoke(
+            settingsRef.current.closeToTray ? 'app_hide_to_tray' : 'app_quit',
+          );
+        } catch {
+          await invoke('app_quit');
+        }
       })
       .then((stop) => {
         if (disposed) stop();
@@ -5326,9 +5342,10 @@ function App() {
     }
   };
 
-  const agentsPanel = (
+  const agentsPanel = (visible: boolean) => (
     <Suspense fallback={<div className="editor-empty" />}>
       <AgentsWorkspace
+        visible={visible}
         editorWorkspace={workspace}
         editorDirtyPaths={openFiles
           .filter((file) => file.dirty)
@@ -5413,6 +5430,9 @@ function App() {
         </Suspense>
       }
       agentsPanel={agentsPanel}
+      agentsVisible={
+        group.id === activeGroupId && group.activePath === AGENTS_TAB_KEY
+      }
       remotePanel={
         <Suspense fallback={<div className="editor-empty" />}>
           <RemotePanel />

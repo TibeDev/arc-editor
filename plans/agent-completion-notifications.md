@@ -303,7 +303,19 @@ Manual:
 - No secrets, provider tokens, prompts, or file contents appear in notifications, logs, or `push.json` beyond the required subscription material.
 - Existing agent event behavior, remote parity, and settings migrations still pass `cargo test` and `npm run build`.
 
-## 9. Assumptions and open decisions
+## 10. Firebase setup (manual, Phase 3)
+
+Arc does not create Firebase projects or credentials.
+
+1. In the Firebase console, create or choose a project and add an Android app with package `dev.arc.mobile`.
+2. Download the client `google-services.json` into `arc-mobile/app/android/app/`. The Gradle config applies the Google Services plugin only while that file exists. This client file is not the server credential.
+3. Enable Firebase Cloud Messaging, then create a service account with the Firebase Messaging API enabled.
+4. Download the service-account JSON and import it in desktop **Settings → Notifications → Android push**. Arc validates it, copies it to app data as `fcm-service-account.json` with mode `0600`, and stores only that path in `push.json`.
+5. Build and install the Android app from the Capacitor project, open it once while connected to Arc so it registers its FCM token, then use **Send test** in the same settings section.
+6. Finish a chat with the Android app fully closed; tapping the notification opens that chat.
+
+Never commit either credential file. iOS remains the follow-up described in Phase 4.
+
 
 - "Finished" means run status `completed` or `failed`; `stopped` is silent.
 - Desktop notifications are OS-level, not the existing in-app toasts.

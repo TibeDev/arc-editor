@@ -21,6 +21,7 @@ import type {
   ProviderCommand,
   ProviderSkill,
   ProviderStatus,
+  PushStatus,
 } from "./types";
 
 export const agentsApi = {
@@ -106,6 +107,15 @@ export const agentsApi = {
   rejectQuestion: (questionId: string) =>
     invoke<void>("agent_question_reject", { questionId }),
   reconcile: () => invoke<void>("agent_reconcile"),
+  setNotificationPrefs: (enabled: boolean) =>
+    invoke<void>("agent_notification_prefs_set", { enabled }),
+  setActiveThread: (threadId: string | null) =>
+    invoke<void>("agent_active_thread_set", { threadId }),
+  testNotification: () => invoke<void>("agent_notification_test"),
+  pushStatus: () => invoke<PushStatus>("push_status"),
+  setFcmServiceAccount: (path: string) =>
+    invoke<PushStatus>("push_fcm_set_service_account", { path }),
+  testPush: () => invoke<string>("push_test"),
   githubCliStatus: () => invoke<GithubCliStatus>("github_cli_status"),
   githubListRepos: () => invoke<GithubRepo[]>("github_list_repos"),
   githubCloneRepo: (slug: string, parent?: string | null) =>

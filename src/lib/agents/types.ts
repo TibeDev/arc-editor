@@ -222,3 +222,10 @@ export type ProviderStatus = {
   activeRuns: number;
   startedAt?: string;
 };
+
+export type PushStatus = {
+  webSubscriptions: number;
+  devices: number;
+  fcmProjectId: string | null;
+  fcmConfigured: boolean;
+};

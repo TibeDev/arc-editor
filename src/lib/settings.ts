@@ -97,9 +97,10 @@ export type AppSettings = {
   agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
   agentConfirmDirtyFiles: boolean;
   agentNotifications: boolean;
+  closeToTray: boolean;
 };
 
-export const APP_SETTINGS_VERSION = 10;
+export const APP_SETTINGS_VERSION = 11;
 
 export const GLASS_BLUR = 18;
 
@@ -200,6 +201,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentSidebarHidden: false,
   agentConfirmDirtyFiles: true,
   agentNotifications: true,
+  closeToTray: true,
 };
 
 export function appThemeDefinition(id: AppTheme): AppThemeDefinition {
@@ -408,6 +410,9 @@ export function loadSettings(): AppSettings {
     }
     if (typeof settings.agentNotifications !== "boolean") {
       settings.agentNotifications = DEFAULT_SETTINGS.agentNotifications;
+    }
+    if (typeof settings.closeToTray !== "boolean") {
+      settings.closeToTray = DEFAULT_SETTINGS.closeToTray;
     }
     if (typeof settings.notificationsEnabled !== "boolean") {
       settings.notificationsEnabled = DEFAULT_SETTINGS.notificationsEnabled;

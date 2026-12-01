@@ -20,6 +20,7 @@ use super::codex::{self, CodexClient};
 use super::events;
 use super::handoff;
 use super::ids::{iso_now, new_id, random_hex};
+use super::notify;
 use super::opencode::{self, StreamMessage};
 use super::permissions::{self, PERMISSION_MODE_SUPERVISED};
 use super::provider_process::{self, ServerHandle};
@@ -67,6 +68,8 @@ pub(crate) struct AgentState {
     consumer_thread: Option<JoinHandle<()>>,
     restart_attempts: Vec<u64>,
     warnings: Vec<String>,
+    notify_enabled: bool,
+    active_thread: Option<String>,
 }
 
 struct CodexRuntime {
@@ -337,6 +340,8 @@ impl AgentManager {
             consumer_thread: None,
             restart_attempts: Vec::new(),
             warnings,
+            notify_enabled: true,
+            active_thread: None,
         };
         if let Err(error) = save_providers(&state) {
             state.warnings.push(error);
@@ -553,6 +558,21 @@ fn status_payload(state: &AgentState, error: Option<String>) -> ProviderStatus {
 #[tauri::command]
 pub fn agent_project_list(state: State<'_, AgentManager>) -> Vec<AgentProject> {
     state.lock().projects.clone()
+}
+
+#[tauri::command]
+pub fn agent_notification_prefs_set(state: State<'_, AgentManager>, enabled: bool) {
+    state.lock().notify_enabled = enabled;
+}
+
+#[tauri::command]
+pub fn agent_active_thread_set(state: State<'_, AgentManager>, thread_id: Option<String>) {
+    state.lock().active_thread = thread_id;
+}
+
+#[tauri::command]
+pub fn agent_notification_test(app: AppHandle) -> Result<(), String> {
+    notify::show_test(&app)
 }
 
 #[tauri::command(async)]
@@ -5547,6 +5567,12 @@ fn finish_run(
         .filter(|run| run.thread_id == thread_id && active_run(run.status.as_str()))
         .map(|run| run.id.clone())
         .collect();
+    let ended = !run_ids.is_empty();
+    let title = thread_index(state, thread_id)
+        .map(|index| state.threads[index].title.clone())
+        .unwrap_or_default();
+    let notify_enabled = state.notify_enabled;
+    let active_thread = state.active_thread.clone();
     for run_id in run_ids {
         if let Some(run) = state.runs.get_mut(&run_id) {
             run.status = status.to_string();
@@ -5572,6 +5598,24 @@ fn finish_run(
         let thread = state.threads[index].clone();
         let _ = save_threads(state);
         events::emit(app, events::THREAD_UPDATED, &thread);
+    }
+    if ended && (status == "completed" || status == "failed") {
+        let title = if title.trim().is_empty() {
+            "Agent chat".to_string()
+        } else {
+            title
+        };
+        notify::run_finished(
+            app,
+            notify_enabled,
+            active_thread.as_deref(),
+            notify::CompletionNotification {
+                thread_id,
+                thread_title: &title,
+                status,
+                error: error.as_deref(),
+            },
+        );
     }
 }
 

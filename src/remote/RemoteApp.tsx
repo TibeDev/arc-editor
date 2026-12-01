@@ -9,6 +9,12 @@ import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
 import { establishSession, type Bootstrap } from "./session";
 import FileBrowser from "./files/FileBrowser";
+import {
+  disablePush,
+  enablePush,
+  pushAvailability,
+  type PushAvailability,
+} from "./notifications";
 import { Button, IconButton, Input } from "../ui";
 
 export default function RemoteApp() {
@@ -29,6 +35,11 @@ export default function RemoteApp() {
   });
   const [disconnecting, setDisconnecting] = useState(false);
   const [disconnectError, setDisconnectError] = useState("");
+  const [pushState, setPushState] = useState<PushAvailability | "loading">(
+    "loading",
+  );
+  const [pushError, setPushError] = useState("");
+  const [pushBusy, setPushBusy] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const renameCancelRef = useRef(false);
@@ -109,6 +120,44 @@ export default function RemoteApp() {
     });
     return () => dispose?.();
   }, [session]);
+
+  useEffect(() => {
+    if (!session) return;
+    const params = new URLSearchParams(window.location.search);
+    const threadId = params.get("thread");
+    if (!threadId) return;
+    setTab("agents");
+    void store.openThread(threadId);
+    params.delete("thread");
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, [session]);
+
+  useEffect(() => {
+    if (!session) return;
+    void pushAvailability()
+      .then(setPushState)
+      .catch(() => setPushState("unsupported"));
+  }, [session]);
+
+  const changePush = async (enable: boolean) => {
+    setPushBusy(true);
+    setPushError("");
+    try {
+      if (enable) await enablePush();
+      else await disablePush();
+      setPushState(await pushAvailability());
+    } catch (cause) {
+      setPushError(cause instanceof Error ? cause.message : String(cause));
+      setPushState(await pushAvailability().catch(() => "unsupported"));
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const enabledProviderIds = useMemo(() => {
     const providers = state.providers.length
@@ -359,6 +408,42 @@ export default function RemoteApp() {
                   </dd>
                 </div>
               </dl>
+            </div>
+            <div className="remote-settings-section">
+              <h2>Notifications</h2>
+              {pushState === "unsupported" ? (
+                <p>
+                  Open Arc through HTTPS (Tailscale) to enable phone
+                  notifications. Plain HTTP has no secure context for browser
+                  push.
+                </p>
+              ) : pushState === "denied" ? (
+                <p>
+                  Notifications are blocked for this site. Allow them in the
+                  browser settings, then reload this page.
+                </p>
+              ) : (
+                <div className="remote-settings-notifications">
+                  <p>
+                    Get a notification when a chat finishes while this tab is
+                    hidden.
+                  </p>
+                  <Button
+                    size="sm"
+                    disabled={pushBusy || pushState === "loading"}
+                    onClick={() => void changePush(pushState !== "subscribed")}
+                  >
+                    {pushState === "subscribed"
+                      ? "Disable notifications"
+                      : "Enable notifications"}
+                  </Button>
+                </div>
+              )}
+              {pushError && (
+                <p className="remote-error" role="alert">
+                  {pushError}
+                </p>
+              )}
             </div>
             <div className="remote-settings-section">
               <h2>Session</h2>

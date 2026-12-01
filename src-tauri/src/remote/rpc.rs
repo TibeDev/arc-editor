@@ -2,6 +2,7 @@ use crate::agent::manager;
 use crate::agent::types::AgentModelRef;
 use crate::agent::AgentManager;
 use crate::process::ProcessManager;
+use crate::push::PushState;
 use crate::remote::auth;
 use crate::remote::Ctx;
 use crate::WorkspaceState;
@@ -26,6 +27,8 @@ fn scope_for(method: &str) -> &'static str {
         | "github_cli_status"
         | "github_list_repos"
         | "github_status" => "agents:read",
+        "push_vapid_public" | "push_web_subscribe" | "push_device_register" => "agents:read",
+        "push_web_unsubscribe" | "push_device_unregister" => "agents:admin",
         "agent_project_add"
         | "agent_project_remove"
         | "agent_project_set_trust"
@@ -125,6 +128,27 @@ pub async fn dispatch(
     let app = &ctx.app;
     match method {
         "remote_bootstrap" => Ok(crate::remote::bootstrap(ctx)),
+        "push_vapid_public" => Ok(json!({
+            "publicKey": app.state::<PushState>().vapid_public()?
+        })),
+        "push_web_subscribe" => value(app.state::<PushState>().web_subscribe(
+            arg_str(&params, "endpoint")?,
+            arg_str(&params, "p256dh")?,
+            arg_str(&params, "auth")?,
+        )),
+        "push_web_unsubscribe" => value(
+            app.state::<PushState>()
+                .web_unsubscribe(&arg_str(&params, "endpoint")?),
+        ),
+        "push_device_register" => value(app.state::<PushState>().device_register(
+            arg_str(&params, "token")?,
+            arg_str(&params, "platform")?,
+            opt_str(&params, "label").unwrap_or_default(),
+        )),
+        "push_device_unregister" => value(
+            app.state::<PushState>()
+                .device_unregister(&arg_str(&params, "token")?),
+        ),
         "agent_project_list" => Ok(json!(manager::agent_project_list(
             app.state::<AgentManager>()
         ))),

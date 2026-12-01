@@ -63,6 +63,12 @@ Press `Ctrl+Shift+A` to open Agents. Add a project, grant trust, choose a provid
 
 Project trust is consent, not a sandbox: providers run commands with your OS user permissions. The default permission mode is Supervised, using each provider's native approval rules. Chats and transcripts stay in Arc app data; skills and MCP configuration stay provider-native. Conversations never move between providers; use a new chat to switch. Only one provider process runs at a time, and chats can be archived.
 
+## Background and notifications
+
+Closing the Arc window hides it to the system tray. Agents, provider processes, and the remote server keep running. Click the tray icon or choose **Show Arc** to restore the window, and choose **Quit Arc** to stop everything. Closing with unsaved files still asks before hiding. Starting Arc again while it is hidden focuses the existing window instead of opening a second process. Turn this off with **Settings → Notifications → Keep Arc running in the tray**.
+
+When a main chat finishes or fails, Arc sends a system notification unless you are focused on that chat. Stopped chats and subagents do not notify. The remote site can also use browser push over HTTPS (Tailscale Serve or another TLS proxy): enable it in the remote Settings screen and allow notifications in the browser. Android push requires the mobile app plus a Firebase Cloud Messaging service-account JSON imported in desktop **Settings → Notifications → Android push**. That server credential is different from the mobile app's `google-services.json`.
+
 ## Remote Development
 
 Open **Settings → Remote** to serve a browser UI from the running Arc process. Enable the server and Arc shows one access link plus a QR code. If ufw or firewalld is active, Arc asks for system permission and opens the port automatically; you can repeat this later with **Allow through firewall**. The link stays the same across restarts, works for any device on your network, and can be copied at any time. First visit exchanges the link token for a 30-day session cookie. The remote UI has read-only Files for the folder currently open in the desktop editor, and the full Agents workspace. Closing the remote tab does not stop the provider.

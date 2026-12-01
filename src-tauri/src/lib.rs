@@ -1,6 +1,8 @@
 mod agent;
 mod process;
+mod push;
 mod remote;
+mod tray;
 
 use agent::ids::percent_encode_path;
 use notify_debouncer_full::{
@@ -4348,9 +4350,28 @@ async fn updater_install(
     app.restart();
 }
 
+#[tauri::command]
+fn app_hide_to_tray(app: tauri::AppHandle) -> Result<(), String> {
+    if app.tray_by_id(tray::TRAY_ID).is_none() {
+        return Err("The system tray is not available.".to_string());
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        window.hide().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn app_quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            tray::show_main_window(app);
+        }))
         .manage(process::ProcessManager::default())
         .manage(TerminalState::default())
         .manage(LocalHttpServerState::default())
@@ -4365,6 +4386,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             workspace_pick,
             save_builder_prompt,
@@ -4467,7 +4489,15 @@ pub fn run() {
             agent::manager::agent_approval_respond,
             agent::manager::agent_question_respond,
             agent::manager::agent_question_reject,
-            agent::manager::agent_reconcile
+            agent::manager::agent_reconcile,
+            agent::manager::agent_notification_prefs_set,
+            agent::manager::agent_active_thread_set,
+            agent::manager::agent_notification_test,
+            push::push_status,
+            push::push_fcm_set_service_account,
+            push::push_test,
+            app_hide_to_tray,
+            app_quit
         ])
         .setup(|app| {
             #[cfg(target_os = "linux")]
@@ -4512,21 +4542,35 @@ pub fn run() {
             let agent = agent::AgentManager::new(app.handle())
                 .map_err(|error| format!("Could not start the Agents workspace: {error}"))?;
             app.manage(agent);
+            let push = push::PushState::new(
+                &app.path()
+                    .app_data_dir()
+                    .map_err(|error| format!("Could not resolve app data: {error}"))?,
+            )
+            .map_err(|error| format!("Could not start push notifications: {error}"))?;
+            app.manage(push);
             let remote = remote::RemoteState::new(app.handle().clone());
             let remote =
                 remote.map_err(|error| format!("Could not load remote settings: {error}"))?;
             remote.start_if_auto();
             app.manage(remote);
+            if let Err(error) = tray::setup(app.handle()) {
+                eprintln!("[tray] setup failed error={error}");
+            }
+            agent::notify::request_permission(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while running Arc");
-    app.run(|app_handle, event| {
-        if matches!(event, tauri::RunEvent::Exit) {
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::Exit => {
             if let Some(processes) = app_handle.try_state::<process::ProcessManager>() {
                 processes.shutdown();
             }
         }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => tray::show_main_window(app_handle),
+        _ => {}
     });
 }
 
