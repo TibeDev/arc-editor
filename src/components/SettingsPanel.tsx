@@ -661,6 +661,19 @@ export default function SettingsPanel({
     }
   };
 
+  const setRemoteLan = async (enabled: boolean) => {
+    setRemoteBusy(true);
+    setRemoteError("");
+    try {
+      setRemoteStatus(await remoteApi.setLan(enabled));
+      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
+    } catch (cause) {
+      setRemoteError(String(cause));
+    } finally {
+      setRemoteBusy(false);
+    }
+  };
+
   const setRemoteTailscale = async (enabled: boolean) => {
     setRemoteBusy(true);
     setRemoteError("");
@@ -939,7 +952,8 @@ export default function SettingsPanel({
                 </SettingRow>
                 <SettingToggleRow id="remoteAutoStart" label="Start automatically" description="Start the remote server whenever Arc opens." checked={remoteStatus?.autoStart ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteAutoStart(enabled)} />
                 <p className="settings-note">{remoteStatus?.running ? "Server is running." : "Server is stopped. Start it from the Remote Development panel."}</p>
-                {remoteStatus?.running && !remoteStatus.tailscaleEnabled && <p className="settings-note settings-note-warning">This link uses plain HTTP. Any device on the network can read the link token. Use Tailscale or a trusted network.</p>}
+                <SettingToggleRow id="remoteLan" label="Allow home network access" description="Listen on every network interface instead of only this computer and Tailscale." checked={remoteStatus?.lanEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteLan(enabled)} />
+                {remoteStatus?.lanEnabled && <p className="settings-note settings-note-warning">Home network access uses unencrypted HTTP. Anyone on the network who sees the link can control agents on this computer. Use Tailscale when you can.</p>}
                 {remoteError && <p className="settings-note settings-note-error">{remoteError}</p>}
               </SettingsSection>
               <SettingsSection title="Tailscale">

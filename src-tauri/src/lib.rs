@@ -2843,9 +2843,28 @@ fn github_push(root: String) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_branch_name(root: &Path, branch: &str) -> Result<String, String> {
+    let branch = branch.trim();
+    if branch.is_empty() {
+        return Err("Enter a branch name.".to_string());
+    }
+    if branch.starts_with('-') {
+        return Err("Branch names cannot start with a dash.".to_string());
+    }
+    require_success(
+        git_command()
+            .args(["check-ref-format", "--branch", branch])
+            .current_dir(root)
+            .output()
+            .map_err(|error| format!("Could not run Git: {error}"))?,
+    )?;
+    Ok(branch.to_string())
+}
+
 #[tauri::command(async)]
 fn github_switch_branch(root: String, branch: String) -> Result<(), String> {
     let root = resolve_git_root(Path::new(&root))?;
+    let branch = validate_branch_name(&root, &branch)?;
     let output = git_command()
         .args(["switch", &branch])
         .current_dir(root)
@@ -2858,19 +2877,9 @@ fn github_switch_branch(root: String, branch: String) -> Result<(), String> {
 #[tauri::command(async)]
 fn github_create_branch(root: String, branch: String) -> Result<(), String> {
     let root = resolve_git_root(Path::new(&root))?;
-    let branch = branch.trim();
-    if branch.is_empty() {
-        return Err("Enter a branch name.".to_string());
-    }
-    require_success(
-        git_command()
-            .args(["check-ref-format", "--branch", branch])
-            .current_dir(&root)
-            .output()
-            .map_err(|error| format!("Could not run Git: {error}"))?,
-    )?;
+    let branch = validate_branch_name(&root, &branch)?;
     let output = git_command()
-        .args(["switch", "-c", branch])
+        .args(["switch", "-c", &branch])
         .current_dir(root)
         .output()
         .map_err(|error| format!("Could not run Git: {error}"))?;
@@ -4530,6 +4539,7 @@ pub fn run() {
             remote::remote_auto_start_set,
             remote::remote_start,
             remote::remote_stop,
+            remote::remote_lan_set,
             remote::remote_link_reset,
             remote::remote_tailscale_enable_https,
             remote::remote_tailscale_disable_https,
@@ -5113,6 +5123,37 @@ mod tests {
         assert!(workspace_trash_source(None, &workspace.join("src/app.ts")).is_err());
         assert!(workspace_trash_source(Some(&workspace), &workspace).is_err());
         assert!(workspace_trash_source(Some(&workspace), &outside.join("secret.txt")).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_option_like_and_empty_branch_names() {
+        let missing = Path::new("/nonexistent-arc-branch-root");
+        assert_eq!(
+            validate_branch_name(missing, "--orphan=x").unwrap_err(),
+            "Branch names cannot start with a dash."
+        );
+        assert_eq!(
+            validate_branch_name(missing, " -f").unwrap_err(),
+            "Branch names cannot start with a dash."
+        );
+        assert_eq!(
+            validate_branch_name(missing, "   ").unwrap_err(),
+            "Enter a branch name."
+        );
+        let root = test_dir("branch-name");
+        if git_command()
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .is_ok_and(|status| status.success())
+        {
+            assert_eq!(
+                validate_branch_name(&root, " feature/x ").unwrap(),
+                "feature/x"
+            );
+            assert!(validate_branch_name(&root, "bad..name").is_err());
+        }
         let _ = fs::remove_dir_all(root);
     }
 

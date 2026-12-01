@@ -56,7 +56,21 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if !canonical.starts_with(&canonical_root) {
         return Err("Path is outside the workspace.".to_string());
     }
+    if has_hidden_component(&canonical_root, &canonical) {
+        return Err("Hidden files are not available remotely.".to_string());
+    }
     Ok(canonical)
+}
+
+fn has_hidden_component(root: &Path, canonical: &Path) -> bool {
+    canonical
+        .strip_prefix(root)
+        .map(|relative| {
+            relative
+                .components()
+                .any(|component| component.as_os_str().to_string_lossy().starts_with('.'))
+        })
+        .unwrap_or(true)
 }
 
 pub fn list(root: &Path, relative: &str) -> Result<Vec<Entry>, String> {
@@ -84,7 +98,9 @@ pub fn list(root: &Path, relative: &str) -> Result<Vec<Entry>, String> {
         let Ok(canonical) = item.path().canonicalize() else {
             continue;
         };
-        if !canonical.starts_with(&root_canonical) {
+        if !canonical.starts_with(&root_canonical)
+            || has_hidden_component(&root_canonical, &canonical)
+        {
             continue;
         }
         let Ok(stripped) = canonical.strip_prefix(&root_canonical) else {
@@ -226,6 +242,22 @@ mod tests {
         assert!(resolve(&root, "/etc/passwd").is_err());
         assert!(resolve(&root, ".env").is_err());
         assert!(resolve(&root, "src/main.ts").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_to_hidden_files_are_not_readable() {
+        let root = workspace();
+        std::os::unix::fs::symlink("../.env", root.join("src").join("link")).unwrap();
+        assert!(resolve(&root, "src/link").is_err());
+        assert!(read_file(&root, "src/link").is_err());
+        let names: Vec<String> = list(&root, "src")
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert!(!names.contains(&"link".to_string()));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

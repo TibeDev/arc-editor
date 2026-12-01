@@ -9,6 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::config::write_private_file;
 
+// Every session receives all scopes, so a paired device has full access.
+// The scope checks stay in place for a future per-device permission model.
 pub const ALL_SCOPES: [&str; 4] = [
     "files:read",
     "agents:read",
@@ -21,6 +23,7 @@ const PAIRING_MAX_PER_WINDOW: usize = 10;
 const PAIRING_MAX_GLOBAL_PER_WINDOW: usize = 100;
 pub const SESSION_TTL_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 pub const SESSION_TTL_SECONDS: u64 = 30 * 24 * 60 * 60;
+pub const MAX_SESSIONS: usize = 20;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -178,6 +181,18 @@ impl AuthStore {
     pub fn create_session(&mut self, label: &str) -> String {
         let token = random_token();
         let now = now_ms();
+        while self.sessions.len() >= MAX_SESSIONS {
+            let Some(oldest) = self
+                .sessions
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, session)| session.last_seen_at)
+                .map(|(index, _)| index)
+            else {
+                break;
+            };
+            self.sessions.remove(oldest);
+        }
         self.sessions.push(Session {
             id: random_token(),
             hash: hash_token(&token),
@@ -229,6 +244,21 @@ impl AuthStore {
             self.save();
         }
         removed
+    }
+
+    pub fn prune_expired(&mut self) -> bool {
+        let before = self.sessions.len();
+        let now = now_ms();
+        self.sessions.retain(|session| !is_expired(session, now));
+        let changed = self.sessions.len() < before;
+        if changed {
+            self.save();
+        }
+        changed
+    }
+
+    pub fn ids(&self) -> Vec<String> {
+        self.sessions.iter().map(|entry| entry.id.clone()).collect()
     }
 
     pub fn revoke_all(&mut self) {
@@ -308,6 +338,26 @@ mod tests {
         assert!(reloaded.find(&token).is_none());
         assert!(reloaded.list().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn session_cap_evicts_least_recently_seen() {
+        let mut store = store();
+        let mut tokens = Vec::new();
+        for index in 0..MAX_SESSIONS {
+            tokens.push(store.create_session(&format!("Browser {index}")));
+        }
+        let now = now_ms();
+        for (index, session) in store.sessions.iter_mut().enumerate() {
+            session.last_seen_at = now + index as u64;
+        }
+        store.sessions[5].last_seen_at = now - 10_000;
+        let evicted = store.sessions[5].id.clone();
+        store.create_session("Newest");
+        assert_eq!(store.list().len(), MAX_SESSIONS);
+        assert!(store.list().iter().all(|session| session.id != evicted));
+        assert!(store.find(&tokens[5]).is_none());
+        assert!(store.find(&tokens[0]).is_some());
     }
 
     #[test]
