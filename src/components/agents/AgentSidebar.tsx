@@ -3,6 +3,7 @@ import {
   Archive,
   ChevronDown,
   ChevronRight,
+  FolderOpen,
   FolderPlus,
   PanelLeftClose,
   Pencil,
@@ -11,6 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentProject,
@@ -401,6 +403,15 @@ export default function AgentSidebar({
                     onClick={() => onNewThread(project.id)}
                   >
                     <Plus size={16} />
+                  </IconButton>
+                  <IconButton
+                    label={`Open ${project.name} in file explorer`}
+                    title="Open in file explorer"
+                    onClick={() =>
+                      void openPath(project.path).catch(() => undefined)
+                    }
+                  >
+                    <FolderOpen size={16} />
                   </IconButton>
                   <IconButton
                     label={`Remove ${project.name}`}

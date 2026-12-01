@@ -300,6 +300,9 @@
   font-size: var(--font-xs);
   font-weight: 500;
 }
+.ui-badge.github-change-status {
+  padding: 0;
+}
 .github-change-status.added,
 .github-change-status.untracked {
   background: color-mix(in srgb, var(--string, var(--app-success)) 14%, var(--app-surface));

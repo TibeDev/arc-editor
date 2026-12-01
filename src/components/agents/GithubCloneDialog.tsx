@@ -154,7 +154,7 @@ export default function GithubCloneDialog({
     : repos;
 
   return (
-    <Dialog open title="Clone from GitHub" size="lg" className="agents-clone-dialog" onClose={onClose}>
+    <Dialog open title="Clone from GitHub" size="lg" className="agents-clone-dialog" closeButton onClose={onClose}>
         {loading ? (
           <p className="agents-dialog-hint">
             <LoaderCircle size={15} className="github-spin" /> Checking GitHub
