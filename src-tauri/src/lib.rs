@@ -2007,6 +2007,93 @@ fn plugin_secret_delete(plugin_id: String, key: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn workspace_save_file(app: tauri::AppHandle, path: String, content: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    if !app.fs_scope().is_allowed(&target) {
+        return Err(format!("Saving {path} is not allowed."));
+    }
+    save_file_preserving(&target, content.as_bytes())
+}
+
+static SAVE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn save_file_preserving(path: &Path, content: &[u8]) -> Result<(), String> {
+    let target = match fs::canonicalize(path) {
+        Ok(resolved) => resolved,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if fs::symlink_metadata(path).is_ok() {
+                fs::read_link(path)
+                    .map(|link| match path.parent() {
+                        Some(parent) if link.is_relative() => parent.join(link),
+                        _ => link,
+                    })
+                    .map_err(|error| error.to_string())?
+            } else {
+                path.to_path_buf()
+            }
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    let existing = fs::metadata(&target).ok();
+    if let Some(metadata) = existing.as_ref() {
+        if metadata.is_dir() {
+            return Err("Cannot save over a directory.".to_string());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if metadata.nlink() > 1 {
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(&target)
+                    .map_err(|error| error.to_string())?;
+                file.write_all(content).map_err(|error| error.to_string())?;
+                return file.sync_all().map_err(|error| error.to_string());
+            }
+        }
+    }
+    let directory = target
+        .parent()
+        .ok_or_else(|| "File has no parent directory.".to_string())?;
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_string());
+    let (temporary, mut file) = loop {
+        let counter = SAVE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = directory.join(format!(
+            ".{name}.{}-{}-{counter}.arc-tmp",
+            std::process::id(),
+            now_millis()
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => break (candidate, file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+    let result = (|| {
+        file.write_all(content).map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        if let Some(metadata) = existing.as_ref() {
+            fs::set_permissions(&temporary, metadata.permissions())
+                .map_err(|error| error.to_string())?;
+        }
+        drop(file);
+        fs::rename(&temporary, &target).map_err(|error| error.to_string())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+#[tauri::command(async)]
 fn plugin_trash_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let source = PathBuf::from(&path);
     if !source.exists() {
@@ -2025,22 +2112,52 @@ fn plugin_trash_path(app: tauri::AppHandle, path: String) -> Result<(), String> 
         .map_err(|error| error.to_string())?;
     let trash = cache.join("plugin-trash");
     fs::create_dir_all(&trash).map_err(|error| error.to_string())?;
-    prune_plugin_trash(&trash, now_millis());
+    let now = now_millis();
+    prune_plugin_trash(&trash, now);
+    move_to_plugin_trash(&trash, &source, now)?;
+    Ok(())
+}
+
+static PLUGIN_TRASH_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn move_to_plugin_trash(trash: &Path, source: &Path, now: u64) -> Result<PathBuf, String> {
     let name = source
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "item".to_string());
-    let destination = trash.join(format!("{}-{name}", now_millis()));
-    if fs::rename(&source, &destination).is_err() {
-        if source.is_dir() {
-            copy_directory(&source, &destination)?;
-            fs::remove_dir_all(&source).map_err(|error| error.to_string())?;
+    let destination = loop {
+        let counter = PLUGIN_TRASH_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = trash.join(format!("{now}-{counter}-{name}"));
+        if fs::symlink_metadata(&candidate).is_err() {
+            break candidate;
+        }
+    };
+    if fs::rename(source, &destination).is_err() {
+        if fs::symlink_metadata(&destination).is_ok() {
+            return Err("Trash destination already exists.".to_string());
+        }
+        let metadata = fs::symlink_metadata(source).map_err(|error| error.to_string())?;
+        if metadata.is_dir() {
+            copy_directory(source, &destination)?;
+            fs::remove_dir_all(source).map_err(|error| error.to_string())?;
+        } else if metadata.file_type().is_symlink() {
+            copy_symlink(source, &destination)?;
+            fs::remove_file(source).map_err(|error| error.to_string())?;
         } else {
-            fs::copy(&source, &destination).map_err(|error| error.to_string())?;
-            fs::remove_file(&source).map_err(|error| error.to_string())?;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&destination)
+                .map_err(|error| error.to_string())?;
+            fs::copy(source, &destination).map_err(|error| error.to_string())?;
+            fs::remove_file(source).map_err(|error| error.to_string())?;
         }
     }
-    Ok(())
+    Ok(destination)
+}
+
+fn plugin_trash_entry_millis(name: &str) -> Option<u64> {
+    name.split('-').next()?.parse().ok()
 }
 
 const PLUGIN_TRASH_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
@@ -2067,19 +2184,16 @@ fn prune_plugin_trash(trash: &Path, now: u64) {
         return;
     };
     for entry in entries.flatten() {
-        let Ok(metadata) = entry.metadata() else {
+        let Some(trashed_at) = plugin_trash_entry_millis(&entry.file_name().to_string_lossy())
+        else {
             continue;
         };
-        let Ok(modified) = metadata.modified() else {
-            continue;
-        };
-        let Ok(modified) = modified.duration_since(std::time::UNIX_EPOCH) else {
-            continue;
-        };
-        let modified = modified.as_millis() as u64;
-        if now.saturating_sub(modified) > PLUGIN_TRASH_RETENTION_MS {
+        if now.saturating_sub(trashed_at) > PLUGIN_TRASH_RETENTION_MS {
             let path = entry.path();
-            if metadata.is_dir() {
+            let is_dir = fs::symlink_metadata(&path)
+                .map(|metadata| metadata.is_dir())
+                .unwrap_or(false);
+            if is_dir {
                 let _ = fs::remove_dir_all(&path);
             } else {
                 let _ = fs::remove_file(&path);
@@ -2089,19 +2203,33 @@ fn prune_plugin_trash(trash: &Path, now: u64) {
 }
 
 fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
-    fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+    fs::create_dir(destination).map_err(|error| error.to_string())?;
     for entry in fs::read_dir(source)
         .map_err(|error| error.to_string())?
         .flatten()
     {
         let path = entry.path();
         let target = destination.join(entry.file_name());
-        if path.is_dir() {
+        let file_type = entry.file_type().map_err(|error| error.to_string())?;
+        if file_type.is_symlink() {
+            copy_symlink(&path, &target)?;
+        } else if file_type.is_dir() {
             copy_directory(&path, &target)?;
         } else {
             fs::copy(&path, &target).map_err(|error| error.to_string())?;
         }
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn copy_symlink(source: &Path, destination: &Path) -> Result<(), String> {
+    let target = fs::read_link(source).map_err(|error| error.to_string())?;
+    std::os::unix::fs::symlink(target, destination).map_err(|error| error.to_string())
+}
+
+#[cfg(not(unix))]
+fn copy_symlink(_source: &Path, _destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
@@ -4429,6 +4557,7 @@ pub fn run() {
             plugin_secret_get,
             plugin_secret_delete,
             plugin_trash_path,
+            workspace_save_file,
             github_diff,
             set_native_background_blur,
             terminal_spawn,
@@ -5011,33 +5140,184 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    #[test]
-    fn plugin_trash_prunes_entries_older_than_seven_days() {
-        let root = std::env::temp_dir().join(format!(
-            "arc-trash-prune-{}-{}",
+    fn test_dir(label: &str) -> PathBuf {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "arc-{label}-{}-{}-{}",
             std::process::id(),
-            now_millis()
+            now_millis(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn plugin_trash_keeps_items_with_old_mtimes() {
+        let root = test_dir("trash-mtime");
         let trash = root.join("plugin-trash");
         fs::create_dir_all(&trash).unwrap();
-        let old = trash.join("old.txt");
-        let fresh = trash.join("fresh.txt");
-        fs::write(&old, "old").unwrap();
-        fs::write(&fresh, "fresh").unwrap();
-        let now = std::time::SystemTime::now();
-        let old_time = now - std::time::Duration::from_millis(PLUGIN_TRASH_RETENTION_MS + 1000);
-        let file = fs::OpenOptions::new().write(true).open(&old).unwrap();
+        let source = root.join("old.txt");
+        fs::write(&source, "old").unwrap();
+        let old_time =
+            SystemTime::now() - Duration::from_millis(PLUGIN_TRASH_RETENTION_MS + 60_000);
+        let file = fs::OpenOptions::new().write(true).open(&source).unwrap();
         file.set_times(fs::FileTimes::new().set_modified(old_time))
             .unwrap();
         drop(file);
-        prune_plugin_trash(
-            &trash,
-            now.duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis() as u64,
-        );
+        let now = now_millis();
+        let trashed = move_to_plugin_trash(&trash, &source, now).unwrap();
+        prune_plugin_trash(&trash, now);
+        assert!(trashed.exists());
+        assert!(!source.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn plugin_trash_prunes_entries_by_name_prefix() {
+        let root = test_dir("trash-prune");
+        let trash = root.join("plugin-trash");
+        fs::create_dir_all(&trash).unwrap();
+        let now = now_millis();
+        let old = trash.join(format!(
+            "{}-0-old.txt",
+            now - PLUGIN_TRASH_RETENTION_MS - 1000
+        ));
+        let fresh = trash.join(format!("{now}-1-fresh.txt"));
+        let unparsed = trash.join("notes.txt");
+        let old_dir = trash.join(format!("{}-2-dir", now - PLUGIN_TRASH_RETENTION_MS - 1000));
+        fs::write(&old, "old").unwrap();
+        fs::write(&fresh, "fresh").unwrap();
+        fs::write(&unparsed, "keep").unwrap();
+        fs::create_dir_all(old_dir.join("inner")).unwrap();
+        prune_plugin_trash(&trash, now);
         assert!(!old.exists());
+        assert!(!old_dir.exists());
         assert!(fresh.exists());
+        assert!(unparsed.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn plugin_trash_keeps_same_named_items() {
+        let root = test_dir("trash-collide");
+        let trash = root.join("plugin-trash");
+        fs::create_dir_all(&trash).unwrap();
+        let now = now_millis();
+        for content in ["first", "second"] {
+            let dir = root.join(content);
+            fs::create_dir_all(&dir).unwrap();
+            let source = dir.join("same.txt");
+            fs::write(&source, content).unwrap();
+            move_to_plugin_trash(&trash, &source, now).unwrap();
+        }
+        let mut contents: Vec<String> = fs::read_dir(&trash)
+            .unwrap()
+            .flatten()
+            .map(|entry| fs::read_to_string(entry.path()).unwrap())
+            .collect();
+        contents.sort();
+        assert_eq!(contents, vec!["first".to_string(), "second".to_string()]);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_keeps_mode_symlinks_and_hard_links() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let root = test_dir("save-preserve");
+        let script = root.join("run.sh");
+        fs::write(&script, "old").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        save_file_preserving(&script, b"new").unwrap();
+        assert_eq!(fs::read_to_string(&script).unwrap(), "new");
+        assert_eq!(
+            fs::metadata(&script).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+
+        let real = root.join("real.txt");
+        let link = root.join("link.txt");
+        fs::write(&real, "old").unwrap();
+        std::os::unix::fs::symlink("real.txt", &link).unwrap();
+        save_file_preserving(&link, b"through link").unwrap();
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "through link");
+
+        let first = root.join("first.txt");
+        let second = root.join("second.txt");
+        fs::write(&first, "old").unwrap();
+        fs::hard_link(&first, &second).unwrap();
+        save_file_preserving(&first, b"shared").unwrap();
+        assert_eq!(fs::metadata(&first).unwrap().nlink(), 2);
+        assert_eq!(fs::read_to_string(&second).unwrap(), "shared");
+
+        let fresh = root.join("fresh.txt");
+        save_file_preserving(&fresh, b"created").unwrap();
+        assert_eq!(fs::read_to_string(&fresh).unwrap(), "created");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn failed_save_leaves_no_temp_file() {
+        let root = test_dir("save-fail");
+        let missing = root.join("missing-dir").join("file.txt");
+        assert!(save_file_preserving(&missing, b"x").is_err());
+        let target = root.join("dir-target");
+        fs::create_dir_all(&target).unwrap();
+        assert!(save_file_preserving(&target, b"x").is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let readonly = root.join("readonly");
+            fs::create_dir_all(&readonly).unwrap();
+            let file = readonly.join("file.txt");
+            fs::write(&file, "old").unwrap();
+            fs::set_permissions(&readonly, fs::Permissions::from_mode(0o555)).unwrap();
+            let result = save_file_preserving(&file, b"new");
+            fs::set_permissions(&readonly, fs::Permissions::from_mode(0o755)).unwrap();
+            if result.is_err() {
+                assert_eq!(fs::read_to_string(&file).unwrap(), "old");
+            }
+            let leftovers: Vec<_> = fs::read_dir(&readonly)
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry.file_name().to_string_lossy().ends_with(".arc-tmp"))
+                .collect();
+            assert!(leftovers.is_empty());
+        }
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".arc-tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_directory_does_not_follow_symlinked_directories() {
+        let root = test_dir("trash-symlink");
+        let outside = root.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secret.txt"), "s").unwrap();
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("file.txt"), "f").unwrap();
+        std::os::unix::fs::symlink(&outside, source.join("link")).unwrap();
+        let destination = root.join("copy");
+        copy_directory(&source, &destination).unwrap();
+        assert_eq!(
+            fs::read_to_string(destination.join("file.txt")).unwrap(),
+            "f"
+        );
+        let link = fs::symlink_metadata(destination.join("link")).unwrap();
+        assert!(link.file_type().is_symlink());
+        assert_eq!(fs::read_link(destination.join("link")).unwrap(), outside);
         let _ = fs::remove_dir_all(root);
     }
 
