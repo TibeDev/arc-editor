@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,37 @@ use serde_json::{json, Value};
 use super::ids::{base64, percent_encode_path};
 use super::permissions::{supervised_ruleset, supervised_ruleset_v2};
 use super::types::{AgentModel, AgentModelRef, AgentOption, ProviderCommand, ProviderSkill};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(60);
+const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn request_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(CONNECT_TIMEOUT)
+            .timeout_read(REQUEST_READ_TIMEOUT)
+            .build()
+    })
+}
+
+fn stream_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(CONNECT_TIMEOUT)
+            .timeout_read(STREAM_READ_TIMEOUT)
+            .build()
+    })
+}
+
+fn is_timeout(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    )
+}
 
 #[derive(Clone)]
 pub enum StreamMessage {
@@ -84,14 +116,17 @@ pub fn request(
     let auth = auth_header(&api.password);
     let body = serde_json::to_string(&body.unwrap_or(Value::Null))
         .map_err(|error| format!("Could not encode request for {path}: {error}"))?;
+    let agent = request_agent();
     let response = match method {
-        "GET" => ureq::get(&target).set("Authorization", &auth).call(),
-        "DELETE" => ureq::delete(&target).set("Authorization", &auth).call(),
-        "PATCH" => ureq::patch(&target)
+        "GET" => agent.get(&target).set("Authorization", &auth).call(),
+        "DELETE" => agent.delete(&target).set("Authorization", &auth).call(),
+        "PATCH" => agent
+            .patch(&target)
             .set("Authorization", &auth)
             .set("Content-Type", "application/json")
             .send_string(&body),
-        _ => ureq::post(&target)
+        _ => agent
+            .post(&target)
             .set("Authorization", &auth)
             .set("Content-Type", "application/json")
             .send_string(&body),
@@ -640,14 +675,26 @@ pub fn event_stream_loop(
     let mut bridge = V2Bridge::default();
     let mut backoff = Duration::from_millis(250);
     while !stop.load(Ordering::Relaxed) && !project_stop.load(Ordering::Relaxed) {
-        match ureq::get(&target).set("Authorization", &auth).call() {
+        match stream_agent()
+            .get(&target)
+            .set("Authorization", &auth)
+            .call()
+        {
             Ok(response) => {
                 backoff = Duration::from_millis(250);
                 let reader = BufReader::new(response.into_reader());
-                for line in reader.lines().map_while(Result::ok) {
+                let mut timed_out = false;
+                for line in reader.lines() {
                     if stop.load(Ordering::Relaxed) || project_stop.load(Ordering::Relaxed) {
                         return;
                     }
+                    let line = match line {
+                        Ok(line) => line,
+                        Err(error) => {
+                            timed_out = is_timeout(&error);
+                            break;
+                        }
+                    };
                     let Some(data) = line.strip_prefix("data:") else {
                         continue;
                     };
@@ -673,6 +720,9 @@ pub fn event_stream_loop(
                             eprintln!("[agent] event=invalid_sse_json error={error}");
                         }
                     }
+                }
+                if timed_out {
+                    continue;
                 }
                 let _ = sender.send(StreamMessage::Disconnected);
             }

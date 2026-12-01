@@ -4704,6 +4704,9 @@ pub fn run() {
         .expect("error while running Arc");
     app.run(|app_handle, event| match event {
         tauri::RunEvent::Exit => {
+            if let Some(agents) = app_handle.try_state::<agent::AgentManager>() {
+                agents.flush_transcripts();
+            }
             if let Some(processes) = app_handle.try_state::<process::ProcessManager>() {
                 processes.shutdown();
             }

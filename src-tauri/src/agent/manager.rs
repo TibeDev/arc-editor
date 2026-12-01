@@ -26,7 +26,8 @@ use super::permissions::{self, PERMISSION_MODE_SUPERVISED};
 use super::provider_process::{self, ServerHandle};
 use super::recovery;
 use super::store::{
-    AgentRecord, AgentStore, ProjectsIndex, ProvidersIndex, ThreadsIndex, INDEX_VERSION,
+    apply_item_patch, AgentRecord, AgentStore, ProjectsIndex, ProvidersIndex, ThreadsIndex,
+    INDEX_VERSION, STREAM_EMIT_INTERVAL,
 };
 use super::types::*;
 
@@ -71,6 +72,7 @@ pub(crate) struct AgentState {
     notify_enabled: bool,
     active_thread: Option<String>,
     terminal_generations: HashMap<String, u32>,
+    acp_segments: HashMap<String, (String, String)>,
 }
 
 struct CodexRuntime {
@@ -134,18 +136,7 @@ fn fold_records(state: &mut AgentState, thread_id: &str, records: Vec<AgentRecor
             }
             AgentRecord::ItemPatch { id, patch } => {
                 if let Some(item) = items.iter_mut().find(|entry| entry.id == id) {
-                    if let (Ok(mut value), Value::Object(patch)) =
-                        (serde_json::to_value(&*item), patch)
-                    {
-                        if let Value::Object(map) = &mut value {
-                            for (key, entry) in patch {
-                                map.insert(key, entry);
-                            }
-                        }
-                        if let Ok(updated) = serde_json::from_value(value) {
-                            *item = updated;
-                        }
-                    }
+                    apply_item_patch(item, &patch);
                 }
             }
             AgentRecord::Approval { approval } => {
@@ -197,7 +188,12 @@ fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) {
         return;
     }
     match state.store.read_records(thread_id) {
-        Ok(records) => fold_records(state, thread_id, records),
+        Ok(records) => {
+            if let Err(error) = state.store.compact_thread(thread_id, &records) {
+                eprintln!("[agent] event=transcript_compaction_failed error={error}");
+            }
+            fold_records(state, thread_id, records)
+        }
         Err(error) => {
             state.warnings.push(error);
             state.loaded_threads.insert(thread_id.to_string());
@@ -278,6 +274,7 @@ impl AgentState {
             notify_enabled: true,
             active_thread: None,
             terminal_generations: HashMap::new(),
+            acp_segments: HashMap::new(),
         }
     }
 }
@@ -496,11 +493,34 @@ impl AgentManager {
         for warning in &state.warnings {
             eprintln!("[agent] warning={warning}");
         }
+        let inner = Arc::new(Mutex::new(state));
+        spawn_stream_ticker(app.clone(), Arc::downgrade(&inner));
         Ok(Self {
-            inner: Arc::new(Mutex::new(state)),
+            inner,
             provider_lock: Mutex::new(()),
         })
     }
+
+    pub fn flush_transcripts(&self) {
+        self.lock().store.flush_streaming(None);
+    }
+}
+
+fn spawn_stream_ticker(app: AppHandle, inner: std::sync::Weak<Mutex<AgentState>>) {
+    let _ = std::thread::Builder::new()
+        .name("arc-agent-stream".to_string())
+        .spawn(move || loop {
+            std::thread::sleep(STREAM_EMIT_INTERVAL);
+            let Some(inner) = inner.upgrade() else {
+                return;
+            };
+            let state = inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for item in state.store.stream_tick() {
+                events::emit(&app, events::ITEM_UPDATED, &item);
+            }
+        });
 }
 
 fn repair_all(state: &mut AgentState) -> Result<(), String> {
@@ -1243,14 +1263,18 @@ pub async fn agent_thread_delete(
     }
     let thread = state.threads.remove(index);
     let working = thread_working_path(&state, &thread);
-    if let (Some(server), Some(native), Some(working)) = (
+    let remote_session = match (
         state.server.as_ref(),
-        thread.native_session_id.as_deref(),
-        working.as_deref(),
+        thread.native_session_id.clone(),
+        working,
     ) {
-        let api = opencode::Api::new(server.port, &server.password, &server.version);
-        let _ = opencode::delete_session(&api, working, native);
-    }
+        (Some(server), Some(native), Some(working)) => Some((
+            opencode::Api::new(server.port, &server.password, &server.version),
+            working,
+            native,
+        )),
+        _ => None,
+    };
     state.runs.retain(|_, run| run.thread_id != thread_id);
     state.items.remove(&thread_id);
     state.loaded_threads.remove(&thread_id);
@@ -1280,6 +1304,9 @@ pub async fn agent_thread_delete(
     }
     save_threads(&state)?;
     drop(state);
+    if let Some((api, working, native)) = remote_session {
+        let _ = opencode::delete_session(&api, &working, &native);
+    }
     if let (Some(project), Some(worktree)) = (project, worktree) {
         remove_worktree(&project, &worktree);
     }
@@ -1487,15 +1514,30 @@ fn start_provider(
     processes: &ProcessManager,
     requested: Option<&str>,
 ) -> Result<ProviderStatus, String> {
-    let provider = {
+    let running_api = {
         let state = manager.lock();
         let provider = resolve_start_provider(&state, requested)?;
-        if let Some(server) = state.server.as_ref() {
-            let api = opencode::Api::new(server.port, &server.password, &server.version);
-            if server.instance_id == provider.id && opencode::health(&api).is_ok() {
+        state
+            .server
+            .as_ref()
+            .filter(|server| server.instance_id == provider.id)
+            .map(|server| opencode::Api::new(server.port, &server.password, &server.version))
+    };
+    if let Some(api) = running_api {
+        if opencode::health(&api).is_ok() {
+            let state = manager.lock();
+            if state
+                .server
+                .as_ref()
+                .is_some_and(|server| server.port == api.port)
+            {
                 return Ok(provider_status(&state));
             }
         }
+    }
+    let provider = {
+        let state = manager.lock();
+        let provider = resolve_start_provider(&state, requested)?;
         if state.codex.is_some() && state.active_provider.as_deref() == Some(provider.id.as_str()) {
             return Ok(provider_status(&state));
         }
@@ -1669,6 +1711,7 @@ fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.store.flush_streaming(None);
     if let Some(mut runtime) = state.codex.take() {
         let _ = runtime.child.wait();
     }
@@ -2134,13 +2177,9 @@ fn append_subagent_output(
     item.output = Some(Value::String(output));
     let stored = item.clone();
     trim_items(items);
-    let _ = state.store.append_record(
-        &subagent.thread_id,
-        &AgentRecord::Item {
-            item: stored.clone(),
-        },
-    );
-    events::emit(app, events::ITEM_UPDATED, &stored);
+    if state.store.stream_item(&subagent.thread_id, &stored) {
+        events::emit(app, events::ITEM_UPDATED, &stored);
+    }
 }
 
 fn handle_codex_child_notification(
@@ -2449,6 +2488,43 @@ fn append_codex_text(
     delta: &str,
     reasoning: bool,
 ) {
+    if let Some(item) = push_text_delta(state, thread_id, run_id, item_id, delta, reasoning) {
+        events::emit(app, events::ITEM_UPDATED, &item);
+    }
+}
+
+fn acp_fallback_item_id(
+    state: &mut AgentState,
+    scope: &str,
+    run_id: &str,
+    thought: bool,
+) -> String {
+    let segment = state
+        .acp_segments
+        .entry(scope.to_string())
+        .or_insert_with(|| (run_id.to_string(), new_id("acp-message")));
+    if segment.0 != run_id {
+        *segment = (run_id.to_string(), new_id("acp-message"));
+    }
+    if thought {
+        format!("{}-thought", segment.1)
+    } else {
+        segment.1.clone()
+    }
+}
+
+fn end_acp_segment(state: &mut AgentState, scope: &str) {
+    state.acp_segments.remove(scope);
+}
+
+fn push_text_delta(
+    state: &mut AgentState,
+    thread_id: &str,
+    run_id: &str,
+    item_id: &str,
+    delta: &str,
+    reasoning: bool,
+) -> Option<AgentItem> {
     let items = state.items.entry(thread_id.to_string()).or_default();
     let index = match items.iter().position(|item| item.id == item_id) {
         Some(index) => index,
@@ -2483,13 +2559,10 @@ fn append_codex_text(
     }
     let stored = items[index].clone();
     trim_items(items);
-    let _ = state.store.append_record(
-        thread_id,
-        &AgentRecord::Item {
-            item: stored.clone(),
-        },
-    );
-    events::emit(app, events::ITEM_UPDATED, &stored);
+    state
+        .store
+        .stream_item(thread_id, &stored)
+        .then_some(stored)
 }
 
 fn append_codex_output(
@@ -2513,13 +2586,9 @@ fn append_codex_output(
     item.output = Some(Value::String(output));
     let stored = item.clone();
     trim_items(items);
-    let _ = state.store.append_record(
-        thread_id,
-        &AgentRecord::Item {
-            item: stored.clone(),
-        },
-    );
-    events::emit(app, events::ITEM_UPDATED, &stored);
+    if state.store.stream_item(thread_id, &stored) {
+        events::emit(app, events::ITEM_UPDATED, &stored);
+    }
 }
 
 fn codex_item(item: &Value, run_id: &str) -> Option<AgentItem> {
@@ -3170,6 +3239,7 @@ fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.store.flush_streaming(None);
     if let Some(mut runtime) = state.acp.take() {
         let _ = runtime.child.wait();
     }
@@ -3695,13 +3765,9 @@ fn append_subagent_text(
     }
     let stored = items[index].clone();
     trim_items(items);
-    let _ = state.store.append_record(
-        &subagent.thread_id,
-        &AgentRecord::Item {
-            item: stored.clone(),
-        },
-    );
-    events::emit(app, events::ITEM_UPDATED, &stored);
+    if state.store.stream_item(&subagent.thread_id, &stored) {
+        events::emit(app, events::ITEM_UPDATED, &stored);
+    }
 }
 
 fn apply_acp_subagent_update(
@@ -3720,11 +3786,10 @@ fn apply_acp_subagent_update(
                 .and_then(|content| content.get("text"))
                 .and_then(Value::as_str)
             {
-                let item_id = update
-                    .get("messageId")
-                    .and_then(Value::as_str)
-                    .map(|id| format!("acp-{id}"))
-                    .unwrap_or_else(|| format!("acp-{run_id}-message"));
+                let item_id = match update.get("messageId").and_then(Value::as_str) {
+                    Some(id) => format!("acp-{id}"),
+                    None => acp_fallback_item_id(state, &subagent.id, &run_id, false),
+                };
                 append_subagent_text(app, state, subagent, &run_id, &item_id, text, false);
                 set_subagent_status(
                     app,
@@ -3742,15 +3807,15 @@ fn apply_acp_subagent_update(
                 .and_then(|content| content.get("text"))
                 .and_then(Value::as_str)
             {
-                let item_id = update
-                    .get("messageId")
-                    .and_then(Value::as_str)
-                    .map(|id| format!("acp-{id}-thought"))
-                    .unwrap_or_else(|| format!("acp-{run_id}-thought"));
+                let item_id = match update.get("messageId").and_then(Value::as_str) {
+                    Some(id) => format!("acp-{id}-thought"),
+                    None => acp_fallback_item_id(state, &subagent.id, &run_id, true),
+                };
                 append_subagent_text(app, state, subagent, &run_id, &item_id, text, true);
             }
         }
         "tool_call" => {
+            end_acp_segment(state, &subagent.id);
             if let Some(item) = acp_tool_item(update, &run_id) {
                 set_subagent_status(
                     app,
@@ -3968,11 +4033,10 @@ fn handle_acp_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, valu
                 .and_then(|content| content.get("text"))
                 .and_then(Value::as_str)
             {
-                let item_id = update
-                    .get("messageId")
-                    .and_then(Value::as_str)
-                    .map(|id| format!("acp-{id}"))
-                    .unwrap_or_else(|| format!("acp-{run_id}-message"));
+                let item_id = match update.get("messageId").and_then(Value::as_str) {
+                    Some(id) => format!("acp-{id}"),
+                    None => acp_fallback_item_id(&mut state, &thread_id, &run_id, false),
+                };
                 append_codex_text(app, &mut state, &thread_id, &run_id, &item_id, text, false);
             }
         }
@@ -3983,15 +4047,15 @@ fn handle_acp_notification(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, valu
                 .and_then(|content| content.get("text"))
                 .and_then(Value::as_str)
             {
-                let item_id = update
-                    .get("messageId")
-                    .and_then(Value::as_str)
-                    .map(|id| format!("acp-{id}-thought"))
-                    .unwrap_or_else(|| format!("acp-{run_id}-thought"));
+                let item_id = match update.get("messageId").and_then(Value::as_str) {
+                    Some(id) => format!("acp-{id}-thought"),
+                    None => acp_fallback_item_id(&mut state, &thread_id, &run_id, true),
+                };
                 append_codex_text(app, &mut state, &thread_id, &run_id, &item_id, text, true);
             }
         }
         "tool_call" => {
+            end_acp_segment(&mut state, &thread_id);
             if let Some(item) = acp_tool_item(update, &run_id) {
                 upsert_part_item(app, &mut state, &thread_id, item);
             }
@@ -4205,6 +4269,7 @@ fn acp_send(
         };
         let run_id = run.id.clone();
         state.runs.insert(run.id.clone(), run.clone());
+        state.acp_segments.remove(&thread_id);
         state.threads[index].ui_status = "working".to_string();
         state.threads[index].updated_at = now;
         ensure_thread_loaded(&mut state, &thread_id);
@@ -4349,6 +4414,7 @@ fn acp_interrupt(manager: &AgentManager, thread_id: &str) -> Result<(), String> 
 fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessManager) {
     let mut state = manager.lock();
     stop_event_threads(&mut state);
+    state.store.flush_streaming(None);
     let now = iso_now();
     let run_ids: Vec<String> = state
         .runs
@@ -5745,14 +5811,9 @@ fn flush_pending(
         text.push_str(&delta);
         let item = items[index].clone();
         trim_items(items);
-        let _ = state.store.append_record(
-            &thread_id,
-            &AgentRecord::ItemPatch {
-                id: item.id.clone(),
-                patch: json!({ "text": item.text.clone().unwrap_or_default() }),
-            },
-        );
-        events::emit(app, events::ITEM_UPDATED, &item);
+        if state.store.stream_item(&thread_id, &item) {
+            events::emit(app, events::ITEM_UPDATED, &item);
+        }
     }
 }
 
@@ -5763,6 +5824,7 @@ fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, port: u16
     if state.server.as_ref().map(|server| server.port) != Some(port) {
         return;
     }
+    state.store.flush_streaming(None);
     let now = iso_now();
     let run_ids: Vec<String> = state
         .runs
@@ -6874,6 +6936,34 @@ fn validate_question_answers(question: &AgentQuestion, answers: &Value) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acp_runs_without_message_ids_get_separate_items() {
+        let (mut state, root) = terminal_test_state("acp-fallback");
+        let first = acp_fallback_item_id(&mut state, "thread-1", "run-1", false);
+        push_text_delta(&mut state, "thread-1", "run-1", &first, "one", false);
+        let again = acp_fallback_item_id(&mut state, "thread-1", "run-1", false);
+        assert_eq!(first, again);
+        push_text_delta(&mut state, "thread-1", "run-1", &again, " more", false);
+        let second = acp_fallback_item_id(&mut state, "thread-1", "run-2", false);
+        assert_ne!(first, second);
+        push_text_delta(&mut state, "thread-1", "run-2", &second, "two", false);
+        end_acp_segment(&mut state, "thread-1");
+        let third = acp_fallback_item_id(&mut state, "thread-1", "run-2", false);
+        assert_ne!(second, third);
+        assert!(!first.contains("run-"));
+        let thought = acp_fallback_item_id(&mut state, "thread-1", "run-2", true);
+        assert_eq!(thought, format!("{third}-thought"));
+        let items = &state.items["thread-1"];
+        let assistants: Vec<_> = items
+            .iter()
+            .filter(|item| item.kind == "assistant")
+            .collect();
+        assert_eq!(assistants.len(), 2);
+        assert_eq!(assistants[0].text.as_deref(), Some("one more"));
+        assert_eq!(assistants[1].text.as_deref(), Some("two"));
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     fn terminal_test_state(label: &str) -> (AgentState, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("arc-terminal-{label}-{}", random_hex(6)));
