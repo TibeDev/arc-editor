@@ -7,7 +7,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use super::ids::now_millis;
 use super::types::{
     AgentApproval, AgentItem, AgentProject, AgentProviderInstance, AgentQuestion, AgentRun,
-    AgentThread,
+    AgentSubagent, AgentThread,
 };
 
 pub const INDEX_VERSION: u32 = 1;
@@ -60,6 +60,9 @@ pub enum AgentRecord {
     QuestionResolved {
         question_id: String,
         status: String,
+    },
+    Subagent {
+        subagent: AgentSubagent,
     },
 }
 
@@ -187,12 +190,13 @@ impl AgentStore {
         Ok(records)
     }
 
+    #[allow(dead_code)]
     pub fn thread_has_user_item(&self, thread_id: &str) -> bool {
         self.read_records(thread_id)
             .map(|records| {
-                records.iter().any(|record| {
-                    matches!(record, AgentRecord::Item { item } if item.kind == "user")
-                })
+                records.iter().any(
+                    |record| matches!(record, AgentRecord::Item { item } if item.kind == "user"),
+                )
             })
             .unwrap_or(false)
     }
@@ -297,6 +301,7 @@ mod tests {
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: "2026-01-01T00:00:00.000Z".into(),
         };
         store
@@ -304,6 +309,58 @@ mod tests {
             .unwrap();
         assert!(store.thread_has_user_item("thread-1"));
         assert!(!store.thread_has_user_item("thread-2"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn appends_and_reads_subagent_records() {
+        let root = temp_root("subagent");
+        let store = AgentStore::new(root.clone()).unwrap();
+        let subagent = AgentSubagent {
+            id: "child-1".into(),
+            thread_id: "thread-1".into(),
+            parent_subagent_id: Some("child-0".into()),
+            title: "Explore".into(),
+            agent: Some("explore".into()),
+            status: "running".into(),
+            last_activity: Some("Running tool".into()),
+            started_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:01.000Z".into(),
+        };
+        store
+            .append_record(
+                "thread-1",
+                &AgentRecord::Subagent {
+                    subagent: subagent.clone(),
+                },
+            )
+            .unwrap();
+        let records = store.read_records("thread-1").unwrap();
+        match &records[0] {
+            AgentRecord::Subagent { subagent } => {
+                assert_eq!(subagent.id, "child-1");
+                assert_eq!(subagent.parent_subagent_id.as_deref(), Some("child-0"));
+            }
+            _ => panic!("expected subagent record"),
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn loads_old_items_without_subagent_id() {
+        let root = temp_root("old-item");
+        let store = AgentStore::new(root.clone()).unwrap();
+        let path = store.thread_path("thread-1").unwrap();
+        fs::write(
+            &path,
+            "{\"type\":\"item\",\"item\":{\"id\":\"item-1\",\"runId\":\"run-1\",\"kind\":\"user\",\"text\":\"hello\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"}}\n",
+        )
+        .unwrap();
+        let records = store.read_records("thread-1").unwrap();
+        match &records[0] {
+            AgentRecord::Item { item } => assert_eq!(item.subagent_id, None),
+            _ => panic!("expected item record"),
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

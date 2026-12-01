@@ -224,6 +224,7 @@ mod tests {
             output: None,
             status: None,
             message: None,
+            subagent_id: None,
             created_at: "now".into(),
         }
     }

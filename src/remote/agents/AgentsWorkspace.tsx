@@ -238,6 +238,8 @@ export default function AgentsWorkspace({
             providers={state.providers}
             activeProjectId={state.activeProjectId}
             activeThreadId={state.activeThreadId}
+            activeSubagentId={state.activeSubagentId}
+            onOpenSubagent={(subagentId) => void store.openSubagent(subagentId)}
             onAddProject={openAddProjectDialog}
             onSelectProject={(projectId) => {
               void store.selectProject(projectId);
@@ -277,6 +279,8 @@ export default function AgentsWorkspace({
           <AgentConversation
             key={state.detail.thread.id}
             detail={state.detail}
+            subagentDetail={state.subagentDetail}
+            onCloseSubagent={() => store.closeSubagent()}
             project={activeProject}
             projectName={activeProject.name}
             projectPath={activeProject.path}

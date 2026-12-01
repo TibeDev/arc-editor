@@ -12,6 +12,7 @@ const FORWARDED_EVENTS: &[&str] = &[
     agent_events::APPROVAL_RESOLVED,
     agent_events::QUESTION_REQUESTED,
     agent_events::QUESTION_RESOLVED,
+    agent_events::SUBAGENT_UPDATED,
     agent_events::PROVIDER_STATUS,
     agent_events::NOTICE,
     "fs-changed",

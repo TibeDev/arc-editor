@@ -8,6 +8,7 @@ pub const APPROVAL_REQUESTED: &str = "agent://approval-requested";
 pub const APPROVAL_RESOLVED: &str = "agent://approval-resolved";
 pub const QUESTION_REQUESTED: &str = "agent://question-requested";
 pub const QUESTION_RESOLVED: &str = "agent://question-resolved";
+pub const SUBAGENT_UPDATED: &str = "agent://subagent-updated";
 pub const PROVIDER_STATUS: &str = "agent://provider-status";
 pub const NOTICE: &str = "agent://notice";
 

@@ -87,6 +87,8 @@ pub struct AgentThreadSummary {
     pub archived_at: Option<String>,
     pub pinned_at: Option<String>,
     pub has_messages: bool,
+    #[serde(default)]
+    pub subagents: Vec<AgentSubagentSummary>,
 }
 
 impl From<&AgentThread> for AgentThreadSummary {
@@ -104,6 +106,57 @@ impl From<&AgentThread> for AgentThreadSummary {
             archived_at: thread.archived_at.clone(),
             pinned_at: thread.pinned_at.clone(),
             has_messages: false,
+            subagents: Vec::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSubagent {
+    pub id: String,
+    pub thread_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_subagent_id: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity: Option<String>,
+    pub started_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSubagentSummary {
+    pub id: String,
+    pub thread_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_subagent_id: Option<String>,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity: Option<String>,
+    pub updated_at: String,
+}
+
+impl From<&AgentSubagent> for AgentSubagentSummary {
+    fn from(subagent: &AgentSubagent) -> Self {
+        Self {
+            id: subagent.id.clone(),
+            thread_id: subagent.thread_id.clone(),
+            parent_subagent_id: subagent.parent_subagent_id.clone(),
+            title: subagent.title.clone(),
+            agent: subagent.agent.clone(),
+            status: subagent.status.clone(),
+            last_activity: subagent.last_activity.clone(),
+            updated_at: subagent.updated_at.clone(),
         }
     }
 }
@@ -141,6 +194,8 @@ pub struct AgentItem {
     pub status: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent_id: Option<String>,
     pub created_at: String,
 }
 
@@ -159,6 +214,12 @@ pub struct AgentApproval {
     pub resources: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_title: Option<String>,
     pub created_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_at: Option<String>,
@@ -182,6 +243,20 @@ pub struct AgentQuestionPrompt {
     pub options: Option<Vec<AgentQuestionOption>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multiple: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_custom: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_value: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -195,6 +270,12 @@ pub struct AgentQuestion {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<serde_json::Value>,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_subagent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<String>,
     pub created_at: String,
 }
 
@@ -206,6 +287,15 @@ pub struct AgentThreadDetail {
     pub items: Vec<AgentItem>,
     pub approvals: Vec<AgentApproval>,
     pub questions: Vec<AgentQuestion>,
+    #[serde(default)]
+    pub subagents: Vec<AgentSubagent>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSubagentDetail {
+    pub subagent: AgentSubagent,
+    pub items: Vec<AgentItem>,
 }
 
 #[derive(Serialize, Clone, Debug)]

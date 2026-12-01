@@ -224,10 +224,7 @@ pub fn send_prompt(
                 "modelID": model.model_id,
             });
         }
-        (
-            format!("/session/{session_id}/prompt_async"),
-            body,
-        )
+        (format!("/session/{session_id}/prompt_async"), body)
     };
     let response = request(api, "POST", &path, Some(directory), Some(body))?;
     Ok(message_id_from(&response))
@@ -258,13 +255,75 @@ pub fn abort(api: &Api, directory: &str, session_id: &str) -> Result<(), String>
     request(api, "POST", &path, Some(directory), Some(json!({}))).map(|_| ())
 }
 
-pub fn delete_session(
-    api: &Api,
-    directory: &str,
-    session_id: &str,
-) -> Result<(), String> {
+pub fn delete_session(api: &Api, directory: &str, session_id: &str) -> Result<(), String> {
     let path = api.path(&format!("/session/{session_id}"));
     request(api, "DELETE", &path, Some(directory), None).map(|_| ())
+}
+
+#[derive(Clone, Debug)]
+pub struct ChildSession {
+    pub id: String,
+    #[allow(dead_code)]
+    pub parent_id: Option<String>,
+    pub title: Option<String>,
+    pub agent: Option<String>,
+}
+
+fn child_session(value: &Value) -> Option<ChildSession> {
+    let info = value.get("info").unwrap_or(value);
+    let id = info.get("id").and_then(Value::as_str)?.to_string();
+    let agent = info.get("agent").and_then(|agent| {
+        agent.as_str().map(str::to_string).or_else(|| {
+            agent
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+    });
+    Some(ChildSession {
+        id,
+        parent_id: info
+            .get("parentID")
+            .or_else(|| info.get("parentId"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        title: info
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|title| !title.trim().is_empty())
+            .map(str::to_string),
+        agent,
+    })
+}
+
+pub fn session_children(
+    api: &Api,
+    directory: &str,
+    parent_id: &str,
+) -> Result<Vec<ChildSession>, String> {
+    let (path, query_directory) = if api.v2() {
+        (
+            format!(
+                "/api/session?parentID={}&directory={}",
+                percent_encode_path(parent_id),
+                percent_encode_path(directory)
+            ),
+            None,
+        )
+    } else {
+        (
+            format!("/session/{}/children", percent_encode_path(parent_id)),
+            Some(directory),
+        )
+    };
+    let response = request(api, "GET", &path, query_directory, None)?;
+    let list = response
+        .as_array()
+        .or_else(|| response.get("data").and_then(Value::as_array))
+        .or_else(|| response.get("children").and_then(Value::as_array))
+        .cloned()
+        .unwrap_or_default();
+    Ok(list.iter().filter_map(child_session).collect())
 }
 
 pub fn reply_permission(
@@ -299,6 +358,7 @@ pub fn reply_permission(
 
 pub fn reply_question(
     api: &Api,
+    directory: Option<&str>,
     session_id: &str,
     request_id: &str,
     answers: Value,
@@ -309,18 +369,26 @@ pub fn reply_question(
             json!({ "answer": answers }),
         )
     } else {
-        (format!("/question/{request_id}/reply"), json!({ "answers": answers }))
+        (
+            format!("/question/{request_id}/reply"),
+            json!({ "answers": answers }),
+        )
     };
-    request(api, "POST", &path, None, Some(body)).map(|_| ())
+    request(api, "POST", &path, directory, Some(body)).map(|_| ())
 }
 
-pub fn reject_question(api: &Api, session_id: &str, request_id: &str) -> Result<(), String> {
+pub fn reject_question(
+    api: &Api,
+    directory: Option<&str>,
+    session_id: &str,
+    request_id: &str,
+) -> Result<(), String> {
     if api.v2() {
         let path = format!("/api/session/{session_id}/form/{request_id}");
-        request(api, "DELETE", &path, None, None).map(|_| ())
+        request(api, "DELETE", &path, directory, None).map(|_| ())
     } else {
         let path = format!("/question/{request_id}/reject");
-        request(api, "POST", &path, None, Some(json!({}))).map(|_| ())
+        request(api, "POST", &path, directory, Some(json!({}))).map(|_| ())
     }
 }
 
@@ -360,7 +428,12 @@ fn extract_models_v2(value: &Value, providers: Option<&Value>) -> Vec<AgentModel
         .unwrap_or_default();
     let mut seen = HashSet::new();
     let mut models = Vec::new();
-    for model in value.get("data").and_then(Value::as_array).into_iter().flatten() {
+    for model in value
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let provider_id = model
             .get("providerID")
             .and_then(Value::as_str)
@@ -638,6 +711,11 @@ fn tool_part_output(content: &Value) -> Option<String> {
 
 fn form_questions(data: &Value) -> Value {
     let form = data.get("form").unwrap_or(data);
+    let required_fields = form
+        .get("required")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let questions: Vec<Value> = form
         .get("fields")
         .and_then(Value::as_array)
@@ -647,6 +725,14 @@ fn form_questions(data: &Value) -> Value {
                 .filter_map(|field| {
                     let key = field.get("key").and_then(Value::as_str)?;
                     let title = field.get("title").and_then(Value::as_str).unwrap_or(key);
+                    let field_type = field.get("type").and_then(Value::as_str).unwrap_or("text");
+                    let kind = match field_type {
+                        "select" => "select",
+                        "multiselect" => "multiselect",
+                        "number" | "integer" => "number",
+                        "boolean" | "bool" => "boolean",
+                        _ => "text",
+                    };
                     let options = field.get("options").and_then(Value::as_array).map(|options| {
                         options
                             .iter()
@@ -665,12 +751,39 @@ fn form_questions(data: &Value) -> Value {
                             })
                             .collect::<Vec<_>>()
                     });
+                    let required = field
+                        .get("required")
+                        .and_then(Value::as_bool)
+                        .unwrap_or_else(|| {
+                            required_fields
+                                .iter()
+                                .any(|value| value.as_str() == Some(key))
+                        });
+                    let allow_custom = field
+                        .get("allowCustom")
+                        .or_else(|| field.get("allow_custom"))
+                        .or_else(|| field.get("other"))
+                        .or_else(|| field.get("freeform"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let secret = field
+                        .get("secret")
+                        .or_else(|| field.get("isSecret"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
                     Some(json!({
                         "id": key,
                         "header": title,
                         "question": field.get("description").and_then(Value::as_str).unwrap_or(title),
                         "options": options,
-                        "multiple": field.get("type").and_then(Value::as_str) == Some("multiselect"),
+                        "multiple": field_type == "multiselect",
+                        "kind": kind,
+                        "required": required,
+                        "allowCustom": allow_custom,
+                        "secret": secret,
+                        "defaultValue": field.get("default").cloned(),
+                        "min": field.get("min").cloned(),
+                        "max": field.get("max").cloned(),
                     }))
                 })
                 .collect()
@@ -699,14 +812,37 @@ impl V2Bridge {
             }))
         };
         match kind {
+            "session.created" | "session.updated" | "session.forked" => {
+                let info = data.get("info").unwrap_or(data);
+                let id = info
+                    .get("id")
+                    .or_else(|| info.get("sessionID"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                if id.is_null() {
+                    return None;
+                }
+                Some(json!({
+                    "type": kind,
+                    "properties": {
+                        "sessionID": session,
+                        "info": {
+                            "id": id,
+                            "parentID": info.get("parentID").or_else(|| info.get("parentId")).cloned(),
+                            "title": info.get("title").cloned(),
+                            "agent": info.get("agent").cloned(),
+                        },
+                    },
+                }))
+            }
             "session.execution.started" => Some(json!({
                 "type": "session.status",
                 "properties": { "sessionID": session, "status": { "type": "busy" } },
             })),
-            "session.execution.succeeded"
-            | "session.execution.interrupted"
-            | "session.idle" => {
-                self.tools.clear();
+            "session.execution.succeeded" | "session.execution.interrupted" | "session.idle" => {
+                let prefix = format!("{session}:");
+                self.tools.retain(|key, _| !key.starts_with(&prefix));
+                self.reasoning.retain(|key, _| !key.starts_with(&prefix));
                 Some(json!({ "type": "session.idle", "properties": { "sessionID": session } }))
             }
             "session.execution.failed" => Some(json!({
@@ -759,7 +895,8 @@ impl V2Bridge {
             })),
             "session.reasoning.delta" => {
                 let id = part_id("reasoning", message, ordinal);
-                let text = self.reasoning.entry(id.clone()).or_default();
+                let key = format!("{session}:{id}");
+                let text = self.reasoning.entry(key).or_default();
                 if let Some(fragment) = data.get("delta").and_then(Value::as_str) {
                     text.push_str(fragment);
                 }
@@ -774,7 +911,7 @@ impl V2Bridge {
             }
             "session.reasoning.ended" => {
                 let id = part_id("reasoning", message, ordinal);
-                self.reasoning.remove(&id);
+                self.reasoning.remove(&format!("{session}:{id}"));
                 Some(json!({
                     "type": "message.part.updated",
                     "properties": {
@@ -790,14 +927,17 @@ impl V2Bridge {
             }
             "session.tool.input.started" => {
                 let call = data.get("id").and_then(Value::as_str)?.to_string();
-                let part = self.tools.entry(call.clone()).or_insert_with(|| json!({
-                    "id": call,
-                    "callID": call,
-                    "messageID": message,
-                    "type": "tool",
-                    "tool": Value::Null,
-                    "state": { "status": "running" },
-                }));
+                let key = format!("{session}:{call}");
+                let part = self.tools.entry(key).or_insert_with(|| {
+                    json!({
+                        "id": call,
+                        "callID": call,
+                        "messageID": message,
+                        "type": "tool",
+                        "tool": Value::Null,
+                        "state": { "status": "running" },
+                    })
+                });
                 if let Some(name) = data.get("name") {
                     part["tool"] = name.clone();
                 }
@@ -805,16 +945,16 @@ impl V2Bridge {
             }
             "session.tool.input.ended" => {
                 let call = data.get("id").and_then(Value::as_str)?;
-                let part = self
-                    .tools
-                    .entry(call.to_string())
-                    .or_insert_with(|| json!({
+                let key = format!("{session}:{call}");
+                let part = self.tools.entry(key).or_insert_with(|| {
+                    json!({
                         "id": call,
                         "callID": call,
                         "messageID": message,
                         "type": "tool",
                         "state": { "status": "running" },
-                    }));
+                    })
+                });
                 if let Some(text) = data.get("text").and_then(Value::as_str) {
                     if let Ok(input) = serde_json::from_str::<Value>(text) {
                         part["state"]["input"] = input;
@@ -824,16 +964,16 @@ impl V2Bridge {
             }
             "session.tool.called" => {
                 let call = data.get("id").and_then(Value::as_str)?;
-                let part = self
-                    .tools
-                    .entry(call.to_string())
-                    .or_insert_with(|| json!({
+                let key = format!("{session}:{call}");
+                let part = self.tools.entry(key).or_insert_with(|| {
+                    json!({
                         "id": call,
                         "callID": call,
                         "messageID": message,
                         "type": "tool",
                         "state": { "status": "running" },
-                    }));
+                    })
+                });
                 if let Some(input) = data.get("input") {
                     part["state"]["input"] = input.clone();
                 }
@@ -841,13 +981,16 @@ impl V2Bridge {
             }
             "session.tool.success" => {
                 let call = data.get("id").and_then(Value::as_str)?;
-                let part = self.tools.entry(call.to_string()).or_insert_with(|| json!({
-                    "id": call,
-                    "callID": call,
-                    "messageID": message,
-                    "type": "tool",
-                    "state": { "status": "running" },
-                }));
+                let key = format!("{session}:{call}");
+                let part = self.tools.entry(key).or_insert_with(|| {
+                    json!({
+                        "id": call,
+                        "callID": call,
+                        "messageID": message,
+                        "type": "tool",
+                        "state": { "status": "running" },
+                    })
+                });
                 part["state"]["status"] = json!("completed");
                 if let Some(output) = data.get("content").and_then(tool_part_output) {
                     part["state"]["output"] = json!(output);
@@ -856,13 +999,16 @@ impl V2Bridge {
             }
             "session.tool.failed" => {
                 let call = data.get("id").and_then(Value::as_str)?;
-                let part = self.tools.entry(call.to_string()).or_insert_with(|| json!({
-                    "id": call,
-                    "callID": call,
-                    "messageID": message,
-                    "type": "tool",
-                    "state": { "status": "running" },
-                }));
+                let key = format!("{session}:{call}");
+                let part = self.tools.entry(key).or_insert_with(|| {
+                    json!({
+                        "id": call,
+                        "callID": call,
+                        "messageID": message,
+                        "type": "tool",
+                        "state": { "status": "running" },
+                    })
+                });
                 part["state"]["status"] = json!("error");
                 if let Some(error) = data.get("error") {
                     part["state"]["output"] = error
@@ -1034,9 +1180,51 @@ mod tests {
             }))
             .unwrap();
         assert_eq!(called["properties"]["part"]["tool"], "shell");
-        assert_eq!(called["properties"]["part"]["state"]["input"]["command"], "ls");
+        assert_eq!(
+            called["properties"]["part"]["state"]["input"]["command"],
+            "ls"
+        );
         assert_eq!(done["properties"]["part"]["state"]["status"], "completed");
         assert_eq!(done["properties"]["part"]["state"]["output"], "ok");
+    }
+
+    #[test]
+    fn bridges_child_sessions_and_session_scoped_tools() {
+        let mut bridge = V2Bridge::default();
+        let created = bridge
+            .translate(&json!({
+                "type": "session.created",
+                "data": {
+                    "id": "child-1",
+                    "parentID": "root-1",
+                    "title": "Explore",
+                    "agent": "explore"
+                }
+            }))
+            .unwrap();
+        assert_eq!(created["type"], "session.created");
+        assert_eq!(created["properties"]["info"]["id"], "child-1");
+        assert_eq!(created["properties"]["info"]["parentID"], "root-1");
+        bridge
+            .translate(&json!({
+                "type": "session.tool.input.started",
+                "data": { "sessionID": "ses_1", "assistantMessageID": "msg_1", "id": "call_1", "name": "shell" }
+            }))
+            .unwrap();
+        bridge
+            .translate(&json!({
+                "type": "session.execution.succeeded",
+                "data": { "sessionID": "ses_2" }
+            }))
+            .unwrap();
+        assert!(bridge.tools.contains_key("ses_1:call_1"));
+        bridge
+            .translate(&json!({
+                "type": "session.execution.succeeded",
+                "data": { "sessionID": "ses_1" }
+            }))
+            .unwrap();
+        assert!(!bridge.tools.contains_key("ses_1:call_1"));
     }
 
     #[test]
@@ -1061,6 +1249,7 @@ mod tests {
         assert_eq!(asked["properties"]["id"], "frm_1");
         assert_eq!(asked["properties"]["questions"][0]["id"], "choice");
         assert_eq!(asked["properties"]["questions"][0]["multiple"], true);
+        assert_eq!(asked["properties"]["questions"][0]["kind"], "multiselect");
         let permission = event(json!({
             "type": "permission.asked",
             "data": { "sessionID": "ses_1", "id": "per_1", "action": "shell", "resources": ["*"] }
