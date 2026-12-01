@@ -133,8 +133,44 @@
 
 .theme-maker-range input {
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
+  height: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--app-border);
   accent-color: var(--app-accent);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.theme-maker-range input::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--app-text);
+  border-radius: var(--radius-circle);
+  background: var(--app-accent);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: grab;
+}
+
+.theme-maker-range input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--app-text);
+  border-radius: var(--radius-circle);
+  background: var(--app-accent);
+  cursor: grab;
+}
+
+.theme-maker-range input:focus-visible {
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: var(--space-xs);
 }
 
 .theme-maker-range span {
