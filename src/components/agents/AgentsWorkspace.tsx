@@ -78,6 +78,9 @@ export default function AgentsWorkspace({
     if (narrow) setNarrowSidebarOpen(false);
     else onSidebarHiddenChange(true);
   };
+  const closeNarrowSidebar = () => {
+    if (narrow) setNarrowSidebarOpen(false);
+  };
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const startX = event.clientX;
@@ -268,7 +271,10 @@ export default function AgentsWorkspace({
             activeProjectId={state.activeProjectId}
             activeThreadId={state.activeThreadId}
             activeSubagentId={state.activeSubagentId}
-            onOpenSubagent={(subagentId) => void store.openSubagent(subagentId)}
+            onOpenSubagent={(subagentId) => {
+              void store.openSubagent(subagentId);
+              closeNarrowSidebar();
+            }}
             onAddProject={openAddProjectDialog}
             onSelectProject={(projectId) => {
               void store.selectProject(projectId);
