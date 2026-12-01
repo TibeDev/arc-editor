@@ -4,6 +4,7 @@ import AgentsWorkspace from "./agents/AgentsWorkspace";
 import { showArcDialog } from "../lib/dialog";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
+import type { OpenInEditor } from "../lib/agents/types";
 import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
 import { establishSession, type Bootstrap } from "./session";
@@ -20,6 +21,12 @@ export default function RemoteApp() {
   );
   const [sidebarWidth, setSidebarWidth] = useState(260);
   const [sidebarHidden, setSidebarHidden] = useState(!wide);
+  const [openInEditor, setOpenInEditor] = useState<OpenInEditor>(() => {
+    const saved = localStorage.getItem("arc.remote.agentOpenInEditor");
+    return saved === "vscode" || saved === "cursor" || saved === "zed"
+      ? saved
+      : "vscode";
+  });
   const [disconnecting, setDisconnecting] = useState(false);
   const [disconnectError, setDisconnectError] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -44,6 +51,10 @@ export default function RemoteApp() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem("arc.remote.agentOpenInEditor", openInEditor);
+  }, [openInEditor]);
 
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1000px)");
@@ -156,7 +167,7 @@ export default function RemoteApp() {
 
   const showAgents = () => {
     setTab("agents");
-    setSidebarHidden(true);
+    if (!wide) setSidebarHidden(true);
   };
 
   const showFiles = () => {
@@ -387,6 +398,11 @@ export default function RemoteApp() {
             sidebarHidden={sidebarHidden}
             onSidebarWidthChange={setSidebarWidth}
             onSidebarHiddenChange={setSidebarHidden}
+            onOpenProjectInEditor={() => undefined}
+            openInEditor={openInEditor}
+            onOpenInEditorChange={setOpenInEditor}
+            allowOpenInEditor={false}
+            allowWorktreeOpen={false}
             showSidebarToggle={wide}
             stopProviderOnUnmount={false}
             addProjectMode="path"

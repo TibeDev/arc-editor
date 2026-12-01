@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Search } from "lucide-react";
 import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
+import { Button, Input } from "../../ui";
 import ProviderIcon from "./ProviderIcon";
 import usePopoverMaxHeight from "./usePopoverMaxHeight";
 
@@ -59,8 +60,9 @@ export default function AgentModelPicker({
 
   return (
     <div className="agents-model-picker" ref={rootRef}>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="sm"
         className="agents-model-trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -69,7 +71,7 @@ export default function AgentModelPicker({
       >
         <ProviderIcon driver={provider?.driver ?? "opencode"} />
         <span>{selected?.name || fallbackName || "Select model"}</span>
-      </button>
+      </Button>
       {open ? (
         <div
           className="agents-model-popover"
@@ -80,7 +82,7 @@ export default function AgentModelPicker({
           <div className="agents-model-popover-main">
             <label className="agents-model-search">
               <Search size={14} />
-              <input
+              <Input
                 autoFocus
                 type="text"
                 value={query}

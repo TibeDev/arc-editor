@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentModel,
@@ -8,17 +9,18 @@ import type {
   AgentProviderInstance,
   AgentSubagentDetail,
   AgentThreadDetail,
+  OpenInEditor,
   ProviderCommand,
   ProviderSkill,
   ProviderStatus,
 } from "../../lib/agents/types";
 import { store } from "../../lib/agents/store";
-import { Button } from "../../ui";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import AgentApprovalCard from "./AgentApprovalCard";
 import AgentComposer from "./AgentComposer";
 import AgentQuestionCard from "./AgentQuestionCard";
 import AgentTranscript from "./AgentTranscript";
+import OpenInEditorButton from "./OpenInEditorButton";
 
 
 function formatWorked(startedAt: string, endedAt: string): string {
@@ -38,9 +40,14 @@ export default function AgentConversation({
   project,
   projectName,
   projectPath,
-  providers,
   sidebarOpen = true,
   onToggleSidebar,
+  openInEditor,
+  onOpenInEditorChange,
+  onOpenInEditor,
+  editors,
+  allowWorktreeOpen = true,
+  providers,
   status,
   modelsByProvider,
   commands,
@@ -56,9 +63,14 @@ export default function AgentConversation({
   project: AgentProject;
   projectName: string;
   projectPath: string;
-  providers: AgentProviderInstance[];
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
+  openInEditor: OpenInEditor;
+  onOpenInEditorChange: (editor: OpenInEditor) => void;
+  onOpenInEditor: (editor: OpenInEditor, path: string) => void;
+  editors: OpenInEditor[];
+  allowWorktreeOpen?: boolean;
+  providers: AgentProviderInstance[];
   status: ProviderStatus | null;
   modelsByProvider: Record<string, AgentModel[]>;
   commands: ProviderCommand[];
@@ -92,6 +104,7 @@ export default function AgentConversation({
     }
   }, [detail.items.length, handoffActive]);
   const models = modelsByProvider[providerId] ?? [];
+  const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
   const activeRun = [...detail.runs]
     .reverse()
@@ -131,6 +144,13 @@ export default function AgentConversation({
   const workedFor = lastCompletedRun?.endedAt
     ? formatWorked(lastCompletedRun.startedAt, lastCompletedRun.endedAt)
     : "";
+  const conversationModelEntry = thread.model
+    ? conversationModels.find(
+        (entry) =>
+          entry.providerID === thread.model?.providerID &&
+          entry.modelID === thread.model?.modelID,
+      )
+    : undefined;
   const child =
     subagentDetail && subagentDetail.subagent.threadId === thread.id
       ? subagentDetail
@@ -156,9 +176,8 @@ export default function AgentConversation({
     const model = models.find(
       (entry) => `${entry.providerID}/${entry.modelID}` === modelKey,
     );
-    return model
-      ? { providerID: model.providerID, modelID: model.modelID }
-      : thread.model;
+    if (model) return { providerID: model.providerID, modelID: model.modelID };
+    return providerChanged ? undefined : thread.model;
   })();
 
   const send = async (text: string) => {
@@ -199,17 +218,25 @@ export default function AgentConversation({
     <section className="agents-conversation" aria-label="Conversation">
       <div className="agents-chat-topbar">
         {onToggleSidebar ? (
-          <button
-            type="button"
-            className="agents-icon-button agents-chat-sidebar-toggle"
-            aria-label={sidebarOpen ? "Hide projects" : "Show projects"}
+          <IconButton
+            label={sidebarOpen ? "Hide projects" : "Show projects"}
+            className="agents-chat-sidebar-toggle"
             title={sidebarOpen ? "Hide projects" : "Show projects"}
             onClick={onToggleSidebar}
           >
             {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
-          </button>
+          </IconButton>
         ) : null}
         <span className="agents-chat-topbar-title">{projectName}</span>
+        <OpenInEditorButton
+          editor={openInEditor}
+          editors={editors}
+          targetPath={
+            allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath
+          }
+          onOpen={onOpenInEditor}
+          onChange={onOpenInEditorChange}
+        />
       </div>
       {child ? (
         <>
@@ -300,6 +327,10 @@ export default function AgentConversation({
         providerRunning={Boolean(
           status?.running && status.instanceId === providerId,
         )}
+        contextUsage={thread.contextUsage}
+        contextWindow={
+          thread.contextUsage?.size ?? conversationModelEntry?.contextWindow
+        }
       />
         </>
       )}
