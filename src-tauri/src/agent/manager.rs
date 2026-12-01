@@ -4070,6 +4070,39 @@ fn acp_interrupt(manager: &AgentManager, thread_id: &str) -> Result<(), String> 
 fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessManager) {
     let mut state = manager.lock();
     stop_event_threads(&mut state);
+    let now = iso_now();
+    let run_ids: Vec<String> = state
+        .runs
+        .values()
+        .filter(|run| active_run(run.status.as_str()))
+        .map(|run| run.id.clone())
+        .collect();
+    let mut thread_ids = HashSet::new();
+    for run_id in run_ids {
+        if let Some(run) = state.runs.get_mut(&run_id) {
+            run.status = "stopped".to_string();
+            run.ended_at = Some(now.clone());
+            run.error = Some("The provider was stopped while the chat was running.".to_string());
+            thread_ids.insert(run.thread_id.clone());
+            let run = run.clone();
+            let _ = state
+                .store
+                .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
+            events::emit(app, events::RUN_UPDATED, &run);
+        }
+    }
+    let changed = !thread_ids.is_empty();
+    for thread_id in thread_ids {
+        if let Some(index) = thread_index(&state, &thread_id) {
+            state.threads[index].ui_status = "idle".to_string();
+            state.threads[index].updated_at = now.clone();
+            let thread = state.threads[index].clone();
+            events::emit(app, events::THREAD_UPDATED, &thread);
+        }
+    }
+    if changed {
+        let _ = save_threads(&state);
+    }
     if let Some(server) = state.server.as_ref() {
         let api = opencode::Api::new(server.port, &server.password, &server.version);
         if !api.v2() {
@@ -5124,11 +5157,13 @@ pub async fn agent_question_reject(
     Ok(())
 }
 
+/// Re-emits the current thread list after a remote client reconnects or the
+/// window regains focus. Never repairs runs: repair is only valid at process
+/// start, and doing it here would mark live runs as stopped.
 #[tauri::command(async)]
 pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> Result<(), String> {
-    let mut state = state.lock();
-    repair_all(&mut state)?;
-    for thread in state.threads.clone() {
+    let threads = state.lock().threads.clone();
+    for thread in threads {
         events::emit(&app, events::THREAD_UPDATED, &thread);
     }
     Ok(())

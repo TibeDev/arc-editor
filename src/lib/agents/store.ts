@@ -608,6 +608,13 @@ export const store = {
       fail(error);
     }
   },
+  async refreshStatus() {
+    try {
+      setState({ status: await agentsApi.providerStatus() });
+    } catch {
+      // Keep the previous status.
+    }
+  },
   async restartProvider(providerId?: string) {
     try {
       const status = await agentsApi.providerRestart(providerId);

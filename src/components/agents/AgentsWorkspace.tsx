@@ -33,7 +33,6 @@ export default function AgentsWorkspace({
   sidebarHidden,
   onSidebarWidthChange,
   onSidebarHiddenChange,
-  stopProviderOnUnmount = true,
   visible,
   allowOpenInEditor = true,
   allowWorktreeOpen = true,
@@ -52,7 +51,6 @@ export default function AgentsWorkspace({
   sidebarHidden: boolean;
   onSidebarWidthChange: (width: number) => void;
   onSidebarHiddenChange: (hidden: boolean) => void;
-  stopProviderOnUnmount?: boolean;
   visible?: boolean;
   allowOpenInEditor?: boolean;
   allowWorktreeOpen?: boolean;
@@ -173,6 +171,7 @@ export default function AgentsWorkspace({
       void (async () => {
         try {
           await agentsApi.reconcile();
+          await store.refreshStatus();
           await store.refreshThreads();
           const active = store.getSnapshot().activeThreadId;
           if (active) await store.openThread(active);
@@ -182,12 +181,6 @@ export default function AgentsWorkspace({
     window.addEventListener("focus", resync);
     return () => window.removeEventListener("focus", resync);
   }, [visible]);
-  useEffect(() => {
-    if (!stopProviderOnUnmount) return;
-    return () => {
-      void store.stopProvider();
-    };
-  }, [stopProviderOnUnmount]);
   const enabledProviders = state.providers.filter((provider) =>
     enabledProviderIds.includes(provider.id),
   );
