@@ -1,147 +1,425 @@
-import { useState, type CSSProperties } from "react";
-import { ArrowLeft, FolderOpen, Plus, Save } from "lucide-react";
-import TitleBar from "./TitleBar";
-import { GLASS_BLUR, resolveEditorFont, resolveInterfaceFont, themeColorWithOpacity, THEME_COLOR_GROUPS, type AppSettings, type ThemeColors, type ThemeDefinition } from "../lib/settings";
+import { useEffect, useRef, useState } from "react";
+import {
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
+  Palette,
+  Plus,
+  Save,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { AGENT_LABELS } from "../lib/agent/kit";
+import {
+  DEFAULT_GENERATE_OPTIONS,
+  generateThemeColors,
+  type ThemeBackgroundStyle,
+  type ThemeColorfulness,
+  type ThemeContrast,
+  type ThemeGenerateOptions,
+  type ThemeSyntaxIntensity,
+} from "../lib/themeGenerator";
+import {
+  THEME_COLOR_GROUPS,
+  type AppSettings,
+  type ThemeColors,
+  type ThemeDefinition,
+} from "../lib/settings";
 import ThemeColorPicker from "./ThemeColorPicker";
-import Select from "../ui/Select";
-import "./SettingsPanel.css";
+import { Button, Field, IconButton, Input, Select } from "../ui";
+import "./ThemeMaker.css";
 
-const sample = [
-  { number: "1", parts: [{ text: "const", color: "keyword" }, { text: " greeting", color: "text" }, { text: " = ", color: "operator" }, { text: "'Hello, Arc!'", color: "string" }, { text: ";", color: "operator" }] },
-  { number: "2", parts: [{ text: "", color: "text" }] },
-  { number: "3", parts: [{ text: "function", color: "keyword" }, { text: " render", color: "function" }, { text: "(", color: "operator" }, { text: "theme", color: "property" }, { text: ") {", color: "operator" }] },
-  { number: "4", parts: [{ text: "  return", color: "keyword" }, { text: " <", color: "operator" }, { text: "Panel", color: "tag" }, { text: " tone", color: "attribute" }, { text: "=", color: "operator" }, { text: "\"calm\"", color: "string" }, { text: " />", color: "operator" }] },
-  { number: "5", parts: [{ text: "}", color: "operator" }] },
-  { number: "6", parts: [{ text: "", color: "text" }] },
-  { number: "7", parts: [{ text: "// Theme preview", color: "comment" }] },
-];
+const COLOR_LABELS = (key: keyof ThemeColors) =>
+  key === "invalidBackground"
+    ? "Invalid background"
+    : key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+
+const cloneTheme = (theme: ThemeDefinition): ThemeDefinition => ({
+  ...theme,
+  colors: { ...theme.colors },
+});
+
+const optionsForTheme = (theme: ThemeDefinition): ThemeGenerateOptions => ({
+  ...DEFAULT_GENERATE_OPTIONS,
+  background: theme.colors.background,
+  accent: theme.colors.accent,
+});
+
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="theme-maker-control">
+      <span className="theme-maker-control-label">{label}</span>
+      <div className="theme-maker-segmented" role="group" aria-label={label}>
+        {options.map((option) => (
+          <Button
+            key={option.value}
+            size="sm"
+            variant={value === option.value ? "secondary" : "ghost"}
+            aria-pressed={value === option.value}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function ThemeMaker({
   initialTheme,
   themes,
+  customThemeIds,
   settings,
-  onBack,
+  onPreview,
   onSave,
   onCreate,
   onOpenFolder,
+  onOpenBuilder,
+  onClose,
   errorMessage,
 }: {
   initialTheme: ThemeDefinition;
   themes: ThemeDefinition[];
+  customThemeIds: Set<string>;
   settings: AppSettings;
-  onBack: () => void;
+  onPreview: (theme: ThemeDefinition | null) => void;
   onSave: (theme: ThemeDefinition) => void;
   onCreate: (theme: ThemeDefinition, name: string) => void;
   onOpenFolder: (theme: ThemeDefinition) => void;
+  onOpenBuilder: () => void;
+  onClose: () => void;
   errorMessage: string;
 }) {
-  const [theme, setTheme] = useState<ThemeDefinition>(() => ({ ...initialTheme, colors: { ...initialTheme.colors } }));
-  const [error, setError] = useState("");
-  const [colorPickerOpen, setColorPickerOpen] = useState(false);
-  const glassFill = (color: string, transparency: number) => themeColorWithOpacity(
-    color,
-    1 - (settings.editorGlassEnabled ? Math.max(0, Math.min(100, transparency)) : 0) / 100,
-  );
-  const updateColor = (key: keyof ThemeColors, value: string) => setTheme((current) => ({ ...current, colors: { ...current.colors, [key]: value } }));
-  const createTheme = () => {
-    const name = window.prompt("Name for new theme:")?.trim();
-    if (!name) return;
-    if (themes.some((entry) => entry.name.trim().toLowerCase() === name.toLowerCase())) {
-      setError(`A theme named “${name}” already exists.`);
-      return;
-    }
-    setError("");
-    onCreate(theme, name);
+  const [theme, setTheme] = useState<ThemeDefinition>(() => cloneTheme(initialTheme));
+  const [name, setName] = useState(initialTheme.name);
+  const [options, setOptions] = useState<ThemeGenerateOptions>(() => optionsForTheme(initialTheme));
+  const [tab, setTab] = useState<"generate" | "customize">("generate");
+  const [collapsed, setCollapsed] = useState(false);
+  const [dismissedError, setDismissedError] = useState("");
+  const previewFrame = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (previewFrame.current !== null) cancelAnimationFrame(previewFrame.current);
+    previewFrame.current = requestAnimationFrame(() => {
+      previewFrame.current = null;
+      onPreview(theme);
+    });
+    return () => {
+      if (previewFrame.current !== null) cancelAnimationFrame(previewFrame.current);
+    };
+  }, [theme, onPreview]);
+
+  useEffect(() => () => onPreview(null), [onPreview]);
+
+  const changeOptions = (patch: Partial<ThemeGenerateOptions>) => {
+    const next = { ...options, ...patch };
+    setOptions(next);
+    setTheme((current) => ({
+      ...current,
+      colors: generateThemeColors(next),
+    }));
   };
 
-  const chrome = initialTheme;
-  return <main className={`theme-maker-page app-theme-${settings.appTheme} ${settings.editorGlassEnabled ? "editor-glass-enabled" : ""} ${colorPickerOpen ? "color-picker-open" : ""} ${settings.titleBarEnabled ? "" : "titlebar-off"}`} style={{
-    background: glassFill(chrome.colors.background, settings.glassAppTransparency),
-    color: chrome.colors.text,
-    fontFamily: resolveInterfaceFont(settings),
-    "--editor-glass-blur": `${GLASS_BLUR}px`,
-    "--glass-app-transparency": `${settings.editorGlassEnabled ? settings.glassAppTransparency : 0}%`,
-    "--glass-sidebar-transparency": `${settings.editorGlassEnabled ? settings.glassSidebarTransparency : 0}%`,
-    "--glass-controls-transparency": `${settings.editorGlassEnabled ? settings.glassControlsTransparency : 0}%`,
-    "--glass-floating-transparency": `${settings.editorGlassEnabled ? settings.glassFloatingTransparency : 0}%`,
-    "--glass-controls-surface": glassFill(chrome.colors.raised, settings.glassControlsTransparency),
-    "--glass-floating-surface": glassFill(chrome.colors.raised, settings.glassFloatingTransparency),
-    "--app-raised": chrome.colors.raised,
-    "--app-border": chrome.colors.border,
-    "--app-text": chrome.colors.text,
-    "--app-secondary": chrome.colors.secondaryText,
-    "--app-muted": chrome.colors.muted,
-    "--app-hover": chrome.colors.hover,
-    "--app-selected": chrome.colors.selected,
-    "--app-accent": chrome.colors.accent,
-    "--app-accent-strong": chrome.colors.accentStrong ?? chrome.colors.accent,
-    "--app-accent-text": chrome.colors.accentText,
-    "--app-input": chrome.colors.input,
-    "--app-warning": chrome.colors.warning,
-    "--app-error": chrome.colors.error,
-    "--app-success": chrome.colors.success ?? chrome.colors.string,
-    "--app-focus-ring": chrome.colors.accent,
-    "--app-highlight": chrome.colors.highlight ?? themeColorWithOpacity(chrome.colors.text, 0.07),
-    "--app-canvas": chrome.colors.background,
-    "--app-surface": chrome.colors.sidebar,
-    "--line": chrome.colors.border,
-    "--text": chrome.colors.text,
-    "--secondary-text": chrome.colors.secondaryText,
-    "--muted": chrome.colors.muted,
-    "--hover": chrome.colors.hover,
-    "--selected": chrome.colors.selected,
-  } as CSSProperties}>
-    {settings.titleBarEnabled && <TitleBar />}
-    <div className="theme-maker-body">
-    <header className="theme-maker-header" style={{ background: glassFill(chrome.colors.sidebar, settings.glassSidebarTransparency), borderColor: chrome.colors.border }}>
-      <button className="settings-close" title="Back to settings" aria-label="Back to settings" onClick={onBack}><ArrowLeft size={16} /></button>
-      <div className="theme-maker-actions">
-        <label className="theme-maker-select-label"><Select ariaLabel="Theme being edited" value={theme.id} options={themes.map((entry) => ({ value: entry.id, label: entry.name }))} onChange={(next) => {
-          const selected = themes.find((entry) => entry.id === next);
-          if (selected) {
-            setTheme({ ...selected, colors: { ...selected.colors } });
-            setError("");
-          }
-        }} /></label>
-        <button className="action-button action-button--secondary action-button--compact" title="Open theme folder" aria-label="Open theme folder" onClick={() => onOpenFolder(theme)}><FolderOpen size={15} /></button>
-        <button className="action-button action-button--secondary action-button--compact" title="Save theme" aria-label="Save theme" onClick={() => { setError(""); onSave(theme); }}><Save size={15} /></button>
-        <button className="action-button action-button--primary action-button--compact" title="Create new theme" aria-label="Create new theme" onClick={createTheme}><Plus size={15} /></button>
-      </div>
-    </header>
-    {(error || errorMessage) && <div className="theme-maker-error" role="alert">{error || errorMessage}</div>}
-    <div className="theme-maker-content">
-      <aside className="theme-controls" style={{ background: glassFill(chrome.colors.sidebar, settings.glassSidebarTransparency), borderColor: chrome.colors.border }}>
-        {THEME_COLOR_GROUPS.map((group) => <section className="theme-color-group" key={group.name}>
-          <h2>{group.name}</h2>
-          {group.keys.map((key) => <div className="theme-color-row" key={key}>
-            <span>{key === "invalidBackground" ? "Invalid background" : key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</span>
-            <ThemeColorPicker label={key} value={theme.colors[key] ?? theme.colors.accent} onChange={(value) => updateColor(key, value)} onOpenChange={setColorPickerOpen} />
-          </div>)}
-        </section>)}
-      </aside>
-      <section className="theme-preview-area">
-        <div className="theme-preview-window" style={{ borderColor: theme.colors.border, background: theme.colors.editor, fontFamily: resolveEditorFont(settings) }}>
-          <div className="theme-preview-sidebar" style={{ background: theme.colors.sidebar, borderColor: theme.colors.border }}>
-            <div className="theme-preview-sidebar-heading" style={{ color: theme.colors.secondaryText }}>Explorer</div>
-            <div className="theme-preview-tree"><span>⌄</span><span>src</span></div>
-            <div className="theme-preview-tree child" style={{ color: theme.colors.secondaryText }}><span>◇</span><span>App.tsx</span></div>
-            <div className="theme-preview-tree child selected" style={{ background: theme.colors.selected, color: theme.colors.text }}><span>◈</span><span>theme.ts</span></div>
-            <div className="theme-preview-tree"><span>◇</span><span>styles.css</span></div>
-          </div>
-          <div className="theme-preview-editor">
-            <div className="theme-preview-tab" style={{ background: theme.colors.editor, color: theme.colors.text, borderColor: theme.colors.border }}>theme.ts</div>
-            <div className="theme-preview-code" style={{ fontSize: `${settings.fontSize}px`, lineHeight: settings.lineHeight }}>
-              {sample.map((line) => <div className="theme-preview-line" key={line.number} style={{ background: line.number === "4" ? theme.colors.activeLine : "transparent" }}>
-                <span className="theme-preview-number" style={{ color: theme.colors.lineNumber }}>{line.number}</span>
-                <code>{line.parts.map((part, index) => <span key={index} style={{ color: theme.colors[part.color as keyof ThemeColors] }}>{part.text}</span>)}</code>
-              </div>)}
-              <div className="theme-preview-cursor" style={{ background: theme.colors.cursor }} />
-            </div>
-            <div className="theme-preview-selection" style={{ background: theme.colors.selection }}>Selection preview</div>
-          </div>
+  const dismissError = () => {
+    if (errorMessage) setDismissedError(errorMessage);
+  };
+
+  const chooseSource = (id: string) => {
+    const selected = themes.find((entry) => entry.id === id);
+    if (!selected) return;
+    dismissError();
+    setTheme(cloneTheme(selected));
+    setName(selected.name);
+    setOptions(optionsForTheme(selected));
+  };
+
+  const startNew = () => {
+    dismissError();
+    const base = theme.id === "theme-draft" || !theme.name ? "Untitled theme" : `${theme.name} Custom`;
+    let suggested = base;
+    let suffix = 2;
+    while (themes.some((entry) => entry.name.trim().toLowerCase() === suggested.toLowerCase())) {
+      suggested = `${base} ${suffix++}`;
+    }
+    setTheme({
+      ...cloneTheme(theme),
+      id: "theme-draft",
+      name: suggested,
+    });
+    setName(suggested);
+    setOptions(optionsForTheme(theme));
+  };
+
+  const updateColor = (key: keyof ThemeColors, value: string) =>
+    setTheme((current) => ({
+      ...current,
+      colors: { ...current.colors, [key]: value },
+    }));
+
+  const trimmedName = name.trim();
+  const sameName = (entry: ThemeDefinition) =>
+    entry.name.trim().toLowerCase() === trimmedName.toLowerCase();
+  const savesInPlace = customThemeIds.has(theme.id);
+  const updateConflict = themes.some(
+    (entry) => entry.id !== theme.id && sameName(entry),
+  );
+  const createConflict = themes.some(sameName);
+  const activeConflict = savesInPlace ? updateConflict : createConflict;
+  const serverError =
+    errorMessage && errorMessage !== dismissedError ? errorMessage : "";
+  const nameError = trimmedName && activeConflict
+    ? `A theme named “${trimmedName}” already exists.`
+    : serverError;
+  const canSave = Boolean(trimmedName) && !activeConflict;
+  const canSaveAsNew = Boolean(trimmedName) && !createConflict;
+
+  const save = (asNew: boolean) => {
+    if (asNew ? !canSaveAsNew : !canSave) return;
+    setDismissedError("");
+    const next = { ...theme, name: trimmedName };
+    if (!asNew && savesInPlace) onSave(next);
+    else onCreate(next, trimmedName);
+  };
+
+  const close = () => {
+    onPreview(null);
+    onClose();
+  };
+
+  const sourceValue = themes.some((entry) => entry.id === theme.id) ? theme.id : "";
+
+  return (
+    <aside className="theme-maker-panel" aria-label="Theme maker">
+      <header className="theme-maker-panel-header">
+        <div className="theme-maker-panel-title">
+          <Palette size={15} />
+          <strong>Theme maker</strong>
         </div>
-      </section>
-    </div>
-    </div>
-  </main>;
+        <div className="theme-maker-panel-source">
+          <Select
+            ariaLabel="Theme being edited"
+            size="sm"
+            value={sourceValue}
+            placeholder="New theme"
+            options={themes.map((entry) => ({ value: entry.id, label: entry.name }))}
+            onChange={chooseSource}
+          />
+          <IconButton label="New theme" size="sm" onClick={startNew}>
+            <Plus size={15} />
+          </IconButton>
+        </div>
+        <div className="theme-maker-panel-actions">
+          <IconButton
+            label={collapsed ? "Expand theme maker" : "Collapse theme maker"}
+            size="sm"
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed((current) => !current)}
+          >
+            {collapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </IconButton>
+          <IconButton label="Close theme maker" size="sm" onClick={close}>
+            <X size={15} />
+          </IconButton>
+        </div>
+      </header>
+      {!collapsed && (
+        <>
+          <div className="theme-maker-panel-body">
+            <div className="theme-maker-tabs" role="tablist" aria-label="Theme editor">
+              <Button
+                role="tab"
+                id="theme-maker-tab-generate"
+                aria-selected={tab === "generate"}
+                aria-controls="theme-maker-panel-generate"
+                variant={tab === "generate" ? "secondary" : "ghost"}
+                size="sm"
+                onClick={() => {
+                  dismissError();
+                  setTab("generate");
+                }}
+              >
+                Generate
+              </Button>
+              <Button
+                role="tab"
+                id="theme-maker-tab-customize"
+                aria-selected={tab === "customize"}
+                aria-controls="theme-maker-panel-customize"
+                variant={tab === "customize" ? "secondary" : "ghost"}
+                size="sm"
+                onClick={() => {
+                  dismissError();
+                  setTab("customize");
+                }}
+              >
+                Customize
+              </Button>
+            </div>
+            <div className="theme-maker-scroll">
+              <section
+                id="theme-maker-panel-generate"
+                role="tabpanel"
+                aria-labelledby="theme-maker-tab-generate"
+                hidden={tab !== "generate"}
+                className="theme-maker-tabpanel"
+              >
+                <div className="theme-maker-seed">
+                  <span>Background</span>
+                  <ThemeColorPicker
+                    label="Background"
+                    value={options.background}
+                    onChange={(value) => changeOptions({ background: value })}
+                  />
+                </div>
+                <div className="theme-maker-seed">
+                  <span>Accent</span>
+                  <ThemeColorPicker
+                    label="Accent"
+                    value={options.accent}
+                    onChange={(value) => changeOptions({ accent: value })}
+                  />
+                </div>
+                <Segmented<ThemeContrast>
+                  label="Contrast"
+                  value={options.contrast}
+                  options={[
+                    { value: "low", label: "Low" },
+                    { value: "balanced", label: "Balanced" },
+                    { value: "high", label: "High" },
+                  ]}
+                  onChange={(value) => changeOptions({ contrast: value })}
+                />
+                <div className="theme-maker-control">
+                  <label className="theme-maker-control-label" htmlFor="theme-maker-saturation">
+                    Saturation
+                  </label>
+                  <div className="theme-maker-range">
+                    <input
+                      id="theme-maker-saturation"
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={options.saturation}
+                      onChange={(event) => changeOptions({ saturation: Number(event.target.value) })}
+                    />
+                    <span>{options.saturation}</span>
+                  </div>
+                </div>
+                <Segmented<ThemeColorfulness>
+                  label="Colorfulness"
+                  value={options.colorfulness}
+                  options={[
+                    { value: "minimal", label: "Minimal" },
+                    { value: "balanced", label: "Balanced" },
+                    { value: "colorful", label: "Colorful" },
+                  ]}
+                  onChange={(value) => changeOptions({ colorfulness: value })}
+                />
+                <Segmented<ThemeSyntaxIntensity>
+                  label="Syntax"
+                  value={options.syntaxIntensity}
+                  options={[
+                    { value: "subtle", label: "Subtle" },
+                    { value: "balanced", label: "Balanced" },
+                    { value: "expressive", label: "Expressive" },
+                  ]}
+                  onChange={(value) => changeOptions({ syntaxIntensity: value })}
+                />
+                <Segmented<ThemeBackgroundStyle>
+                  label="Background"
+                  value={options.backgroundStyle}
+                  options={[
+                    { value: "flat", label: "Flat" },
+                    { value: "layered", label: "Layered" },
+                    { value: "deep", label: "Deep" },
+                  ]}
+                  onChange={(value) => changeOptions({ backgroundStyle: value })}
+                />
+              </section>
+              <section
+                id="theme-maker-panel-customize"
+                role="tabpanel"
+                aria-labelledby="theme-maker-tab-customize"
+                hidden={tab !== "customize"}
+                className="theme-maker-tabpanel"
+              >
+                {THEME_COLOR_GROUPS.map((group) => (
+                  <section className="theme-color-group" key={group.name}>
+                    <h2>{group.name}</h2>
+                    {group.keys.map((key) => (
+                      <div className="theme-color-row" key={key}>
+                        <span>{COLOR_LABELS(key)}</span>
+                        <ThemeColorPicker
+                          label={key}
+                          value={theme.colors[key] ?? theme.colors.accent}
+                          onChange={(value) => updateColor(key, value)}
+                        />
+                      </div>
+                    ))}
+                  </section>
+                ))}
+              </section>
+            </div>
+          </div>
+          <footer className="theme-maker-panel-footer">
+            <Field
+              label="Theme name"
+              htmlFor="theme-maker-name"
+              error={nameError || undefined}
+              hint={!trimmedName ? "Enter a name to save." : undefined}
+            >
+              <Input
+                id="theme-maker-name"
+                value={name}
+                invalid={Boolean(nameError)}
+                onChange={(event) => {
+                  dismissError();
+                  setName(event.target.value);
+                }}
+              />
+            </Field>
+            <div className="theme-maker-footer-actions">
+              <Button variant="primary" onClick={() => save(false)} disabled={!canSave}>
+                <Save size={14} />
+                Save
+              </Button>
+              <Button
+                onClick={() => save(true)}
+                disabled={!canSaveAsNew}
+                title={createConflict ? "A theme with this name already exists." : undefined}
+              >
+                <Plus size={14} />
+                Save as new
+              </Button>
+              <IconButton
+                label="Open theme folder"
+                onClick={() => onOpenFolder({ ...theme, name: trimmedName || theme.name })}
+              >
+                <FolderOpen size={15} />
+              </IconButton>
+            </div>
+            <Button
+              className="theme-maker-build"
+              onClick={onOpenBuilder}
+              title={`Build a theme with ${AGENT_LABELS[settings.agentCli]}`}
+            >
+              <Sparkles size={14} />
+              Build with agent
+            </Button>
+          </footer>
+        </>
+      )}
+    </aside>
+  );
 }

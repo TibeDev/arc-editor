@@ -120,15 +120,17 @@ const MODES = [
 
 export default function BuildWizard({
   settings,
+  initialTarget,
   onLaunch,
   onOpenSettings,
 }: {
   settings: AppSettings;
+  initialTarget?: BuilderTarget;
   onLaunch: (launch: BuilderLaunch) => Promise<void> | void;
   onOpenSettings: () => void;
 }) {
-  const [target, setTarget] = useState<BuilderTarget | null>(null);
-  const [step, setStep] = useState(0);
+  const [target, setTarget] = useState<BuilderTarget | null>(initialTarget ?? null);
+  const [step, setStep] = useState(initialTarget ? 1 : 0);
   const [plugin, setPlugin] = useState<PluginAnswers>(emptyPluginAnswers);
   const [theme, setTheme] = useState<ThemeAnswers>(emptyThemeAnswers);
   const [briefDraft, setBriefDraft] = useState("");

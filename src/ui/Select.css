@@ -177,12 +177,12 @@
   outline-offset: 2px;
 }
 
-.theme-maker-select-label .arc-select {
+.theme-maker-panel .arc-select {
   width: auto;
   min-width: 135px;
 }
 
-.theme-maker-select-label .arc-select-trigger {
+.theme-maker-panel .arc-select-trigger {
   height: var(--control-height-md);
   padding: 0 8px;
   border-color: transparent;
@@ -190,12 +190,6 @@
   background: var(--app-raised);
   color: var(--app-text);
   font-size: var(--font-md);
-}
-
-.theme-maker-page.editor-glass-enabled
-  .theme-maker-select-label
-  .arc-select-trigger {
-  background: var(--glass-controls-surface);
 }
 
 @media (max-width: 640px) {

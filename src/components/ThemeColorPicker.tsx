@@ -51,7 +51,7 @@ export default function ThemeColorPicker({ label, value, onChange, onOpenChange,
   }, [value]);
   useLayoutEffect(() => {
     if (!open || !anchor.current || !popover.current) return;
-    const scrollContainer = anchor.current.closest<HTMLElement>(".settings-scroll, .theme-controls, .bw-scroll");
+    const scrollContainer = anchor.current.closest<HTMLElement>(".settings-scroll, .theme-maker-scroll, .bw-scroll");
     if (!scrollContainer) return;
     const updatePlacement = () => {
       const anchorElement = anchor.current;

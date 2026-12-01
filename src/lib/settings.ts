@@ -310,8 +310,8 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
 
 export const THEME_COLOR_GROUPS: { name: string; keys: (keyof ThemeColors)[] }[] = [
   { name: "Interface", keys: ["background", "sidebar", "editor", "raised", "border", "text", "secondaryText", "muted", "selected", "hover"] },
-  { name: "Editor", keys: ["lineNumber", "activeLine", "cursor", "selection", "indentGuide"] },
-  { name: "Semantic", keys: ["accent", "accentStrong", "accentText", "input", "warning", "error"] },
+  { name: "Editor", keys: ["lineNumber", "activeLine", "cursor", "selection", "highlight", "indentGuide"] },
+  { name: "Semantic", keys: ["accent", "accentStrong", "accentText", "input", "warning", "error", "success"] },
   { name: "Syntax", keys: ["keyword", "control", "string", "number", "function", "type", "property", "tag", "attribute", "comment", "operator", "meta", "invalid", "invalidBackground"] },
 ];
 

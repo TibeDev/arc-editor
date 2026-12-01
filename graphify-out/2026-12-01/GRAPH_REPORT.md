@@ -1,7 +1,7 @@
 # Graph Report - vdb-ide  (2026-12-01)
 
 ## Corpus Check
-- 159 files · ~232,307 words
+- 159 files · ~232,345 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 35 file(s) not represented in the graph (top: .css 30, (none) 2, .icns 1)
 

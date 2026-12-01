@@ -450,9 +450,9 @@
     "semantic_hash": ""
   },
   "src/components/agents/AgentSidebar.tsx": {
-    "mtime": 1796132884.8987257,
-    "seen": 1796132951.378754,
-    "ast_hash": "0fc0b06d6ed0fd7188521f22e552d66b",
+    "mtime": 1796134116.952997,
+    "seen": 1796134252.7765021,
+    "ast_hash": "e3b06bfd562150b76c63cc78e4075883",
     "semantic_hash": ""
   },
   "src/components/agents/AgentStatusDot.tsx": {
@@ -678,9 +678,9 @@
     "semantic_hash": ""
   },
   "src/remote/agents/AgentSidebar.tsx": {
-    "mtime": 1796132884.8987257,
-    "seen": 1796132951.3788009,
-    "ast_hash": "95e337f558887b54ce5cf1194bdf374e",
+    "mtime": 1796134163.9136474,
+    "seen": 1796134252.776555,
+    "ast_hash": "c28dc7c01d905c768237ef48e6db7947",
     "semantic_hash": ""
   },
   "src/remote/agents/AgentStatusDot.tsx": {
