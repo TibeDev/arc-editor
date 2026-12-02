@@ -343,6 +343,7 @@ mod windows_path {
         [
             from("APPDATA", &["npm"]),
             from("LOCALAPPDATA", &["pnpm"]),
+            from("USERPROFILE", &[".local", "bin"]),
             from("USERPROFILE", &[".bun", "bin"]),
             from("USERPROFILE", &[".opencode", "bin"]),
             from("USERPROFILE", &["scoop", "shims"]),

@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard};
+#[cfg(unix)]
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 pub const STOP_GRACE: Duration = Duration::from_millis(1500);
 
