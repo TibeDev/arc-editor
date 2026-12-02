@@ -83,7 +83,7 @@ where
 }
 
 async fn canonicalize(path: String) -> Result<PathBuf, String> {
-    blocking(move || std::fs::canonicalize(path.trim()))
+    blocking(move || dunce::canonicalize(path.trim()))
         .await?
         .map_err(|error| format!("Could not resolve project path: {error}"))
 }
@@ -184,7 +184,7 @@ pub async fn dispatch(
             let slug = arg_str(&params, "slug")?;
             let parent = root.to_string_lossy().into_owned();
             let cloned = blocking(move || crate::github_clone_repo(slug, Some(parent))).await??;
-            let canonical = blocking(move || std::fs::canonicalize(&cloned))
+            let canonical = blocking(move || dunce::canonicalize(&cloned))
                 .await?
                 .map_err(|error| format!("Could not resolve cloned path: {error}"))?;
             if !canonical.starts_with(&root) {

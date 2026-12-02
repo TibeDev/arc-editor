@@ -46,13 +46,11 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
             _ => return Err("Path traversal is not allowed.".to_string()),
         }
     }
-    let canonical_root = root
-        .canonicalize()
-        .map_err(|error| format!("Workspace unavailable: {error}"))?;
+    let canonical_root =
+        dunce::canonicalize(root).map_err(|error| format!("Workspace unavailable: {error}"))?;
     let joined = canonical_root.join(relative);
-    let canonical = joined
-        .canonicalize()
-        .map_err(|error| format!("File not found: {error}"))?;
+    let canonical =
+        dunce::canonicalize(joined).map_err(|error| format!("File not found: {error}"))?;
     if !canonical.starts_with(&canonical_root) {
         return Err("Path is outside the workspace.".to_string());
     }
@@ -74,9 +72,8 @@ fn has_hidden_component(root: &Path, canonical: &Path) -> bool {
 }
 
 pub fn list(root: &Path, relative: &str) -> Result<Vec<Entry>, String> {
-    let root_canonical = root
-        .canonicalize()
-        .map_err(|error| format!("Workspace unavailable: {error}"))?;
+    let root_canonical =
+        dunce::canonicalize(root).map_err(|error| format!("Workspace unavailable: {error}"))?;
     let directory = if relative.trim_matches('/').is_empty() {
         root_canonical.clone()
     } else {
@@ -95,7 +92,7 @@ pub fn list(root: &Path, relative: &str) -> Result<Vec<Entry>, String> {
         let Ok(metadata) = item.metadata() else {
             continue;
         };
-        let Ok(canonical) = item.path().canonicalize() else {
+        let Ok(canonical) = dunce::canonicalize(item.path()) else {
             continue;
         };
         if !canonical.starts_with(&root_canonical)

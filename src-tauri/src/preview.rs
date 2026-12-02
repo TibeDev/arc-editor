@@ -85,8 +85,7 @@ pub(crate) fn start_local_server(
     root: String,
     entry: String,
 ) -> Result<LocalServerInfo, String> {
-    let root = PathBuf::from(root)
-        .canonicalize()
+    let root = dunce::canonicalize(root)
         .map_err(|error| format!("Could not access local server folder: {error}"))?;
     if !root.is_dir() {
         return Err("Local server needs a folder.".to_string());
@@ -466,7 +465,7 @@ pub(crate) fn handle_local_request(mut stream: TcpStream, root: &Path, generatio
         return;
     }
     let requested = root.join(relative_path);
-    let Ok(mut path) = requested.canonicalize() else {
+    let Ok(mut path) = dunce::canonicalize(&requested) else {
         respond_live_request(
             &mut stream,
             "404 Not Found",
@@ -493,7 +492,7 @@ pub(crate) fn handle_local_request(mut stream: TcpStream, root: &Path, generatio
             .map(|name| path.join(name))
             .find(|candidate| candidate.is_file())
         {
-            path = match index.canonicalize() {
+            path = match dunce::canonicalize(&index) {
                 Ok(index) if index.starts_with(root) => index,
                 _ => {
                     respond_live_request(

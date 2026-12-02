@@ -177,17 +177,14 @@ pub(crate) fn require_success(output: Output) -> Result<Output, String> {
 }
 
 pub(crate) fn resolve_git_root(root: &Path) -> Result<PathBuf, String> {
-    let root = root
-        .canonicalize()
+    let root = dunce::canonicalize(root)
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     let output = git_output(&root, &["rev-parse", "--show-toplevel"])?;
     if !output.status.success() {
         return Err("This folder is not inside a Git repository.".to_string());
     }
     let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    PathBuf::from(path)
-        .canonicalize()
-        .map_err(|error| format!("Could not access Git repository: {error}"))
+    dunce::canonicalize(path).map_err(|error| format!("Could not access Git repository: {error}"))
 }
 
 pub(crate) fn git_config_value(root: &Path, key: &str) -> String {
@@ -308,8 +305,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
     static GIT_INSTALLED: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
     static GH_INSTALLED: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
     static GH_AUTH_CACHE: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
-    let root = PathBuf::from(root)
-        .canonicalize()
+    let root = dunce::canonicalize(root)
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     let git_installed = {
         let cache = GIT_INSTALLED.get_or_init(|| Mutex::new(None));
@@ -519,8 +515,7 @@ pub(crate) fn github_unstage_all(root: String) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub(crate) fn github_auth_status(root: String) -> Result<bool, String> {
-    let root = PathBuf::from(&root)
-        .canonicalize()
+    let root = dunce::canonicalize(&root)
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     Ok(gh_command()
         .args(["auth", "status"])
@@ -663,8 +658,7 @@ pub(crate) fn github_create_repo(
     if name.is_empty() {
         return Err("Enter a repository name.".to_string());
     }
-    let root = PathBuf::from(root)
-        .canonicalize()
+    let root = dunce::canonicalize(root)
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     let auth = gh_command()
         .args(["auth", "status"])
@@ -677,7 +671,7 @@ pub(crate) fn github_create_repo(
     let existing_root = git_output(&root, &["rev-parse", "--show-toplevel"])
         .ok()
         .filter(|output| output.status.success())
-        .map(|output| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()).canonicalize())
+        .map(|output| dunce::canonicalize(String::from_utf8_lossy(&output.stdout).trim()))
         .transpose()
         .map_err(|error| format!("Could not access Git repository: {error}"))?;
     let repo_root = if let Some(repo_root) = existing_root {
@@ -834,8 +828,7 @@ pub(crate) fn github_clone_repo(slug: String, parent: Option<String>) -> Result<
             env::var_os("HOME").ok_or_else(|| "Could not find home folder.".to_string())?,
         ),
     };
-    let parent = parent
-        .canonicalize()
+    let parent = dunce::canonicalize(parent)
         .map_err(|error| format!("Could not access clone folder: {error}"))?;
     if !parent.is_dir() {
         return Err("Clone folder is not a folder.".to_string());
@@ -854,8 +847,7 @@ pub(crate) fn github_clone_repo(slug: String, parent: Option<String>) -> Result<
         }
         return Err(output_message(&output));
     }
-    target
-        .canonicalize()
+    dunce::canonicalize(target)
         .map(|path| path.to_string_lossy().into_owned())
         .map_err(|error| format!("Could not access cloned repository: {error}"))
 }

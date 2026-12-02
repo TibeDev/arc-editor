@@ -286,6 +286,10 @@ async function startListeners() {
   return listenersStarted;
 }
 
+function settledList<T>(result: PromiseSettledResult<T[]>): T[] {
+  return result.status === "fulfilled" ? result.value : [];
+}
+
 async function loadCatalog(providerId?: string) {
   const provider = providerId
     ? state.providers.find((entry) => entry.id === providerId)
@@ -293,29 +297,21 @@ async function loadCatalog(providerId?: string) {
       state.providers[0]);
   if (!provider || !state.status?.running) return;
   if (state.status.instanceId !== provider.id) return;
-  try {
-    const [models, agentOptions, commands, skills] = await Promise.all([
-      agentsApi.models(provider.id),
-      agentsApi.agents(provider.id),
-      agentsApi.commands(provider.id),
-      agentsApi.skills(provider.id),
-    ]);
-    setState({
-      models,
-      modelsByProvider: { ...state.modelsByProvider, [provider.id]: models },
-      agentOptions,
-      commands,
-      skills,
-    });
-  } catch {
-    setState({
-      models: [],
-      modelsByProvider: { ...state.modelsByProvider, [provider.id]: [] },
-      agentOptions: [],
-      commands: [],
-      skills: [],
-    });
-  }
+  const [models, agentOptions, commands, skills] = await Promise.allSettled([
+    agentsApi.models(provider.id),
+    agentsApi.agents(provider.id),
+    agentsApi.commands(provider.id),
+    agentsApi.skills(provider.id),
+  ]);
+  const loadedModels = settledList(models);
+  setState({
+    models: loadedModels,
+    modelsByProvider: { ...state.modelsByProvider, [provider.id]: loadedModels },
+    agentOptions: settledList(agentOptions),
+    commands: settledList(commands),
+    skills: settledList(skills),
+  });
+  if (models.status === "rejected") fail(models.reason);
 }
 
 async function loadProjectsAndProviders() {
