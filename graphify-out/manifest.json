@@ -450,9 +450,9 @@
     "semantic_hash": ""
   },
   "src/components/agents/AgentSidebar.tsx": {
-    "mtime": 1796147204.0085084,
-    "seen": 1796147541.3521292,
-    "ast_hash": "f7bedba124f3b745c1cfd004ad8f1bee",
+    "mtime": 1796168170.7679415,
+    "seen": 1796168180.241509,
+    "ast_hash": "6d1ada89b8373c1e961c657df43c42d2",
     "semantic_hash": ""
   },
   "src/components/agents/AgentStatusDot.tsx": {
