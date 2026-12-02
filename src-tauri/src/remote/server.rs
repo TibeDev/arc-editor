@@ -20,19 +20,24 @@ pub struct AppState {
     pub ctx: Arc<Ctx>,
 }
 
-const APP_ORIGINS: [&str; 6] = [
+const APP_ORIGINS: [&str; 4] = [
     "capacitor://localhost",
     "ionic://localhost",
     "https://localhost",
     "http://localhost",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
 ];
 
-fn is_app_origin(origin: &str) -> bool {
+const DEV_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
+
+fn is_app_origin_with(origin: &str, include_dev: bool) -> bool {
     APP_ORIGINS
         .iter()
+        .chain(DEV_ORIGINS.iter().filter(|_| include_dev))
         .any(|allowed| allowed.eq_ignore_ascii_case(origin))
+}
+
+fn is_app_origin(origin: &str) -> bool {
+    is_app_origin_with(origin, cfg!(debug_assertions))
 }
 
 fn cors_headers(response: &mut Response, origin: &str) {
@@ -152,7 +157,7 @@ fn host_allowed(ctx: &Ctx, headers: &HeaderMap) -> Option<String> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let tailscale = crate::remote::tailscale::info();
+    let tailscale = crate::remote::cached_tailscale(ctx);
     host_is_allowed(&host, &config, &tailscale).then_some(host)
 }
 
@@ -194,16 +199,15 @@ fn request_token(headers: &HeaderMap) -> Option<String> {
     bearer_token(headers).or_else(|| session_token(headers))
 }
 
-fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(String, Vec<String>), Response> {
-    let token = request_token(headers).ok_or_else(unauthorized)?;
+fn authorize(state: &AppState, headers: &HeaderMap) -> Option<(String, Vec<String>)> {
+    let token = request_token(headers)?;
     let session = state
         .ctx
         .auth
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .find(&token)
-        .ok_or_else(unauthorized)?;
-    Ok((token, session.scopes))
+        .find(&token)?;
+    Some((token, session.scopes))
 }
 
 fn session_cookie(token: &str, headers: &HeaderMap) -> String {
@@ -245,15 +249,13 @@ async fn access(
             .into_response();
     }
     let token = body.get("token").and_then(Value::as_str).unwrap_or("");
-    let expected = state
+    let config = state
         .ctx
         .config
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .access_token
-        .clone()
-        .unwrap_or_default();
-    if expected.is_empty() || !auth::constant_time_eq(&expected, token) {
+        .clone();
+    if !access_token_valid(&config, token, auth::now_ms()) {
         return unauthorized();
     }
     let label = headers
@@ -278,6 +280,13 @@ async fn access(
         .into_response()
 }
 
+fn access_token_valid(config: &RemoteConfig, token: &str, now: u64) -> bool {
+    let expected = config.access_token.as_deref().unwrap_or("");
+    !expected.is_empty()
+        && auth::constant_time_eq(expected, token)
+        && !config.access_token_expired(now)
+}
+
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(host) = host_allowed(&state.ctx, &headers) else {
         return bad_request("Host is not allowed.");
@@ -285,7 +294,7 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if !origin_matches(&headers, &host) {
         return bad_request("Origin is not allowed.");
     }
-    let Ok((token, _)) = authorize(&state, &headers) else {
+    let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     let csrf = headers
@@ -309,6 +318,7 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .revoke(&id);
+        crate::remote::sync_push_sessions(&state.ctx);
     }
     (
         StatusCode::OK,
@@ -321,11 +331,21 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
         .into_response()
 }
 
-async fn bootstrap(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if host_allowed(&state.ctx, &headers).is_none() {
-        return bad_request("Host is not allowed.");
+fn check_request_origin(ctx: &Ctx, headers: &HeaderMap) -> Result<(), &'static str> {
+    let Some(host) = host_allowed(ctx, headers) else {
+        return Err("Host is not allowed.");
+    };
+    if !origin_matches(headers, &host) {
+        return Err("Origin is not allowed.");
     }
-    let Ok((token, _)) = authorize(&state, &headers) else {
+    Ok(())
+}
+
+async fn bootstrap(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     let mut body = crate::remote::bootstrap(&state.ctx);
@@ -340,7 +360,10 @@ async fn tree(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {
@@ -361,7 +384,10 @@ async fn file(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {
@@ -391,7 +417,10 @@ async fn meta(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {
@@ -419,7 +448,7 @@ async fn ws_upgrade(
     if headers.get(header::ORIGIN).is_none() || !origin_matches(&headers, &host) {
         return bad_request("Origin is not allowed.");
     }
-    let Some(token) = request_token(&headers).or_else(|| query.get("session").cloned()) else {
+    let Some(token) = upgrade_token(&headers, &query) else {
         return unauthorized();
     };
     let known = state
@@ -437,6 +466,21 @@ async fn ws_upgrade(
         .max_message_size(1024 * 1024)
         .max_frame_size(1024 * 1024)
         .on_upgrade(move |socket| ws::run(ctx, socket, token))
+}
+
+fn upgrade_token(headers: &HeaderMap, query: &HashMap<String, String>) -> Option<String> {
+    if let Some(token) = request_token(headers) {
+        return Some(token);
+    }
+    let from_app = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(is_app_origin);
+    query
+        .get("session")
+        .filter(|_| from_app)
+        .filter(|token| !token.is_empty())
+        .cloned()
 }
 
 fn workspace_root(ctx: &Ctx) -> Option<PathBuf> {
@@ -563,6 +607,75 @@ mod tests {
             ips: vec!["100.64.1.2".to_string()],
             ..TailscaleInfo::default()
         }
+    }
+
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.insert(*name, HeaderValue::from_str(value).unwrap());
+        }
+        map
+    }
+
+    #[test]
+    fn query_session_token_is_only_accepted_from_app_origins() {
+        let query = HashMap::from([("session".to_string(), "abc".to_string())]);
+        assert_eq!(upgrade_token(&headers(&[]), &query), None);
+        assert_eq!(
+            upgrade_token(&headers(&[("origin", "http://192.168.1.5:4780")]), &query),
+            None
+        );
+        assert_eq!(
+            upgrade_token(&headers(&[("origin", "capacitor://localhost")]), &query),
+            Some("abc".to_string())
+        );
+        assert_eq!(
+            upgrade_token(
+                &headers(&[
+                    ("origin", "http://192.168.1.5:4780"),
+                    ("cookie", "arc_session=cookie-token")
+                ]),
+                &query
+            ),
+            Some("cookie-token".to_string())
+        );
+    }
+
+    #[test]
+    fn dev_origins_are_debug_only() {
+        assert!(!is_app_origin_with("http://localhost:5173", false));
+        assert!(!is_app_origin_with("http://127.0.0.1:5173", false));
+        assert!(is_app_origin_with("http://localhost:5173", true));
+        assert!(is_app_origin_with("capacitor://localhost", false));
+    }
+
+    #[test]
+    fn rejects_disallowed_host_and_origin() {
+        let config = RemoteConfig::default();
+        assert!(!host_is_allowed("evil.example.com", &config, &info()));
+        assert!(!origin_matches(
+            &headers(&[("origin", "http://evil.example.com")]),
+            "127.0.0.1:4780"
+        ));
+        assert!(origin_matches(
+            &headers(&[("origin", "http://127.0.0.1:4780")]),
+            "127.0.0.1:4780"
+        ));
+    }
+
+    #[test]
+    fn expired_pairing_tokens_are_rejected() {
+        let now = auth::now_ms();
+        let mut config = RemoteConfig {
+            access_token: Some("pair".to_string()),
+            access_token_created_at: Some(now),
+            ..RemoteConfig::default()
+        };
+        assert!(access_token_valid(&config, "pair", now));
+        assert!(!access_token_valid(&config, "other", now));
+        config.access_token_created_at =
+            Some(now - config.access_token_ttl_days * 24 * 60 * 60 * 1000 - 1);
+        assert!(!access_token_valid(&config, "pair", now));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
@@ -14,13 +14,13 @@ import type {
   ProviderSkill,
   ProviderStatus,
 } from "../../lib/agents/types";
-import type { AppSettings, ThemeDefinition } from "../../lib/settings";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import AgentApprovalCard from "./AgentApprovalCard";
 import AgentComposer from "./AgentComposer";
 import AgentQuestionCard from "./AgentQuestionCard";
-import AgentTerminalPane from "./AgentTerminalPane";
+import { useAgentsHost } from "./host";
+import ProviderIcon from "./ProviderIcon";
 import AgentTranscript from "./AgentTranscript";
 import OpenInEditorButton from "./OpenInEditorButton";
 
@@ -59,8 +59,6 @@ export default function AgentConversation({
   confirmDirtyFiles,
   onSaveAllDirty,
   visible = true,
-  theme,
-  terminalSettings,
 }: {
   detail: AgentThreadDetail;
   subagentDetail: AgentSubagentDetail | null;
@@ -85,8 +83,6 @@ export default function AgentConversation({
   confirmDirtyFiles: boolean;
   onSaveAllDirty: () => Promise<boolean>;
   visible?: boolean;
-  theme: ThemeDefinition;
-  terminalSettings: AppSettings;
 }) {
   const thread = detail.thread;
   const [providerId, setProviderId] = useState(thread.providerInstanceId);
@@ -114,6 +110,7 @@ export default function AgentConversation({
   const models = modelsByProvider[providerId] ?? [];
   const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
+  const host = useAgentsHost();
   const selectedProvider = providers.find((entry) => entry.id === providerId);
   const terminalProvider =
     selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
@@ -273,19 +270,29 @@ export default function AgentConversation({
           <AgentTranscript items={child.items} />
         </>
       ) : terminalProvider ? (
-        <AgentTerminalPane
-          key={`${thread.id}:${terminalProvider.id}`}
-          thread={thread}
-          project={project}
-          provider={terminalProvider}
-          providers={providers}
-          started={started}
-          workingPath={thread.worktreePath ?? projectPath}
-          visible={visible}
-          theme={theme}
-          terminalSettings={terminalSettings}
-          onProviderChange={changeProvider}
-        />
+        host.renderTerminalPane ? (
+          <Fragment key={`${thread.id}:${terminalProvider.id}`}>
+            {host.renderTerminalPane({
+              thread,
+              project,
+              provider: terminalProvider,
+              providers,
+              started,
+              workingPath: thread.worktreePath ?? projectPath,
+              visible,
+              onProviderChange: changeProvider,
+            })}
+          </Fragment>
+        ) : (
+          <section className="agents-empty-conversation">
+            <ProviderIcon driver={terminalProvider.driver} size={28} />
+            <h2>{terminalProvider.label}</h2>
+            <p>
+              {terminalProvider.label} chats run in a terminal on the desktop.
+              Open this chat in Arc on your computer.
+            </p>
+          </section>
+        )
       ) : (
         <>
           <AgentTranscript

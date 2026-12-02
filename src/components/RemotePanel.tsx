@@ -166,6 +166,13 @@ export default function RemotePanel() {
               <button className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void remoteApi.resetLink().then(setStatus).catch((cause: unknown) => setError(String(cause))); }}>Reset link</button>
             )}
           </div>
+          {url && status?.accessTokenExpiresAt ? (
+            <p className="remote-hint">
+              {status.accessTokenExpiresAt > Date.now()
+                ? `New devices can pair with this link until ${new Date(status.accessTokenExpiresAt).toLocaleString()}.`
+                : "This link has expired for new devices. Reset it to pair another device."}
+            </p>
+          ) : null}
           {error && <div className="remote-error">{error}</div>}
         </section>
 
@@ -177,7 +184,11 @@ export default function RemotePanel() {
             )}
           </div>
           {sessions.length === 0 ? (
-            <p className="remote-hint">No devices yet. Open the link on another device.</p>
+            <p className="remote-hint">
+              {status && !status.lanEnabled && !status.tailscaleEnabled
+                ? "No devices yet. Only this computer can reach the server. Turn on Tailscale or home network access in Settings."
+                : "No devices yet. Open the link on another device."}
+            </p>
           ) : (
             sessions.map((session) => (
               <div className="remote-device" key={session.id}>

@@ -71,13 +71,13 @@ When a main chat finishes or fails, Arc sends a system notification unless you a
 
 ## Remote Development
 
-Open **Settings → Remote** to serve a browser UI from the running Arc process. Enable the server and Arc shows one access link plus a QR code. If ufw or firewalld is active, Arc asks for system permission and opens the port automatically; you can repeat this later with **Allow through firewall**. The link stays the same across restarts, works for any device on your network, and can be copied at any time. First visit exchanges the link token for a 30-day session cookie. The remote UI has read-only Files for the folder currently open in the desktop editor, and the full Agents workspace. Closing the remote tab does not stop the provider.
+Open **Settings → Remote** to serve a browser UI from the running Arc process. Enable the server and Arc shows one access link plus a QR code. If ufw or firewalld is active, Arc asks for system permission and opens the port automatically; you can repeat this later with **Allow through firewall**. The link stays the same across restarts and can be copied at any time. New devices can pair with it for 7 days; after that, use **Reset link** to pair another device. First visit exchanges the link token for a 30-day session cookie, and Arc keeps at most 20 paired devices. The remote UI has read-only Files for the folder currently open in the desktop editor, and the full Agents workspace. Closing the remote tab does not stop the provider.
 
-If Tailscale is running, Settings also shows a Tailscale link that works anywhere on your tailnet. For a public HTTPS route, set `publicHost` in `remote.json` to the proxy hostname (for example a Tailscale Serve name).
+By default the server listens only on this computer and, when **Show Tailscale link** is on, on your Tailscale addresses. Turn on **Settings → Remote → Allow home network access** to listen on every interface. If Tailscale is running, Settings also shows a Tailscale link that works anywhere on your tailnet. For a public HTTPS route, set `publicHost` in `remote.json` to the proxy hostname (for example a Tailscale Serve name).
 
 Treat the access link like a password. Anyone with it can read the current workspace and control agents that run commands as your OS user. Use **Reset link** if it leaks; this revokes every device. Do not port-forward Arc to the public internet.
 
-The default link uses plain HTTP. Any device on the same network can read the link token. Use Tailscale or a trusted network.
+Home network access uses plain HTTP. Anyone on the network who sees the link can control agents on this computer, and the session cookie cannot be marked `Secure`. Use Tailscale, ideally with Tailscale HTTPS, or a trusted network.
 
 ## Plugins, themes, and AI builds
 

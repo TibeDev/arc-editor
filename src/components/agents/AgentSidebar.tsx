@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import {
   Archive,
@@ -99,6 +99,21 @@ export default function AgentSidebar({
       );
     }
   }, [activeProjectId]);
+
+  // The menu is position: fixed, but a glass ancestor with backdrop-filter
+  // becomes its containing block. Measure where it landed and shift it so it
+  // sits at the pointer, clamped to the viewport.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!contextMenu || !menu) return;
+    menu.style.left = `${contextMenu.x}px`;
+    menu.style.top = `${contextMenu.y}px`;
+    const rect = menu.getBoundingClientRect();
+    const x = Math.max(4, Math.min(contextMenu.x, window.innerWidth - rect.width - 4));
+    const y = Math.max(4, Math.min(contextMenu.y, window.innerHeight - rect.height - 4));
+    menu.style.left = `${contextMenu.x + x - rect.left}px`;
+    menu.style.top = `${contextMenu.y + y - rect.top}px`;
+  }, [contextMenu]);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -302,8 +317,8 @@ export default function AgentSidebar({
           event.preventDefault();
           setContextMenu({
             threadId: thread.id,
-            x: Math.min(event.clientX, window.innerWidth - 200),
-            y: Math.min(event.clientY, window.innerHeight - 170),
+            x: event.clientX,
+            y: event.clientY,
           });
         }}
       >
@@ -346,7 +361,6 @@ export default function AgentSidebar({
             className="agents-row-menu agents-context-menu"
             role="menu"
             ref={menuRef}
-            style={{ left: contextMenu.x, top: contextMenu.y }}
           >
             <button
               type="button"

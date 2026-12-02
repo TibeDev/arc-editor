@@ -11,12 +11,12 @@ import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
-import type { AppSettings, ThemeDefinition } from "../../lib/settings";
 import { Button, IconButton } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
 import GithubCloneDialog from "./GithubCloneDialog";
+import { AgentsHostProvider, browserAgentsHost, type AgentsHost } from "./host";
 import "./AgentsWorkspace.css";
 
 const MIN_SIDEBAR_WIDTH = 200;
@@ -40,8 +40,8 @@ export default function AgentsWorkspace({
   addProjectMode = "pick",
   openInEditor = "arc",
   onOpenInEditorChange = () => undefined,
-  theme,
-  terminalSettings,
+  showSidebarToggle = true,
+  host = browserAgentsHost,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -60,8 +60,8 @@ export default function AgentsWorkspace({
   addProjectMode?: "pick" | "path";
   openInEditor?: OpenInEditor;
   onOpenInEditorChange?: (editor: OpenInEditor) => void;
-  theme: ThemeDefinition;
-  terminalSettings: AppSettings;
+  showSidebarToggle?: boolean;
+  host?: AgentsHost;
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
@@ -80,13 +80,16 @@ export default function AgentsWorkspace({
   });
   const currentSidebarWidth = dragWidth ?? sidebarWidth;
   const collapsedDuringDrag = dragWidth === 0;
-  const sidebarOpen = narrow ? narrowSidebarOpen : !sidebarHidden;
+  const sidebarOpen =
+    narrow && showSidebarToggle ? narrowSidebarOpen : !sidebarHidden;
   const hideSidebar = () => {
-    if (narrow) setNarrowSidebarOpen(false);
+    if (narrow && showSidebarToggle) setNarrowSidebarOpen(false);
     else onSidebarHiddenChange(true);
   };
   const closeNarrowSidebar = () => {
-    if (narrow) setNarrowSidebarOpen(false);
+    if (!narrow) return;
+    if (showSidebarToggle) setNarrowSidebarOpen(false);
+    else onSidebarHiddenChange(true);
   };
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -189,10 +192,11 @@ export default function AgentsWorkspace({
   const enabledProviders = state.providers.filter((provider) =>
     enabledProviderIds.includes(provider.id),
   );
+  const terminalAvailable = Boolean(host.renderTerminalPane);
   const defaultProviderId =
     (
       enabledProviders.find((provider) => provider.kind !== "terminal") ??
-      enabledProviders[0]
+      (terminalAvailable ? enabledProviders[0] : undefined)
     )?.id || "";
 
   const activeProject = state.projects.find(
@@ -273,13 +277,20 @@ export default function AgentsWorkspace({
       ) {
         await store.openThreadForProject(projectId, draft.id);
       }
-    } else {
+    } else if (defaultProviderId) {
       await store.createThreadFor(projectId, defaultProviderId);
+    } else {
+      store.setError(
+        terminalAvailable
+          ? "Enable a provider in Settings before starting a chat."
+          : "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+      );
     }
-    if (narrow) setNarrowSidebarOpen(false);
+    closeNarrowSidebar();
   };
 
   return (
+    <AgentsHostProvider value={host}>
     <main ref={pageRef} className="agents-workspace-page agents-workspace-embedded">
       {state.error ? (
         <div className="agents-error" role="alert">
@@ -319,7 +330,7 @@ export default function AgentsWorkspace({
             onAddProject={openAddProjectDialog}
             onSelectProject={(projectId) => {
               void store.selectProject(projectId);
-              if (narrow) setNarrowSidebarOpen(false);
+              closeNarrowSidebar();
             }}
             onRemoveProject={(projectId) => void store.removeProject(projectId)}
             onOpenProjectInEditor={(path, editor) =>
@@ -331,7 +342,7 @@ export default function AgentsWorkspace({
             openInEditor={openInEditor}
             onOpenThread={(threadId) => {
               void store.openThread(threadId);
-              if (narrow) setNarrowSidebarOpen(false);
+              closeNarrowSidebar();
             }}
             onDeleteThread={(threadId) => void store.deleteThread(threadId)}
             onRenameThread={(threadId, title) =>
@@ -367,10 +378,14 @@ export default function AgentsWorkspace({
             projectName={activeProject.name}
             projectPath={activeProject.path}
             sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => {
-              if (narrow) setNarrowSidebarOpen(sidebarOpen ? false : true);
-              else onSidebarHiddenChange(sidebarOpen);
-            }}
+            onToggleSidebar={
+              showSidebarToggle
+                ? () => {
+                    if (narrow) setNarrowSidebarOpen(!sidebarOpen);
+                    else onSidebarHiddenChange(sidebarOpen);
+                  }
+                : undefined
+            }
             openInEditor={openInEditor}
             onOpenInEditorChange={onOpenInEditorChange}
             onOpenInEditor={(editor, path) => void openInEditorPath(path, editor)}
@@ -390,8 +405,6 @@ export default function AgentsWorkspace({
             confirmDirtyFiles={confirmDirtyFiles}
             onSaveAllDirty={onSaveAllDirty}
             visible={visible !== false}
-            theme={theme}
-            terminalSettings={terminalSettings}
           />
         ) : !enabledProviders.length ? (
           <section className="agents-empty-conversation">
@@ -428,5 +441,6 @@ export default function AgentsWorkspace({
         <GithubCloneDialog onClose={() => setCloneDialogOpen(false)} />
       ) : null}
     </main>
+    </AgentsHostProvider>
   );
 }

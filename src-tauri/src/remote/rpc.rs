@@ -8,7 +8,7 @@ use crate::remote::Ctx;
 use crate::WorkspaceState;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 fn scope_for(method: &str) -> &'static str {
@@ -27,8 +27,7 @@ fn scope_for(method: &str) -> &'static str {
         | "github_cli_status"
         | "github_list_repos"
         | "github_status" => "agents:read",
-        "push_vapid_public" | "push_web_subscribe" => "agents:read",
-        "push_web_unsubscribe" => "agents:admin",
+        "push_vapid_public" | "push_web_subscribe" | "push_web_unsubscribe" => "agents:read",
         "agent_project_add"
         | "agent_project_remove"
         | "agent_project_set_trust"
@@ -73,6 +72,33 @@ fn value<T: Serialize>(result: Result<T, String>) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|error| error.to_string())
 }
 
+async fn blocking<T, F>(task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn canonicalize(path: String) -> Result<PathBuf, String> {
+    blocking(move || std::fs::canonicalize(path.trim()))
+        .await?
+        .map_err(|error| format!("Could not resolve project path: {error}"))
+}
+
+async fn allowed_project_path(ctx: &Ctx, path: String) -> Result<String, String> {
+    let canonical = canonicalize(path).await?;
+    if !project_path_allowed(ctx, &canonical) {
+        return Err(
+            "Remote project paths must be inside the current workspace or an existing project."
+                .to_string(),
+        );
+    }
+    Ok(canonical.to_string_lossy().into_owned())
+}
+
 fn path_allowed(canonical: &Path, workspace: Option<&Path>, projects: &[String]) -> bool {
     if workspace.is_some_and(|workspace| canonical.starts_with(workspace)) {
         return true;
@@ -98,21 +124,10 @@ fn project_path_allowed(ctx: &Ctx, canonical: &Path) -> bool {
 }
 
 async fn add_project(ctx: &Ctx, path: String) -> Result<Value, String> {
-    let canonical = std::fs::canonicalize(path.trim())
-        .map_err(|error| format!("Could not resolve project path: {error}"))?;
-    if !project_path_allowed(ctx, &canonical) {
-        return Err(
-            "Remote project paths must be inside the current workspace or an existing project."
-                .to_string(),
-        );
-    }
+    let canonical = allowed_project_path(ctx, path).await?;
     value(
-        manager::agent_project_add(
-            ctx.app.clone(),
-            ctx.app.state::<AgentManager>(),
-            canonical.to_string_lossy().into_owned(),
-        )
-        .await,
+        manager::agent_project_add(ctx.app.clone(), ctx.app.state::<AgentManager>(), canonical)
+            .await,
     )
 }
 
@@ -121,6 +136,7 @@ pub async fn dispatch(
     method: &str,
     params: Value,
     scopes: &[String],
+    session_id: &str,
 ) -> Result<Value, String> {
     if !scopes.iter().any(|scope| scope == scope_for(method)) {
         return Err("This session lacks permission for that action.".to_string());
@@ -131,10 +147,11 @@ pub async fn dispatch(
         "push_vapid_public" => Ok(json!({
             "publicKey": app.state::<PushState>().vapid_public()?
         })),
-        "push_web_subscribe" => value(app.state::<PushState>().web_subscribe(
+        "push_web_subscribe" => value(app.state::<PushState>().web_subscribe_for_session(
             arg_str(&params, "endpoint")?,
             arg_str(&params, "p256dh")?,
             arg_str(&params, "auth")?,
+            Some(session_id.to_string()),
         )),
         "push_web_unsubscribe" => value(
             app.state::<PushState>()
@@ -145,36 +162,16 @@ pub async fn dispatch(
         ))),
         "agent_project_add" => add_project(ctx, arg_str(&params, "path")?).await,
         "github_status" => {
-            let root = arg_str(&params, "root")?;
-            let canonical = std::fs::canonicalize(root.trim())
-                .map_err(|error| format!("Could not resolve project path: {error}"))?;
-            if !project_path_allowed(ctx, &canonical) {
-                return Err(
-                    "Remote project paths must be inside the current workspace or an existing project."
-                        .to_string(),
-                );
-            }
-            value(crate::github_status(
-                canonical.to_string_lossy().into_owned(),
-            ))
+            let root = allowed_project_path(ctx, arg_str(&params, "root")?).await?;
+            value(blocking(move || crate::github_status(root)).await?)
         }
         "github_switch_branch" => {
-            let root = arg_str(&params, "root")?;
-            let canonical = std::fs::canonicalize(root.trim())
-                .map_err(|error| format!("Could not resolve project path: {error}"))?;
-            if !project_path_allowed(ctx, &canonical) {
-                return Err(
-                    "Remote project paths must be inside the current workspace or an existing project."
-                        .to_string(),
-                );
-            }
-            value(crate::github_switch_branch(
-                canonical.to_string_lossy().into_owned(),
-                arg_str(&params, "branch")?,
-            ))
+            let root = allowed_project_path(ctx, arg_str(&params, "root")?).await?;
+            let branch = arg_str(&params, "branch")?;
+            value(blocking(move || crate::github_switch_branch(root, branch)).await?)
         }
-        "github_cli_status" => Ok(json!(crate::github_cli_status())),
-        "github_list_repos" => value(crate::github_list_repos()),
+        "github_cli_status" => Ok(json!(blocking(crate::github_cli_status).await?)),
+        "github_list_repos" => value(blocking(crate::github_list_repos).await?),
         "github_clone_repo" => {
             let root = ctx
                 .app
@@ -185,8 +182,10 @@ pub async fn dispatch(
                 .clone()
                 .ok_or_else(|| "No workspace is open in Arc.".to_string())?;
             let slug = arg_str(&params, "slug")?;
-            let cloned = crate::github_clone_repo(slug, Some(root.to_string_lossy().into_owned()))?;
-            let canonical = std::fs::canonicalize(&cloned)
+            let parent = root.to_string_lossy().into_owned();
+            let cloned = blocking(move || crate::github_clone_repo(slug, Some(parent))).await??;
+            let canonical = blocking(move || std::fs::canonicalize(&cloned))
+                .await?
                 .map_err(|error| format!("Could not resolve cloned path: {error}"))?;
             if !canonical.starts_with(&root) {
                 return Err("Cloned repository is outside the workspace.".to_string());
@@ -194,19 +193,9 @@ pub async fn dispatch(
             add_project(ctx, canonical.to_string_lossy().into_owned()).await
         }
         "open_project_in_editor" => {
-            let path = arg_str(&params, "path")?;
-            let canonical = std::fs::canonicalize(path.trim())
-                .map_err(|error| format!("Could not resolve project path: {error}"))?;
-            if !project_path_allowed(ctx, &canonical) {
-                return Err(
-                    "Remote project paths must be inside the current workspace or an existing project."
-                        .to_string(),
-                );
-            }
-            value(crate::open_project_in_editor(
-                canonical.to_string_lossy().into_owned(),
-                arg_str(&params, "editor")?,
-            ))
+            let path = allowed_project_path(ctx, arg_str(&params, "path")?).await?;
+            let editor = arg_str(&params, "editor")?;
+            value(blocking(move || crate::open_project_in_editor(path, editor)).await?)
         }
         "agent_project_remove" => value(
             manager::agent_project_remove(

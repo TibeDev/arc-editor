@@ -23,6 +23,8 @@ pub struct WebSubscription {
     pub auth: String,
     #[serde(default)]
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -86,6 +88,7 @@ impl PushStore {
         endpoint: String,
         p256dh: String,
         auth: String,
+        session_id: Option<String>,
     ) -> Result<(), String> {
         if endpoint.is_empty() || endpoint.len() > MAX_ENDPOINT_BYTES {
             return Err("Push endpoint is invalid.".to_string());
@@ -99,7 +102,10 @@ impl PushStore {
         if p256dh.is_empty() || auth.is_empty() {
             return Err("Push subscription keys are missing.".to_string());
         }
-        if self.web.iter().any(|entry| entry.endpoint == endpoint) {
+        if let Some(entry) = self.web.iter_mut().find(|entry| entry.endpoint == endpoint) {
+            if session_id.is_some() {
+                entry.session_id = session_id;
+            }
             return Ok(());
         }
         if self.web.len() >= MAX_WEB_SUBSCRIPTIONS {
@@ -110,6 +116,7 @@ impl PushStore {
             p256dh,
             auth,
             created_at: iso_now(),
+            session_id,
         });
         Ok(())
     }
@@ -175,15 +182,49 @@ impl PushState {
         Ok(public)
     }
 
+    #[cfg(test)]
     pub fn web_subscribe(
         &self,
         endpoint: String,
         p256dh: String,
         auth: String,
     ) -> Result<(), String> {
+        self.web_subscribe_for_session(endpoint, p256dh, auth, None)
+    }
+
+    pub fn web_subscribe_for_session(
+        &self,
+        endpoint: String,
+        p256dh: String,
+        auth: String,
+        session_id: Option<String>,
+    ) -> Result<(), String> {
         let mut store = self.lock();
         store.ensure_vapid()?;
-        store.add_web(endpoint, p256dh, auth)?;
+        store.add_web(endpoint, p256dh, auth, session_id)?;
+        self.save(&store)
+    }
+
+    pub fn retain_sessions(&self, live: &[String]) {
+        let mut store = self.lock();
+        let before = store.web.len();
+        store.web.retain(|entry| {
+            entry
+                .session_id
+                .as_ref()
+                .is_none_or(|id| live.iter().any(|live| live == id))
+        });
+        if store.web.len() != before {
+            let _ = self.save(&store);
+        }
+    }
+
+    pub fn clear_web(&self) -> Result<(), String> {
+        let mut store = self.lock();
+        if store.web.is_empty() {
+            return Ok(());
+        }
+        store.web.clear();
         self.save(&store)
     }
 
@@ -351,6 +392,39 @@ mod tests {
         assert!(is_allowed_push_endpoint(
             "https://updates.push.services.mozilla.com/wpush/v2/x"
         ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn revoked_sessions_lose_their_subscriptions() {
+        let dir = temp_dir();
+        let state = PushState::new(&dir).unwrap();
+        for (index, session) in [Some("a"), Some("b"), None].into_iter().enumerate() {
+            state
+                .web_subscribe_for_session(
+                    format!("https://fcm.googleapis.com/{index}"),
+                    "key".into(),
+                    "auth".into(),
+                    session.map(str::to_string),
+                )
+                .unwrap();
+        }
+        state.retain_sessions(&["b".to_string()]);
+        let endpoints: Vec<String> = state
+            .snapshot()
+            .web
+            .into_iter()
+            .map(|entry| entry.endpoint)
+            .collect();
+        assert_eq!(
+            endpoints,
+            vec![
+                "https://fcm.googleapis.com/1".to_string(),
+                "https://fcm.googleapis.com/2".to_string()
+            ]
+        );
+        state.clear_web().unwrap();
+        assert_eq!(state.status().web_subscriptions, 0);
         let _ = fs::remove_dir_all(&dir);
     }
 

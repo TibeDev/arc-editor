@@ -42,6 +42,9 @@ export type RemoteStatus = {
   tailscale: TailscaleInfo;
   firewall: string | null;
   firewallAllowed: boolean;
+  lanEnabled: boolean;
+  accessTokenExpiresAt: number | null;
+  accessTokenTtlDays: number;
   sessions: RemoteSession[];
 };
 
@@ -70,6 +73,8 @@ export const remoteApi = {
     invoke<RemoteStatus>("remote_tailscale_disable_https"),
   setTailscale: (enabled: boolean) =>
     invoke<RemoteStatus>("remote_tailscale_set", { enabled }),
+  setLan: (enabled: boolean) =>
+    invoke<RemoteStatus>("remote_lan_set", { enabled }),
   setAutoStart: (enabled: boolean) =>
     invoke<RemoteStatus>("remote_auto_start_set", { enabled }),
   allowFirewall: (port: number) =>

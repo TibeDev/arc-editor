@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
-import AgentsWorkspace from "./agents/AgentsWorkspace";
+import AgentsWorkspace from "../components/agents/AgentsWorkspace";
 import { showArcDialog } from "../lib/dialog";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
@@ -489,7 +489,6 @@ export default function RemoteApp() {
             allowOpenInEditor={false}
             allowWorktreeOpen={false}
             showSidebarToggle={wide}
-            stopProviderOnUnmount={false}
             addProjectMode="path"
           />
         )}

@@ -12,8 +12,10 @@ use crate::agent::AgentManager;
 use crate::WorkspaceState;
 use serde::Serialize;
 use serde_json::json;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 pub struct Ctx {
@@ -23,12 +25,18 @@ pub struct Ctx {
     pub auth: Mutex<auth::AuthStore>,
     pub events: tokio::sync::broadcast::Sender<String>,
     pub server: Mutex<Option<ServerHandle>>,
+    pub generation: tokio::sync::watch::Sender<u64>,
+    pub tailscale: Mutex<tailscale::TailscaleInfo>,
+    lifecycle: tokio::sync::Mutex<()>,
 }
 
 pub(crate) struct ServerHandle {
-    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     port: u16,
+    tasks: Vec<tauri::async_runtime::JoinHandle<()>>,
 }
+
+const TAILSCALE_REFRESH: Duration = Duration::from_secs(5);
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(3);
 
 pub struct RemoteState {
     ctx: Arc<Ctx>,
@@ -62,6 +70,9 @@ pub struct RemoteStatus {
     pub tailscale: tailscale::TailscaleInfo,
     pub firewall: Option<String>,
     pub firewall_allowed: bool,
+    pub lan_enabled: bool,
+    pub access_token_expires_at: Option<u64>,
+    pub access_token_ttl_days: u64,
     pub sessions: Vec<auth::SessionInfo>,
 }
 
@@ -80,8 +91,13 @@ impl RemoteState {
             config.environment_id = Some(auth::random_token());
             config.save(&data_dir)?;
         }
+        if config.access_token_created_at.is_none() {
+            config.access_token_created_at = Some(auth::now_ms());
+            config.save(&data_dir)?;
+        }
         let auth = auth::AuthStore::load(&data_dir);
         let (events, _) = tokio::sync::broadcast::channel(1024);
+        let (generation, _) = tokio::sync::watch::channel(0);
         let ctx = Arc::new(Ctx {
             app,
             data_dir,
@@ -89,7 +105,11 @@ impl RemoteState {
             auth: Mutex::new(auth),
             events,
             server: Mutex::new(None),
+            generation,
+            tailscale: Mutex::new(tailscale::TailscaleInfo::default()),
+            lifecycle: tokio::sync::Mutex::new(()),
         });
+        sync_push_sessions(&ctx);
         events::start(&ctx);
         Ok(Self { ctx })
     }
@@ -114,6 +134,51 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub(crate) fn sync_push_sessions(ctx: &Ctx) {
+    let live = lock(&ctx.auth).ids();
+    if let Some(push) = ctx.app.try_state::<crate::push::PushState>() {
+        push.retain_sessions(&live);
+    }
+}
+
+pub(crate) fn cached_tailscale(ctx: &Ctx) -> tailscale::TailscaleInfo {
+    lock(&ctx.tailscale).clone()
+}
+
+pub(crate) async fn generation_changed(
+    mut receiver: tokio::sync::watch::Receiver<u64>,
+    generation: u64,
+) {
+    while *receiver.borrow_and_update() == generation {
+        if receiver.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+fn next_generation(ctx: &Ctx) -> u64 {
+    ctx.generation.send_modify(|value| *value += 1);
+    *ctx.generation.borrow()
+}
+
+fn bind_addresses(config: &config::RemoteConfig, info: &tailscale::TailscaleInfo) -> Vec<IpAddr> {
+    if config.lan_enabled {
+        return vec![IpAddr::V4(Ipv4Addr::UNSPECIFIED)];
+    }
+    let mut addresses = vec![IpAddr::V4(Ipv4Addr::LOCALHOST)];
+    if info.running && config.tailscale_enabled {
+        for ip in &info.ips {
+            if let Ok(address) = ip.parse::<Ipv4Addr>() {
+                let address = IpAddr::V4(address);
+                if !addresses.contains(&address) {
+                    addresses.push(address);
+                }
+            }
+        }
+    }
+    addresses
 }
 
 fn lan_addresses() -> Vec<String> {
@@ -211,7 +276,7 @@ fn build_routes(
     info: &tailscale::TailscaleInfo,
 ) -> Vec<RemoteRoute> {
     let mut routes = Vec::new();
-    if let Some(host) = lan_route_host(config) {
+    if let Some(host) = config.lan_enabled.then(|| lan_route_host(config)).flatten() {
         let url = origin_url(&host, port);
         routes.push(RemoteRoute {
             kind: "lan".to_string(),
@@ -356,7 +421,11 @@ fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
     let config = lock(&ctx.config).clone();
     let (running, port) = server_port(ctx, &config);
     let info = tailscale::info();
-    let mut addresses = if running { lan_addresses() } else { Vec::new() };
+    let mut addresses = if running && config.lan_enabled {
+        lan_addresses()
+    } else {
+        Vec::new()
+    };
     if running {
         addresses.extend(info.ips.iter().cloned());
     }
@@ -365,6 +434,7 @@ fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
     } else {
         Vec::new()
     };
+    let access_token_expires_at = config.access_token_expires_at();
     let token = config.access_token.as_deref();
     let url = token
         .filter(|_| running)
@@ -391,51 +461,113 @@ fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
         tailscale: info,
         firewall: active_firewall().map(str::to_string),
         firewall_allowed: config.firewall_allowed,
+        lan_enabled: config.lan_enabled,
+        access_token_expires_at,
+        access_token_ttl_days: config.access_token_ttl_days,
         sessions: lock(&ctx.auth).list(),
     }
 }
 
 async fn start_server(ctx: &Arc<Ctx>) -> Result<u16, String> {
-    {
-        let server = lock(&ctx.server);
-        if let Some(handle) = server.as_ref() {
-            return Ok(handle.port);
-        }
+    let _guard = ctx.lifecycle.lock().await;
+    start_locked(ctx).await
+}
+
+async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
+    if let Some(handle) = lock(&ctx.server).as_ref() {
+        return Ok(handle.port);
     }
     let config = lock(&ctx.config).clone();
-    let bind = format!("0.0.0.0:{}", config.port);
-    let listener = tokio::net::TcpListener::bind(&bind)
+    let info = tauri::async_runtime::spawn_blocking(tailscale::info)
         .await
-        .map_err(|error| format!("Could not bind remote server on {bind}: {error}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|error| error.to_string())?
-        .port();
-    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+        .unwrap_or_default();
+    *lock(&ctx.tailscale) = info.clone();
+    let addresses = bind_addresses(&config, &info);
+    let mut listeners = Vec::new();
+    let mut port = config.port;
+    for (index, address) in addresses.iter().enumerate() {
+        let bind = SocketAddr::new(*address, port);
+        match tokio::net::TcpListener::bind(bind).await {
+            Ok(listener) => {
+                if index == 0 {
+                    port = listener
+                        .local_addr()
+                        .map_err(|error| error.to_string())?
+                        .port();
+                }
+                listeners.push(listener);
+            }
+            Err(error) if index == 0 => {
+                return Err(format!("Could not bind remote server on {bind}: {error}"));
+            }
+            Err(error) => {
+                eprintln!("arc: remote server could not listen on {bind}: {error}");
+            }
+        }
+    }
+    let generation = next_generation(ctx);
     let router = server::router(ctx.clone());
-    tokio::spawn(async move {
-        let _ = axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .with_graceful_shutdown(async {
-            let _ = shutdown_rx.await;
-        })
-        .await;
-    });
-    *lock(&ctx.server) = Some(ServerHandle {
-        shutdown: Some(shutdown_tx),
-        port,
-    });
+    let mut tasks = Vec::new();
+    for listener in listeners {
+        let router = router.clone();
+        let stopped = generation_changed(ctx.generation.subscribe(), generation);
+        tasks.push(tauri::async_runtime::spawn(async move {
+            let _ = axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(stopped)
+            .await;
+        }));
+    }
+    let refresher = ctx.clone();
+    let stopped = generation_changed(ctx.generation.subscribe(), generation);
+    tasks.push(tauri::async_runtime::spawn(async move {
+        tokio::pin!(stopped);
+        let mut interval = tokio::time::interval(TAILSCALE_REFRESH);
+        interval.tick().await;
+        loop {
+            tokio::select! {
+                _ = &mut stopped => break,
+                _ = interval.tick() => {
+                    if let Ok(info) = tauri::async_runtime::spawn_blocking(tailscale::info).await {
+                        *lock(&refresher.tailscale) = info;
+                    }
+                    lock(&refresher.auth).prune_expired();
+                    sync_push_sessions(&refresher);
+                }
+            }
+        }
+    }));
+    *lock(&ctx.server) = Some(ServerHandle { port, tasks });
     Ok(port)
 }
 
-fn stop_server(ctx: &Arc<Ctx>) {
-    if let Some(mut handle) = lock(&ctx.server).take() {
-        if let Some(shutdown) = handle.shutdown.take() {
-            let _ = shutdown.send(());
+async fn stop_server(ctx: &Arc<Ctx>) {
+    let _guard = ctx.lifecycle.lock().await;
+    stop_locked(ctx).await;
+}
+
+async fn stop_locked(ctx: &Arc<Ctx>) {
+    let Some(handle) = lock(&ctx.server).take() else {
+        return;
+    };
+    next_generation(ctx);
+    let wait = async {
+        for task in handle.tasks {
+            let _ = task.await;
         }
+    };
+    let _ = tokio::time::timeout(SHUTDOWN_WAIT, wait).await;
+}
+
+async fn restart_if_running(ctx: &Arc<Ctx>) -> Result<(), String> {
+    let _guard = ctx.lifecycle.lock().await;
+    if lock(&ctx.server).is_none() {
+        return Ok(());
     }
+    stop_locked(ctx).await;
+    start_locked(ctx).await.map(|_| ())
 }
 
 pub fn bootstrap(ctx: &Ctx) -> serde_json::Value {
@@ -453,7 +585,7 @@ pub fn bootstrap(ctx: &Ctx) -> serde_json::Value {
     let provider_status = manager::agent_provider_status(ctx.app.state::<AgentManager>());
     let config = lock(&ctx.config).clone();
     let (running, port) = server_port(ctx, &config);
-    let info = tailscale::info();
+    let info = cached_tailscale(ctx);
     let routes = if running {
         build_routes(&config, port, &info)
     } else {
@@ -498,9 +630,12 @@ pub async fn remote_config_set(
         config.public_host = public_host;
         config.save(&ctx.data_dir)?;
     }
-    stop_server(&ctx);
-    if enabled {
-        start_server(&ctx).await?;
+    {
+        let _guard = ctx.lifecycle.lock().await;
+        stop_locked(&ctx).await;
+        if enabled {
+            start_locked(&ctx).await?;
+        }
     }
     Ok(status(&ctx))
 }
@@ -518,14 +653,29 @@ pub async fn remote_start(state: State<'_, RemoteState>) -> Result<RemoteStatus,
 }
 
 #[tauri::command]
-pub fn remote_stop(state: State<'_, RemoteState>) -> Result<RemoteStatus, String> {
+pub async fn remote_stop(state: State<'_, RemoteState>) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
     {
         let mut config = lock(&ctx.config);
         config.enabled = false;
         config.save(&ctx.data_dir)?;
     }
-    stop_server(&ctx);
+    stop_server(&ctx).await;
+    Ok(status(&ctx))
+}
+
+#[tauri::command]
+pub async fn remote_lan_set(
+    state: State<'_, RemoteState>,
+    enabled: bool,
+) -> Result<RemoteStatus, String> {
+    let ctx = state.ctx.clone();
+    {
+        let mut config = lock(&ctx.config);
+        config.lan_enabled = enabled;
+        config.save(&ctx.data_dir)?;
+    }
+    restart_if_running(&ctx).await?;
     Ok(status(&ctx))
 }
 
@@ -554,9 +704,13 @@ pub fn remote_link_reset(state: State<'_, RemoteState>) -> Result<RemoteStatus, 
     {
         let mut config = lock(&ctx.config);
         config.access_token = Some(auth::random_token());
+        config.access_token_created_at = Some(auth::now_ms());
         config.save(&ctx.data_dir)?;
     }
     lock(&ctx.auth).revoke_all();
+    if let Some(push) = ctx.app.try_state::<crate::push::PushState>() {
+        push.clear_web()?;
+    }
     Ok(status(&ctx))
 }
 
@@ -584,7 +738,7 @@ pub fn remote_tailscale_disable_https(
 }
 
 #[tauri::command]
-pub fn remote_tailscale_set(
+pub async fn remote_tailscale_set(
     state: State<'_, RemoteState>,
     enabled: bool,
 ) -> Result<RemoteStatus, String> {
@@ -594,6 +748,7 @@ pub fn remote_tailscale_set(
         config.tailscale_enabled = enabled;
         config.save(&ctx.data_dir)?;
     }
+    restart_if_running(&ctx).await?;
     Ok(status(&ctx))
 }
 
@@ -621,12 +776,15 @@ pub fn remote_sessions_list(state: State<'_, RemoteState>) -> Vec<auth::SessionI
 
 #[tauri::command]
 pub fn remote_session_revoke(state: State<'_, RemoteState>, id: String) -> bool {
-    lock(&state.ctx.auth).revoke(&id)
+    let revoked = lock(&state.ctx.auth).revoke(&id);
+    sync_push_sessions(&state.ctx);
+    revoked
 }
 
 #[tauri::command]
 pub fn remote_session_revoke_all(state: State<'_, RemoteState>) {
     lock(&state.ctx.auth).revoke_all();
+    sync_push_sessions(&state.ctx);
 }
 
 #[cfg(test)]
@@ -636,6 +794,7 @@ mod tests {
     fn ts_config() -> config::RemoteConfig {
         config::RemoteConfig {
             tailscale_enabled: true,
+            lan_enabled: true,
             ..config::RemoteConfig::default()
         }
     }
@@ -682,6 +841,64 @@ mod tests {
         assert!(routes
             .iter()
             .all(|route| route.url != "http://127.0.0.1:4780"));
+    }
+
+    #[test]
+    fn omits_lan_route_unless_enabled() {
+        let config = config::RemoteConfig {
+            tailscale_enabled: true,
+            public_host: Some("192.168.1.20".to_string()),
+            ..config::RemoteConfig::default()
+        };
+        let routes = build_routes(&config, 4780, &info(false));
+        assert!(routes.iter().all(|route| route.kind != "lan"));
+        let lan = config::RemoteConfig {
+            lan_enabled: true,
+            ..config
+        };
+        let routes = build_routes(&lan, 4780, &info(false));
+        assert_eq!(routes[0].kind, "lan");
+    }
+
+    #[test]
+    fn binds_loopback_and_tailscale_unless_lan_enabled() {
+        let addresses = bind_addresses(&ts_config(), &info(false));
+        assert_eq!(addresses, vec![IpAddr::V4(Ipv4Addr::UNSPECIFIED)]);
+        let config = config::RemoteConfig {
+            tailscale_enabled: true,
+            ..config::RemoteConfig::default()
+        };
+        let mut tailnet = info(false);
+        tailnet.ips.push("fd7a:115c:a1e0::1".to_string());
+        assert_eq!(
+            bind_addresses(&config, &tailnet),
+            vec![
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                "100.64.1.2".parse::<IpAddr>().unwrap()
+            ]
+        );
+        assert_eq!(
+            bind_addresses(&config::RemoteConfig::default(), &tailnet),
+            vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]
+        );
+    }
+
+    #[tokio::test]
+    async fn generation_change_wakes_waiters() {
+        let (sender, _) = tokio::sync::watch::channel(1u64);
+        let waiter = tokio::spawn(generation_changed(sender.subscribe(), 1));
+        sender.send_modify(|value| *value += 1);
+        tokio::time::timeout(Duration::from_secs(1), waiter)
+            .await
+            .expect("waiter finished")
+            .unwrap();
+        let (sender, _) = tokio::sync::watch::channel(5u64);
+        tokio::time::timeout(
+            Duration::from_millis(50),
+            generation_changed(sender.subscribe(), 4),
+        )
+        .await
+        .expect("already changed");
     }
 
     #[test]

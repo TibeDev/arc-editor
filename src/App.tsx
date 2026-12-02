@@ -133,7 +133,7 @@ const PluginPanel = lazy(() => import('./components/PluginPanel'));
 const RemotePanel = lazy(() => import('./components/RemotePanel'));
 const ThemeMaker = lazy(() => import('./components/ThemeMaker'));
 const BuildWizard = lazy(() => import('./components/BuildWizard'));
-const AgentsWorkspace = lazy(() => import('./components/agents/AgentsWorkspace'));
+const AgentsWorkspace = lazy(() => import('./components/agents/DesktopAgentsWorkspace'));
 const WebPreview = lazy(() => import('./components/WebPreview'));
 
 type DiskFile = { name: string; path: string; kind: 'file' | 'directory' };
@@ -221,12 +221,7 @@ async function requestWorkspaceAccess(root: string): Promise<boolean> {
     root,
   });
   if (alreadyAllowed) return true;
-  const approved = window.confirm(
-    `Arc needs permission to read and edit files in this folder and its subfolders:\n\n${root}\n\nGrant access for this app session?`,
-  );
-  if (!approved) return false;
-  await invoke('workspace_grant_access', { root });
-  return true;
+  return invoke<boolean>('workspace_grant_access', { root });
 }
 
 const parsedShortcuts = new Map<
@@ -3364,15 +3359,11 @@ function App() {
       }
       try {
         const target = `${workspace}/${file.path}`;
-        const temporary = `${target}.${Date.now()}-${Math.random().toString(36).slice(2, 8)}.arc-tmp`;
-        await writeTextFile(temporary, content);
-        try {
-          await rename(temporary, target);
-        } catch (error) {
-          await remove(temporary).catch(() => undefined);
-          throw error;
-        }
-        fileContents.current.set(path, content);
+        await invoke('workspace_save_file', { path: target, content });
+        if (pendingEditorContent.current.size) flushPendingEditorContent();
+        const latestContent = fileContents.current.get(path) ?? '';
+        const editedDuringSave = latestContent !== currentContent;
+        if (!editedDuringSave) fileContents.current.set(path, content);
         lastDiskWrite.current.set(path, contentFingerprint(content));
         setDiskConflicts((current) => {
           if (!current.has(path)) return current;
@@ -3383,12 +3374,14 @@ function App() {
         setOpenFiles((current) =>
           current.map((entry) =>
             entry.path === path
-              ? {
-                  ...entry,
-                  revision:
-                    entry.revision + (content === currentContent ? 0 : 1),
-                  dirty: false,
-                }
+              ? editedDuringSave
+                ? { ...entry, dirty: latestContent !== content }
+                : {
+                    ...entry,
+                    revision:
+                      entry.revision + (content === currentContent ? 0 : 1),
+                    dirty: false,
+                  }
               : entry,
           ),
         );

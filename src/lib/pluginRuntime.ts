@@ -13,6 +13,8 @@ import type * as Monaco from "monaco-editor";
 import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
 import { compareVersions, fetchPluginFiles, type MarketplaceEntry } from "./marketplace";
+import { showArcDialog } from "./dialog";
+import { assertPluginCommandAllowed } from "./pluginInvoke";
 import { getModel, getMonaco } from "./monaco";
 import {
   diagnosticToMarker,
@@ -900,6 +902,29 @@ async function loadBuiltinIcon(iconPath: string): Promise<string | undefined> {
   return loader();
 }
 
+function decodeBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1)
+    bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+const PLUGIN_TRUST_WARNING =
+  "Plugins run with full access to your computer, including your files, terminals, and agents. Only install plugins you trust.";
+
+async function confirmPluginInstall(title: string, confirmLabel: string): Promise<boolean> {
+  const choice = await showArcDialog({
+    title,
+    message: PLUGIN_TRUST_WARNING,
+    buttons: [
+      { label: "Cancel", value: "cancel" },
+      { label: confirmLabel, value: "install", primary: true },
+    ],
+  });
+  return choice === "install";
+}
+
 export function usePluginRuntime(
   workspace: string,
   notify: (message: string) => void,
@@ -1350,7 +1375,10 @@ export function usePluginRuntime(
             plugin: { id: plugin.id, name: plugin.name, version: plugin.version },
             get workspace() { return workspaceRef.current; },
             platform: /win/i.test(navigator.platform) ? "windows" : /mac/i.test(navigator.platform) ? "macos" : "linux",
-            invoke: (command, args) => invoke(command, args),
+            invoke: async (command, args) => {
+              assertPluginCommandAllowed(command);
+              return invoke(command, args);
+            },
             openUrl: (externalUrl) => openUrl(externalUrl),
             openPreview: (url) => hostActionsRef.current.openPreview(url),
             openTerminal: (command) => hostActionsRef.current.openTerminal(command),
@@ -2835,7 +2863,7 @@ export function usePluginRuntime(
       throw new Error("Plugin ZIP contains an unsafe path.");
     }
     const manifest = parseManifest(JSON.parse(await manifestEntry.async("string")));
-    if (!window.confirm(`Import “${manifest.name}”? Plugin JavaScript runs inside Arc and can call its plugin API.`)) return;
+    if (!(await confirmPluginInstall(`Import “${manifest.name}”?`, "Import"))) return;
 
     const files = new Map<string, Uint8Array>();
     for (const entry of entries) {
@@ -2866,8 +2894,8 @@ export function usePluginRuntime(
       if (compareVersions(installed.version, manifest.version) >= 0) {
         throw new Error(`${manifest.name} is already installed.`);
       }
-      if (!window.confirm(`Update “${manifest.name}” from ${installed.version} to ${manifest.version}?\n\nPlugin JavaScript runs inside Arc and can read files, run processes, and use the network. Only install plugins you trust.`)) return null;
-    } else if (!window.confirm(`Install “${manifest.name}”${entry.author ? ` by ${entry.author}` : ""}?\n\nPlugin JavaScript runs inside Arc and can read files, run processes, and use the network. Only install plugins you trust.`)) {
+      if (!(await confirmPluginInstall(`Update “${manifest.name}” from ${installed.version} to ${manifest.version}?`, "Update"))) return null;
+    } else if (!(await confirmPluginInstall(`Install “${manifest.name}”${entry.author ? ` by ${entry.author}` : ""}?`, "Install"))) {
       return null;
     }
     return installPluginFromFiles(files, { preserveEnabledState: true });
@@ -4261,9 +4289,9 @@ async function connectPluginSocket(
     if (closed) stop();
     else unlisteners.push(stop);
   };
-  track(await listen<{ id: string; data: number[] }>("plugin-socket-data", (event) => {
+  track(await listen<{ id: string; data: string }>("plugin-socket-data", (event) => {
     if (closed || event.payload.id !== id) return;
-    const bytes = new Uint8Array(event.payload.data);
+    const bytes = decodeBase64(event.payload.data);
     dataListeners.forEach((listener) => listener(bytes));
   }));
   track(await listen<{ id: string; error: string }>("plugin-socket-error", (event) => {
