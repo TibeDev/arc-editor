@@ -285,7 +285,7 @@ pub(crate) fn watch_project(
     root: String,
 ) -> Result<String, String> {
     let root_path =
-        fs::canonicalize(&root).map_err(|error| format!("Could not watch {root}: {error}"))?;
+        dunce::canonicalize(&root).map_err(|error| format!("Could not watch {root}: {error}"))?;
     let filter = build_watch_filter(&root_path);
     let (send, receive) = channel::<notify_debouncer_full::DebounceEventResult>();
     let mut debouncer = new_debouncer(WATCH_DEBOUNCE, None, send)
@@ -456,7 +456,7 @@ pub(crate) fn watch_project(
 
 #[tauri::command(async)]
 pub(crate) fn unwatch_project(state: State<'_, WatcherState>, root: String) -> Result<(), String> {
-    let Ok(root_path) = fs::canonicalize(&root) else {
+    let Ok(root_path) = dunce::canonicalize(&root) else {
         return Ok(()); // root gone; dropping the watcher below is enough
     };
     let watcher = {

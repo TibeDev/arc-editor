@@ -326,6 +326,7 @@ fn route_link(route: &RemoteRoute, token: &str) -> String {
     format!("{}/#access={token}", route.url.trim_end_matches('/'))
 }
 
+#[cfg(target_os = "linux")]
 fn command_succeeds(program: &str, args: &[&str]) -> bool {
     std::process::Command::new(program)
         .args(args)
@@ -388,7 +389,7 @@ fn allow_firewall(port: u16) -> Result<String, String> {
 #[cfg(target_os = "windows")]
 fn allow_firewall(port: u16) -> Result<String, String> {
     let script = format!(
-        "Start-Process -Verb RunAs -FilePath netsh -ArgumentList 'advfirewall firewall add rule name="Arc Remote {port}" dir=in action=allow protocol=TCP localport={port}'"
+        "Start-Process -Verb RunAs -FilePath netsh -ArgumentList 'advfirewall firewall add rule name=\"Arc Remote {port}\" dir=in action=allow protocol=TCP localport={port}'"
     );
     let status = std::process::Command::new("powershell")
         .args(["-NoProfile", "-Command", &script])

@@ -18,7 +18,7 @@ pub(crate) async fn workspace_pick(app: tauri::AppHandle) -> Result<Option<Strin
         return Ok(None);
     };
     let path = folder.into_path().map_err(|error| error.to_string())?;
-    if let Ok(canonical) = path.canonicalize() {
+    if let Ok(canonical) = dunce::canonicalize(&path) {
         app.state::<PickedWorkspaces>()
             .0
             .lock()
@@ -72,17 +72,15 @@ pub(crate) fn workspace_access_allowed(
     app: tauri::AppHandle,
     root: String,
 ) -> Result<bool, String> {
-    let root = PathBuf::from(root)
-        .canonicalize()
-        .map_err(|error| format!("Could not access folder: {error}"))?;
+    let root =
+        dunce::canonicalize(root).map_err(|error| format!("Could not access folder: {error}"))?;
     Ok(app.fs_scope().is_allowed(root))
 }
 
 #[tauri::command(async)]
 pub(crate) fn workspace_grant_access(app: tauri::AppHandle, root: String) -> Result<bool, String> {
-    let root = PathBuf::from(root)
-        .canonicalize()
-        .map_err(|error| format!("Could not access folder: {error}"))?;
+    let root =
+        dunce::canonicalize(root).map_err(|error| format!("Could not access folder: {error}"))?;
     if !root.is_dir() {
         return Err("Workspace path is not a folder.".to_string());
     }
@@ -141,13 +139,11 @@ pub(crate) fn workspace_allow_hidden_paths(
     if paths.is_empty() {
         return Ok(());
     }
-    let root = PathBuf::from(root)
-        .canonicalize()
+    let root = dunce::canonicalize(root)
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     let scope = app.fs_scope();
     for entry in paths {
-        let path = PathBuf::from(entry.path)
-            .canonicalize()
+        let path = dunce::canonicalize(entry.path)
             .map_err(|error| format!("Could not access hidden path: {error}"))?;
         if !path.starts_with(&root) {
             return Err("Hidden path is outside the workspace.".to_string());
@@ -172,8 +168,7 @@ pub(crate) fn workspace_set_current(
     state: State<'_, WorkspaceState>,
     root: String,
 ) -> Result<String, String> {
-    let path = PathBuf::from(root.trim())
-        .canonicalize()
+    let path = dunce::canonicalize(root.trim())
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     if !path.is_dir() {
         return Err("Workspace path is not a folder.".to_string());
@@ -214,8 +209,7 @@ pub(crate) async fn workspace_import_paths(
     destination: String,
     sources: Vec<String>,
 ) -> Result<Vec<ImportResult>, String> {
-    let workspace = PathBuf::from(workspace)
-        .canonicalize()
+    let workspace = dunce::canonicalize(workspace)
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     if !workspace.is_dir() {
         return Err("Workspace path is not a folder.".to_string());
@@ -223,9 +217,7 @@ pub(crate) async fn workspace_import_paths(
     if !app.fs_scope().is_allowed(&workspace) {
         return Err("Workspace is outside approved access.".to_string());
     }
-    let destination = workspace
-        .join(destination)
-        .canonicalize()
+    let destination = dunce::canonicalize(workspace.join(destination))
         .map_err(|error| format!("Could not access destination: {error}"))?;
     if !destination_within_workspace(&workspace, &destination) {
         return Err("Destination is outside the workspace.".to_string());
@@ -288,7 +280,7 @@ pub(crate) fn import_workspace_path(
     if !metadata.is_file() && !metadata.is_dir() {
         return fail("Only regular files and folders can be imported.".to_string());
     }
-    let source_path = match source_path.canonicalize() {
+    let source_path = match dunce::canonicalize(&source_path) {
         Ok(path) => path,
         Err(error) => return fail(format!("Could not resolve source: {error}")),
     };
@@ -420,7 +412,7 @@ pub(crate) fn workspace_save_file(
 pub(crate) static SAVE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn save_file_preserving(path: &Path, content: &[u8]) -> Result<(), String> {
-    let target = match fs::canonicalize(path) {
+    let target = match dunce::canonicalize(path) {
         Ok(resolved) => resolved,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             if fs::symlink_metadata(path).is_ok() {
@@ -584,12 +576,10 @@ pub(crate) fn workspace_trash_source(
     source: &Path,
 ) -> Result<PathBuf, String> {
     let workspace = workspace.ok_or("Open a workspace before deleting files.")?;
-    let workspace = workspace
-        .canonicalize()
+    let workspace = dunce::canonicalize(workspace)
         .map_err(|error| format!("Could not resolve workspace: {error}"))?;
-    let source = source
-        .canonicalize()
-        .map_err(|error| format!("Could not resolve path: {error}"))?;
+    let source =
+        dunce::canonicalize(source).map_err(|error| format!("Could not resolve path: {error}"))?;
     if source == workspace {
         return Err("Cannot delete the workspace root.".to_string());
     }
@@ -676,7 +666,7 @@ mod tests {
             workspace_trash_source(Some(&workspace), &workspace.join("src/app.ts")).unwrap();
         assert_eq!(
             allowed,
-            workspace.join("src/app.ts").canonicalize().unwrap()
+            dunce::canonicalize(workspace.join("src/app.ts")).unwrap()
         );
         assert!(workspace_trash_source(None, &workspace.join("src/app.ts")).is_err());
         assert!(workspace_trash_source(Some(&workspace), &workspace).is_err());

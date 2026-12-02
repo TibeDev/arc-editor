@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard};
+#[cfg(unix)]
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 pub const STOP_GRACE: Duration = Duration::from_millis(1500);
 
@@ -36,7 +39,9 @@ pub fn prepare_command(command: &mut Command) {
     {
         use std::os::windows::process::CommandExt;
 
-        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP);
+        use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
 }
 
@@ -177,6 +182,9 @@ impl ManagedProcess {
             if let Some(job) = &self.job {
                 windows_job::terminate_job(job);
             } else {
+                for descendant in windows_job::descendants(self.pid).into_iter().rev() {
+                    windows_job::terminate(descendant);
+                }
                 windows_job::terminate(self.pid);
             }
         }
@@ -215,15 +223,22 @@ mod windows_job {
     use std::mem::size_of;
     use std::ptr;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, TerminateProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+        GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SET_QUOTA, PROCESS_TERMINATE,
     };
+
+    const ASSIGN_PASSES: usize = 2;
 
     pub struct JobHandle(HANDLE);
 
@@ -257,19 +272,92 @@ mod windows_job {
                 CloseHandle(job);
                 return None;
             }
-            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
-            if process.is_null() {
+            if !assign(job, pid) {
                 CloseHandle(job);
                 return None;
             }
-            let assigned = AssignProcessToJobObject(job, process);
-            CloseHandle(process);
-            if assigned == 0 {
-                CloseHandle(job);
-                return None;
+            for _ in 0..ASSIGN_PASSES {
+                for descendant in descendants(pid) {
+                    assign(job, descendant);
+                }
             }
             Some(JobHandle(job))
         }
+    }
+
+    unsafe fn assign(job: HANDLE, pid: u32) -> bool {
+        let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        let assigned = AssignProcessToJobObject(job, process);
+        CloseHandle(process);
+        assigned != 0
+    }
+
+    fn creation_time(pid: u32) -> Option<u64> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let mut created: FILETIME = std::mem::zeroed();
+            let mut exited: FILETIME = std::mem::zeroed();
+            let mut kernel: FILETIME = std::mem::zeroed();
+            let mut user: FILETIME = std::mem::zeroed();
+            let ok = GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user);
+            CloseHandle(process);
+            (ok != 0).then(|| {
+                (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)
+            })
+        }
+    }
+
+    fn process_parents() -> Vec<(u32, u32)> {
+        let mut entries = Vec::new();
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
+                return entries;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snapshot, &mut entry) != 0 {
+                loop {
+                    entries.push((entry.th32ProcessID, entry.th32ParentProcessID));
+                    if Process32NextW(snapshot, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snapshot);
+        }
+        entries
+    }
+
+    pub fn descendants(root: u32) -> Vec<u32> {
+        let Some(root_created) = creation_time(root) else {
+            return Vec::new();
+        };
+        let entries = process_parents();
+        let mut found = Vec::new();
+        let mut queue = vec![(root, root_created)];
+        while let Some((parent, parent_created)) = queue.pop() {
+            for &(pid, parent_pid) in &entries {
+                if parent_pid != parent || pid == parent || pid == root || found.contains(&pid) {
+                    continue;
+                }
+                let Some(created) = creation_time(pid) else {
+                    continue;
+                };
+                if created < parent_created {
+                    continue;
+                }
+                found.push(pid);
+                queue.push((pid, created));
+            }
+        }
+        found
     }
 
     pub fn terminate(pid: u32) {

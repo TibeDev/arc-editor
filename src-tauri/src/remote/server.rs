@@ -545,17 +545,17 @@ fn resolve_static_asset(root: &Path, uri_path: &str) -> Option<PathBuf> {
     {
         return None;
     }
-    let canonical_root = root.canonicalize().ok()?;
+    let canonical_root = dunce::canonicalize(root).ok()?;
     let joined = canonical_root.join(relative);
-    let candidate = match joined.canonicalize() {
+    let candidate = match dunce::canonicalize(&joined) {
         Ok(candidate) if candidate.starts_with(&canonical_root) => candidate,
         Ok(_) => return None,
-        Err(_) => canonical_root.join("index.html").canonicalize().ok()?,
+        Err(_) => dunce::canonicalize(canonical_root.join("index.html")).ok()?,
     };
     if candidate.is_file() {
         return Some(candidate);
     }
-    let index = canonical_root.join("index.html").canonicalize().ok()?;
+    let index = dunce::canonicalize(canonical_root.join("index.html")).ok()?;
     index.starts_with(&canonical_root).then_some(index)
 }
 
@@ -734,7 +734,10 @@ mod tests {
     fn serves_a_file_under_the_static_root() {
         let root = static_root("file");
         let resolved = resolve_static_asset(&root, "/assets/app.js").expect("asset");
-        assert_eq!(resolved, root.join("assets/app.js").canonicalize().unwrap());
+        assert_eq!(
+            resolved,
+            dunce::canonicalize(root.join("assets/app.js")).unwrap()
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -742,7 +745,10 @@ mod tests {
     fn falls_back_to_index_for_a_missing_asset() {
         let root = static_root("missing");
         let resolved = resolve_static_asset(&root, "/missing.js").expect("index");
-        assert_eq!(resolved, root.join("index.html").canonicalize().unwrap());
+        assert_eq!(
+            resolved,
+            dunce::canonicalize(root.join("index.html")).unwrap()
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -766,7 +772,7 @@ mod tests {
         let root = static_root("service-worker");
         std::fs::write(root.join("sw.js"), "self").unwrap();
         let resolved = resolve_static_asset(&root, "/sw.js").expect("service worker");
-        assert_eq!(resolved, root.join("sw.js").canonicalize().unwrap());
+        assert_eq!(resolved, dunce::canonicalize(root.join("sw.js")).unwrap());
         assert_eq!(content_type(&resolved), "text/javascript; charset=utf-8");
         assert!(resolve_static_asset(&root, "/../sw.js").is_none());
         let _ = std::fs::remove_dir_all(root);

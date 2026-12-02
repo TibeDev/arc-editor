@@ -118,31 +118,241 @@ mod webkit_features {
 }
 
 fn find_executable(executable: &str) -> Option<PathBuf> {
+    let extensions = executable_extensions();
     let candidate = Path::new(executable);
     if candidate.components().count() > 1 {
-        return candidate.is_file().then(|| candidate.to_path_buf());
+        return resolve_with_extensions(candidate, extensions.as_deref());
     }
-    let path = env::var_os("PATH")?;
-    for directory in env::split_paths(&path) {
-        let full = directory.join(executable);
-        if full.is_file() {
-            return Some(full);
-        }
-        #[cfg(windows)]
-        {
-            for extension in env::var_os("PATHEXT")
-                .map(|value| value.to_string_lossy().into_owned())
-                .unwrap_or_else(|| ".EXE;.CMD;.BAT;.COM".to_string())
-                .split(';')
-            {
-                let full = directory.join(format!("{executable}{extension}"));
-                if full.is_file() {
-                    return Some(full);
-                }
-            }
-        }
-    }
+    find_in_dirs(executable, &executable_search_dirs(), extensions.as_deref())
+}
+
+pub(crate) fn resolve_executable_path(candidate: &Path) -> Option<PathBuf> {
+    resolve_with_extensions(candidate, executable_extensions().as_deref())
+}
+
+#[cfg(windows)]
+fn executable_extensions() -> Option<Vec<String>> {
+    let raw = env::var_os("PATHEXT")
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Some(parse_pathext(&raw))
+}
+
+#[cfg(not(windows))]
+fn executable_extensions() -> Option<Vec<String>> {
     None
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_pathext(raw: &str) -> Vec<String> {
+    let extensions: Vec<String> = raw
+        .split(';')
+        .map(str::trim)
+        .filter(|value| value.len() > 1 && value.starts_with('.'))
+        .map(str::to_string)
+        .collect();
+    if extensions.is_empty() {
+        [".COM", ".EXE", ".BAT", ".CMD"]
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    } else {
+        extensions
+    }
+}
+
+fn has_known_extension(path: &Path, extensions: &[String]) -> bool {
+    let Some(extension) = path.extension() else {
+        return false;
+    };
+    let extension = extension.to_string_lossy();
+    extensions
+        .iter()
+        .any(|known| known[1..].eq_ignore_ascii_case(&extension))
+}
+
+// Windows can return a .cmd or .bat shim here. Rust std refuses batch-file arguments it
+// cannot escape safely, so arguments passed to these programs must stay simple; pass
+// anything richer through a config file or an environment variable.
+fn resolve_with_extensions(base: &Path, extensions: Option<&[String]>) -> Option<PathBuf> {
+    match extensions {
+        Some(extensions) if !has_known_extension(base, extensions) => {
+            extensions.iter().find_map(|extension| {
+                let mut name = base.as_os_str().to_os_string();
+                name.push(extension);
+                let full = PathBuf::from(name);
+                full.is_file().then_some(full)
+            })
+        }
+        _ => base.is_file().then(|| base.to_path_buf()),
+    }
+}
+
+fn find_in_dirs(executable: &str, dirs: &[PathBuf], exts: Option<&[String]>) -> Option<PathBuf> {
+    dirs.iter()
+        .find_map(|directory| resolve_with_extensions(&directory.join(executable), exts))
+}
+
+fn dedupe_dirs(dirs: Vec<PathBuf>, case_insensitive: bool) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    dirs.into_iter()
+        .filter(|directory| {
+            let raw = directory.to_string_lossy();
+            let trimmed = raw.trim_end_matches(['/', '\\']);
+            let key = if trimmed.is_empty() {
+                raw.as_ref()
+            } else {
+                trimmed
+            };
+            let key = if case_insensitive {
+                key.to_lowercase()
+            } else {
+                key.to_string()
+            };
+            seen.insert(key)
+        })
+        .collect()
+}
+
+fn executable_search_dirs() -> Vec<PathBuf> {
+    let path_dirs: Vec<PathBuf> = env::var_os("PATH")
+        .map(|path| env::split_paths(&path).collect())
+        .unwrap_or_default();
+    #[cfg(windows)]
+    {
+        let mut dirs = path_dirs;
+        dirs.extend(windows_path::registry_path_dirs());
+        dirs.extend(
+            windows_path::known_install_dirs()
+                .into_iter()
+                .filter(|directory| directory.is_dir()),
+        );
+        dedupe_dirs(dirs, true)
+    }
+    #[cfg(not(windows))]
+    {
+        dedupe_dirs(path_dirs, false)
+    }
+}
+
+#[cfg(windows)]
+mod windows_path {
+    use std::env;
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::PathBuf;
+    use std::ptr;
+
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_NOEXPAND,
+        RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+    };
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(Some(0)).collect()
+    }
+
+    fn trim_nul(mut value: Vec<u16>) -> Vec<u16> {
+        while value.last() == Some(&0) {
+            value.pop();
+        }
+        value
+    }
+
+    fn read_string(root: HKEY, subkey: &str, value: &str) -> Option<Vec<u16>> {
+        let subkey = wide(subkey);
+        let value = wide(value);
+        let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+        unsafe {
+            let mut size = 0u32;
+            let status = RegGetValueW(
+                root,
+                subkey.as_ptr(),
+                value.as_ptr(),
+                flags,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut size,
+            );
+            if status != ERROR_SUCCESS || size == 0 {
+                return None;
+            }
+            let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+            let mut size = (buffer.len() * 2) as u32;
+            let status = RegGetValueW(
+                root,
+                subkey.as_ptr(),
+                value.as_ptr(),
+                flags,
+                ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+            );
+            if status != ERROR_SUCCESS {
+                return None;
+            }
+            buffer.truncate(size as usize / 2);
+            Some(trim_nul(buffer))
+        }
+    }
+
+    fn expand(raw: &[u16]) -> OsString {
+        let mut input = raw.to_vec();
+        input.push(0);
+        unsafe {
+            let needed = ExpandEnvironmentStringsW(input.as_ptr(), ptr::null_mut(), 0);
+            if needed == 0 {
+                return OsString::from_wide(raw);
+            }
+            let mut output = vec![0u16; needed as usize];
+            let written = ExpandEnvironmentStringsW(input.as_ptr(), output.as_mut_ptr(), needed);
+            if written == 0 || written > needed {
+                return OsString::from_wide(raw);
+            }
+            output.truncate(written as usize);
+            OsString::from_wide(&trim_nul(output))
+        }
+    }
+
+    pub fn registry_path_dirs() -> Vec<PathBuf> {
+        [
+            (HKEY_CURRENT_USER, "Environment"),
+            (
+                HKEY_LOCAL_MACHINE,
+                r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(root, subkey)| read_string(root, subkey, "Path"))
+        .flat_map(|raw| env::split_paths(&expand(&raw)).collect::<Vec<_>>())
+        .filter(|directory| !directory.as_os_str().is_empty())
+        .collect()
+    }
+
+    pub fn known_install_dirs() -> Vec<PathBuf> {
+        let from = |key: &str, tail: &[&str]| {
+            env::var_os(key)
+                .filter(|value| !value.is_empty())
+                .map(|value| {
+                    tail.iter()
+                        .fold(PathBuf::from(value), |path, part| path.join(part))
+                })
+        };
+        [
+            from("APPDATA", &["npm"]),
+            from("LOCALAPPDATA", &["pnpm"]),
+            from("USERPROFILE", &[".local", "bin"]),
+            from("USERPROFILE", &[".bun", "bin"]),
+            from("USERPROFILE", &[".opencode", "bin"]),
+            from("USERPROFILE", &["scoop", "shims"]),
+            from("LOCALAPPDATA", &["Microsoft", "WinGet", "Links"]),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
 }
 
 #[tauri::command]
@@ -297,9 +507,8 @@ fn editor_program(editor: &str) -> Option<(&'static str, &'static str)> {
 fn open_project_in_editor(path: String, editor: String) -> Result<(), String> {
     let (program, label) =
         editor_program(&editor).ok_or_else(|| "Unsupported editor.".to_string())?;
-    let path = PathBuf::from(path)
-        .canonicalize()
-        .map_err(|error| format!("Could not access project: {error}"))?;
+    let path =
+        dunce::canonicalize(path).map_err(|error| format!("Could not access project: {error}"))?;
     if !path.is_dir() {
         return Err("Editor target is not a folder.".to_string());
     }
@@ -598,6 +807,94 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn windows_extensions() -> Vec<String> {
+        parse_pathext(".com;.exe;.bat;.cmd")
+    }
+
+    #[test]
+    fn npm_shim_directory_resolves_cmd_on_windows_and_bare_name_on_unix() {
+        let dir = test_support::test_dir("npm-shims");
+        for name in ["opencode", "opencode.cmd", "opencode.ps1"] {
+            fs::write(dir.join(name), "").unwrap();
+        }
+        let dirs = vec![dir.clone()];
+        let extensions = windows_extensions();
+        assert_eq!(
+            find_in_dirs("opencode", &dirs, Some(&extensions)),
+            Some(dir.join("opencode.cmd"))
+        );
+        assert_eq!(
+            find_in_dirs("opencode", &dirs, None),
+            Some(dir.join("opencode"))
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pathext_order_decides_between_exe_and_cmd() {
+        let dir = test_support::test_dir("pathext-order");
+        fs::write(dir.join("codex.cmd"), "").unwrap();
+        fs::write(dir.join("codex.exe"), "").unwrap();
+        let dirs = vec![dir.clone()];
+        assert_eq!(
+            find_in_dirs("codex", &dirs, Some(&windows_extensions())),
+            Some(dir.join("codex.exe"))
+        );
+        let cmd_first = parse_pathext(".cmd;.exe");
+        assert_eq!(
+            find_in_dirs("codex", &dirs, Some(&cmd_first)),
+            Some(dir.join("codex.cmd"))
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn explicit_extension_is_checked_as_is() {
+        let dir = test_support::test_dir("explicit-extension");
+        fs::write(dir.join("node.exe"), "").unwrap();
+        let dirs = vec![dir.clone()];
+        let extensions = windows_extensions();
+        assert_eq!(
+            find_in_dirs("node.exe", &dirs, Some(&extensions)),
+            Some(dir.join("node.exe"))
+        );
+        assert!(has_known_extension(Path::new("tool.cmd"), &extensions));
+        assert!(!has_known_extension(Path::new("python3.12"), &extensions));
+        assert_eq!(find_in_dirs("node.bat", &dirs, Some(&extensions)), None);
+        assert_eq!(
+            resolve_with_extensions(&dir.join("node"), Some(&extensions)),
+            Some(dir.join("node.exe"))
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn missing_pathext_falls_back_to_defaults() {
+        assert_eq!(parse_pathext(""), parse_pathext(".COM;.EXE;.BAT;.CMD"));
+        assert_eq!(parse_pathext("").len(), 4);
+        assert_eq!(parse_pathext(";;.EXE;bad;"), vec![".EXE".to_string()]);
+    }
+
+    #[test]
+    fn duplicate_directories_are_visited_once() {
+        let dirs = vec![
+            PathBuf::from(r"C:\Users\me\AppData\Roaming\npm"),
+            PathBuf::from(r"c:\users\me\appdata\roaming\npm\"),
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/usr/bin/"),
+            PathBuf::from("/usr/local/bin"),
+        ];
+        assert_eq!(
+            dedupe_dirs(dirs.clone(), true),
+            vec![
+                PathBuf::from(r"C:\Users\me\AppData\Roaming\npm"),
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/usr/local/bin"),
+            ]
+        );
+        assert_eq!(dedupe_dirs(dirs, false).len(), 4);
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

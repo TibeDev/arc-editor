@@ -1,16 +1,15 @@
 use std::collections::HashMap;
-use std::io::{BufReader, Read, Write};
+use std::io::Write;
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::ids::iso_now;
-use super::provider_process::strip_foreign_credentials;
+use super::provider_process::{strip_foreign_credentials, StderrTail};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(180);
@@ -28,6 +27,7 @@ pub struct SpawnedAcp {
     pub stdout: ChildStdout,
     pub version: String,
     pub managed_id: Option<u64>,
+    pub stderr: StderrTail,
     pub started_at: String,
 }
 
@@ -59,12 +59,7 @@ pub fn spawn(
         .stdout
         .take()
         .ok_or_else(|| "Could not read the ACP provider output.".to_string())?;
-    if let Some(stderr) = child.stderr.take() {
-        thread::spawn(move || {
-            let mut sink = String::new();
-            let _ = BufReader::new(stderr).read_to_string(&mut sink);
-        });
-    }
+    let stderr = StderrTail::capture(child.stderr.take());
     Ok(SpawnedAcp {
         client: AcpClient {
             stdin: Arc::new(Mutex::new(stdin)),
@@ -75,6 +70,7 @@ pub fn spawn(
         stdout,
         version,
         managed_id,
+        stderr,
         started_at: iso_now(),
     })
 }

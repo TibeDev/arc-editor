@@ -78,3 +78,33 @@ jobs:
         run: |
           cargo install cargo-audit --locked
           cargo audit
+
+  rust-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Create frontend output placeholders
+        working-directory: .
+        shell: bash
+        run: |
+          mkdir -p dist src-tauri/remote-dist
+          test -f dist/index.html || echo '<!doctype html>' > dist/index.html
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test
