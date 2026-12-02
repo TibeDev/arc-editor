@@ -1,6 +1,6 @@
 # Arc Agent Kit
 
-You are building an extension for **Arc**, a desktop workspace for web development (Tauri 2 + React 19 + CodeMirror 6). This kit is authoritative. Do not research Arc from scratch. Read the brief, build the artifact, validate it, then ask before installing.
+You are building an extension for **Arc**, a desktop workspace for web development (Tauri 2 + React 19 + Monaco). This kit is authoritative. Do not research Arc from scratch. Read the brief, build the artifact, validate it, then ask before installing.
 
 Full plugin API reference is next to this file as `plugin-api.md`. Read it when a task touches an API this kit only summarizes.
 
@@ -34,16 +34,21 @@ The brief names the target type, ID, and artifact path. Use exactly that path.
   "name": "Hello World",
   "version": "1.0.0",
   "description": "A sample Arc plugin",
-  "main": "main.js"
+  "main": "main.js",
+  "icon": "icon.svg",
+  "tags": ["utility", "example"]
 }
 ```
 
 Manifest rules (enforced by Arc):
 
 - `id`: 2-64 chars, lowercase letters, numbers, dots, underscores, hyphens. Start with a letter or number.
-- `id` must not match a built-in plugin ID (`live-server`, `xampp`, `api-tester`).
+- `id` must not match a built-in plugin ID. Arc does not currently bundle built-in plugins.
 - `name`, `version`, `description`: non-empty strings.
 - `main`: exactly `"main.js"`.
+- `icon`: optional SVG, PNG, or WebP file in the plugin folder.
+- `iconGlyph` + `iconColor`: optional Nerd Font icon alternative. `iconGlyph` is 1–8 non-whitespace characters; `iconColor` is a hex color and requires `iconGlyph`.
+- `tags`: optional array of non-empty strings.
 - Plugin source must stay at or below 1 MB.
 
 `main.js`:
@@ -82,7 +87,7 @@ Use these namespaces. All registrations are removed when the plugin disables.
 - `api.events`: app events and plugin-scoped events.
 - `api.storage`: persistent key/value storage scoped to the plugin.
 - `api.localServer`: start/stop a plugin-owned local HTTP server.
-- `api.codemirror`, `api.languages`, `api.diagnostics`: language support.
+- `api.monaco`, `api.languages`, `api.diagnostics`: language support.
 - `api.paths`, `api.workspaceFolders`, `api.workspaceTrust`.
 - `api.process`, `api.pty`, `api.ipc`, `api.net`: owned processes, terminals, sockets, HTTP, WebSocket, downloads.
 - `api.icons`, `api.assets`.

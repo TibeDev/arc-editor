@@ -4,8 +4,8 @@
   "version": "0.1.4-beta.4",
   "identifier": "dev.arc.ide",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run build:remote && npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
@@ -39,6 +39,7 @@
       "icons/icon.ico"
     ],
     "targets": "all",
+    "resources": ["remote-dist"],
     "createUpdaterArtifacts": true
   },
   "plugins": {

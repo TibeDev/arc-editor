@@ -1,0 +1,108 @@
+:root {
+  --font-ui: "Allo", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-family: var(--font-ui);
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  font-optical-sizing: auto;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "ss02" 1;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  font-size: var(--font-lg);
+  --bg: #111315;
+  --panel: #151719;
+  --line: #2a2d31;
+  --muted: #858c95;
+  --text: #d5d9e0;
+  --subtle: #999fa8;
+  --selected: #292d32;
+  --hover: #202326;
+  --secondary-text: #a6abb2;
+  --titlebar-height: 32px;
+  --tab-strip-height: 36px;
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+  --font-xs: 10px;
+  --font-sm: 11px;
+  --font-md: 12px;
+  --font-lg: 13px;
+  --font-xl: 16px;
+  --font-2xl: 18px;
+  --font-3xl: 20px;
+  --font-4xl: 24px;
+  --leading-tight: 1.3;
+  --leading-normal: 1.5;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-2xl: 24px;
+  --space-3xl: 32px;
+  --control-height-sm: 28px;
+  --control-height-md: 32px;
+  --control-height-lg: 36px;
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --z-content: 1;
+  --z-split: 2;
+  --z-message: 3;
+  --z-resizer: 3;
+  --z-tools: 12;
+  --z-popover: 20;
+  --z-settings: 40;
+  --z-titlebar: 60;
+  --z-window-resize: 70;
+  --z-overlay: 80;
+  --z-plugin-overlay: 120;
+  --z-toast: 130;
+  --z-select: 400;
+  --z-dialog: 500;
+  --z-drop: 1000;
+  --app-canvas: #111315;
+  --app-surface: #151719;
+  --app-raised: #1b1e21;
+  --app-border: #2a2d31;
+  --app-text: #d5d9e0;
+  --app-secondary: #a6abb2;
+  --app-muted: #858c95;
+  --app-hover: #202326;
+  --app-selected: #292d32;
+  --app-accent: #61afef;
+  --app-accent-strong: #61afef;
+  --app-accent-text: #111315;
+  --app-input: #1b1e21;
+  --app-warning: #d19a66;
+  --app-error: #e06c75;
+  --app-success: #98c379;
+  --app-highlight: rgba(213, 217, 224, 0.07);
+  --app-focus-ring: #61afef;
+  --app-overlay: rgba(0, 0, 0, 0.55);
+  --app-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --app-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
+  /* Glass filters: standard surfaces, settings dialog, settings backdrop, overlays. */
+  --glass-surface-filter: blur(var(--editor-glass-blur, 18px))
+    saturate(var(--editor-glass-saturation, 130%));
+  --glass-settings-filter: blur(26px) saturate(140%);
+  --glass-settings-panel-filter: blur(32px) saturate(140%);
+  --glass-overlay-filter: blur(4px);
+}
+
+code,
+pre,
+kbd,
+samp,
+.arc-plugin-output,
+.remote-code {
+  font-family: var(--font-code);
+  font-variant-ligatures: none;
+  font-feature-settings: "ss02" 0, "clig" 0, "calt" 0;
+}

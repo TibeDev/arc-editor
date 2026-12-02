@@ -1,0 +1,446 @@
+import { useEffect, useRef, useState } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
+import { MessagesSquare, Plus, X } from "lucide-react";
+import { agentsApi } from "../../lib/agents/api";
+import { store } from "../../lib/agents/store";
+import { ensureProjectTrusted } from "../../lib/agents/trust";
+import type { OpenInEditor } from "../../lib/agents/types";
+import { useAgentsStore } from "../../lib/agents/useAgentsStore";
+import { showArcPrompt } from "../../lib/dialog";
+import { Button, IconButton } from "../../ui";
+import AddProjectDialog from "./AddProjectDialog";
+import AgentConversation from "./AgentConversation";
+import AgentSidebar from "./AgentSidebar";
+import GithubCloneDialog from "./GithubCloneDialog";
+import { AgentsHostProvider, browserAgentsHost, type AgentsHost } from "./host";
+import "./AgentsWorkspace.css";
+
+const MIN_SIDEBAR_WIDTH = 200;
+const MAX_SIDEBAR_WIDTH = 520;
+
+export default function AgentsWorkspace({
+  editorWorkspace,
+  editorDirtyPaths,
+  confirmDirtyFiles,
+  onOpenProjectInEditor,
+  onRevealProject,
+  onSaveAllDirty,
+  enabledProviderIds,
+  sidebarWidth,
+  sidebarHidden,
+  onSidebarWidthChange,
+  onSidebarHiddenChange,
+  visible,
+  allowOpenInEditor = true,
+  allowWorktreeOpen = true,
+  addProjectMode = "pick",
+  openInEditor = "arc",
+  onOpenInEditorChange = () => undefined,
+  showSidebarToggle = true,
+  host = browserAgentsHost,
+}: {
+  editorWorkspace: string;
+  editorDirtyPaths: string[];
+  confirmDirtyFiles: boolean;
+  onOpenProjectInEditor: (path: string) => void;
+  onRevealProject?: (path: string) => void;
+  onSaveAllDirty: () => Promise<boolean>;
+  enabledProviderIds: string[];
+  sidebarWidth: number;
+  sidebarHidden: boolean;
+  onSidebarWidthChange: (width: number) => void;
+  onSidebarHiddenChange: (hidden: boolean) => void;
+  visible?: boolean;
+  allowOpenInEditor?: boolean;
+  allowWorktreeOpen?: boolean;
+  addProjectMode?: "pick" | "path";
+  openInEditor?: OpenInEditor;
+  onOpenInEditorChange?: (editor: OpenInEditor) => void;
+  showSidebarToggle?: boolean;
+  host?: AgentsHost;
+}) {
+  const state = useAgentsStore();
+  const pageRef = useRef<HTMLElement>(null);
+  const activeThreadRef = useRef(state.activeThreadId);
+  activeThreadRef.current = state.activeThreadId;
+  const [narrow, setNarrow] = useState(false);
+  const [narrowSidebarOpen, setNarrowSidebarOpen] = useState(false);
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
+  const [cloneDialogOpen, setCloneDialogOpen] = useState(false);
+  const drag = useRef({
+    startX: 0,
+    startWidth: 0,
+    pending: 0,
+    collapsed: false,
+  });
+  const currentSidebarWidth = dragWidth ?? sidebarWidth;
+  const collapsedDuringDrag = dragWidth === 0;
+  const sidebarOpen =
+    narrow && showSidebarToggle ? narrowSidebarOpen : !sidebarHidden;
+  const hideSidebar = () => {
+    if (narrow && showSidebarToggle) setNarrowSidebarOpen(false);
+    else onSidebarHiddenChange(true);
+  };
+  const closeNarrowSidebar = () => {
+    if (!narrow) return;
+    if (showSidebarToggle) setNarrowSidebarOpen(false);
+    else onSidebarHiddenChange(true);
+  };
+  const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarHidden ? MIN_SIDEBAR_WIDTH : currentSidebarWidth;
+    drag.current = { startX, startWidth, pending: startWidth, collapsed: false };
+    const onMove = (moveEvent: PointerEvent) => {
+      const width = startWidth + moveEvent.clientX - startX;
+      drag.current.collapsed = width < MIN_SIDEBAR_WIDTH;
+      drag.current.pending = Math.min(
+        MAX_SIDEBAR_WIDTH,
+        Math.max(MIN_SIDEBAR_WIDTH, width),
+      );
+      setDragWidth(drag.current.collapsed ? 0 : drag.current.pending);
+    };
+    const finish = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      const { collapsed, pending } = drag.current;
+      setDragWidth(null);
+      if (collapsed) {
+        onSidebarHiddenChange(true);
+      } else {
+        onSidebarHiddenChange(false);
+        onSidebarWidthChange(pending);
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  };
+  const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const nextWidth =
+      (sidebarHidden ? MIN_SIDEBAR_WIDTH : currentSidebarWidth) +
+      (event.key === "ArrowRight" ? 10 : -10);
+    if (nextWidth < MIN_SIDEBAR_WIDTH) {
+      onSidebarHiddenChange(true);
+      return;
+    }
+    onSidebarHiddenChange(false);
+    onSidebarWidthChange(Math.min(MAX_SIDEBAR_WIDTH, nextWidth));
+  };
+  useEffect(() => {
+    const node = pageRef.current;
+    if (!node) return;
+    let wasNarrow = false;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0;
+      const next = width > 0 && width <= 760;
+      if (next === wasNarrow) return;
+      wasNarrow = next;
+      setNarrow(next);
+      if (next) setNarrowSidebarOpen(false);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    void store.ensureLoaded();
+  }, []);
+  useEffect(() => {
+    if (visible === undefined) return;
+    void agentsApi.setActiveThread(visible ? state.activeThreadId : null);
+  }, [visible, state.activeThreadId]);
+  useEffect(() => {
+    if (visible === undefined) return;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        void agentsApi.setActiveThread(null);
+      } else if (visible) {
+        void agentsApi.setActiveThread(activeThreadRef.current);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      void agentsApi.setActiveThread(null);
+    };
+  }, [visible]);
+  useEffect(() => {
+    if (visible === undefined) return;
+    const resync = () => {
+      if (!visible) return;
+      void (async () => {
+        try {
+          await agentsApi.reconcile();
+          await store.refreshStatus();
+          await store.refreshThreads();
+          const active = store.getSnapshot().activeThreadId;
+          if (active) await store.openThread(active);
+        } catch {}
+      })();
+    };
+    window.addEventListener("focus", resync);
+    return () => window.removeEventListener("focus", resync);
+  }, [visible]);
+  const enabledProviders = state.providers.filter((provider) =>
+    enabledProviderIds.includes(provider.id),
+  );
+  const terminalAvailable = Boolean(host.renderTerminalPane);
+  const defaultProviderId =
+    (
+      enabledProviders.find((provider) => provider.kind !== "terminal") ??
+      (terminalAvailable ? enabledProviders[0] : undefined)
+    )?.id || "";
+
+  const activeProject = state.projects.find(
+    (project) => project.id === state.activeProjectId,
+  );
+  const activeThread = state.threads.find(
+    (thread) => thread.id === state.activeThreadId,
+  );
+  const conversationProviderId = state.detail?.thread.providerInstanceId;
+  const baseProviders = enabledProviders.length
+    ? enabledProviders
+    : state.providers;
+  const conversationProviders =
+    conversationProviderId &&
+    !baseProviders.some((provider) => provider.id === conversationProviderId)
+      ? [
+          ...baseProviders,
+          ...state.providers.filter(
+            (provider) => provider.id === conversationProviderId,
+          ),
+        ]
+      : baseProviders;
+
+  const openAddProjectDialog = () => {
+    setCloneDialogOpen(false);
+    setAddProjectDialogOpen(true);
+  };
+
+  const addLocalProject = async () => {
+    setAddProjectDialogOpen(false);
+    let path: string | undefined;
+    if (addProjectMode === "path") {
+      path =
+        (await showArcPrompt({
+          title: "Add project",
+          placeholder: "/absolute/path/to/project",
+          confirmLabel: "Add",
+        })) ?? undefined;
+      if (!path) return;
+    }
+    const project = await store.addProject(path);
+    if (project) await ensureProjectTrusted(project);
+  };
+
+  const openGithubClone = () => {
+    setAddProjectDialogOpen(false);
+    window.setTimeout(() => setCloneDialogOpen(true), 0);
+  };
+
+  const openInEditorPath = async (path: string, editor: OpenInEditor) => {
+    if (editor === "arc") {
+      onOpenProjectInEditor(path);
+      return;
+    }
+    try {
+      await agentsApi.openProjectInEditor(path, editor);
+    } catch (cause) {
+      store.setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const createThreadFor = async (projectId: string) => {
+    const project = state.projects.find((entry) => entry.id === projectId);
+    if (project && !(await ensureProjectTrusted(project))) return;
+    const draft = state.threads.find(
+      (thread) =>
+        thread.projectId === projectId &&
+        !thread.archivedAt &&
+        !thread.hasMessages,
+    );
+    if (draft) {
+      if (
+        !(
+          state.activeProjectId === projectId &&
+          state.activeThreadId === draft.id &&
+          state.detail
+        )
+      ) {
+        await store.openThreadForProject(projectId, draft.id);
+      }
+    } else if (defaultProviderId) {
+      await store.createThreadFor(projectId, defaultProviderId);
+    } else {
+      store.setError(
+        terminalAvailable
+          ? "Enable a provider in Settings before starting a chat."
+          : "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+      );
+    }
+    closeNarrowSidebar();
+  };
+
+  return (
+    <AgentsHostProvider value={host}>
+    <main ref={pageRef} className="agents-workspace-page agents-workspace-embedded">
+      {state.error ? (
+        <div className="agents-error" role="alert">
+          <span>{state.error}</span>
+          <IconButton
+            label="Dismiss error"
+            onClick={() => store.clearError()}
+          >
+            <X size={14} />
+          </IconButton>
+        </div>
+      ) : null}
+
+      <div
+        className={`agents-workspace-body ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
+        style={{ "--agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
+      >
+        {narrow && sidebarOpen && !collapsedDuringDrag ? (
+          <div
+            className="agents-scrim"
+            aria-hidden="true"
+            onClick={hideSidebar}
+          />
+        ) : null}
+        {sidebarOpen && !collapsedDuringDrag ? (
+          <AgentSidebar
+            projects={state.projects}
+            threads={state.threads}
+            providers={state.providers}
+            activeProjectId={state.activeProjectId}
+            activeThreadId={state.activeThreadId}
+            activeSubagentId={state.activeSubagentId}
+            onOpenSubagent={(subagentId) => {
+              void store.openSubagent(subagentId);
+              closeNarrowSidebar();
+            }}
+            onAddProject={openAddProjectDialog}
+            onSelectProject={(projectId) => {
+              void store.selectProject(projectId);
+              closeNarrowSidebar();
+            }}
+            onRemoveProject={(projectId) => void store.removeProject(projectId)}
+            onOpenProjectInEditor={(path, editor) =>
+              void openInEditorPath(path, editor)
+            }
+            onRevealProject={onRevealProject}
+            allowWorktreeOpen={allowWorktreeOpen}
+            onNewThread={(projectId) => void createThreadFor(projectId)}
+            openInEditor={openInEditor}
+            onOpenThread={(threadId) => {
+              void store.openThread(threadId);
+              closeNarrowSidebar();
+            }}
+            onDeleteThread={(threadId) => void store.deleteThread(threadId)}
+            onRenameThread={(threadId, title) =>
+              void store.renameThread(threadId, title)
+            }
+            onArchiveThread={(threadId, archived) =>
+              void store.archiveThread(threadId, archived)
+            }
+            showHide={false}
+          />
+        ) : null}
+        {!narrow && (
+          <div
+            className={`agents-sidebar-resizer ${sidebarOpen ? "" : "collapsed"}`}
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label="Resize projects and chats panel"
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
+            aria-valuenow={currentSidebarWidth}
+            onPointerDown={beginResize}
+            onKeyDown={resizeWithKeyboard}
+          />
+        )}
+        {state.detail && activeThread && activeProject ? (
+          <AgentConversation
+            key={state.detail.thread.id}
+            detail={state.detail}
+            subagentDetail={state.subagentDetail}
+            onCloseSubagent={() => store.closeSubagent()}
+            project={activeProject}
+            projectName={activeProject.name}
+            projectPath={activeProject.path}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={
+              showSidebarToggle
+                ? () => {
+                    if (narrow) setNarrowSidebarOpen(!sidebarOpen);
+                    else onSidebarHiddenChange(sidebarOpen);
+                  }
+                : undefined
+            }
+            openInEditor={openInEditor}
+            onOpenInEditorChange={onOpenInEditorChange}
+            onOpenInEditor={(editor, path) => void openInEditorPath(path, editor)}
+            allowWorktreeOpen={allowWorktreeOpen}
+            editors={
+              allowOpenInEditor
+                ? ["arc", "vscode", "cursor", "zed"]
+                : ["vscode", "cursor", "zed"]
+            }
+            providers={conversationProviders}
+            status={state.status}
+            modelsByProvider={state.modelsByProvider}
+            commands={state.commands}
+            skills={state.skills}
+            editorWorkspace={editorWorkspace}
+            dirtyPaths={editorDirtyPaths}
+            confirmDirtyFiles={confirmDirtyFiles}
+            onSaveAllDirty={onSaveAllDirty}
+            visible={visible !== false}
+          />
+        ) : !enabledProviders.length ? (
+          <section className="agents-empty-conversation">
+            <MessagesSquare size={32} />
+            <h2>Enable a provider</h2>
+            <p>Enable an AI provider in Settings before starting a chat.</p>
+          </section>
+        ) : !activeProject ? (
+          <section className="agents-empty-conversation">
+            <MessagesSquare size={32} />
+            <h2>Add a project to begin</h2>
+            <p>
+              Chats are stored by Arc in app data. Skills and MCP configuration
+              stay provider-native. Arc does not sandbox the agent.
+            </p>
+            <Button
+              variant="primary"
+              onClick={openAddProjectDialog}
+            >
+              <Plus size={16} />
+              Add a project
+            </Button>
+          </section>
+        ) : null}
+      </div>
+      {addProjectDialogOpen ? (
+        <AddProjectDialog
+          onLocal={() => void addLocalProject()}
+          onGithub={openGithubClone}
+          onClose={() => setAddProjectDialogOpen(false)}
+        />
+      ) : null}
+      {cloneDialogOpen ? (
+        <GithubCloneDialog onClose={() => setCloneDialogOpen(false)} />
+      ) : null}
+    </main>
+    </AgentsHostProvider>
+  );
+}

@@ -199,7 +199,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
             setReloadKey((value) => value + 1);
           }}
         >
-          <RotateCw size={13} />
+          <RotateCw size={15} />
         </button>
         <input
           ref={urlInput}
@@ -231,7 +231,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
           disabled={!tab.url}
           onClick={openExternal}
         >
-          <ExternalLink size={13} />
+          <ExternalLink size={15} />
         </button>
       </form>
       {error && <div className="web-preview-error">{error}</div>}

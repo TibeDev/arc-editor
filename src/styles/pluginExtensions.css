@@ -3,7 +3,7 @@
   flex: 0 0 23px;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   padding: 0 8px;
   border-top: 1px solid var(--line);
   background: var(--panel);
@@ -13,7 +13,7 @@
 }
 .plugin-status-bar button {
   height: 20px;
-  padding: 0 7px;
+  padding: 0 8px;
   background: transparent;
   color: var(--subtle);
   font-size: var(--font-xs);
@@ -33,25 +33,24 @@
 }
 .arc-plugin-overlay {
   position: fixed;
-  inset: 0;
+  inset: var(--titlebar-height, 0px) 0 0;
   z-index: var(--z-plugin-overlay, 120);
   display: grid;
   place-items: center;
   padding: 24px;
-  background: #000a;
-  backdrop-filter: var(--glass-overlay-filter);
+  background: #0007;
 }
 .arc-plugin-modal {
   width: min(560px, 94vw);
   max-height: 80vh;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--line);
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--app-border, var(--line));
   border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: 0 20px 70px #000b;
+  background: var(--app-raised, var(--panel));
+  box-shadow: 0 20px 70px color-mix(in srgb, var(--app-canvas, var(--app-canvas)) 60%, #000);
 }
 .arc-plugin-modal > label {
   color: var(--text);
@@ -59,7 +58,7 @@
 }
 .arc-plugin-modal > input {
   height: 36px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   outline: 0;
@@ -80,21 +79,36 @@
   gap: 12px;
 }
 .arc-dialog-title {
-  color: var(--text);
+  color: var(--app-text, var(--text));
   font-size: var(--font-lg);
-  font-weight: 600;
+  font-weight: 500;
 }
 .arc-dialog-message {
-  color: var(--text);
+  color: var(--app-secondary, var(--text));
   line-height: 1.5;
 }
+.arc-dialog-input {
+  width: 100%;
+  padding: 8px 8px;
+  border: 1px solid var(--app-border, var(--line, var(--app-border)));
+  border-radius: var(--radius-md, 6px);
+  background: var(--app-input, var(--panel, var(--app-raised)));
+  color: var(--app-text, var(--text));
+  font: inherit;
+}
+
+.arc-dialog-input:focus {
+  outline: 1px solid var(--app-accent, var(--accent, var(--app-accent)));
+  outline-offset: 0;
+}
+
 .arc-dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
 }
 .arc-dialog-danger {
-  color: var(--ai-danger, #e06c75);
+  color: var(--app-error, var(--ai-danger, var(--app-error)));
 }
 .arc-plugin-pick-list {
   min-height: 0;
@@ -105,7 +119,7 @@
 .arc-plugin-pick-item {
   display: grid;
   gap: 2px;
-  padding: 7px 9px;
+  padding: 8px 8px;
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -120,44 +134,71 @@
 }
 .arc-plugin-error {
   min-height: 14px;
-  color: #e06c75;
+  color: var(--app-error);
   font-size: var(--font-sm);
 }
 .arc-plugin-toast {
   position: fixed;
-  right: 18px;
-  bottom: 44px;
-  z-index: var(--z-toast, 130);
+  right: var(--space-lg);
+  bottom: calc(var(--space-lg) + var(--control-height-md));
+  z-index: var(--z-toast);
   max-width: 420px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: 0 14px 40px #0008;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--app-raised) 94%, transparent);
+  box-shadow: var(--app-shadow-md);
+  -webkit-backdrop-filter: var(--glass-surface-filter);
+  backdrop-filter: var(--glass-surface-filter);
+  color: var(--app-text);
   font-size: var(--font-md);
+  line-height: var(--leading-normal);
+  animation: message-in var(--motion-base) var(--ease-standard);
 }
 .arc-plugin-toast.warning {
-  border-color: #c9a227;
+  border-color: color-mix(in srgb, var(--app-warning) 55%, var(--app-border));
 }
 .arc-plugin-toast.error {
-  border-color: #e06c75;
+  border-color: color-mix(in srgb, var(--app-error) 55%, var(--app-border));
 }
 .arc-plugin-toast button {
-  padding: 3px 8px;
-  background: var(--selected);
-  color: var(--text);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-sm);
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+.arc-plugin-toast button:hover {
+  background: var(--app-hover);
+}
+.arc-plugin-toast button:last-child {
+  width: var(--control-height-sm);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: var(--font-lg);
+}
+.arc-plugin-toast button:last-child:hover {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .arc-plugin-toast {
+    animation: none;
+  }
 }
 .arc-plugin-diff {
   width: min(1100px, 96vw);
   height: min(760px, 88vh);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--panel);
@@ -179,7 +220,7 @@
   min-height: 0;
   overflow: auto;
   margin: 0;
-  padding: 10px;
+  padding: 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg);
@@ -251,7 +292,7 @@
 }
 .arc-plugin-inlay-hint {
   margin: 0 3px;
-  padding: 0 3px;
+  padding: 0 4px;
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--muted) 16%, transparent);
   color: var(--muted);
@@ -261,7 +302,7 @@
 }
 .arc-plugin-hover {
   max-width: 460px;
-  padding: 7px 9px;
+  padding: 8px 8px;
   color: var(--text);
   font:
     11px/1.5 "JetBrains Mono",
@@ -276,40 +317,40 @@
 }
 .arc-semantic-class,
 .arc-semantic-type {
-  color: #e5c07b;
+  color: var(--app-warning);
 }
 .arc-semantic-function,
 .arc-semantic-method {
-  color: #61afef;
+  color: var(--app-accent);
 }
 .arc-semantic-variable,
 .arc-semantic-parameter {
-  color: #e06c75;
+  color: var(--app-error);
 }
 .arc-semantic-keyword {
-  color: #c678dd;
+  color: var(--app-accent);
 }
 .arc-semantic-string {
-  color: #98c379;
+  color: var(--app-success);
 }
 .arc-semantic-number {
-  color: #d19a66;
+  color: var(--app-warning);
 }
 .arc-semantic-comment {
-  color: #7f8790;
+  color: var(--app-muted);
   font-style: italic;
 }
 .arc-plugin-tree-row {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 .arc-plugin-tree-row > button.arc-plugin-tree-item {
   min-width: 0;
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 .arc-plugin-tree-marker {
   width: 10px;
@@ -329,7 +370,7 @@
 }
 .arc-plugin-tree-action {
   height: 20px;
-  padding: 0 6px;
+  padding: 0 8px;
   background: transparent;
   color: var(--muted);
   font-size: var(--font-xs);

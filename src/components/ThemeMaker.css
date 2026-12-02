@@ -1,0 +1,213 @@
+.theme-maker-panel {
+  position: fixed;
+  right: var(--space-xl);
+  bottom: var(--space-xl);
+  z-index: var(--z-popover);
+  width: min(430px, calc(100vw - 2 * var(--space-xl)));
+  max-height: min(680px, calc(100vh - var(--titlebar-height) - 2 * var(--space-xl)));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-xl);
+  background: var(--app-surface);
+  color: var(--app-text);
+  box-shadow: var(--app-shadow-md);
+  font-size: var(--font-md);
+}
+
+.theme-maker-panel-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  min-height: var(--control-height-lg);
+  padding: var(--space-sm) var(--space-lg);
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-raised);
+}
+
+.theme-maker-panel-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex: 0 0 auto;
+  font-size: var(--font-md);
+  font-weight: 500;
+}
+
+.theme-maker-panel-source {
+  flex: 1 1 140px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.theme-maker-panel-source .arc-select {
+  max-width: 180px;
+}
+
+.theme-maker-panel-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.theme-maker-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.theme-maker-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-lg) 0;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.theme-maker-tabs .action-button {
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+
+.theme-maker-tabs .action-button[aria-selected="true"] {
+  box-shadow: inset 0 -2px 0 var(--app-accent);
+}
+
+.theme-maker-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-lg);
+}
+
+.theme-maker-seed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--control-height-md);
+  color: var(--app-secondary);
+  font-size: var(--font-sm);
+}
+
+.theme-maker-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-lg);
+}
+
+.theme-maker-control-label {
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+}
+
+.theme-maker-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.theme-maker-segmented .action-button {
+  flex: 1 1 auto;
+}
+
+.theme-maker-segmented .action-button[aria-pressed="true"] {
+  border-color: var(--app-accent);
+}
+
+.theme-maker-range {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.theme-maker-range input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--app-border);
+  accent-color: var(--app-accent);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.theme-maker-range input::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--app-text);
+  border-radius: var(--radius-circle);
+  background: var(--app-accent);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: grab;
+}
+
+.theme-maker-range input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--app-text);
+  border-radius: var(--radius-circle);
+  background: var(--app-accent);
+  cursor: grab;
+}
+
+.theme-maker-range input:focus-visible {
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: var(--space-xs);
+}
+
+.theme-maker-range span {
+  min-width: 3ch;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  text-align: right;
+}
+
+.theme-maker-panel-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  border-top: 1px solid var(--app-border);
+  background: var(--app-raised);
+}
+
+.theme-maker-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.theme-maker-footer-actions .action-button:first-child {
+  flex: 1 1 auto;
+}
+
+.theme-maker-build {
+  width: 100%;
+}
+
+@media (max-width: 520px) {
+  .theme-maker-panel {
+    left: var(--space-xl);
+    right: var(--space-xl);
+    width: auto;
+  }
+}

@@ -12,9 +12,13 @@ Create a folder containing `plugin.json` and `main.js`:
   "name": "Hello World",
   "version": "1.0.0",
   "description": "A sample Arc plugin",
-  "main": "main.js"
+  "main": "main.js",
+  "icon": "icon.svg",
+  "tags": ["utility", "example"]
 }
 ```
+
+`icon` is an optional SVG, PNG, or WebP file beside `main.js`. Alternatively set `iconGlyph` to a Nerd Font character and `iconColor` to a hex color. `tags` is an optional string array used by marketplace and plugin filters.
 
 ```js
 export function activate(api) {
@@ -50,8 +54,8 @@ Install the folder from **Plugins → Install from folder**. `activate(api)` run
 | `api.events` | Subscribe to app events or publish plugin-scoped events |
 | `api.storage` | Persistent key/value storage scoped to this plugin |
 | `api.localServer` | Start and stop plugin-owned local HTTP server |
-| `api.codemirror` | Shared CodeMirror/Lezer modules for language plugins |
-| `api.languages`, `api.diagnostics` | Register languages, providers, grammars, and diagnostic collections |
+| `api.monaco` | Lazy access to the bundled Monaco namespace |
+| `api.languages`, `api.diagnostics` | Register languages, providers, and diagnostic collections |
 | `api.paths`, `api.workspaceFolders`, `api.workspaceTrust` | Path helpers and workspace metadata |
 | `api.process`, `api.pty`, `api.ipc`, `api.net` | Owned processes, terminals, sockets, HTTP servers, fetch, WebSockets, downloads |
 | `api.icons`, `api.assets` | Register SVG icons and read bundled plugin assets |
@@ -313,8 +317,9 @@ The local HTTP server is scoped to your plugin ID and stops when plugin deactiva
 - Plugin source is a self-contained JavaScript ES module. Do not use bare package imports.
 - `activate(api)` may be asynchronous and may return a cleanup function.
 - Contributions, event subscriptions, and styles disappear when plugin disables.
-- Plugin JavaScript runs with broad access to Arc and Tauri APIs. Install plugins only from trusted sources.
+- Plugin JavaScript runs with broad access to Arc and Tauri APIs. Install plugins only from trusted sources. Arc asks for confirmation before it installs, imports, or updates a plugin. Built-in plugins skip that prompt.
 - Prefer public `api.*` methods over direct `api.invoke` calls. Native command names may change.
+- `api.invoke` refuses host-only commands and throws `Command <name> is not available to plugins.` The blocked commands are `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, and every command that starts with `plugin_secret_`, `remote_`, or `push_`. Use `api.secrets` for plugin secrets.
 - Plugin IDs and contribution IDs use lowercase letters, numbers, dots, underscores, and hyphens.
 
 ## Extended API
@@ -402,17 +407,37 @@ api.editor.onWillSave(async ({ path, content }) => content.trimEnd() + "\n");
 ### Languages and diagnostics
 
 ```js
+const monaco = await api.monaco.load();
+
 api.languages.register({
   id: "csharp",
   name: "C#",
+  aliases: ["cs"],
   extensions: ["cs"],
   filenames: ["*.csproj"],
-  load: () => importExtension,
+  monarch: {
+    keywords: ["class", "public", "void"],
+    tokenizer: {
+      root: [
+        [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
+        [/\d+/, "number"],
+      ],
+    },
+  },
+  configuration: {
+    comments: { lineComment: "//", blockComment: ["/*", "*/"] },
+    brackets: [["{", "}"], ["[", "]"], ["(", ")"]],
+    autoClosingPairs: [
+      { open: "{", close: "}" },
+      { open: "[", close: "]" },
+      { open: "(", close: ")" },
+    ],
+  },
 });
 
 api.languages.registerCompletionProvider({ language: "csharp" }, {
   provideCompletionItems: async ({ text, offset }) => [
-    { label: "Console", type: "class" },
+    { label: "Console", kind: "class" },
   ],
 });
 api.languages.registerHoverProvider({ language: "csharp" }, {
@@ -426,7 +451,7 @@ api.languages.registerReferenceProvider({ language: "csharp" }, {
 });
 api.languages.registerRenameProvider({ language: "csharp" }, {
   provideRename: async ({ path, offset, newName }) => ({
-    changes: { [path]: [{ from: offset, to: offset + 3, text: newName }] },
+    changes: { [path]: [{ range: { from: offset, to: offset + 3 }, text: newName }] },
   }),
 });
 api.languages.registerFormattingProvider({ language: "csharp" }, {
@@ -445,22 +470,21 @@ api.languages.registerSignatureHelpProvider({ language: "csharp" }, {
   provideRanges: async () => [{ label: "WriteLine(string value)" }],
 });
 api.languages.registerDocumentSymbolProvider({ language: "csharp" }, {
-  provideRanges: async () => [{ name: "Main", from: 0, to: 10 }],
+  provideRanges: async () => [{ name: "Main", kind: "method", range: { from: 0, to: 10 } }],
 });
 api.languages.registerWorkspaceSymbolProvider({
   provideLocations: async () => [{ path: "src/Program.cs", from: 0, to: 4, name: "Program" }],
 });
 api.languages.registerSemanticTokensProvider({ language: "csharp" }, {
   provideRanges: async () => [{ from: 0, to: 6, type: "keyword" }],
+}, {
+  legend: { tokenTypes: ["keyword", "type", "function"], tokenModifiers: [] },
 });
 api.languages.registerFoldingProvider({ language: "csharp" }, {
-  provideFoldingRange: ({ line }) => ({ from: line, to: line + 4 }),
+  provideFoldingRanges: async ({ text }) => [{ from: 0, to: 40, kind: "region" }],
 });
 api.languages.registerSelectionRangeProvider({ language: "csharp" }, {
   provideRanges: async () => [{ from: 0, to: 20 }],
-});
-api.languages.registerGrammar("csharp", {
-  load: async () => grammarExtension,
 });
 
 const server = await api.languages.startServer({
@@ -495,11 +519,12 @@ Provider behavior:
 | documentSymbol / workspaceSymbol | Command palette entries. |
 | codeLens / inlayHints / semanticTokens | Rendered in the editor. |
 | selectionRange | `Shift+Alt+Right` expands the selection. |
-| grammar | Combined with the registered language extension. |
 
 Language providers may return results synchronously or as promises. A failing provider is isolated and does not disable other providers. `api.languages.startServer` returns an LSP-shaped handle with `request`, `notify`, `onNotification`, `onRequest`, and `shutdown` in addition to process methods.
 
-All language provider registrations return disposables. `api.codemirror` exposes Arc's own `language`, `view`, `state`, `autocomplete`, and `highlight` modules so plugins do not bundle duplicate CodeMirror or Lezer instances.
+Language ids are namespaced as `${pluginId}:${id}` and become the Monaco model language id. Selectors also match the plain id suffix, aliases, extensions, and filenames. Older `load()`-based languages are rejected; return `monarch` and `configuration` instead. Monaco cannot unregister a language, so deactivating a plugin removes its contributions and providers but leaves the language id inert.
+
+All language provider registrations return disposables. `api.monaco.load()` returns the bundled Monaco namespace so advanced plugins can build editor features without bundling their own copy.
 
 ### Files, workspace, and paths
 
@@ -578,6 +603,10 @@ const server = await api.net.listenHttp(async (request) => ({
 console.log(server.url);
 await server.close();
 ```
+
+`socket.onData` receives a `Uint8Array`. Arc moves socket bytes as base64 internally, so large reads no longer arrive as JSON number arrays.
+
+When an HTTP server listens on a loopback address, Arc answers `403` to requests whose `Host` header is not `127.0.0.1`, `localhost`, or `[::1]` (with an optional port). This blocks DNS rebinding from web pages. Servers bound to other addresses receive every request.
 
 ### Networking
 
@@ -813,3 +842,9 @@ disposeTool();
 Remote MCP servers use Streamable HTTP when `type: "http"` and a `url` are supplied. Local servers use stdio with the configured executable, arguments, working directory, and environment. Connections, notifications, cancellation, timeouts, tools, resources, prompts, completion, roots, sampling/elicitation handlers, and exposure registration are routed through Arc's plugin lifecycle.
 
 Arc starts a loopback MCP streamable-HTTP endpoint when the first exposure is registered. `api.mcp.getExposure()` returns the exposed definitions plus `serverUrl` and the required `authorization` header value. The endpoint supports `initialize`, `ping`, tools, resources, resource templates, prompts, and the corresponding list/read/call/get methods. It deliberately does not expose every editor command, file, or secret. Resource-update notifications are delivered locally through `notifyResourceChanged`; external HTTP clients must re-read resources because the HTTP bridge is request/response only.
+
+## Publishing a plugin
+
+The community marketplace reads from [github.com/TibeDev/arc-plugins](https://github.com/TibeDev/arc-plugins). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
+
+The same marketplace lists themes. A theme entry uses `"type": "theme"`, lives under `themes/<id>/theme.json`, and has no `plugin.json` or `main.js`. Registry entries may include `"type": "plugin"` (default) or `"type": "theme"`, plus optional `icon`, `iconGlyph`, `iconColor`, and `tags`.
