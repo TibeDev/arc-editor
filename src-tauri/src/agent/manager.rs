@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
@@ -1705,10 +1705,11 @@ fn start_codex_provider(
     let reader = thread::spawn(move || {
         codex_reader(reader_app, inner, reader_client, stdout);
     });
+    let started = Instant::now();
     if let Err(error) = client.request(
         "initialize",
         json!({
-            "clientInfo": { "name": "arc", "title": "Arc", "version": "0.1.4" },
+            "clientInfo": { "name": "arc", "title": "Arc", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "experimentalApi": true }
         }),
     ) {
@@ -1720,6 +1721,7 @@ fn start_codex_provider(
         let _ = child.wait();
         return Err(stderr.append_to(format!("Codex handshake failed: {error}")));
     }
+    provider_process::log_timing("initialize", "codex", started);
     let _ = client.notify("initialized", json!({}));
     let mut state = manager.lock();
     state.codex = Some(CodexRuntime {
@@ -3092,8 +3094,10 @@ fn opencode_models_for_provider(
 fn acp_models_for_provider(
     provider: &AgentProviderInstance,
     processes: &ProcessManager,
-) -> Result<Vec<AgentModel>, String> {
+) -> Result<(String, Vec<AgentModel>), String> {
+    let started = Instant::now();
     let (binary, args, env, _) = acp_launch(&provider.driver, provider.binary_path.as_deref())?;
+    provider_process::log_timing("resolve", &provider.driver, started);
     let acp::SpawnedAcp {
         client,
         mut child,
@@ -3101,7 +3105,7 @@ fn acp_models_for_provider(
         managed_id,
         stderr,
         ..
-    } = acp::spawn(&binary, &args, &env, processes)?;
+    } = acp::spawn(&provider.driver, &binary, &args, &env, processes)?;
     let reader_client = client.clone();
     let reader = thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -3114,7 +3118,10 @@ fn acp_models_for_provider(
         }
         reader_client.fail_pending();
     });
-    let result = client.initialize().and_then(|_| {
+    let started = Instant::now();
+    let result = client.initialize().and_then(|initialize| {
+        provider_process::log_timing("initialize", &provider.driver, started);
+        let started = Instant::now();
         let response = client.request(
             "session/new",
             json!({
@@ -3122,10 +3129,14 @@ fn acp_models_for_provider(
                 "mcpServers": [],
             }),
         )?;
+        provider_process::log_timing("session_new", &provider.driver, started);
         if let Some(session) = response.get("sessionId").and_then(Value::as_str) {
             let _ = client.notify("session/close", json!({ "sessionId": session }));
         }
-        Ok(acp_models(&provider.id, &provider.label, &response))
+        Ok((
+            acp::agent_version(&initialize),
+            acp_models(&provider.id, &provider.label, &response),
+        ))
     });
     client.fail_pending();
     if let Some(managed) = managed_id {
@@ -3220,33 +3231,41 @@ fn start_acp_provider(
     processes: &ProcessManager,
     provider: &AgentProviderInstance,
 ) -> Result<ProviderStatus, String> {
+    let started = Instant::now();
     let (binary, args, env, display) =
         acp_launch(&provider.driver, provider.binary_path.as_deref())?;
+    provider_process::log_timing("resolve", &provider.driver, started);
     let acp::SpawnedAcp {
         client,
         child,
         stdout,
-        version,
         managed_id,
         stderr,
         started_at,
-    } = acp::spawn(&binary, &args, &env, processes)?;
+    } = acp::spawn(&provider.driver, &binary, &args, &env, processes)?;
     let reader_app = app.clone();
     let inner = manager.inner.clone();
     let reader_client = client.clone();
     let reader = thread::spawn(move || {
         acp_reader(reader_app, inner, reader_client, stdout);
     });
-    if let Err(error) = client.initialize() {
-        client.fail_pending();
-        if let Some(managed) = managed_id {
-            processes.stop(managed, Duration::from_millis(200));
+    let started = Instant::now();
+    let version = match client.initialize() {
+        Ok(response) => acp::agent_version(&response),
+        Err(error) => {
+            client.fail_pending();
+            if let Some(managed) = managed_id {
+                processes.stop(managed, Duration::from_millis(200));
+            }
+            let mut child = child;
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(
+                stderr.append_to(format!("{} ACP handshake failed: {error}", provider.label))
+            );
         }
-        let mut child = child;
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(stderr.append_to(format!("{} ACP handshake failed: {error}", provider.label)));
-    }
+    };
+    provider_process::log_timing("initialize", &provider.driver, started);
     let mut state = manager.lock();
     state.acp = Some(AcpRuntime {
         client,
@@ -4712,7 +4731,7 @@ pub async fn agent_model_list(
         }
         if active_provider_id.as_deref() != Some(provider.id.as_str()) {
             if is_acp_driver(&provider.driver) {
-                return acp_models_for_provider(&provider, &processes);
+                return acp_models_for_provider(&provider, &processes).map(|(_, models)| models);
             }
             if provider.driver == "opencode" {
                 return opencode_models_for_provider(&provider, &processes);

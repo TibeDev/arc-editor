@@ -82,7 +82,9 @@ pub(crate) fn terminal_spawn(
         let mut command_builder = CommandBuilder::new(&shell);
         #[cfg(target_os = "windows")]
         command_builder.arg("/Q");
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "macos")]
+        command_builder.arg("-il");
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         command_builder.arg("-i");
         command_builder.env("TERM", "xterm-256color");
         command_builder.env("COLORTERM", "truecolor");
@@ -96,6 +98,10 @@ pub(crate) fn terminal_spawn(
                     command_builder.env_remove(key);
                 }
             }
+        }
+        let path = tool_path();
+        if !path.is_empty() {
+            command_builder.env("PATH", path);
         }
         if let Some(directory) = cwd.filter(|path| !path.is_empty()) {
             command_builder.cwd(directory);
