@@ -785,6 +785,8 @@ mod tests {
             .as_nanos();
         let root = std::env::temp_dir().join(format!("arc-local-server-{suffix}"));
         fs::create_dir_all(&root).unwrap();
+        // Callers pass a canonical root; Windows CI temp dirs use 8.3 names (RUNNER~1).
+        let root = dunce::canonicalize(&root).unwrap();
         fs::write(root.join("index.html"), "<!doctype html><body>hello</body>").unwrap();
         fs::write(root.join(".env"), "SECRET=1").unwrap();
         let server = create_local_http_server(root.clone()).unwrap();

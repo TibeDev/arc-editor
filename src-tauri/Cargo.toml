@@ -54,6 +54,8 @@ webkit2gtk = "2.0.2"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 window-vibrancy = "0.8.1"
+# Compile OpenSSL (used by web-push) into the app: CI runners and user machines have none.
+openssl = { version = "0.10", features = ["vendored"] }
 
 [profile.release]
 opt-level = 3
