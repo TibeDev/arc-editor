@@ -780,13 +780,19 @@ fn create_worktree(project: &str, root: &Path, thread_id: &str) -> Option<String
     fs::create_dir_all(root).ok()?;
     let path = root.join(thread_id);
     let path_string = path.to_string_lossy().into_owned();
-    let created = crate::git_command()
-        .arg("-C")
-        .arg(project)
+    let mut command = crate::git_command();
+    command.arg("-C").arg(project);
+    if cfg!(windows) {
+        command.args(["-c", "core.longpaths=true"]);
+    }
+    let created = command
         .args(["worktree", "add", "--detach", &path_string, "HEAD"])
         .output()
         .ok()?;
     if !created.status.success() {
+        let reason = provider_process::last_stderr_line(&String::from_utf8_lossy(&created.stderr))
+            .unwrap_or_else(|| "unknown error".to_string());
+        eprintln!("[agent] event=worktree_failed error={reason}");
         let _ = crate::git_command()
             .arg("-C")
             .arg(project)

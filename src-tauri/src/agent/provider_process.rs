@@ -311,7 +311,7 @@ impl StderrTail {
     }
 }
 
-fn last_stderr_line(text: &str) -> Option<String> {
+pub(crate) fn last_stderr_line(text: &str) -> Option<String> {
     let line = text
         .lines()
         .map(|line| strip_ansi(line).trim().to_string())
