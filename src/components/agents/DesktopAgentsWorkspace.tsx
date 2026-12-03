@@ -17,6 +17,7 @@ import {
 } from "../../lib/terminalOutput";
 import AgentTerminalPane from "./AgentTerminalPane";
 import AgentsWorkspace from "./AgentsWorkspace";
+import ProviderInstallTerminal from "./ProviderInstallTerminal";
 import type { AgentsHost, AgentsHostFiles } from "./host";
 
 const desktopFiles: AgentsHostFiles = {
@@ -124,6 +125,14 @@ function useDesktopAgentsHost(
       },
       renderTerminalPane: (props) => (
         <AgentTerminalPane
+          {...props}
+          theme={theme}
+          terminalSettings={terminalSettings}
+        />
+      ),
+      renderInstallTerminal: (props) => (
+        <ProviderInstallTerminal
+          key={props.launch.sessionId}
           {...props}
           theme={theme}
           terminalSettings={terminalSettings}

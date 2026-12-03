@@ -16,6 +16,7 @@ import type {
   AgentThread,
   AgentThreadDetail,
   AgentThreadSummary,
+  ProviderAvailability,
   ProviderCommand,
   ProviderSkill,
   ProviderStatus,
@@ -39,6 +40,8 @@ export type AgentsState = {
   agentOptions: AgentOption[];
   commands: ProviderCommand[];
   skills: ProviderSkill[];
+  availability: Record<string, ProviderAvailability>;
+  installProviderId: string | null;
 };
 
 const initialState: AgentsState = {
@@ -59,6 +62,8 @@ const initialState: AgentsState = {
   agentOptions: [],
   commands: [],
   skills: [],
+  availability: {},
+  installProviderId: null,
 };
 
 let state: AgentsState = initialState;
@@ -123,6 +128,20 @@ function setIdle(threadId: string) {
           }
         : state.detail,
   });
+}
+
+export function providerNeedsInstall(
+  availability: ProviderAvailability | undefined,
+): boolean {
+  return (
+    availability?.status === "missing" ||
+    availability?.status === "missingDependency"
+  );
+}
+
+function isMissingProviderError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /was not found/i.test(message);
 }
 
 function fail(error: unknown) {
@@ -343,6 +362,7 @@ export const store = {
     try {
       await startListeners();
       await loadProjectsAndProviders();
+      void store.detectProviders();
       let status: ProviderStatus | null = null;
       try {
         status = await agentsApi.providerStatus();
@@ -584,10 +604,29 @@ export const store = {
     if (!providerId || state.modelsByProvider[providerId]) return;
     if (isTerminalProvider(providerId)) return;
     if (!state.status?.running || state.status.instanceId !== providerId) {
-      await store.startProvider(providerId);
+      await store.startProvider(providerId, false);
       return;
     }
     await loadCatalog(providerId);
+  },
+  async detectProviders(refresh = false): Promise<ProviderAvailability[]> {
+    try {
+      const list = await agentsApi.detectProviders(refresh);
+      setState({
+        availability: Object.fromEntries(
+          list.map((entry) => [entry.providerId, entry]),
+        ),
+      });
+      return list;
+    } catch {
+      return [];
+    }
+  },
+  requestInstall(providerId: string) {
+    setState({ installProviderId: providerId });
+  },
+  closeInstall() {
+    setState({ installProviderId: null });
   },
   async loadProviderModels(providerId: string) {
     if (!providerId || state.modelsByProvider[providerId]) return;
@@ -651,18 +690,26 @@ export const store = {
       fail(error);
     }
   },
-  async startProvider(providerId?: string) {
+  async startProvider(providerId?: string, promptInstall = true): Promise<boolean> {
     try {
       const status = await agentsApi.providerStart(providerId);
       setState({ status, error: "" });
       await loadCatalog(status.instanceId);
+      return true;
     } catch (error) {
-      fail(error);
+      const target = providerId ?? state.status?.instanceId;
+      if (target && isMissingProviderError(error)) {
+        void store.detectProviders();
+        if (promptInstall) setState({ installProviderId: target });
+      } else {
+        fail(error);
+      }
       try {
         setState({ status: await agentsApi.providerStatus() });
       } catch {
         // Keep the previous status.
       }
+      return false;
     }
   },
   async stopProvider() {
@@ -732,7 +779,11 @@ export const store = {
     const providerId = state.threads.find((thread) => thread.id === threadId)
       ?.providerInstanceId;
     if (!state.status?.running || state.status.instanceId !== providerId) {
-      await store.startProvider(providerId);
+      const started = await store.startProvider(providerId);
+      if (!started && providerId && state.installProviderId === providerId) {
+        setIdle(threadId);
+        return;
+      }
     }
     try {
       await agentsApi.send(threadId, text, model);

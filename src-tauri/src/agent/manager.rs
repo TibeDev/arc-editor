@@ -33,6 +33,7 @@ use super::store::{
 use super::types::*;
 
 const ACTIVE_RUN_STATES: [&str; 3] = ["starting", "running", "waiting"];
+const DETECT_CACHE_TTL: Duration = Duration::from_secs(2);
 
 pub struct AgentManager {
     inner: Arc<Mutex<AgentState>>,
@@ -74,7 +75,7 @@ pub(crate) struct AgentState {
     active_thread: Option<String>,
     terminal_generations: HashMap<String, u32>,
     acp_segments: HashMap<String, (String, String)>,
-    availability: Option<Vec<catalog::Availability>>,
+    availability: Option<(Instant, Vec<catalog::Availability>)>,
     install_generations: HashMap<String, u32>,
 }
 
@@ -1541,8 +1542,10 @@ pub async fn agent_terminal_launch(
 fn detect_providers(manager: &AgentManager, refresh: bool) -> Vec<catalog::Availability> {
     if refresh {
         crate::refresh_tool_path();
-    } else if let Some(cached) = manager.lock().availability.clone() {
-        return cached;
+    } else if let Some((computed, cached)) = manager.lock().availability.clone() {
+        if computed.elapsed() < DETECT_CACHE_TTL {
+            return cached;
+        }
     }
     let started = Instant::now();
     let providers = manager.lock().providers.clone();
@@ -1564,7 +1567,7 @@ fn detect_providers(manager: &AgentManager, refresh: bool) -> Vec<catalog::Avail
         })
         .collect();
     provider_process::log_timing("detect", "all", started);
-    manager.lock().availability = Some(list.clone());
+    manager.lock().availability = Some((Instant::now(), list.clone()));
     list
 }
 

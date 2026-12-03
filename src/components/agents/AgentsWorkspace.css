@@ -1507,6 +1507,18 @@
   color: var(--app-text, var(--app-text));
 }
 
+.agents-model-popover-providers button.missing span {
+  color: var(--app-muted);
+}
+
+.agents-model-popover-providers .agents-provider-install {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--app-accent);
+  font-size: var(--font-xs);
+}
+
 .agents-model-empty {
   margin: 4px 0;
   padding: 8px 8px;

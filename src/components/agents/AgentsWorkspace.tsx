@@ -16,6 +16,7 @@ import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
 import GithubCloneDialog from "./GithubCloneDialog";
+import ProviderInstallDialog from "./ProviderInstallDialog";
 import { AgentsHostProvider, browserAgentsHost, type AgentsHost } from "./host";
 import "./AgentsWorkspace.css";
 
@@ -176,6 +177,7 @@ export default function AgentsWorkspace({
     if (visible === undefined) return;
     const resync = () => {
       if (!visible) return;
+      void store.detectProviders();
       void (async () => {
         try {
           await agentsApi.reconcile();
@@ -189,6 +191,9 @@ export default function AgentsWorkspace({
     window.addEventListener("focus", resync);
     return () => window.removeEventListener("focus", resync);
   }, [visible]);
+  const installProvider = state.installProviderId
+    ? state.providers.find((provider) => provider.id === state.installProviderId)
+    : undefined;
   const enabledProviders = state.providers.filter((provider) =>
     enabledProviderIds.includes(provider.id),
   );
@@ -232,7 +237,9 @@ export default function AgentsWorkspace({
       path =
         (await showArcPrompt({
           title: "Add project",
-          placeholder: "/absolute/path/to/project",
+          placeholder: host.windowsPaths
+            ? "C:\\path\\to\\project"
+            : "/absolute/path/to/project",
           confirmLabel: "Add",
         })) ?? undefined;
       if (!path) return;
@@ -439,6 +446,16 @@ export default function AgentsWorkspace({
       ) : null}
       {cloneDialogOpen ? (
         <GithubCloneDialog onClose={() => setCloneDialogOpen(false)} />
+      ) : null}
+      {installProvider ? (
+        <ProviderInstallDialog
+          key={installProvider.id}
+          provider={installProvider}
+          availability={state.availability[installProvider.id]}
+          renderTerminal={host.renderInstallTerminal}
+          openExternalUrl={host.openExternalUrl}
+          onClose={() => store.closeInstall()}
+        />
       ) : null}
     </main>
     </AgentsHostProvider>

@@ -17,6 +17,7 @@ fn scope_for(method: &str) -> &'static str {
         | "agent_project_list"
         | "agent_provider_list"
         | "agent_provider_status"
+        | "agent_provider_detect"
         | "agent_thread_list"
         | "agent_thread_open"
         | "agent_subagent_open"
@@ -220,6 +221,9 @@ pub async fn dispatch(
         "agent_provider_status" => Ok(json!(manager::agent_provider_status(
             app.state::<AgentManager>()
         ))),
+        "agent_provider_detect" => {
+            value(manager::agent_provider_detect(app.clone(), Some(false)).await)
+        }
         "agent_provider_start" => value(
             manager::agent_provider_start(
                 app.clone(),

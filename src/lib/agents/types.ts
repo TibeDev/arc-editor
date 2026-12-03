@@ -230,6 +230,41 @@ export type PushStatus = {
   webSubscriptions: number;
 };
 
+export type ProviderInstallStep = {
+  command: string;
+  auto: boolean;
+  shell: "sh" | "powershell" | "cmd";
+  needsNpm: boolean;
+};
+
+export type ProviderAvailabilityStatus =
+  | "installed"
+  | "npx"
+  | "missing"
+  | "missingDependency";
+
+export type ProviderAvailability = {
+  providerId: string;
+  driver: string;
+  status: ProviderAvailabilityStatus;
+  binaryPath?: string;
+  missing: string[];
+  install?: ProviderInstallStep;
+  npmMissing: boolean;
+  nodeInstall?: ProviderInstallStep;
+  docsUrl: string;
+  nodeDocsUrl: string;
+  loginHint?: string;
+};
+
+export type ProviderInstallTarget = "provider" | "node";
+
+export type AgentInstallLaunch = {
+  sessionId: string;
+  cwd: string;
+  command: string;
+};
+
 export type AgentTerminalLaunch = {
   sessionId: string;
   cwd: string;
