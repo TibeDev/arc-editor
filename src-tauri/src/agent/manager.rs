@@ -16,6 +16,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::process::ProcessManager;
 
 use super::acp::{self, AcpClient};
+use super::catalog;
 use super::codex::{self, CodexClient};
 use super::events;
 use super::handoff;
@@ -73,6 +74,8 @@ pub(crate) struct AgentState {
     active_thread: Option<String>,
     terminal_generations: HashMap<String, u32>,
     acp_segments: HashMap<String, (String, String)>,
+    availability: Option<Vec<catalog::Availability>>,
+    install_generations: HashMap<String, u32>,
 }
 
 struct CodexRuntime {
@@ -275,6 +278,8 @@ impl AgentState {
             active_thread: None,
             terminal_generations: HashMap::new(),
             acp_segments: HashMap::new(),
+            availability: None,
+            install_generations: HashMap::new(),
         }
     }
 }
@@ -322,11 +327,40 @@ fn is_terminal_driver(driver: &str) -> bool {
 }
 
 fn terminal_binary(driver: &str) -> Option<&'static str> {
-    match driver {
-        "freepi" => Some("free-pi-cli"),
-        "freebuff" => Some("freebuff"),
-        _ => None,
+    if !is_terminal_driver(driver) {
+        return None;
     }
+    catalog::recipe(driver).map(|recipe| recipe.binaries[0])
+}
+
+fn detect_provider(
+    recipe: &catalog::ProviderRecipe,
+    binary_path: Option<&str>,
+    finder: &dyn Fn(&str) -> Option<std::path::PathBuf>,
+) -> catalog::Detection {
+    catalog::detect(recipe, binary_path, crate::resolve_executable_path, finder)
+}
+
+fn missing_provider_error(label: &str, detection: &catalog::Detection) -> String {
+    if detection.launch.is_some() {
+        let binaries = detection
+            .missing
+            .iter()
+            .map(|binary| format!("`{binary}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return format!(
+            "{label} needs {binaries}, which was not found. Install it, then try again."
+        );
+    }
+    let binary = detection
+        .missing
+        .first()
+        .map(String::as_str)
+        .unwrap_or(label);
+    format!(
+        "{binary} was not found. Install {label}, or set its binary path in the provider instance."
+    )
 }
 
 fn terminal_launch_args(driver: &str, resume: bool) -> Vec<&'static str> {
@@ -1476,15 +1510,15 @@ pub async fn agent_terminal_launch(
         let session_id = terminal_session_id(&state, &thread_id);
         (provider, cwd, resumed, session_id)
     };
-    let executable = terminal_binary(&provider.driver)
+    let recipe = terminal_binary(&provider.driver)
+        .and_then(|_| catalog::recipe(&provider.driver))
         .ok_or_else(|| format!("{} does not run in a terminal.", provider.label))?;
-    let binary = provider_process::resolve_binary(executable, provider.binary_path.as_deref())
-        .map_err(|_| {
-            format!(
-                "{} CLI not found. Install it and make sure `{executable}` is on PATH.",
-                provider.label
-            )
-        })?;
+    let finder = crate::executable_finder();
+    let detection = detect_provider(recipe, provider.binary_path.as_deref(), &finder);
+    let binary = match detection.launch.as_ref() {
+        Some(launch) if detection.missing.is_empty() => catalog::launch_path(launch).to_path_buf(),
+        _ => return Err(missing_provider_error(&provider.label, &detection)),
+    };
     let args = terminal_launch_args(&provider.driver, resumed && !fresh.unwrap_or(false));
     let command = terminal_command(&binary.to_string_lossy(), &args);
     if !resumed {
@@ -1501,6 +1535,107 @@ pub async fn agent_terminal_launch(
         cwd,
         command,
         resumed,
+    })
+}
+
+fn detect_providers(manager: &AgentManager, refresh: bool) -> Vec<catalog::Availability> {
+    if refresh {
+        crate::refresh_tool_path();
+    } else if let Some(cached) = manager.lock().availability.clone() {
+        return cached;
+    }
+    let started = Instant::now();
+    let providers = manager.lock().providers.clone();
+    let finder = crate::executable_finder();
+    let os = catalog::current_os();
+    let arch_linux = catalog::is_arch_linux();
+    let list: Vec<catalog::Availability> = providers
+        .iter()
+        .filter_map(|provider| {
+            catalog::availability(
+                &provider.id,
+                &provider.driver,
+                provider.binary_path.as_deref(),
+                os,
+                arch_linux,
+                crate::resolve_executable_path,
+                &finder,
+            )
+        })
+        .collect();
+    provider_process::log_timing("detect", "all", started);
+    manager.lock().availability = Some(list.clone());
+    list
+}
+
+#[tauri::command(async)]
+pub async fn agent_provider_detect(
+    app: AppHandle,
+    refresh: Option<bool>,
+) -> Result<Vec<catalog::Availability>, String> {
+    let refresh = refresh.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        detect_providers(&app.state::<AgentManager>(), refresh)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentInstallLaunch {
+    pub session_id: String,
+    pub cwd: String,
+    pub command: String,
+}
+
+#[tauri::command]
+pub fn agent_provider_install_command(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    provider_instance_id: String,
+    target: Option<String>,
+) -> Result<AgentInstallLaunch, String> {
+    let provider = state
+        .lock()
+        .providers
+        .iter()
+        .find(|provider| provider.id == provider_instance_id)
+        .cloned()
+        .ok_or_else(|| "Provider instance not found.".to_string())?;
+    let os = catalog::current_os();
+    let step = match target.as_deref() {
+        None | Some("provider") => catalog::recipe_for(&provider.driver, os),
+        Some("node") => catalog::node_install_for(os, catalog::is_arch_linux()),
+        Some(_) => return Err("Unknown install target.".to_string()),
+    }
+    .filter(|step| step.auto)
+    .ok_or_else(|| {
+        format!(
+            "Arc can't install {} automatically. Follow its install guide.",
+            provider.label
+        )
+    })?;
+    let cwd = app
+        .path()
+        .home_dir()
+        .map_err(|error| format!("Could not resolve the home folder: {error}"))?
+        .to_string_lossy()
+        .into_owned();
+    let generation = {
+        let mut state = state.lock();
+        state.availability = None;
+        let generation = state
+            .install_generations
+            .entry(provider.driver.clone())
+            .or_insert(0);
+        *generation += 1;
+        *generation
+    };
+    Ok(AgentInstallLaunch {
+        session_id: format!("agent-install:{}:{generation}", provider.driver),
+        cwd,
+        command: catalog::install_terminal_command(&step.command, os),
     })
 }
 
@@ -3096,7 +3231,11 @@ fn acp_models_for_provider(
     processes: &ProcessManager,
 ) -> Result<(String, Vec<AgentModel>), String> {
     let started = Instant::now();
-    let (binary, args, env, _) = acp_launch(&provider.driver, provider.binary_path.as_deref())?;
+    let (binary, args, env, _) = acp_launch(
+        &provider.driver,
+        &provider.label,
+        provider.binary_path.as_deref(),
+    )?;
     provider_process::log_timing("resolve", &provider.driver, started);
     let acp::SpawnedAcp {
         client,
@@ -3155,74 +3294,26 @@ type AcpLaunch = (
     String,
 );
 
-fn acp_launch(driver: &str, binary_path: Option<&str>) -> Result<AcpLaunch, String> {
-    let resolve = |name: &str| provider_process::resolve_binary(name, binary_path);
-    match driver {
-        "cursor" => Ok((
-            resolve("cursor-agent")?,
-            vec!["acp".to_string()],
-            Vec::new(),
-            "cursor-agent".to_string(),
-        )),
-        "grok" => match resolve("grok") {
-            Ok(path) => Ok((
-                path,
-                vec!["agent".to_string(), "stdio".to_string()],
-                Vec::new(),
-                "grok".to_string(),
-            )),
-            Err(_) => {
-                let npx = provider_process::resolve_binary("npx", None)?;
-                Ok((
-                    npx,
-                    vec![
-                        "--yes".to_string(),
-                        "@xai-official/grok".to_string(),
-                        "agent".to_string(),
-                        "stdio".to_string(),
-                    ],
-                    Vec::new(),
-                    "npx @xai-official/grok agent stdio".to_string(),
-                ))
-            }
-        },
-        "antigravity" => Ok((
-            resolve("agy")?,
-            vec!["acp".to_string()],
-            Vec::new(),
-            "agy".to_string(),
-        )),
-        "muse-code" => Ok((
-            resolve("muse")?,
-            vec!["acp".to_string()],
-            vec![("MUSE_EXPERIMENTAL_ACP".to_string(), "on".to_string())],
-            "muse".to_string(),
-        )),
-        "pi" => {
-            let npx = provider_process::resolve_binary("npx", None)?;
-            Ok((
-                npx,
-                vec!["--yes".to_string(), "pi-acp".to_string()],
-                Vec::new(),
-                "npx pi-acp".to_string(),
-            ))
-        }
-        _ => match provider_process::resolve_binary("claude-agent-acp", binary_path) {
-            Ok(path) => Ok((path, Vec::new(), Vec::new(), "claude-agent-acp".to_string())),
-            Err(_) => {
-                let npx = provider_process::resolve_binary("npx", None)?;
-                Ok((
-                    npx,
-                    vec![
-                        "--yes".to_string(),
-                        "@agentclientprotocol/claude-agent-acp".to_string(),
-                    ],
-                    Vec::new(),
-                    "npx @agentclientprotocol/claude-agent-acp".to_string(),
-                ))
-            }
-        },
-    }
+fn acp_launch(driver: &str, label: &str, binary_path: Option<&str>) -> Result<AcpLaunch, String> {
+    let recipe = catalog::recipe(driver)
+        .filter(|_| is_acp_driver(driver))
+        .ok_or_else(|| format!("{label} is not an ACP provider."))?;
+    let finder = crate::executable_finder();
+    let detection = detect_provider(recipe, binary_path, &finder);
+    let launch = match detection.launch.as_ref() {
+        Some(launch) if detection.missing.is_empty() => launch,
+        _ => return Err(missing_provider_error(label, &detection)),
+    };
+    Ok((
+        catalog::launch_path(launch).to_path_buf(),
+        catalog::launch_args(recipe, launch),
+        recipe
+            .env
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect(),
+        catalog::launch_display(recipe, launch),
+    ))
 }
 
 fn start_acp_provider(
@@ -3232,8 +3323,11 @@ fn start_acp_provider(
     provider: &AgentProviderInstance,
 ) -> Result<ProviderStatus, String> {
     let started = Instant::now();
-    let (binary, args, env, display) =
-        acp_launch(&provider.driver, provider.binary_path.as_deref())?;
+    let (binary, args, env, display) = acp_launch(
+        &provider.driver,
+        &provider.label,
+        provider.binary_path.as_deref(),
+    )?;
     provider_process::log_timing("resolve", &provider.driver, started);
     let acp::SpawnedAcp {
         client,
