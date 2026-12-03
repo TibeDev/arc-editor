@@ -1,6 +1,7 @@
 import { invoke, listen } from "../transport";
 import type {
   AgentApproval,
+  AgentInstallLaunch,
   AgentItem,
   AgentModel,
   AgentModelRef,
@@ -19,7 +20,9 @@ import type {
   GithubCliStatus,
   GithubRepo,
   OpenInEditor,
+  ProviderAvailability,
   ProviderCommand,
+  ProviderInstallTarget,
   ProviderSkill,
   ProviderStatus,
   PushStatus,
@@ -43,6 +46,16 @@ export const agentsApi = {
   providerRestart: (providerInstanceId?: string) =>
     invoke<ProviderStatus>("agent_provider_restart", {
       providerInstanceId: providerInstanceId ?? null,
+    }),
+  detectProviders: (refresh = false) =>
+    invoke<ProviderAvailability[]>("agent_provider_detect", { refresh }),
+  installCommand: (
+    providerInstanceId: string,
+    target: ProviderInstallTarget = "provider",
+  ) =>
+    invoke<AgentInstallLaunch>("agent_provider_install_command", {
+      providerInstanceId,
+      target,
     }),
   listThreads: (projectId?: string) =>
     invoke<AgentThreadSummary[]>("agent_thread_list", {
@@ -92,6 +105,8 @@ export const agentsApi = {
     invoke<void>("agent_thread_interrupt", { threadId }),
   models: (providerInstanceId: string) =>
     invoke<AgentModel[]>("agent_model_list", { providerInstanceId }),
+  modelCache: () =>
+    invoke<Record<string, AgentModel[]>>("agent_model_cache"),
   agents: (providerInstanceId: string) =>
     invoke<AgentOption[]>("agent_agent_list", { providerInstanceId }),
   commands: (providerInstanceId: string) =>
@@ -141,6 +156,10 @@ export type AgentsEventHandlers = {
   onSubagent?: (subagent: AgentSubagent) => void;
   onProviderStatus?: (status: ProviderStatus) => void;
   onNotice?: (notice: { kind?: string }) => void;
+  onModelsUpdated?: (update: {
+    providerInstanceId: string;
+    models: AgentModel[];
+  }) => void;
 };
 
 export async function subscribeAgents(
@@ -169,6 +188,8 @@ export async function subscribeAgents(
   if (handlers.onProviderStatus)
     await add("agent://provider-status", handlers.onProviderStatus);
   if (handlers.onNotice) await add("agent://notice", handlers.onNotice);
+  if (handlers.onModelsUpdated)
+    await add("agent://models-updated", handlers.onModelsUpdated);
   return () => {
     for (const unlisten of unlisteners) unlisten();
   };

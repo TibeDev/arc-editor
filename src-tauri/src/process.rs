@@ -181,7 +181,7 @@ impl ManagedProcess {
             let _ = grace;
             if let Some(job) = &self.job {
                 windows_job::terminate_job(job);
-            } else {
+            } else if !windows_job::taskkill_tree(self.pid) {
                 for descendant in windows_job::descendants(self.pid).into_iter().rev() {
                     windows_job::terminate(descendant);
                 }
@@ -378,6 +378,25 @@ mod windows_job {
             }
             CloseHandle(process);
         }
+    }
+
+    pub fn taskkill_tree(pid: u32) -> bool {
+        let program = std::env::var_os("SystemRoot")
+            .map(|root| {
+                std::path::PathBuf::from(root)
+                    .join("System32")
+                    .join("taskkill.exe")
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("taskkill.exe"));
+        let mut command = std::process::Command::new(program);
+        super::prepare_command(&mut command);
+        command
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
     }
 
     pub fn terminate_job(job: &JobHandle) {

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
 import { useAgentsHost, type AgentsHostFiles } from "./host";
+import { pathsFromUriList } from "../../lib/agents/paths";
 import type {
   AgentContextUsage,
   AgentModel,
@@ -24,23 +25,6 @@ function formatCompactTokens(value: number): string {
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
-}
-
-function pathsFromUriList(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("#"))
-    .flatMap((line) => {
-      if (!line.startsWith("file:")) return line.startsWith("/") ? [line] : [];
-      try {
-        const url = new URL(line);
-        const path = decodeURIComponent(url.pathname);
-        return [/^\/[A-Za-z]:/.test(path) ? path.slice(1) : path];
-      } catch {
-        return [];
-      }
-    });
 }
 
 function pathsFromTransfer(data: DataTransfer): string[] {

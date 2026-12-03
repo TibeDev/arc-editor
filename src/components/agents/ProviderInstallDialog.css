@@ -1,0 +1,93 @@
+.agents-install-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.agents-install-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+.agents-install-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.agents-install-step h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  font-size: var(--font-md);
+  font-weight: 500;
+  color: var(--app-secondary);
+}
+
+.agents-install-step p,
+.agents-install-note,
+.agents-install-result,
+.agents-install-error {
+  margin: 0;
+  font-size: var(--font-md);
+  line-height: var(--leading-normal);
+  color: var(--app-secondary);
+}
+
+.agents-install-note {
+  color: var(--app-muted);
+}
+
+.agents-install-result {
+  color: var(--app-text);
+}
+
+.agents-install-error {
+  color: var(--app-error);
+}
+
+.agents-install-command {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-lg);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-md);
+  background: var(--app-input);
+}
+
+.agents-install-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  font-family: var(--font-code);
+  font-size: var(--font-md);
+  color: var(--app-text);
+  white-space: pre;
+  user-select: text;
+}
+
+.agents-install-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.agents-install-terminal {
+  position: relative;
+  height: 260px;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-md);
+  background: var(--app-canvas);
+}
+
+.agents-install-terminal .terminal-view {
+  height: 100%;
+}

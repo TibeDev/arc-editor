@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
 import AgentsWorkspace from "../components/agents/AgentsWorkspace";
+import { browserAgentsHost } from "../components/agents/host";
 import { showArcDialog } from "../lib/dialog";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
@@ -159,6 +160,13 @@ export default function RemoteApp() {
     }
   };
 
+  const agentsHost = useMemo(
+    () => ({
+      ...browserAgentsHost,
+      windowsPaths: session?.platform === "windows",
+    }),
+    [session?.platform],
+  );
   const enabledProviderIds = useMemo(() => {
     const providers = state.providers.length
       ? state.providers
@@ -490,6 +498,7 @@ export default function RemoteApp() {
             allowWorktreeOpen={false}
             showSidebarToggle={wide}
             addProjectMode="path"
+            host={agentsHost}
           />
         )}
       </main>

@@ -4,12 +4,12 @@ use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::ids::iso_now;
-use super::provider_process::{strip_foreign_credentials, StderrTail};
+use super::provider_process::{log_timing, strip_foreign_credentials, StderrTail};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(180);
@@ -25,20 +25,19 @@ pub struct SpawnedAcp {
     pub client: AcpClient,
     pub child: Child,
     pub stdout: ChildStdout,
-    pub version: String,
     pub managed_id: Option<u64>,
     pub stderr: StderrTail,
     pub started_at: String,
 }
 
 pub fn spawn(
+    driver: &str,
     binary: &std::path::Path,
     args: &[String],
     env: &[(String, String)],
     processes: &crate::process::ProcessManager,
 ) -> Result<SpawnedAcp, String> {
-    let version =
-        super::provider_process::read_version(binary).unwrap_or_else(|_| "ACP".to_string());
+    let started = Instant::now();
     let mut command = crate::external_command(&binary.to_string_lossy());
     command
         .args(args)
@@ -60,6 +59,7 @@ pub fn spawn(
         .take()
         .ok_or_else(|| "Could not read the ACP provider output.".to_string())?;
     let stderr = StderrTail::capture(child.stderr.take());
+    log_timing("spawn", driver, started);
     Ok(SpawnedAcp {
         client: AcpClient {
             stdin: Arc::new(Mutex::new(stdin)),
@@ -68,7 +68,6 @@ pub fn spawn(
         },
         child,
         stdout,
-        version,
         managed_id,
         stderr,
         started_at: iso_now(),
@@ -216,6 +215,16 @@ impl AcpClient {
     }
 }
 
+pub fn agent_version(initialize: &Value) -> String {
+    initialize
+        .pointer("/agentInfo/version")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .unwrap_or("ACP")
+        .to_string()
+}
+
 fn response_result(method: &str, response: Value) -> Result<Value, String> {
     if let Some(error) = response.get("error") {
         let message = error
@@ -238,6 +247,20 @@ mod tests {
         assert_eq!(capabilities["elicitation"]["form"], json!({}));
         assert_eq!(capabilities["subagents"], json!({}));
         assert!(capabilities["elicitation"].get("url").is_none());
+    }
+
+    #[test]
+    fn reads_agent_version_from_initialize() {
+        let response = json!({
+            "protocolVersion": 1,
+            "agentInfo": { "name": "claude-agent-acp", "version": "0.31.2" }
+        });
+        assert_eq!(agent_version(&response), "0.31.2");
+        assert_eq!(agent_version(&json!({ "protocolVersion": 1 })), "ACP");
+        assert_eq!(
+            agent_version(&json!({ "agentInfo": { "version": " " } })),
+            "ACP"
+        );
     }
 
     #[test]

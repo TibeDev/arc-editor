@@ -428,16 +428,26 @@ pub fn reject_question(
 }
 
 pub fn models(api: &Api) -> Result<Vec<AgentModel>, String> {
+    models_until(api, false)
+}
+
+pub fn models_settled(api: &Api) -> Result<Vec<AgentModel>, String> {
+    models_until(api, true)
+}
+
+fn models_until(api: &Api, settle: bool) -> Result<Vec<AgentModel>, String> {
     if api.v2() {
         // 2.x fills its model registry shortly after the server listens and the
-        // providers appear one at a time, so wait until the list stops growing.
+        // providers appear one at a time. The first non-empty list is returned
+        // right away unless the caller waits for the list to stop growing.
         let providers = request(api, "GET", "/api/provider", None, None).ok();
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut previous = 0;
         loop {
             let value = request(api, "GET", "/api/model", None, None)?;
             let models = extract_models_v2(&value, providers.as_ref());
-            if (!models.is_empty() && models.len() == previous) || Instant::now() >= deadline {
+            let done = !models.is_empty() && (!settle || models.len() == previous);
+            if done || Instant::now() >= deadline {
                 return Ok(models);
             }
             previous = models.len();

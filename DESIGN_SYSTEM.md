@@ -366,7 +366,7 @@ Plugin-facing classes are public API. Never rename `.action-button`, `.icon-butt
 | GitHub | Done | Buttons, inputs, cards, badges, empty changes |
 | Plugins | Done | Filters, toggles, search, empty states |
 | Build wizard | Done | Options, actions, inputs, app tokens |
-| Agents | Done | Sidebar, composer, pickers, approval and question actions, add and clone dialogs |
+| Agents | Done | Sidebar, composer, pickers, approval and question actions, add, clone, and provider install dialogs |
 | App shell | Done | Toolbar, welcome actions, search, menu class |
 | Remote | Partially done | Shared primitives in `RemoteApp`; duplicated agent feature components deferred |
 

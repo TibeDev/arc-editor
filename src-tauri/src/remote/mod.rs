@@ -599,6 +599,7 @@ pub fn bootstrap(ctx: &Ctx) -> serde_json::Value {
         "threads": threads,
         "providerStatus": provider_status,
         "version": env!("CARGO_PKG_VERSION"),
+        "platform": std::env::consts::OS,
         "protocolVersion": 1,
         "environmentId": config.environment_id.unwrap_or_default(),
         "routes": routes,

@@ -1,4 +1,5 @@
 pub mod acp;
+pub mod catalog;
 pub mod codex;
 pub mod events;
 pub mod handoff;

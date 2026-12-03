@@ -214,24 +214,299 @@ fn dedupe_dirs(dirs: Vec<PathBuf>, case_insensitive: bool) -> Vec<PathBuf> {
         .collect()
 }
 
-fn executable_search_dirs() -> Vec<PathBuf> {
-    let path_dirs: Vec<PathBuf> = env::var_os("PATH")
+fn merge_path_dirs(
+    process: Vec<PathBuf>,
+    extra: Vec<PathBuf>,
+    case_insensitive: bool,
+) -> Vec<PathBuf> {
+    let dirs = process
+        .into_iter()
+        .chain(extra)
+        .filter(|directory| !directory.as_os_str().is_empty())
+        .collect();
+    dedupe_dirs(dirs, case_insensitive)
+}
+
+fn process_path_dirs() -> Vec<PathBuf> {
+    let dirs: Vec<PathBuf> = env::var_os("PATH")
         .map(|path| env::split_paths(&path).collect())
         .unwrap_or_default();
+    #[cfg(target_os = "linux")]
+    if let Some(appdir) = env::var_os("APPDIR").filter(|value| !value.is_empty()) {
+        let appdir = PathBuf::from(appdir);
+        return dirs
+            .into_iter()
+            .filter(|directory| !directory.starts_with(&appdir))
+            .collect();
+    }
+    dirs
+}
+
+fn executable_search_dirs() -> Vec<PathBuf> {
+    search_dirs(true)
+}
+
+fn search_dirs(wait_for_shell: bool) -> Vec<PathBuf> {
     #[cfg(windows)]
     {
-        let mut dirs = path_dirs;
-        dirs.extend(windows_path::registry_path_dirs());
-        dirs.extend(
+        let _ = wait_for_shell;
+        let mut extra = windows_path::registry_path_dirs();
+        extra.extend(
             windows_path::known_install_dirs()
                 .into_iter()
                 .filter(|directory| directory.is_dir()),
         );
-        dedupe_dirs(dirs, true)
+        merge_path_dirs(process_path_dirs(), extra, true)
     }
     #[cfg(not(windows))]
     {
-        dedupe_dirs(path_dirs, false)
+        let shell = if wait_for_shell {
+            shell_path::get()
+        } else {
+            shell_path::peek()
+        };
+        let mut extra: Vec<PathBuf> = shell
+            .map(|path| env::split_paths(&path).collect())
+            .unwrap_or_default();
+        extra.extend(
+            unix_known_install_dirs()
+                .into_iter()
+                .filter(|directory| directory.is_dir()),
+        );
+        merge_path_dirs(process_path_dirs(), extra, false)
+    }
+}
+
+pub(crate) fn tool_path() -> std::ffi::OsString {
+    let dirs: Vec<PathBuf> = search_dirs(false)
+        .into_iter()
+        .filter(|directory| env::join_paths([directory]).is_ok())
+        .collect();
+    env::join_paths(dirs).unwrap_or_default()
+}
+
+pub(crate) fn refresh_tool_path() {
+    #[cfg(not(windows))]
+    shell_path::refresh();
+}
+
+pub(crate) fn start_tool_path_capture() {
+    #[cfg(not(windows))]
+    shell_path::start();
+}
+
+pub(crate) fn executable_finder() -> impl Fn(&str) -> Option<PathBuf> {
+    let extensions = executable_extensions();
+    let dirs = executable_search_dirs();
+    move |executable| {
+        let candidate = Path::new(executable);
+        if candidate.components().count() > 1 {
+            return resolve_with_extensions(candidate, extensions.as_deref());
+        }
+        find_in_dirs(executable, &dirs, extensions.as_deref())
+    }
+}
+
+#[cfg(not(windows))]
+fn unix_known_install_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = env::var_os("HOME").filter(|value| !value.is_empty()) {
+        let home = PathBuf::from(home);
+        for tail in [
+            ".local/bin",
+            ".bun/bin",
+            ".opencode/bin",
+            ".npm-global/bin",
+            ".cargo/bin",
+            ".volta/bin",
+            ".local/share/mise/shims",
+            ".local/share/pnpm",
+            "Library/pnpm",
+        ] {
+            dirs.push(home.join(tail));
+        }
+    }
+    dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
+    dirs
+}
+
+const PATH_BEGIN_MARKER: &str = "__ARC_PATH_BEGIN__";
+const PATH_END_MARKER: &str = "__ARC_PATH_END__";
+
+#[cfg_attr(windows, allow(dead_code))]
+fn parse_marked_path(output: &str) -> Option<std::ffi::OsString> {
+    let start = output.find(PATH_BEGIN_MARKER)? + PATH_BEGIN_MARKER.len();
+    let rest = &output[start..];
+    let value = rest[..rest.find(PATH_END_MARKER)?].trim();
+    (!value.is_empty()).then(|| std::ffi::OsString::from(value))
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn shell_path_script(shell: &Path) -> String {
+    let fish = shell
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy() == "fish");
+    let value = if fish {
+        "(string join : $PATH)"
+    } else {
+        "\"$PATH\""
+    };
+    format!("printf '{PATH_BEGIN_MARKER}%s{PATH_END_MARKER}' {value}")
+}
+
+#[cfg(not(windows))]
+mod shell_path {
+    use super::{apply_host_env, parse_marked_path, shell_path_script};
+    use std::env;
+    use std::ffi::OsString;
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::Stdio;
+    use std::sync::mpsc::channel;
+    use std::sync::{Condvar, Mutex, OnceLock};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
+
+    enum Capture {
+        Idle,
+        Running,
+        Done(Option<OsString>),
+    }
+
+    fn slot() -> &'static (Mutex<Capture>, Condvar) {
+        static SLOT: OnceLock<(Mutex<Capture>, Condvar)> = OnceLock::new();
+        SLOT.get_or_init(|| (Mutex::new(Capture::Idle), Condvar::new()))
+    }
+
+    pub fn start() {
+        let (lock, _) = slot();
+        let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !matches!(*state, Capture::Idle) {
+            return;
+        }
+        *state = Capture::Running;
+        drop(state);
+        let spawned = thread::Builder::new()
+            .name("arc-shell-path".to_string())
+            .spawn(|| finish(capture()));
+        if spawned.is_err() {
+            finish(None);
+        }
+    }
+
+    fn finish(value: Option<OsString>) {
+        let (lock, ready) = slot();
+        *lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Capture::Done(value);
+        ready.notify_all();
+    }
+
+    pub fn get() -> Option<OsString> {
+        if cfg!(test) {
+            return None;
+        }
+        start();
+        let (lock, ready) = slot();
+        let state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (state, _) = ready
+            .wait_timeout_while(state, CAPTURE_TIMEOUT * 2, |state| {
+                matches!(*state, Capture::Running)
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*state {
+            Capture::Done(value) => value.clone(),
+            _ => None,
+        }
+    }
+
+    pub fn peek() -> Option<OsString> {
+        let (lock, _) = slot();
+        match &*lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
+            Capture::Done(value) => value.clone(),
+            _ => None,
+        }
+    }
+
+    pub fn refresh() {
+        if cfg!(test) {
+            return;
+        }
+        let value = capture();
+        let (lock, ready) = slot();
+        let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if value.is_some() || !matches!(*state, Capture::Done(Some(_))) {
+            *state = Capture::Done(value);
+        }
+        ready.notify_all();
+    }
+
+    fn capture() -> Option<OsString> {
+        let shell = env::var_os("SHELL")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/bin/sh"));
+        let script = shell_path_script(&shell);
+        let started = Instant::now();
+        let value = ["-ilc", "-lc"]
+            .into_iter()
+            .find_map(|flags| run(&shell, flags, &script));
+        eprintln!(
+            "[agent] event=timing step=shell_path ok={} ms={}",
+            value.is_some(),
+            started.elapsed().as_millis()
+        );
+        value
+    }
+
+    fn run(shell: &Path, flags: &str, script: &str) -> Option<OsString> {
+        let mut command = std::process::Command::new(shell);
+        apply_host_env(&mut command);
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        command
+            .arg(flags)
+            .arg(script)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = command.spawn().ok()?;
+        let mut stdout = child.stdout.take()?;
+        let (sender, receiver) = channel();
+        thread::spawn(move || {
+            let mut output = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match stdout.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => {
+                        output.extend_from_slice(&chunk[..read]);
+                        if let Some(value) = parse_marked_path(&String::from_utf8_lossy(&output)) {
+                            let _ = sender.send(Some(value));
+                            return;
+                        }
+                    }
+                }
+            }
+            let _ = sender.send(None);
+        });
+        let value = receiver.recv_timeout(CAPTURE_TIMEOUT).ok().flatten();
+        if !matches!(child.try_wait(), Ok(Some(_))) {
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+            let _ = child.kill();
+        }
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+        value
     }
 }
 
@@ -467,9 +742,7 @@ fn appimage_env() -> Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> {
     }
 }
 
-fn external_command(program: &str) -> Command {
-    let mut command = Command::new(program);
-    process::prepare_command(&mut command);
+fn apply_host_env(command: &mut Command) {
     #[cfg(target_os = "linux")]
     for (key, value) in appimage_env() {
         match value {
@@ -480,6 +753,23 @@ fn external_command(program: &str) -> Command {
                 command.env_remove(key);
             }
         }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
+}
+
+fn base_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    process::prepare_command(&mut command);
+    apply_host_env(&mut command);
+    command
+}
+
+fn external_command(program: &str) -> Command {
+    let mut command = base_command(program);
+    let path = tool_path();
+    if !path.is_empty() {
+        command.env("PATH", path);
     }
     command
 }
@@ -652,6 +942,8 @@ pub fn run() {
             agent::manager::agent_project_set_trust,
             agent::manager::agent_provider_list,
             agent::manager::agent_provider_status,
+            agent::manager::agent_provider_detect,
+            agent::manager::agent_provider_install_command,
             agent::manager::agent_provider_start,
             agent::manager::agent_provider_stop,
             agent::manager::agent_provider_restart,
@@ -670,6 +962,7 @@ pub fn run() {
             agent::manager::agent_terminal_session,
             agent::manager::agent_thread_interrupt,
             agent::manager::agent_model_list,
+            agent::manager::agent_model_cache,
             agent::manager::agent_agent_list,
             agent::manager::agent_command_list,
             agent::manager::agent_skill_list,
@@ -686,6 +979,7 @@ pub fn run() {
             app_quit
         ])
         .setup(|app| {
+            start_tool_path_capture();
             #[cfg(target_os = "linux")]
             {
                 use gtk::prelude::*;
@@ -894,6 +1188,67 @@ mod tests {
             ]
         );
         assert_eq!(dedupe_dirs(dirs, false).len(), 4);
+    }
+
+    #[test]
+    fn merged_path_keeps_process_dirs_first_and_drops_duplicates() {
+        let process = vec![
+            PathBuf::from("/usr/bin"),
+            PathBuf::new(),
+            PathBuf::from("/home/me/.local/bin"),
+        ];
+        let extra = vec![
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/bin/"),
+            PathBuf::from("/home/me/.local/bin"),
+        ];
+        assert_eq!(
+            merge_path_dirs(process, extra, false),
+            vec![
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/home/me/.local/bin"),
+                PathBuf::from("/opt/homebrew/bin"),
+            ]
+        );
+        let windows = merge_path_dirs(
+            vec![PathBuf::from(r"C:\Windows\System32")],
+            vec![
+                PathBuf::from(r"c:\windows\system32"),
+                PathBuf::from(r"C:\Users\me\AppData\Roaming\npm"),
+            ],
+            true,
+        );
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0], PathBuf::from(r"C:\Windows\System32"));
+    }
+
+    #[test]
+    fn marked_path_ignores_shell_noise() {
+        let output = "Welcome back!\nnvm: using node 22\n__ARC_PATH_BEGIN__/home/me/.nvm/bin:/usr/bin__ARC_PATH_END__\nbye";
+        assert_eq!(
+            parse_marked_path(output),
+            Some(std::ffi::OsString::from("/home/me/.nvm/bin:/usr/bin"))
+        );
+        assert_eq!(
+            parse_marked_path("__ARC_PATH_BEGIN____ARC_PATH_END__"),
+            None
+        );
+        assert_eq!(parse_marked_path("__ARC_PATH_BEGIN__/usr/bin"), None);
+        assert_eq!(parse_marked_path("no markers"), None);
+    }
+
+    #[test]
+    fn shell_path_script_uses_fish_list_syntax() {
+        let fish = shell_path_script(Path::new("/usr/bin/fish"));
+        assert!(fish.contains("(string join : $PATH)"));
+        assert!(fish.starts_with("printf '__ARC_PATH_BEGIN__%s__ARC_PATH_END__'"));
+        let zsh = shell_path_script(Path::new("/bin/zsh"));
+        assert!(zsh.ends_with("\"$PATH\""));
+        let fish_output = "__ARC_PATH_BEGIN__/opt/homebrew/bin:/usr/bin__ARC_PATH_END__";
+        assert_eq!(
+            parse_marked_path(fish_output),
+            Some(std::ffi::OsString::from("/opt/homebrew/bin:/usr/bin"))
+        );
     }
 
     #[cfg(target_os = "linux")]

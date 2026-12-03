@@ -4,12 +4,12 @@ use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::ids::iso_now;
-use super::provider_process::{strip_foreign_credentials, StderrTail};
+use super::provider_process::{log_timing, strip_foreign_credentials, StderrTail};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -36,7 +36,10 @@ pub fn spawn(
     binary: &std::path::Path,
     processes: &crate::process::ProcessManager,
 ) -> Result<SpawnedCodex, String> {
+    let started = Instant::now();
     let version = super::provider_process::read_version(binary)?;
+    log_timing("version", "codex", started);
+    let started = Instant::now();
     let mut command = crate::external_command(&binary.to_string_lossy());
     command
         .arg("app-server")
@@ -60,6 +63,7 @@ pub fn spawn(
         .take()
         .ok_or_else(|| "Could not read Codex output.".to_string())?;
     let stderr = StderrTail::capture(child.stderr.take());
+    log_timing("spawn", "codex", started);
     Ok(SpawnedCodex {
         client: CodexClient {
             stdin: Arc::new(Mutex::new(stdin)),

@@ -6,14 +6,13 @@ use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
-#[cfg(unix)]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::ids::iso_now;
 
 const MIN_VERSION: (u64, u64, u64) = (1, 19, 5);
 const MAX_MAJOR: u64 = 3;
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[allow(dead_code)]
 pub struct ServerHandle {
@@ -40,63 +39,62 @@ pub fn resolve_binary(executable: &str, configured: Option<&str>) -> Result<Path
     if let Some(path) = crate::find_executable(executable) {
         return Ok(path);
     }
-    #[cfg(unix)]
-    if let Some(path) = login_shell_lookup(executable) {
-        return Ok(path);
-    }
     Err(format!(
         "{executable} was not found. Install it, or set its binary path in the provider instance."
     ))
 }
 
-#[cfg(unix)]
-fn login_shell_lookup(executable: &str) -> Option<PathBuf> {
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
-    let mut command = crate::external_command(&shell);
-    command
-        .arg("-lc")
-        .arg(format!("command -v {executable}"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = command.spawn().ok()?;
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-    let mut output = String::new();
-    child.stdout.take()?.read_to_string(&mut output).ok()?;
-    let path = output.lines().next()?.trim();
-    if path.is_empty() {
-        None
-    } else {
-        let candidate = PathBuf::from(path);
-        candidate.is_file().then_some(candidate)
-    }
+pub fn log_timing(step: &str, driver: &str, started: Instant) {
+    eprintln!(
+        "[agent] event=timing step={step} driver={driver} ms={}",
+        started.elapsed().as_millis()
+    );
 }
 
 pub fn read_version(binary: &Path) -> Result<String, String> {
-    let output = crate::external_command(&binary.to_string_lossy())
+    let mut child = crate::external_command(&binary.to_string_lossy())
         .arg("--version")
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| format!("Could not run provider binary: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "Provider version check failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+    let deadline = Instant::now() + VERSION_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
+            Ok(None) => {
+                kill_child(&mut child);
+                return Err("Provider version check timed out.".to_string());
+            }
+            Err(error) => {
+                kill_child(&mut child);
+                return Err(format!("Could not run provider binary: {error}"));
+            }
+        }
+    };
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        let _ = pipe.read_to_string(&mut stdout);
     }
-    let raw = String::from_utf8_lossy(&output.stdout);
-    Ok(version_token(&raw).to_string())
+    if let Some(mut pipe) = child.stderr.take() {
+        let _ = pipe.read_to_string(&mut stderr);
+    }
+    if !status.success() {
+        return Err(format!("Provider version check failed: {}", stderr.trim()));
+    }
+    Ok(version_token(&stdout).to_string())
+}
+
+fn kill_child(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn version_token(raw: &str) -> &str {
@@ -156,7 +154,10 @@ pub fn spawn(
     password: &str,
     processes: &crate::process::ProcessManager,
 ) -> Result<ServerHandle, String> {
+    let started = Instant::now();
     let version = probe_version(binary)?;
+    log_timing("version", "opencode", started);
+    let started = Instant::now();
     let mut command = crate::external_command(&binary.to_string_lossy());
     command
         .arg("serve")
@@ -200,6 +201,7 @@ pub fn spawn(
             ));
         }
     };
+    log_timing("spawn", "opencode", started);
     let pid = child.id();
     Ok(ServerHandle {
         instance_id: instance_id.to_string(),
@@ -309,7 +311,7 @@ impl StderrTail {
     }
 }
 
-fn last_stderr_line(text: &str) -> Option<String> {
+pub(crate) fn last_stderr_line(text: &str) -> Option<String> {
     let line = text
         .lines()
         .map(|line| strip_ansi(line).trim().to_string())

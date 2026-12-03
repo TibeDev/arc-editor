@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   agents: vi.fn(),
   commands: vi.fn(),
   skills: vi.fn(),
+  modelCache: vi.fn(),
+  detectProviders: vi.fn(),
 }));
 
 vi.mock("./api", () => ({
@@ -45,6 +47,8 @@ describe("agents catalog loading", () => {
     api.agents.mockResolvedValue([]);
     api.commands.mockResolvedValue([]);
     api.skills.mockResolvedValue([]);
+    api.modelCache.mockResolvedValue({});
+    api.detectProviders.mockResolvedValue([]);
   });
 
   it("keeps models when an optional catalog call fails", async () => {
@@ -54,6 +58,46 @@ describe("agents catalog loading", () => {
     expect(snapshot.modelsByProvider[provider.id]).toEqual([model]);
     expect(snapshot.skills).toEqual([]);
     expect(snapshot.error).toBe("");
+  });
+
+  it("shows models before slower catalog calls finish", async () => {
+    let finishSkills: (value: unknown[]) => void = () => undefined;
+    api.skills.mockReturnValue(
+      new Promise((resolve) => {
+        finishSkills = resolve;
+      }),
+    );
+    vi.resetModules();
+    const { store } = await import("./store");
+    await store.refreshProjects();
+    const starting = store.startProvider(provider.id);
+    await vi.waitFor(() => expect(store.getSnapshot().models).toEqual([model]));
+    finishSkills([]);
+    await starting;
+  });
+
+  it("prefills cached models without asking the provider", async () => {
+    api.providerStatus.mockResolvedValue({ running: false, instanceId: provider.id });
+    api.modelCache.mockResolvedValue({ "claude-default": [model] });
+    vi.resetModules();
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    expect(store.getSnapshot().modelsByProvider["claude-default"]).toEqual([model]);
+    await store.loadProviderModels("claude-default");
+    expect(api.models).not.toHaveBeenCalled();
+  });
+
+  it("opens the install dialog when a provider binary is missing", async () => {
+    api.providerStart.mockRejectedValue(
+      new Error("claude-agent-acp was not found. Install Claude, or set its binary path in the provider instance."),
+    );
+    vi.resetModules();
+    const { store } = await import("./store");
+    await store.refreshProjects();
+    const started = await store.startProvider("claude-default");
+    expect(started).toBe(false);
+    expect(store.getSnapshot().installProviderId).toBe("claude-default");
+    expect(store.getSnapshot().error).toBe("");
   });
 
   it("reports a failed model list", async () => {

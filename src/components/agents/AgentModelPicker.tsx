@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Search } from "lucide-react";
+import { Check, Download, Search } from "lucide-react";
+import { providerNeedsInstall, store } from "../../lib/agents/store";
 import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
+import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { Button, Input } from "../../ui";
 import ProviderIcon from "./ProviderIcon";
 import usePopoverMaxHeight from "./usePopoverMaxHeight";
@@ -24,6 +26,7 @@ export default function AgentModelPicker({
   providerRunning: boolean;
 }) {
   const host = useAgentsHost();
+  const { availability } = useAgentsStore();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -66,23 +69,39 @@ export default function AgentModelPicker({
     };
   }, [open]);
 
-  const renderProvider = (entry: AgentProviderInstance) => (
-    <button
-      type="button"
-      key={entry.id}
-      className={entry.id === providerId ? "selected" : ""}
-      onClick={() => {
-        onProviderChange(entry.id);
-        setQuery("");
-      }}
-    >
-      <span>
-        <ProviderIcon driver={entry.driver} size={15} />
-        {entry.label}
-      </span>
-      {entry.id === providerId ? <Check size={15} /> : null}
-    </button>
-  );
+  const renderProvider = (entry: AgentProviderInstance) => {
+    const missing = providerNeedsInstall(availability[entry.id]);
+    return (
+      <button
+        type="button"
+        key={entry.id}
+        className={`${entry.id === providerId ? "selected" : ""}${missing ? " missing" : ""}`}
+        title={missing ? `${entry.label} is not installed` : undefined}
+        onClick={() => {
+          setQuery("");
+          if (missing) {
+            setOpen(false);
+            store.requestInstall(entry.id);
+            return;
+          }
+          onProviderChange(entry.id);
+        }}
+      >
+        <span>
+          <ProviderIcon driver={entry.driver} size={15} />
+          {entry.label}
+        </span>
+        {missing ? (
+          <small className="agents-provider-install">
+            <Download size={12} />
+            Install
+          </small>
+        ) : entry.id === providerId ? (
+          <Check size={15} />
+        ) : null}
+      </button>
+    );
+  };
 
   const choose = (key: string) => {
     onModelChange(key);

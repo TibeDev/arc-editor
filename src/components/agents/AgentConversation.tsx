@@ -15,6 +15,7 @@ import type {
   ProviderStatus,
 } from "../../lib/agents/types";
 import { store } from "../../lib/agents/store";
+import { samePath } from "../../lib/agents/paths";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import AgentApprovalCard from "./AgentApprovalCard";
 import AgentComposer from "./AgentComposer";
@@ -206,7 +207,7 @@ export default function AgentConversation({
     if (
       confirmDirtyFiles &&
       dirtyPaths.length > 0 &&
-      editorWorkspace === projectPath
+      samePath(editorWorkspace, projectPath)
     ) {
       const choice = await showArcDialog({
         title: "Unsaved editor changes",

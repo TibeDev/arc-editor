@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { agentsApi } from "../../lib/agents/api";
 import { store } from "../../lib/agents/store";
 import type {
+  AgentInstallLaunch,
   AgentProject,
   AgentProviderInstance,
   AgentThread,
@@ -19,6 +20,11 @@ export type AgentTerminalPaneProps = {
   onProviderChange: (providerId: string) => void;
 };
 
+export type AgentInstallTerminalProps = {
+  launch: AgentInstallLaunch;
+  onExit: (code: number | null) => void;
+};
+
 export type AgentsHostFiles = {
   saveImage: (file: File, name: string) => Promise<string | undefined>;
   pickFiles: () => Promise<string[]>;
@@ -32,6 +38,8 @@ export type AgentsHost = {
   openExternalUrl: (url: string) => void;
   cloneProject: (slug: string) => Promise<AgentProject | null>;
   renderTerminalPane?: (props: AgentTerminalPaneProps) => ReactNode;
+  renderInstallTerminal?: (props: AgentInstallTerminalProps) => ReactNode;
+  windowsPaths?: boolean;
   files?: AgentsHostFiles;
   startGithubAuth?: (onCode: (code: string) => void) => Promise<() => void>;
 };

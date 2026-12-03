@@ -10,6 +10,7 @@ export type Bootstrap = {
   workspace: string | null;
   csrfToken: string;
   version: string;
+  platform?: string;
   protocolVersion: number;
   environmentId: string;
   routes: RemoteRoute[];
