@@ -107,6 +107,8 @@ async function advanceTerminals(threadIds: string[]) {
   );
 }
 
+const liveModels = new Set<string>();
+
 const subscribers = new Set<() => void>();
 let listenersStarted: Promise<void> | null = null;
 
@@ -298,15 +300,20 @@ async function startListeners() {
         void store.refreshProjects();
         void store.refreshThreads();
       },
+      onModelsUpdated: ({ providerInstanceId, models }) => {
+        setState({
+          modelsByProvider: {
+            ...state.modelsByProvider,
+            [providerInstanceId]: models,
+          },
+          ...(state.status?.instanceId === providerInstanceId ? { models } : {}),
+        });
+      },
     });
     // Intentionally keep the subscription for the lifetime of the module.
     void unsubscribe;
   })();
   return listenersStarted;
-}
-
-function settledList<T>(result: PromiseSettledResult<T[]>): T[] {
-  return result.status === "fulfilled" ? result.value : [];
 }
 
 async function loadCatalog(providerId?: string) {
@@ -316,21 +323,47 @@ async function loadCatalog(providerId?: string) {
       state.providers[0]);
   if (!provider || !state.status?.running) return;
   if (state.status.instanceId !== provider.id) return;
-  const [models, agentOptions, commands, skills] = await Promise.allSettled([
-    agentsApi.models(provider.id),
-    agentsApi.agents(provider.id),
-    agentsApi.commands(provider.id),
-    agentsApi.skills(provider.id),
+  const cached = state.modelsByProvider[provider.id];
+  if (cached?.length) setState({ models: cached });
+  const models = agentsApi.models(provider.id).then(
+    (loaded) => {
+      liveModels.add(provider.id);
+      const keep = loaded.length === 0 && cached?.length ? cached : loaded;
+      setState({
+        models: keep,
+        modelsByProvider: { ...state.modelsByProvider, [provider.id]: keep },
+      });
+    },
+    (error: unknown) => {
+      if (!cached?.length) {
+        setState({
+          models: [],
+          modelsByProvider: { ...state.modelsByProvider, [provider.id]: [] },
+        });
+      }
+      fail(error);
+    },
+  );
+  const optional = <T,>(load: Promise<T[]>, key: "agentOptions" | "commands" | "skills") =>
+    load.then(
+      (value) => setState({ [key]: value }),
+      () => setState({ [key]: [] }),
+    );
+  await Promise.all([
+    models,
+    optional(agentsApi.agents(provider.id), "agentOptions"),
+    optional(agentsApi.commands(provider.id), "commands"),
+    optional(agentsApi.skills(provider.id), "skills"),
   ]);
-  const loadedModels = settledList(models);
-  setState({
-    models: loadedModels,
-    modelsByProvider: { ...state.modelsByProvider, [provider.id]: loadedModels },
-    agentOptions: settledList(agentOptions),
-    commands: settledList(commands),
-    skills: settledList(skills),
-  });
-  if (models.status === "rejected") fail(models.reason);
+}
+
+async function loadModelCache() {
+  try {
+    const cache = await agentsApi.modelCache();
+    setState({ modelsByProvider: { ...cache, ...state.modelsByProvider } });
+  } catch {
+    // The cache is optional.
+  }
 }
 
 async function loadProjectsAndProviders() {
@@ -363,6 +396,7 @@ export const store = {
       await startListeners();
       await loadProjectsAndProviders();
       void store.detectProviders();
+      await loadModelCache();
       let status: ProviderStatus | null = null;
       try {
         status = await agentsApi.providerStatus();
@@ -601,7 +635,7 @@ export const store = {
     }
   },
   async ensureModels(providerId: string) {
-    if (!providerId || state.modelsByProvider[providerId]) return;
+    if (!providerId || liveModels.has(providerId)) return;
     if (isTerminalProvider(providerId)) return;
     if (!state.status?.running || state.status.instanceId !== providerId) {
       await store.startProvider(providerId, false);
@@ -633,6 +667,7 @@ export const store = {
     if (isTerminalProvider(providerId)) return;
     try {
       const models = await agentsApi.models(providerId);
+      liveModels.add(providerId);
       setState({
         modelsByProvider: { ...state.modelsByProvider, [providerId]: models },
       });

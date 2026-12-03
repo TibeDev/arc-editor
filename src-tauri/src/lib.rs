@@ -948,6 +948,7 @@ pub fn run() {
             agent::manager::agent_terminal_session,
             agent::manager::agent_thread_interrupt,
             agent::manager::agent_model_list,
+            agent::manager::agent_model_cache,
             agent::manager::agent_agent_list,
             agent::manager::agent_command_list,
             agent::manager::agent_skill_list,

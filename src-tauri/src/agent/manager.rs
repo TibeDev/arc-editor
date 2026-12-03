@@ -27,8 +27,8 @@ use super::permissions::{self, PERMISSION_MODE_SUPERVISED};
 use super::provider_process::{self, ServerHandle};
 use super::recovery;
 use super::store::{
-    apply_item_patch, AgentRecord, AgentStore, ProjectsIndex, ProvidersIndex, ThreadsIndex,
-    INDEX_VERSION, STREAM_EMIT_INTERVAL,
+    apply_item_patch, AgentRecord, AgentStore, ModelCacheEntry, ModelCacheIndex, ProjectsIndex,
+    ProvidersIndex, ThreadsIndex, INDEX_VERSION, MODEL_CACHE_FILE, STREAM_EMIT_INTERVAL,
 };
 use super::types::*;
 
@@ -38,6 +38,7 @@ const DETECT_CACHE_TTL: Duration = Duration::from_secs(2);
 pub struct AgentManager {
     inner: Arc<Mutex<AgentState>>,
     provider_lock: Mutex<()>,
+    model_probes: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 pub(crate) struct AgentState {
@@ -77,6 +78,7 @@ pub(crate) struct AgentState {
     acp_segments: HashMap<String, (String, String)>,
     availability: Option<(Instant, Vec<catalog::Availability>)>,
     install_generations: HashMap<String, u32>,
+    model_cache: HashMap<String, ModelCacheEntry>,
 }
 
 struct CodexRuntime {
@@ -110,6 +112,15 @@ impl AgentManager {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn model_probe(&self, provider_id: &str) -> Arc<Mutex<()>> {
+        self.model_probes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(provider_id.to_string())
+            .or_default()
+            .clone()
     }
 }
 
@@ -236,6 +247,75 @@ fn save_threads(state: &AgentState) -> Result<(), String> {
     )
 }
 
+fn save_model_cache(state: &AgentState) {
+    let index = ModelCacheIndex {
+        version: INDEX_VERSION,
+        providers: state.model_cache.clone(),
+    };
+    if let Err(error) = state.store.write_index(MODEL_CACHE_FILE, &index) {
+        eprintln!("[agent] event=model_cache_write_failed error={error}");
+    }
+}
+
+fn cache_models(
+    state: &mut AgentState,
+    provider_id: &str,
+    version: &str,
+    binary: &str,
+    models: &[AgentModel],
+) {
+    if models.is_empty() {
+        return;
+    }
+    if state.model_cache.get(provider_id).is_some_and(|entry| {
+        entry.version == version && entry.binary == binary && entry.models == models
+    }) {
+        return;
+    }
+    state.model_cache.insert(
+        provider_id.to_string(),
+        ModelCacheEntry {
+            version: version.to_string(),
+            binary: binary.to_string(),
+            fetched_at: iso_now(),
+            models: models.to_vec(),
+        },
+    );
+    save_model_cache(state);
+}
+
+fn drop_stale_model_cache(state: &mut AgentState, provider_id: &str, version: &str) {
+    if state
+        .model_cache
+        .get(provider_id)
+        .is_some_and(|entry| entry.version != version)
+    {
+        state.model_cache.remove(provider_id);
+        save_model_cache(state);
+    }
+}
+
+fn cached_models(state: &AgentState, provider_id: &str) -> Option<Vec<AgentModel>> {
+    state
+        .model_cache
+        .get(provider_id)
+        .filter(|entry| !entry.models.is_empty())
+        .map(|entry| entry.models.clone())
+}
+
+fn running_version(state: &AgentState) -> (String, String) {
+    if let Some(runtime) = state.acp.as_ref() {
+        return (runtime.version.clone(), runtime.binary.clone());
+    }
+    if let Some(runtime) = state.codex.as_ref() {
+        return (runtime.version.clone(), runtime.binary.clone());
+    }
+    if let Some(server) = state.server.as_ref() {
+        return (server.version.clone(), server.binary.clone());
+    }
+    (String::new(), String::new())
+}
+
 impl AgentState {
     fn new(
         store: AgentStore,
@@ -281,6 +361,7 @@ impl AgentState {
             acp_segments: HashMap::new(),
             availability: None,
             install_generations: HashMap::new(),
+            model_cache: HashMap::new(),
         }
     }
 }
@@ -509,9 +590,19 @@ impl AgentManager {
             }
         };
 
+        let model_cache = match store.load_index::<ModelCacheIndex>(MODEL_CACHE_FILE) {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => index.providers,
+            Ok(_) => HashMap::new(),
+            Err(error) => {
+                warnings.push(error);
+                HashMap::new()
+            }
+        };
+
         seed_providers(&mut providers);
 
         let mut state = AgentState::new(store, projects, providers, threads, warnings);
+        state.model_cache = model_cache;
         if let Err(error) = save_providers(&state) {
             state.warnings.push(error);
         }
@@ -533,6 +624,7 @@ impl AgentManager {
         Ok(Self {
             inner,
             provider_lock: Mutex::new(()),
+            model_probes: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1650,15 +1742,18 @@ pub fn agent_provider_status(state: State<'_, AgentManager>) -> ProviderStatus {
 #[tauri::command(async)]
 pub async fn agent_provider_start(
     app: AppHandle,
-    state: State<'_, AgentManager>,
-    processes: State<'_, ProcessManager>,
     provider_instance_id: Option<String>,
 ) -> Result<ProviderStatus, String> {
-    let _guard = state
-        .provider_lock
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    start_provider(&app, &state, &processes, provider_instance_id.as_deref())
+    blocking(move || {
+        let state = app.state::<AgentManager>();
+        let processes = app.state::<ProcessManager>();
+        let _guard = state
+            .provider_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        start_provider(&app, &state, &processes, provider_instance_id.as_deref())
+    })
+    .await
 }
 
 #[tauri::command(async)]
@@ -1678,29 +1773,33 @@ pub async fn agent_provider_stop(
 #[tauri::command(async)]
 pub async fn agent_provider_restart(
     app: AppHandle,
-    state: State<'_, AgentManager>,
-    processes: State<'_, ProcessManager>,
     provider_instance_id: Option<String>,
 ) -> Result<ProviderStatus, String> {
-    let _guard = state
-        .provider_lock
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    {
-        let mut state = state.lock();
-        let now = super::ids::now_millis();
-        state
-            .restart_attempts
-            .retain(|stamp| now.saturating_sub(*stamp) < 60_000);
-        if state.restart_attempts.len() >= 3 {
-            return Err(
-                "The provider was restarted too often. Wait a minute and try again.".to_string(),
-            );
+    blocking(move || {
+        let state = app.state::<AgentManager>();
+        let processes = app.state::<ProcessManager>();
+        let _guard = state
+            .provider_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        {
+            let mut state = state.lock();
+            let now = super::ids::now_millis();
+            state
+                .restart_attempts
+                .retain(|stamp| now.saturating_sub(*stamp) < 60_000);
+            if state.restart_attempts.len() >= 3 {
+                return Err(
+                    "The provider was restarted too often. Wait a minute and try again."
+                        .to_string(),
+                );
+            }
+            state.restart_attempts.push(now);
         }
-        state.restart_attempts.push(now);
-    }
-    stop_provider(&app, &state, &processes);
-    start_provider(&app, &state, &processes, provider_instance_id.as_deref())
+        stop_provider(&app, &state, &processes);
+        start_provider(&app, &state, &processes, provider_instance_id.as_deref())
+    })
+    .await
 }
 
 fn start_provider(
@@ -1806,6 +1905,7 @@ fn start_opencode_provider(
     for directory in directories {
         spawn_project_stream(&mut state, &api_for_stream, &stop, &sender, directory);
     }
+    drop_stale_model_cache(&mut state, &instance_id, &server.version);
     state.server = Some(server);
     state.consumer_thread = Some(consumer_thread);
     let status = provider_status(&state);
@@ -1872,6 +1972,7 @@ fn start_codex_provider(
         started_at,
     });
     state.active_provider = Some(provider.id.clone());
+    drop_stale_model_cache(&mut state, &provider.id, &version);
     state.codex_loaded_threads.clear();
     state.codex_turns.clear();
     state.codex_requests.clear();
@@ -3208,25 +3309,29 @@ fn cache_acp_models(state: &mut AgentState, provider_id: &str, response: &Value)
         .map(|provider| provider.label.clone())
         .unwrap_or_else(|| "ACP".to_string());
     let models = acp_models(provider_id, &provider_name, response);
-    if let Some(runtime) = state.acp.as_mut() {
-        if !models.is_empty() {
-            runtime.models = models;
-        }
+    if models.is_empty() {
+        return;
     }
+    let Some(runtime) = state.acp.as_mut() else {
+        return;
+    };
+    runtime.models = models.clone();
+    let (version, binary) = (runtime.version.clone(), runtime.binary.clone());
+    cache_models(state, provider_id, &version, &binary, &models);
 }
 
 fn opencode_models_for_provider(
     provider: &AgentProviderInstance,
     processes: &ProcessManager,
-) -> Result<Vec<AgentModel>, String> {
+) -> Result<(String, String, Vec<AgentModel>), String> {
     let binary = provider_process::resolve_binary("opencode", provider.binary_path.as_deref())?;
     let password = random_hex(32);
     let preview_id = format!("{}-preview-{}", provider.id, random_hex(8));
     let mut server = provider_process::spawn(&preview_id, &binary, &password, processes)?;
     let api = opencode::Api::new(server.port, &password, &server.version);
-    let result = opencode::health(&api).and_then(|_| opencode::models(&api));
+    let result = opencode::health(&api).and_then(|_| opencode::models_settled(&api));
     server.stop(processes);
-    result
+    result.map(|models| (server.version.clone(), server.binary.clone(), models))
 }
 
 fn acp_models_for_provider(
@@ -3375,6 +3480,7 @@ fn start_acp_provider(
         models: Vec::new(),
     });
     state.active_provider = Some(provider.id.clone());
+    drop_stale_model_cache(&mut state, &provider.id, &version);
     state.acp_sessions.clear();
     state.acp_requests.clear();
     state.acp_questions.clear();
@@ -4793,53 +4899,76 @@ fn backfill_opencode_subagents(
     }
 }
 
+async fn blocking<T, F>(task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn agent_model_cache(state: State<'_, AgentManager>) -> HashMap<String, Vec<AgentModel>> {
+    state
+        .lock()
+        .model_cache
+        .iter()
+        .filter(|(_, entry)| !entry.models.is_empty())
+        .map(|(id, entry)| (id.clone(), entry.models.clone()))
+        .collect()
+}
+
 #[tauri::command(async)]
 pub async fn agent_model_list(
-    state: State<'_, AgentManager>,
-    processes: State<'_, ProcessManager>,
+    app: AppHandle,
     provider_instance_id: String,
 ) -> Result<Vec<AgentModel>, String> {
-    let (active_provider_id, codex_client, acp, requested_provider) = {
-        let state = state.lock();
-        let requested_provider = state
+    blocking(move || model_list(&app, &provider_instance_id)).await
+}
+
+fn model_list(app: &AppHandle, provider_instance_id: &str) -> Result<Vec<AgentModel>, String> {
+    let manager = app.state::<AgentManager>();
+    let processes = app.state::<ProcessManager>();
+    let started = Instant::now();
+    let (active, running, codex_client, acp, provider) = {
+        let state = manager.lock();
+        let provider = state
             .providers
             .iter()
             .find(|provider| provider.id == provider_instance_id)
-            .cloned();
-        let acp = state.acp.as_ref().and_then(|runtime| {
-            let provider_id = state.active_provider.clone()?;
-            let provider = state
-                .providers
-                .iter()
-                .find(|provider| provider.id == provider_id)?
-                .clone();
-            Some((runtime.client.clone(), provider, runtime.models.clone()))
+            .cloned()
+            .ok_or_else(|| "Provider instance not found.".to_string())?;
+        let acp = state.acp.as_ref().map(|runtime| {
+            (
+                runtime.client.clone(),
+                runtime.models.clone(),
+                runtime.version.clone(),
+                runtime.binary.clone(),
+            )
         });
         (
-            state.active_provider.clone(),
+            state.active_provider.as_deref() == Some(provider.id.as_str()),
+            state.acp.is_some() || state.codex.is_some() || state.server.is_some(),
             state.codex.as_ref().map(|runtime| runtime.client.clone()),
             acp,
-            requested_provider,
+            provider,
         )
     };
-    if let Some(provider) = requested_provider {
-        if is_terminal_driver(&provider.driver) {
-            return Ok(Vec::new());
-        }
-        if active_provider_id.as_deref() != Some(provider.id.as_str()) {
-            if is_acp_driver(&provider.driver) {
-                return acp_models_for_provider(&provider, &processes).map(|(_, models)| models);
-            }
-            if provider.driver == "opencode" {
-                return opencode_models_for_provider(&provider, &processes);
-            }
-            return Ok(Vec::new());
-        }
+    if is_terminal_driver(&provider.driver) {
+        return Ok(Vec::new());
     }
-    if let Some((client, provider, models)) = acp {
+    if !active || !running {
+        let models = probe_models(&manager, &processes, &provider)?;
+        provider_process::log_timing("models", &provider.driver, started);
+        return Ok(models);
+    }
+    let models = if let Some((client, models, version, binary)) = acp {
         if !models.is_empty() {
             return Ok(models);
         }
+        let session_started = Instant::now();
         let response = client.request(
             "session/new",
             json!({
@@ -4847,79 +4976,166 @@ pub async fn agent_model_list(
                 "mcpServers": [],
             }),
         )?;
+        provider_process::log_timing("session_new", &provider.driver, session_started);
         let models = acp_models(&provider.id, &provider.label, &response);
         if let Some(session) = response.get("sessionId").and_then(Value::as_str) {
             let _ = client.notify("session/close", json!({ "sessionId": session }));
         }
         if !models.is_empty() {
-            let mut state = state.lock();
+            let mut state = manager.lock();
             if state.active_provider.as_deref() == Some(provider.id.as_str()) {
                 if let Some(runtime) = state.acp.as_mut() {
                     runtime.models = models.clone();
                 }
+                cache_models(&mut state, &provider.id, &version, &binary, &models);
             }
         }
+        models
+    } else if let Some(client) = codex_client {
+        let models = codex_models(&client)?;
+        let mut state = manager.lock();
+        let (version, binary) = running_version(&state);
+        cache_models(&mut state, &provider.id, &version, &binary, &models);
+        models
+    } else {
+        let api = opencode_api(&manager)?;
+        let models = opencode::models(&api)?;
+        {
+            let mut state = manager.lock();
+            let (version, binary) = running_version(&state);
+            cache_models(&mut state, &provider.id, &version, &binary, &models);
+        }
+        if api.v2() {
+            spawn_model_settle(app.clone(), api, provider.id.clone(), models.clone());
+        }
+        models
+    };
+    provider_process::log_timing("models", &provider.driver, started);
+    Ok(models)
+}
+
+fn probe_models(
+    manager: &AgentManager,
+    processes: &ProcessManager,
+    provider: &AgentProviderInstance,
+) -> Result<Vec<AgentModel>, String> {
+    if let Some(models) = cached_models(&manager.lock(), &provider.id) {
         return Ok(models);
     }
-    if let Some(client) = codex_client {
-        return codex_models(&client);
+    let probe = manager.model_probe(&provider.id);
+    let _guard = probe
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(models) = cached_models(&manager.lock(), &provider.id) {
+        return Ok(models);
     }
-    let api = opencode_api(&state)?;
-    opencode::models(&api)
+    let (version, binary, models) = if is_acp_driver(&provider.driver) {
+        let (version, models) = acp_models_for_provider(provider, processes)?;
+        let binary = acp_launch(
+            &provider.driver,
+            &provider.label,
+            provider.binary_path.as_deref(),
+        )
+        .map(|(_, _, _, display)| display)
+        .unwrap_or_default();
+        (version, binary, models)
+    } else if provider.driver == "opencode" {
+        opencode_models_for_provider(provider, processes)?
+    } else {
+        return Ok(Vec::new());
+    };
+    cache_models(
+        &mut manager.lock(),
+        &provider.id,
+        &version,
+        &binary,
+        &models,
+    );
+    Ok(models)
+}
+
+fn spawn_model_settle(
+    app: AppHandle,
+    api: opencode::Api,
+    provider_id: String,
+    initial: Vec<AgentModel>,
+) {
+    let _ = thread::Builder::new()
+        .name("arc-opencode-models".to_string())
+        .spawn(move || {
+            let Ok(models) = opencode::models_settled(&api) else {
+                return;
+            };
+            if models.is_empty() || models == initial {
+                return;
+            }
+            let manager = app.state::<AgentManager>();
+            {
+                let mut state = manager.lock();
+                if state.active_provider.as_deref() != Some(provider_id.as_str()) {
+                    return;
+                }
+                let (version, binary) = running_version(&state);
+                cache_models(&mut state, &provider_id, &version, &binary, &models);
+            }
+            events::emit(
+                &app,
+                events::MODELS_UPDATED,
+                json!({ "providerInstanceId": provider_id, "models": models }),
+            );
+        });
+}
+
+fn catalog_unavailable(manager: &AgentManager, provider_instance_id: &str) -> bool {
+    let state = manager.lock();
+    provider_is_terminal(&state, provider_instance_id)
+        || state.codex.is_some()
+        || state.acp.is_some()
 }
 
 #[tauri::command(async)]
 pub async fn agent_agent_list(
-    state: State<'_, AgentManager>,
+    app: AppHandle,
     provider_instance_id: String,
 ) -> Result<Vec<AgentOption>, String> {
-    {
-        let state = state.lock();
-        if provider_is_terminal(&state, &provider_instance_id) {
+    blocking(move || {
+        let manager = app.state::<AgentManager>();
+        if catalog_unavailable(&manager, &provider_instance_id) {
             return Ok(Vec::new());
         }
-        if state.codex.is_some() || state.acp.is_some() {
-            return Ok(Vec::new());
-        }
-    }
-    let api = opencode_api(&state)?;
-    opencode::agents(&api)
+        opencode::agents(&opencode_api(&manager)?)
+    })
+    .await
 }
 
 #[tauri::command(async)]
 pub async fn agent_command_list(
-    state: State<'_, AgentManager>,
+    app: AppHandle,
     provider_instance_id: String,
 ) -> Result<Vec<ProviderCommand>, String> {
-    {
-        let state = state.lock();
-        if provider_is_terminal(&state, &provider_instance_id) {
+    blocking(move || {
+        let manager = app.state::<AgentManager>();
+        if catalog_unavailable(&manager, &provider_instance_id) {
             return Ok(Vec::new());
         }
-        if state.codex.is_some() || state.acp.is_some() {
-            return Ok(Vec::new());
-        }
-    }
-    let api = opencode_api(&state)?;
-    opencode::commands(&api)
+        opencode::commands(&opencode_api(&manager)?)
+    })
+    .await
 }
 
 #[tauri::command(async)]
 pub async fn agent_skill_list(
-    state: State<'_, AgentManager>,
+    app: AppHandle,
     provider_instance_id: String,
 ) -> Result<Vec<ProviderSkill>, String> {
-    {
-        let state = state.lock();
-        if provider_is_terminal(&state, &provider_instance_id) {
+    blocking(move || {
+        let manager = app.state::<AgentManager>();
+        if catalog_unavailable(&manager, &provider_instance_id) {
             return Ok(Vec::new());
         }
-        if state.codex.is_some() || state.acp.is_some() {
-            return Ok(Vec::new());
-        }
-    }
-    let api = opencode_api(&state)?;
-    opencode::skills(&api)
+        opencode::skills(&opencode_api(&manager)?)
+    })
+    .await
 }
 
 fn opencode_api(state: &AgentManager) -> Result<opencode::Api, String> {

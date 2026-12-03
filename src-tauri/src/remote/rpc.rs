@@ -22,6 +22,7 @@ fn scope_for(method: &str) -> &'static str {
         | "agent_thread_open"
         | "agent_subagent_open"
         | "agent_model_list"
+        | "agent_model_cache"
         | "agent_agent_list"
         | "agent_command_list"
         | "agent_skill_list"
@@ -225,13 +226,8 @@ pub async fn dispatch(
             value(manager::agent_provider_detect(app.clone(), Some(false)).await)
         }
         "agent_provider_start" => value(
-            manager::agent_provider_start(
-                app.clone(),
-                app.state::<AgentManager>(),
-                app.state::<ProcessManager>(),
-                opt_str(&params, "providerInstanceId"),
-            )
-            .await,
+            manager::agent_provider_start(app.clone(), opt_str(&params, "providerInstanceId"))
+                .await,
         ),
         "agent_provider_stop" => value(
             manager::agent_provider_stop(
@@ -242,13 +238,8 @@ pub async fn dispatch(
             .await,
         ),
         "agent_provider_restart" => value(
-            manager::agent_provider_restart(
-                app.clone(),
-                app.state::<AgentManager>(),
-                app.state::<ProcessManager>(),
-                opt_str(&params, "providerInstanceId"),
-            )
-            .await,
+            manager::agent_provider_restart(app.clone(), opt_str(&params, "providerInstanceId"))
+                .await,
         ),
         "agent_thread_list" => Ok(json!(manager::agent_thread_list(
             app.state::<AgentManager>(),
@@ -348,33 +339,19 @@ pub async fn dispatch(
             .await,
         ),
         "agent_model_list" => value(
-            manager::agent_model_list(
-                app.state::<AgentManager>(),
-                app.state::<ProcessManager>(),
-                arg_str(&params, "providerInstanceId")?,
-            )
-            .await,
+            manager::agent_model_list(app.clone(), arg_str(&params, "providerInstanceId")?).await,
         ),
+        "agent_model_cache" => Ok(json!(manager::agent_model_cache(
+            app.state::<AgentManager>()
+        ))),
         "agent_agent_list" => value(
-            manager::agent_agent_list(
-                app.state::<AgentManager>(),
-                arg_str(&params, "providerInstanceId")?,
-            )
-            .await,
+            manager::agent_agent_list(app.clone(), arg_str(&params, "providerInstanceId")?).await,
         ),
         "agent_command_list" => value(
-            manager::agent_command_list(
-                app.state::<AgentManager>(),
-                arg_str(&params, "providerInstanceId")?,
-            )
-            .await,
+            manager::agent_command_list(app.clone(), arg_str(&params, "providerInstanceId")?).await,
         ),
         "agent_skill_list" => value(
-            manager::agent_skill_list(
-                app.state::<AgentManager>(),
-                arg_str(&params, "providerInstanceId")?,
-            )
-            .await,
+            manager::agent_skill_list(app.clone(), arg_str(&params, "providerInstanceId")?).await,
         ),
         "agent_approval_respond" => value(
             manager::agent_approval_respond(

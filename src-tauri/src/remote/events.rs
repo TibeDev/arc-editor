@@ -15,6 +15,7 @@ const FORWARDED_EVENTS: &[&str] = &[
     agent_events::SUBAGENT_UPDATED,
     agent_events::PROVIDER_STATUS,
     agent_events::NOTICE,
+    agent_events::MODELS_UPDATED,
     "fs-changed",
     "workspace://changed",
 ];

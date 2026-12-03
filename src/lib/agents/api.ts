@@ -105,6 +105,8 @@ export const agentsApi = {
     invoke<void>("agent_thread_interrupt", { threadId }),
   models: (providerInstanceId: string) =>
     invoke<AgentModel[]>("agent_model_list", { providerInstanceId }),
+  modelCache: () =>
+    invoke<Record<string, AgentModel[]>>("agent_model_cache"),
   agents: (providerInstanceId: string) =>
     invoke<AgentOption[]>("agent_agent_list", { providerInstanceId }),
   commands: (providerInstanceId: string) =>
@@ -154,6 +156,10 @@ export type AgentsEventHandlers = {
   onSubagent?: (subagent: AgentSubagent) => void;
   onProviderStatus?: (status: ProviderStatus) => void;
   onNotice?: (notice: { kind?: string }) => void;
+  onModelsUpdated?: (update: {
+    providerInstanceId: string;
+    models: AgentModel[];
+  }) => void;
 };
 
 export async function subscribeAgents(
@@ -182,6 +188,8 @@ export async function subscribeAgents(
   if (handlers.onProviderStatus)
     await add("agent://provider-status", handlers.onProviderStatus);
   if (handlers.onNotice) await add("agent://notice", handlers.onNotice);
+  if (handlers.onModelsUpdated)
+    await add("agent://models-updated", handlers.onModelsUpdated);
   return () => {
     for (const unlisten of unlisteners) unlisten();
   };

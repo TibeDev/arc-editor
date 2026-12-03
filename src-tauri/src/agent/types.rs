@@ -302,7 +302,7 @@ pub struct AgentSubagentDetail {
     pub items: Vec<AgentItem>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentModel {
     #[serde(rename = "providerID")]

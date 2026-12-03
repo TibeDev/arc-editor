@@ -9,8 +9,8 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use super::ids::now_millis;
 use super::types::{
-    AgentApproval, AgentItem, AgentProject, AgentProviderInstance, AgentQuestion, AgentRun,
-    AgentSubagent, AgentThread,
+    AgentApproval, AgentItem, AgentModel, AgentProject, AgentProviderInstance, AgentQuestion,
+    AgentRun, AgentSubagent, AgentThread,
 };
 
 pub const INDEX_VERSION: u32 = 1;
@@ -31,6 +31,23 @@ pub struct ProvidersIndex {
 pub struct ThreadsIndex {
     pub version: u32,
     pub threads: Vec<AgentThread>,
+}
+
+pub const MODEL_CACHE_FILE: &str = "models.json";
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCacheEntry {
+    pub version: String,
+    pub binary: String,
+    pub fetched_at: String,
+    pub models: Vec<AgentModel>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct ModelCacheIndex {
+    pub version: u32,
+    pub providers: HashMap<String, ModelCacheEntry>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -826,6 +843,44 @@ mod tests {
                     .starts_with("projects.corrupt-")
             });
         assert!(quarantined.is_some());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn model_cache_round_trips() {
+        let root = temp_root("models");
+        let store = AgentStore::new(root.clone()).unwrap();
+        let mut index = ModelCacheIndex {
+            version: INDEX_VERSION,
+            providers: HashMap::new(),
+        };
+        index.providers.insert(
+            "claude-default".into(),
+            ModelCacheEntry {
+                version: "0.31.2".into(),
+                binary: "claude-agent-acp".into(),
+                fetched_at: "2026-01-01T00:00:00.000Z".into(),
+                models: vec![AgentModel {
+                    provider_id: "claude-default".into(),
+                    model_id: "sonnet".into(),
+                    name: "Sonnet".into(),
+                    provider_name: "Claude".into(),
+                    context_window: None,
+                }],
+            },
+        );
+        store.write_index(MODEL_CACHE_FILE, &index).unwrap();
+        let loaded: ModelCacheIndex = store.load_index(MODEL_CACHE_FILE).unwrap().unwrap();
+        assert_eq!(loaded.providers, index.providers);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(root.join(MODEL_CACHE_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 
