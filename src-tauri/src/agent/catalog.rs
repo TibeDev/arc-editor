@@ -5,7 +5,7 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Os {
     Linux,
-    MacOs,
+    Macos,
     Windows,
 }
 
@@ -13,7 +13,7 @@ pub fn current_os() -> Os {
     if cfg!(target_os = "windows") {
         Os::Windows
     } else if cfg!(target_os = "macos") {
-        Os::MacOs
+        Os::Macos
     } else {
         Os::Linux
     }
@@ -210,7 +210,7 @@ pub const NODE_DOCS_URL: &str = "https://nodejs.org/en/download";
 pub fn node_install_for(os: Os, arch_linux: bool) -> Option<InstallStep> {
     let command = match os {
         Os::Windows => "winget install OpenJS.NodeJS.LTS",
-        Os::MacOs => "brew install node",
+        Os::Macos => "brew install node",
         Os::Linux if arch_linux => "sudo pacman -S --needed nodejs npm",
         Os::Linux => return None,
     };
@@ -435,7 +435,7 @@ mod tests {
         assert_eq!(npm.shell, "cmd");
         assert!(npm.needs_npm && npm.auto);
         assert_eq!(recipe_for("opencode", Os::Linux).unwrap().shell, "sh");
-        let cursor_unix = recipe_for("cursor", Os::MacOs).unwrap();
+        let cursor_unix = recipe_for("cursor", Os::Macos).unwrap();
         assert_eq!(
             cursor_unix.command,
             "curl https://cursor.com/install -fsS | bash"
@@ -451,7 +451,7 @@ mod tests {
             "npm i -g @earendil-works/pi-coding-agent pi-acp"
         );
         assert!(recipe_for("antigravity", Os::Windows).is_none());
-        assert!(recipe_for("muse-code", Os::MacOs).is_none());
+        assert!(recipe_for("muse-code", Os::Macos).is_none());
     }
 
     #[test]
@@ -461,7 +461,7 @@ mod tests {
             "winget install OpenJS.NodeJS.LTS"
         );
         assert_eq!(
-            node_install_for(Os::MacOs, false).unwrap().command,
+            node_install_for(Os::Macos, false).unwrap().command,
             "brew install node"
         );
         assert!(node_install_for(Os::Linux, true)
@@ -499,7 +499,7 @@ mod tests {
             installed.launch,
             Some(Launch::Binary(dir.join("claude-agent-acp")))
         );
-        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -518,7 +518,7 @@ mod tests {
 
         fs::write(dir.join("pi"), "").unwrap();
         assert_eq!(detect(pi, None, resolve_file, &lookup).status, "installed");
-        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -543,7 +543,7 @@ mod tests {
             &lookup,
         );
         assert_eq!(found.launch, Some(Launch::Binary(custom)));
-        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -554,7 +554,7 @@ mod tests {
             "freebuff-default",
             "freebuff",
             None,
-            Os::MacOs,
+            Os::Macos,
             false,
             resolve_file,
             &lookup,
@@ -616,7 +616,7 @@ mod tests {
             &lookup
         )
         .is_none());
-        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

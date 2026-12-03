@@ -361,7 +361,7 @@ mod shell_path {
     use std::env;
     use std::ffi::OsString;
     use std::io::Read;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::process::Stdio;
     use std::sync::mpsc::channel;
     use std::sync::{Condvar, Mutex, OnceLock};
@@ -460,7 +460,7 @@ mod shell_path {
         value
     }
 
-    fn run(shell: &PathBuf, flags: &str, script: &str) -> Option<OsString> {
+    fn run(shell: &Path, flags: &str, script: &str) -> Option<OsString> {
         let mut command = base_command(&shell.to_string_lossy());
         command
             .arg(flags)
