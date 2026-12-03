@@ -357,10 +357,11 @@ fn shell_path_script(shell: &Path) -> String {
 
 #[cfg(not(windows))]
 mod shell_path {
-    use super::{base_command, parse_marked_path, shell_path_script};
+    use super::{apply_host_env, parse_marked_path, shell_path_script};
     use std::env;
     use std::ffi::OsString;
     use std::io::Read;
+    use std::os::unix::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
     use std::sync::mpsc::channel;
@@ -461,7 +462,14 @@ mod shell_path {
     }
 
     fn run(shell: &Path, flags: &str, script: &str) -> Option<OsString> {
-        let mut command = base_command(&shell.to_string_lossy());
+        let mut command = std::process::Command::new(shell);
+        apply_host_env(&mut command);
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
         command
             .arg(flags)
             .arg(script)
@@ -734,9 +742,7 @@ fn appimage_env() -> Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> {
     }
 }
 
-fn base_command(program: &str) -> Command {
-    let mut command = Command::new(program);
-    process::prepare_command(&mut command);
+fn apply_host_env(command: &mut Command) {
     #[cfg(target_os = "linux")]
     for (key, value) in appimage_env() {
         match value {
@@ -748,6 +754,14 @@ fn base_command(program: &str) -> Command {
             }
         }
     }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
+}
+
+fn base_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    process::prepare_command(&mut command);
+    apply_host_env(&mut command);
     command
 }
 

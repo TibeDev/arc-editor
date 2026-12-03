@@ -423,7 +423,16 @@ fn detect_provider(
     catalog::detect(recipe, binary_path, crate::resolve_executable_path, finder)
 }
 
-fn missing_provider_error(label: &str, detection: &catalog::Detection) -> String {
+fn missing_provider_error(
+    label: &str,
+    binary_path: Option<&str>,
+    detection: &catalog::Detection,
+) -> String {
+    if let Some(path) = binary_path.map(str::trim).filter(|path| !path.is_empty()) {
+        if detection.launch.is_none() {
+            return format!("Configured {label} binary was not found: {path}");
+        }
+    }
     if detection.launch.is_some() {
         let binaries = detection
             .missing
@@ -1616,7 +1625,13 @@ pub async fn agent_terminal_launch(
     let detection = detect_provider(recipe, provider.binary_path.as_deref(), &finder);
     let binary = match detection.launch.as_ref() {
         Some(launch) if detection.missing.is_empty() => catalog::launch_path(launch).to_path_buf(),
-        _ => return Err(missing_provider_error(&provider.label, &detection)),
+        _ => {
+            return Err(missing_provider_error(
+                &provider.label,
+                provider.binary_path.as_deref(),
+                &detection,
+            ))
+        }
     };
     let args = terminal_launch_args(&provider.driver, resumed && !fresh.unwrap_or(false));
     let command = terminal_command(&binary.to_string_lossy(), &args);
@@ -3416,7 +3431,7 @@ fn acp_launch(driver: &str, label: &str, binary_path: Option<&str>) -> Result<Ac
     let detection = detect_provider(recipe, binary_path, &finder);
     let launch = match detection.launch.as_ref() {
         Some(launch) if detection.missing.is_empty() => launch,
-        _ => return Err(missing_provider_error(label, &detection)),
+        _ => return Err(missing_provider_error(label, binary_path, &detection)),
     };
     Ok((
         catalog::launch_path(launch).to_path_buf(),

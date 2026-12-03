@@ -18,9 +18,6 @@ import "./ProviderInstallDialog.css";
 
 type Phase = "idle" | "running" | "checking" | "done";
 
-const isWindows =
-  typeof navigator !== "undefined" && /windows/i.test(navigator.userAgent);
-
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -92,6 +89,9 @@ export default function ProviderInstallDialog({
   const needsNode = Boolean(availability?.npmMissing);
   const canRun = Boolean(renderTerminal);
   const installed = availability?.status === "installed";
+  const hostWindows = [install?.shell, nodeInstall?.shell].some(
+    (shell) => shell === "cmd" || shell === "powershell",
+  );
 
   const copy = (target: ProviderInstallTarget, command: string) => {
     void copyText(command)
@@ -118,7 +118,7 @@ export default function ProviderInstallDialog({
       );
     } else {
       setResult(
-        isWindows
+        hostWindows
           ? `Arc still can't find ${label}. If the install finished, restart Arc so it picks up the new PATH.`
           : `Arc still can't find ${label}. Check the terminal output above.`,
       );
@@ -140,7 +140,7 @@ export default function ProviderInstallDialog({
   const running = phase === "running" || phase === "checking";
   const showProviderStep = Boolean(install) && !installed;
   const npmNote =
-    install?.needsNpm && !isWindows
+    install?.needsNpm && !hostWindows
       ? "If npm reports a permission error, use a user-level Node install (mise, nvm, fnm) or run the command yourself with sudo."
       : "";
 
