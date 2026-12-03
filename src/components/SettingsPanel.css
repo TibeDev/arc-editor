@@ -715,26 +715,6 @@
   width: 100%;
 }
 
-.settings-provider-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.settings-provider-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: 0 var(--space-xs);
-}
-
-.settings-provider-hint {
-  color: var(--app-muted);
-  font-size: var(--font-sm);
-}
-
 .settings-provider-card {
   display: flex;
   align-items: center;

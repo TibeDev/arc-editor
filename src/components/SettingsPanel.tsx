@@ -1,17 +1,12 @@
 import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { invoke } from "@tauri-apps/api/core";
 import { APP_THEME_OPTIONS, appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type ThemeDefinition } from "../lib/settings";
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
-import { providerNeedsInstall, store as agentsStore } from "../lib/agents/store";
-import { useAgentsStore } from "../lib/agents/useAgentsStore";
 import ProviderIcon from "./agents/ProviderIcon";
-import ProviderInstallDialog from "./agents/ProviderInstallDialog";
-import ProviderInstallTerminal from "./agents/ProviderInstallTerminal";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
 import { Badge, Button, Dialog, IconButton, Input, Select } from "../ui";
@@ -398,7 +393,6 @@ function PluginConfigField({ id, label, property, value, onChange }: {
 
 export default function SettingsPanel({
   settings,
-  theme,
   themes,
   onChange,
   onClose,
@@ -418,7 +412,6 @@ export default function SettingsPanel({
   onInstallUpdate,
 }: {
   settings: AppSettings;
-  theme: ThemeDefinition;
   themes: ThemeDefinition[];
   onChange: (settings: Partial<AppSettings>) => void;
   onClose: () => void;
@@ -441,9 +434,6 @@ export default function SettingsPanel({
   const [navOpen, setNavOpen] = useState(false);
   const [themeSearch, setThemeSearch] = useState("");
   const [agentProviders, setAgentProviders] = useState<AgentProviderInstance[]>([]);
-  const [installProviderId, setInstallProviderId] = useState<string | null>(null);
-  const { availability: providerAvailability } = useAgentsStore();
-  const installProvider = installProviderId ? agentProviders.find((provider) => provider.id === installProviderId) : undefined;
   const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
   const [remoteError, setRemoteError] = useState("");
   const [remoteBusy, setRemoteBusy] = useState(false);
@@ -464,9 +454,6 @@ export default function SettingsPanel({
   useEffect(() => {
     void agentsApi.listProviders().then(setAgentProviders).catch(() => {});
   }, []);
-  useEffect(() => {
-    if (activeCategory === "ai") void agentsStore.detectProviders();
-  }, [activeCategory]);
   useEffect(() => {
     localStorage.setItem(settingsCategoryStorageKey, activeCategory);
   }, [activeCategory]);
@@ -918,32 +905,21 @@ export default function SettingsPanel({
                     {agentProviders.map((provider) => {
                       const enabled = settings.agentEnabledProviderIds.includes(provider.id);
                       const terminal = provider.kind === "terminal";
-                      const availability = providerAvailability[provider.id];
-                      const missing = providerNeedsInstall(availability);
-                      return <div className="settings-provider-item" key={provider.id}>
-                        <Button
-                          variant="ghost"
-                          aria-pressed={enabled}
-                          title={terminal ? TERMINAL_PROVIDER_NOTE : undefined}
-                          className={`settings-provider-card${enabled ? " enabled" : ""}`}
-                          onClick={() => onChange({
-                            agentEnabledProviderIds: enabled
-                              ? settings.agentEnabledProviderIds.filter((id) => id !== provider.id)
-                              : [...settings.agentEnabledProviderIds, provider.id],
-                          })}
-                        >
-                          <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong>{terminal && <Badge>Terminal</Badge>}</span>
-                          <span className="settings-provider-switch" aria-hidden="true"><i /></span>
-                        </Button>
-                        {missing && <span className="settings-provider-status">
-                          <Badge tone="warning">Not installed</Badge>
-                          <Button variant="ghost" size="sm" onClick={() => setInstallProviderId(provider.id)}>Install</Button>
-                        </span>}
-                        {availability?.status === "npx" && <span className="settings-provider-status">
-                          <span className="settings-provider-hint">Runs via npx</span>
-                          <Button variant="ghost" size="sm" onClick={() => setInstallProviderId(provider.id)}>Install for faster start</Button>
-                        </span>}
-                      </div>;
+                      return <Button
+                        variant="ghost"
+                        key={provider.id}
+                        aria-pressed={enabled}
+                        title={terminal ? TERMINAL_PROVIDER_NOTE : undefined}
+                        className={`settings-provider-card${enabled ? " enabled" : ""}`}
+                        onClick={() => onChange({
+                          agentEnabledProviderIds: enabled
+                            ? settings.agentEnabledProviderIds.filter((id) => id !== provider.id)
+                            : [...settings.agentEnabledProviderIds, provider.id],
+                        })}
+                      >
+                        <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong>{terminal && <Badge>Terminal</Badge>}</span>
+                        <span className="settings-provider-switch" aria-hidden="true"><i /></span>
+                      </Button>;
                     })}
                     {agentProviders.length === 0 && <p className="settings-note">Open Agents once to load providers.</p>}
                   </div>
@@ -1071,13 +1047,5 @@ export default function SettingsPanel({
         }}>Reset everything</Button>
       </>}
     />
-    {installProvider && <ProviderInstallDialog
-      key={installProvider.id}
-      provider={installProvider}
-      availability={providerAvailability[installProvider.id]}
-      renderTerminal={(props) => <ProviderInstallTerminal key={props.launch.sessionId} {...props} theme={theme} terminalSettings={settings} />}
-      openExternalUrl={(url) => void invoke("open_external_url", { url }).catch(() => undefined)}
-      onClose={() => setInstallProviderId(null)}
-    />}
   </Dialog>;
 }

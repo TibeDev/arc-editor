@@ -6378,7 +6378,6 @@ function App() {
         <Suspense fallback={null}>
           <SettingsPanel
             settings={settings}
-            theme={activeTheme}
             themes={themes}
             customThemeIds={customThemeIds}
             onChange={updateSettings}
