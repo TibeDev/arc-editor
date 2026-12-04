@@ -1312,6 +1312,18 @@ input:focus-visible {
   background: rgba(128, 137, 149, 0.08);
   pointer-events: none;
 }
+.editor-pane.drop-target.split-vertical-after::after {
+  inset: 0 0 0 50%;
+}
+.editor-pane.drop-target.split-vertical-before::after {
+  inset: 0 50% 0 0;
+}
+.editor-pane.drop-target.split-horizontal-after::after {
+  inset: 50% 0 0 0;
+}
+.editor-pane.drop-target.split-horizontal-before::after {
+  inset: 0 0 50% 0;
+}
 .app-shell.editor-glass-enabled .file-explorer,
 .app-shell.editor-glass-enabled .editor-pane,
 .app-shell.editor-glass-enabled .tab-strip,

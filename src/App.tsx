@@ -335,6 +335,26 @@ function collectGroupIds(layout: LayoutNode): GroupId[] {
     : [...collectGroupIds(layout.first), ...collectGroupIds(layout.second)];
 }
 
+function splitPlacementFor(
+  bounds: DOMRect,
+  clientX: number,
+  clientY: number,
+  canSplit: boolean,
+  isEditorTab: boolean,
+): SplitPlacement | null {
+  const x = (clientX - bounds.left) / bounds.width;
+  const y = (clientY - bounds.top) / bounds.height;
+  const nearSide =
+    canSplit && (isEditorTab || x < 0.22 || x > 0.78 || y < 0.22 || y > 0.78);
+  if (!nearSide) return null;
+  const direction: SplitDirection =
+    Math.min(x, 1 - x) < Math.min(y, 1 - y) ? 'vertical' : 'horizontal';
+  return {
+    direction,
+    after: direction === 'vertical' ? x > 0.5 : y > 0.5,
+  };
+}
+
 function resizeLayout(
   layout: LayoutNode,
   splitId: string,
@@ -818,7 +838,7 @@ function EditorPane({
     path: string;
     viewState: Monaco.editor.ICodeEditorViewState | null;
   } | null>(null);
-  const [dragActive, setDragActive] = useState(false);
+  const [dropHint, setDropHint] = useState<string | null>(null);
 
   useEffect(() => {
     if (!file || !host.current || isImageName(file.name)) {
@@ -1138,50 +1158,58 @@ function EditorPane({
 
   return (
     <section
-      className={`editor-pane ${dragActive ? 'drop-target' : ''}`}
+      className={`editor-pane ${dropHint ? `drop-target ${dropHint}` : ''}`}
       onMouseDown={() => onActivate(group.id)}
       onDragOver={(event) => {
         event.preventDefault();
-        setDragActive(true);
+        const placement = splitPlacementFor(
+          event.currentTarget.getBoundingClientRect(),
+          event.clientX,
+          event.clientY,
+          canCreateSplit,
+          event.dataTransfer.types.includes('application/x-arc-editor-tab'),
+        );
+        const hint = placement
+          ? `split-${placement.direction}-${placement.after ? 'after' : 'before'}`
+          : 'center';
+        setDropHint((current) => (current === hint ? current : hint));
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-          setDragActive(false);
+          setDropHint(null);
       }}
       onDrop={(event) => {
         event.preventDefault();
-        setDragActive(false);
+        setDropHint(null);
         const editorTabPath = event.dataTransfer.getData(
           'application/x-arc-editor-tab',
         );
         const path =
           editorTabPath || event.dataTransfer.getData('application/x-arc-file');
         if (path) {
-          const bounds = event.currentTarget.getBoundingClientRect();
-          const x = (event.clientX - bounds.left) / bounds.width;
-          const y = (event.clientY - bounds.top) / bounds.height;
-          const nearSide =
-            canCreateSplit &&
-            (editorTabPath || x < 0.22 || x > 0.78 || y < 0.22 || y > 0.78);
-          const direction: SplitDirection =
-            Math.min(x, 1 - x) < Math.min(y, 1 - y) ? 'vertical' : 'horizontal';
-          const placement = nearSide
-            ? {
-                direction,
-                after: direction === 'vertical' ? x > 0.5 : y > 0.5,
-              }
-            : undefined;
+          const placement =
+            splitPlacementFor(
+              event.currentTarget.getBoundingClientRect(),
+              event.clientX,
+              event.clientY,
+              canCreateSplit,
+              Boolean(editorTabPath),
+            ) ?? undefined;
           onDropFile(group.id, path, placement);
         }
       }}
     >
       <div
         className="tab-strip"
-        onDragOver={(event) => event.preventDefault()}
+        onDragOver={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setDropHint(null);
+        }}
         onDrop={(event) => {
           event.preventDefault();
           event.stopPropagation();
-          setDragActive(false);
+          setDropHint(null);
           const path =
             event.dataTransfer.getData('application/x-arc-editor-tab') ||
             event.dataTransfer.getData('application/x-arc-file');
