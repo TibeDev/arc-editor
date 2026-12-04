@@ -2,7 +2,7 @@
   "totals": {
     "rawButtons": 81,
     "rawInputs": 8,
-    "hex": 44,
+    "hex": 43,
     "forbiddenTokens": 0,
     "rawFontSizes": 0,
     "literalSpacing": 547,
@@ -40,7 +40,7 @@
     },
     "hex": {
       "src/styles/pluginExtensions.css": 3,
-      "src/styles/styles.css": 41
+      "src/styles/styles.css": 40
     },
     "forbiddenTokens": {},
     "rawFontSizes": {},

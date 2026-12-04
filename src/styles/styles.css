@@ -639,11 +639,6 @@ input:focus-visible {
 .icon-yaml {
   color: #cb171e;
 }
-.editor-pane.drop-target {
-  outline: 1px solid #808995;
-  outline-offset: -2px;
-  background: var(--panel);
-}
 .editor-pane.drop-target .editor-empty {
   color: var(--app-text);
 }
@@ -1301,7 +1296,7 @@ input:focus-visible {
   pointer-events: auto;
 }
 .editor-pane.drop-target {
-  outline: none;
+  background: var(--panel);
 }
 .editor-pane.drop-target::after {
   content: "";
@@ -1309,7 +1304,7 @@ input:focus-visible {
   inset: 0;
   z-index: var(--z-drop);
   border: 2px solid var(--app-muted);
-  background: rgba(128, 137, 149, 0.08);
+  background: color-mix(in srgb, var(--app-muted) 8%, transparent);
   pointer-events: none;
 }
 .editor-pane.drop-target.split-vertical-after::after {

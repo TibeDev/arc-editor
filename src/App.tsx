@@ -335,6 +335,14 @@ function collectGroupIds(layout: LayoutNode): GroupId[] {
     : [...collectGroupIds(layout.first), ...collectGroupIds(layout.second)];
 }
 
+const EDITOR_TAB_DRAG_TYPE = 'application/x-arc-editor-tab';
+const FILE_DRAG_TYPE = 'application/x-arc-file';
+const TREE_DIR_DRAG_TYPE = 'application/x-arc-tree-dir';
+// Marks a drag of a group's only tab. Data is unreadable during dragover,
+// so the source group id lives in the type name itself.
+const soleTabDragType = (groupId: GroupId) =>
+  `application/x-arc-sole-tab-${groupId}`;
+
 function splitPlacementFor(
   bounds: DOMRect,
   clientX: number,
@@ -840,6 +848,36 @@ function EditorPane({
   } | null>(null);
   const [dropHint, setDropHint] = useState<string | null>(null);
 
+  // Returns null when the pane would ignore the drop, so no hint is shown.
+  const paneDrop = (event: ReactDragEvent<HTMLElement>) => {
+    const { types } = event.dataTransfer;
+    const editorTab = types.includes(EDITOR_TAB_DRAG_TYPE);
+    if (!editorTab && !types.includes(FILE_DRAG_TYPE)) return null;
+    if (types.includes(TREE_DIR_DRAG_TYPE)) return null;
+    // Moving a group's only tab into itself changes nothing.
+    if (types.includes(soleTabDragType(group.id))) return null;
+    const placement = splitPlacementFor(
+      event.currentTarget.getBoundingClientRect(),
+      event.clientX,
+      event.clientY,
+      canCreateSplit,
+      editorTab,
+    );
+    return { placement: placement ?? undefined };
+  };
+
+  // dragleave is unreliable on cancel (Esc) in WebKitGTK; clear on drag end.
+  useEffect(() => {
+    if (!dropHint) return;
+    const clear = () => setDropHint(null);
+    window.addEventListener('dragend', clear, true);
+    window.addEventListener('drop', clear, true);
+    return () => {
+      window.removeEventListener('dragend', clear, true);
+      window.removeEventListener('drop', clear, true);
+    };
+  }, [dropHint]);
+
   useEffect(() => {
     if (!file || !host.current || isImageName(file.name)) {
       editorRef.current?.dispose();
@@ -1161,16 +1199,14 @@ function EditorPane({
       className={`editor-pane ${dropHint ? `drop-target ${dropHint}` : ''}`}
       onMouseDown={() => onActivate(group.id)}
       onDragOver={(event) => {
+        const drop = paneDrop(event);
+        if (!drop) {
+          setDropHint(null);
+          return;
+        }
         event.preventDefault();
-        const placement = splitPlacementFor(
-          event.currentTarget.getBoundingClientRect(),
-          event.clientX,
-          event.clientY,
-          canCreateSplit,
-          event.dataTransfer.types.includes('application/x-arc-editor-tab'),
-        );
-        const hint = placement
-          ? `split-${placement.direction}-${placement.after ? 'after' : 'before'}`
+        const hint = drop.placement
+          ? `split-${drop.placement.direction}-${drop.placement.after ? 'after' : 'before'}`
           : 'center';
         setDropHint((current) => (current === hint ? current : hint));
       }}
@@ -1179,24 +1215,14 @@ function EditorPane({
           setDropHint(null);
       }}
       onDrop={(event) => {
-        event.preventDefault();
         setDropHint(null);
-        const editorTabPath = event.dataTransfer.getData(
-          'application/x-arc-editor-tab',
-        );
+        const drop = paneDrop(event);
+        if (!drop) return;
+        event.preventDefault();
         const path =
-          editorTabPath || event.dataTransfer.getData('application/x-arc-file');
-        if (path) {
-          const placement =
-            splitPlacementFor(
-              event.currentTarget.getBoundingClientRect(),
-              event.clientX,
-              event.clientY,
-              canCreateSplit,
-              Boolean(editorTabPath),
-            ) ?? undefined;
-          onDropFile(group.id, path, placement);
-        }
+          event.dataTransfer.getData(EDITOR_TAB_DRAG_TYPE) ||
+          event.dataTransfer.getData(FILE_DRAG_TYPE);
+        if (path) onDropFile(group.id, path, drop.placement);
       }}
     >
       <div
@@ -1211,8 +1237,8 @@ function EditorPane({
           event.stopPropagation();
           setDropHint(null);
           const path =
-            event.dataTransfer.getData('application/x-arc-editor-tab') ||
-            event.dataTransfer.getData('application/x-arc-file');
+            event.dataTransfer.getData(EDITOR_TAB_DRAG_TYPE) ||
+            event.dataTransfer.getData(FILE_DRAG_TYPE);
           if (path) onDropFile(group.id, path);
         }}
       >
@@ -1234,7 +1260,9 @@ function EditorPane({
               className={`editor-tab ${key === group.activePath ? 'active' : ''}`}
               draggable={!pluginView}
               onDragStart={(event) => {
-                event.dataTransfer.setData('application/x-arc-editor-tab', key);
+                event.dataTransfer.setData(EDITOR_TAB_DRAG_TYPE, key);
+                if (group.tabs.length === 1)
+                  event.dataTransfer.setData(soleTabDragType(group.id), key);
                 event.dataTransfer.effectAllowed = 'move';
               }}
               onClick={() => onSelect(group.id, key)}
@@ -4576,7 +4604,9 @@ function App() {
       JSON.stringify(entries.map((item) => item.path)),
     );
     event.dataTransfer.setData('application/x-arc-tree-entry', entry.path);
-    event.dataTransfer.setData('application/x-arc-file', entry.path);
+    event.dataTransfer.setData(FILE_DRAG_TYPE, entry.path);
+    if (entry.kind === 'directory')
+      event.dataTransfer.setData(TREE_DIR_DRAG_TYPE, entry.path);
     event.dataTransfer.effectAllowed = 'copyMove';
   };
 
