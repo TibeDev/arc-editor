@@ -1,0 +1,119 @@
+import {
+  agentModels,
+  agentProjects,
+  agentProviders,
+  agentThreadSummaries,
+  githubCliStatus,
+  providerAvailability,
+  providerStatus,
+  threadDetail,
+} from "./agents";
+import { githubStatus } from "./github";
+import { remoteStatus } from "./remote";
+import { FIXTURE_MARKER } from "./time";
+import {
+  PREVIEW_APP_DATA,
+  PREVIEW_HOME,
+  PREVIEW_WORKSPACE,
+  fixtureExists,
+  readFixtureDir,
+  readFixtureFile,
+} from "./workspace";
+
+type Args = Record<string, unknown> | undefined;
+type Handler = (args: Args) => unknown;
+
+const encoder = new TextEncoder();
+const text = (value: string) => Array.from(encoder.encode(value));
+const arg = (args: Args, key: string) => (args && typeof args[key] === "string" ? (args[key] as string) : "");
+
+const pathDirs: Record<number, string> = {
+  2: `${PREVIEW_HOME}/.cache`,
+  3: `${PREVIEW_HOME}/.config`,
+  4: `${PREVIEW_HOME}/.local/share`,
+  5: `${PREVIEW_HOME}/.local/share`,
+  6: `${PREVIEW_HOME}/Documents`,
+  7: `${PREVIEW_HOME}/Downloads`,
+  12: "/tmp",
+  13: `${PREVIEW_HOME}/.config/dev.arc.ide`,
+  14: PREVIEW_APP_DATA,
+  15: PREVIEW_APP_DATA,
+  16: `${PREVIEW_HOME}/.cache/dev.arc.ide`,
+  17: `${PREVIEW_APP_DATA}/logs`,
+  18: `${PREVIEW_HOME}/Desktop`,
+  21: PREVIEW_HOME,
+};
+
+export const fixtureHandlers: Record<string, Handler> = {
+  workspace_access_allowed: () => true,
+  workspace_grant_access: () => true,
+  workspace_set_current: () => null,
+  workspace_pick: () => PREVIEW_WORKSPACE,
+  watch_project: () => null,
+  unwatch_project: () => null,
+  set_native_background_blur: () => null,
+  updater_check: () => null,
+  github_status: () => githubStatus,
+  github_auth_status: () => true,
+  github_cli_status: () => githubCliStatus,
+  github_list_repos: () => [],
+  github_fetch: () => null,
+  remote_status: () => remoteStatus,
+  push_status: () => ({ webSubscriptions: 1 }),
+  agent_project_list: () => agentProjects,
+  agent_provider_list: () => agentProviders,
+  agent_provider_status: () => providerStatus,
+  agent_provider_start: () => providerStatus,
+  agent_provider_detect: () => providerAvailability,
+  agent_thread_list: (args) => {
+    const projectId = arg(args, "projectId");
+    return projectId ? agentThreadSummaries.filter((thread) => thread.projectId === projectId) : agentThreadSummaries;
+  },
+  agent_thread_open: (args) => threadDetail(arg(args, "threadId")),
+  agent_model_list: () => agentModels,
+  agent_model_cache: () => Object.fromEntries(agentProviders.map((provider) => [provider.id, agentModels])),
+  agent_agent_list: () => [{ id: "build", name: "build" }, { id: "plan", name: "plan" }],
+  agent_command_list: () => [{ name: "init", description: "Create an AGENTS.md" }],
+  agent_skill_list: () => [],
+  agent_reconcile: () => null,
+  agent_active_thread_set: () => null,
+  agent_notification_prefs_set: () => null,
+  "plugin:app|version": () => "0.0.0-preview",
+  "plugin:app|name": () => "Arc",
+  "plugin:path|resolve_directory": (args) => pathDirs[Number(args?.directory)] ?? PREVIEW_HOME,
+  "plugin:path|resolve": (args) => (Array.isArray(args?.paths) ? (args.paths as string[]).join("/") : ""),
+  "plugin:path|join": (args) => (Array.isArray(args?.paths) ? (args.paths as string[]).join("/").replace(/\/+/g, "/") : ""),
+  "plugin:path|dirname": (args) => arg(args, "path").replace(/\/[^/]*$/, "") || "/",
+  "plugin:path|basename": (args) => arg(args, "path").split("/").pop() ?? "",
+  "plugin:fs|exists": (args) => fixtureExists(arg(args, "path")),
+  "plugin:fs|read_dir": (args) => readFixtureDir(arg(args, "path")),
+  "plugin:fs|read_text_file": (args) => {
+    const content = readFixtureFile(arg(args, "path"));
+    if (content === null) throw new Error(`No such file: ${arg(args, "path")}`);
+    return text(content);
+  },
+  "plugin:fs|read_file": (args) => text(readFixtureFile(arg(args, "path")) ?? ""),
+  "plugin:fs|mkdir": () => null,
+  "plugin:fs|remove": () => null,
+  "plugin:webview|set_webview_zoom": () => null,
+  "plugin:window|set_decorations": () => null,
+  "plugin:fs|write_text_file": () => null,
+  "plugin:fs|write_file": () => null,
+  "plugin:fs|stat": (args) => ({
+    isFile: readFixtureFile(arg(args, "path")) !== null,
+    isDirectory: readFixtureFile(arg(args, "path")) === null,
+    isSymlink: false,
+    size: (readFixtureFile(arg(args, "path")) ?? "").length,
+    mtime: null,
+    atime: null,
+    birthtime: null,
+    readonly: false,
+  }),
+  "plugin:window|is_maximized": () => false,
+  "plugin:window|is_fullscreen": () => false,
+  "plugin:window|is_focused": () => true,
+  "plugin:window|scale_factor": () => 1,
+  "plugin:window|theme": () => "dark",
+};
+
+export const fixtureMarker = FIXTURE_MARKER;

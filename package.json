@@ -11,7 +11,14 @@
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
     "test": "vitest run",
-    "check:ui": "node scripts/check-ui.mjs"
+    "check:ui": "node scripts/check-ui.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
+    "lint": "node scripts/check-lint.mjs",
+    "check:unused": "knip",
+    "verify": "node scripts/verify.mjs",
+    "verify:fast": "node scripts/verify.mjs --fast",
+    "screenshots": "playwright test --config playwright.config.ts --project=screenshots",
+    "test:visual": "playwright test --config playwright.config.ts --project=visual"
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.4",
@@ -32,11 +39,20 @@
     "rioterm": "^0.1.8"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.2",
     "@tauri-apps/cli": "~2.12.4",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.7.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "knip": "^6.51.1",
     "typescript": "~5.7.2",
+    "typescript-eslint": "^8.74.0",
     "vite": "^6.4.6",
     "vitest": "^5.1.2"
   }

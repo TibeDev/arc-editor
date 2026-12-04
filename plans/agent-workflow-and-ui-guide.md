@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 updated: 2026-12-04
 ---
 
@@ -393,3 +393,16 @@ Recommendations made in this plan, open to change:
 - `--space-md`: keep as an alias of 8px or change it.
 - Should the visual regression test block CI from the start, or run as a warning for the first few weeks?
 - Is the opt-in pre-commit hook wanted at all?
+
+## Outcome
+
+Implemented 2026-12-04 on `feature/agent-workflow-and-ui-guide`, pending owner review. Differences from the plan:
+
+- Extra nested briefs: `src-tauri/AGENTS.md` (backend command list and invariants) and `src/lib/agents/AGENTS.md` plus `src/remote/AGENTS.md` (the parity rule needed a home there).
+- There is no built-in light theme, so the preview harness generates one (`src/dev/fixtures/settings.ts`, "Preview Light") the way the Theme Maker would.
+- The reference screenshots in `docs/design/screens/` double as the `test:visual` baselines; `npm run screenshots` writes to `test-results/screens/` so agents never overwrite the references. `plans/ui-gallery.png` was replaced by the generated `gallery-modern-*.png`.
+- `verify` also runs `scripts/check-bundle.mjs` (no mock or gallery code in `dist/`) and supports `--frontend` and `--rust` for the CI jobs.
+- `check-ui.mjs` gained a `spaceMdAlias` ratchet for the `--space-md` decision.
+- All 26 earlier plans were checked against the code and archived as done.
+- Open questions answered with the recommended defaults, pending confirmation: icon scale 14/15/16/20; `--space-md` stays an 8px alias; the visual test runs in CI with `continue-on-error`; the opt-in `.githooks/pre-commit` exists but is not enabled.
+- Not run: the evaluation prompts, the `/context` check in Claude Code, and the OpenCode skill listing. They need fresh agent sessions.

@@ -16,14 +16,14 @@ import Select from "../ui/Select";
 import { Badge, Button, Card, EmptyState, IconButton, Input } from "../ui";
 import { forgetTerminalOutput, subscribeTerminalOutput, terminalOutputReady } from "../lib/terminalOutput";
 
-type GithubChange = {
+export type GithubChange = {
   path: string;
   status: string;
   staged: boolean;
   unstaged: boolean;
 };
 
-type GithubStatus = {
+export type GithubStatus = {
   platform: string;
   gitInstalled: boolean;
   ghInstalled: boolean;
