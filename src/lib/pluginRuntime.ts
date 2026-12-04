@@ -174,8 +174,6 @@ export type PluginLanguageProviderEntry = {
   pluginId: string;
 };
 
-export type PluginEventName = "workspace:changed" | "editor:active" | "editor:changed" | "file:saved" | "settings:changed" | "terminal:opened" | "terminal:closed";
-
 export type PluginEditorSnapshot = {
   path: string;
   name: string;
@@ -295,14 +293,6 @@ export type PluginDocumentSymbol = {
   children?: PluginDocumentSymbol[];
 };
 export type PluginFoldingRange = { from: number; to: number; kind?: "comment" | "imports" | "region" };
-export type PluginCodeLens = {
-  from?: number;
-  range?: PluginRange;
-  label?: string;
-  title?: string;
-  command?: { id?: string; title?: string; arguments?: unknown[] };
-};
-export type PluginInlayHint = { from?: number; position?: number; label?: string; text?: string; kind?: number };
 export type PluginSemanticToken = { from: number; to?: number; length?: number; type: string; modifiers?: string[] };
 export type PluginDiagnostic = {
   severity?: "error" | "warning" | "info" | "hint";

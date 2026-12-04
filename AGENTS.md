@@ -6,7 +6,7 @@ Guide for AI coding agents working on Arc. Read this before exploring the codeba
 
 **Arc** is a desktop workspace for web development: file browser, code editor (Monaco), terminal (rioterm + PTY), web preview, GitHub panel (git/gh integration), a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
 
-- Package name: `arc-ide`, version `0.1.4-beta.4`, identifier `dev.arc.ide`
+- Package name: `arc-ide`, version `0.1.5-beta.1`, identifier `dev.arc.ide`
 - Stack: **Tauri 2** (Rust backend) + **React 19** + **TypeScript** (strict) + **Vite 6** frontend
 - Editor: **Monaco**. Terminal: **rioterm** (WASM) + **portable-pty**. Formatting: **Prettier 3** embedded in the app
 - Other frontend libraries: **JSZip** (plugin ZIP import), **react-markdown** + **remark-gfm** (plugin API docs), **lucide-react** icons
@@ -23,6 +23,8 @@ src/                     Frontend (React + TS)
   lib/                   Plugin runtime, settings, agent kit, agents workspace, terminal and updater logic
   lib/agents/            Agent store, typed IPC wrappers, event listeners, sanitization
   components/agents/     Agents editor panel UI (sidebar, transcript, composer, approvals, questions)
+  ui/                    Shared UI primitives (index.ts barrel) and the `?ui` gallery
+  remote/                Remote Development SPA (separate Vite build, see vite.remote.config.ts)
   styles/                Global and shared CSS
 src-tauri/               Rust backend (Tauri 2)
   src/lib.rs             run(), generate_handler!, shared helpers (external_command, AppImage env, editors, tray, blur)
@@ -36,11 +38,15 @@ src-tauri/               Rust backend (Tauri 2)
   src/plugin/            process.rs (plugin processes) and net.rs (sockets, HTTP server, secrets)
   src/process.rs         Managed child-process registry (process groups / Windows job objects)
   src/agent/             Rust AgentManager, provider catalog, OpenCode/Codex/ACP adapters, persistence, recovery, permissions
+  src/remote/            Remote Development server (axum HTTP + WebSocket, auth, RPC, Tailscale)
+  src/push/              Browser Web Push (VAPID subscriptions)
+  src/tray.rs            Tray icon and menu
   src/main.rs            Entry: NVIDIA/Wayland workaround + app-data migration
   capabilities/          Tauri permission scopes
-plugins/                 Built-in plugin sources (none currently bundled)
-research/                Design research notes (currently webview-panel.md)
-graphify-out/            Knowledge graph output
+plugins/                 Built-in plugin sources (folder absent: none bundled; `plugins/<id>/` is picked up at build time)
+research/                Design research notes
+plans/                   Implementation plans (historical and in progress)
+scripts/                 check-ui.mjs and its ui-baseline.json
 install-appimage.sh      Linux AppImage installer + launcher entry
 .github/workflows/       ci.yml (checks on every push and PR), release.yml (tag-driven release pipeline)
 dist/                    Build output (gitignored)
@@ -57,6 +63,12 @@ dist/                    Build output (gitignored)
 | `lib/terminalOutput.ts` | Global `terminal-output` event buffer (2 MB cap/session) so terminals survive tab switches |
 | `lib/updater.ts` | Shared updater types used by the Rust updater commands |
 | `lib/dialog.ts` | Native-looking Arc dialog wrapper around plugin-dialog |
+| `lib/monaco.ts`, `lib/monacoTheme.ts`, `lib/monacoPlugins.ts`, `lib/editorCompletion.ts` | Monaco loader and model registry, theme mapping, plugin language-provider adapters, HTML/PHP completions |
+| `lib/themeGenerator.ts` | Theme generation used by the Theme Maker |
+| `lib/terminalBuffer.ts` | Bounded terminal output chunk buffer |
+| `lib/pluginInvoke.ts` | Plugin `api.invoke` denylist |
+| `lib/transport.ts`, `lib/tauriTransport.ts` | Transport abstraction shared by desktop and remote UI; Tauri implementation installed by `main.tsx` |
+| `lib/remote.ts`, `components/RemotePanel.tsx` | Remote Development settings client and panel |
 | `lib/agent/kit.ts`, `lib/agent/builders.ts` | Build tab prompts, agent CLI commands, plugin/theme brief generation |
 | `components/SettingsPanel.tsx` | Settings UI for editor, terminal, appearance, AI agent, updates, notifications, plugins |
 | `components/GithubPanel.tsx` | GitHub panel UI (calls `github_*` Tauri commands) |
@@ -65,7 +77,8 @@ dist/                    Build output (gitignored)
 | `components/WebPreview.tsx` | Iframe preview for dev servers and workspace files (calls `preview_*` commands) |
 | `components/ThemeMaker.tsx`, `components/ThemeColorPicker.tsx` | Custom theme editor |
 | `components/TerminalView.tsx` | rioterm terminal component (lazy loaded) |
-| `components/TitleBar.tsx`, `components/Select.tsx` | Custom title bar and shared select control |
+| `components/TitleBar.tsx` | Custom title bar |
+| `ui/` | Shared primitives (`Button`, `IconButton`, `Input`, `Field`, `Select`, `Dialog`, `Badge`, `EmptyState`, `Card`) exported from `ui/index.ts`; gallery in `ui/gallery/` |
 | `main.tsx` | React root |
 | `styles/` | Global styles, shared controls, theme CSS variables |
 | `components/*.css` | Colocated styles per component (e.g. `GithubPanel.auth.css`) |
@@ -83,7 +96,7 @@ Tauri commands live in the modules listed above and are registered in `run()` in
 - **Plugin processes**: `plugin_process_is_running`, `plugin_process_spawn`, `plugin_process_write`, `plugin_process_close_stdin`, `plugin_process_stop`, `plugin_process_exec`, `plugin_process_which` — managed by `process.rs`
 - **Plugin network/secrets**: `plugin_socket_connect`, `plugin_socket_write`, `plugin_socket_close`, `plugin_http_server_start`, `plugin_http_respond`, `plugin_http_server_stop`, `plugin_secret_set`, `plugin_secret_get`, `plugin_secret_delete` (keyring)
 - **Plugin files**: `plugin_trash_path` moves items to `plugin-trash` under the app cache as `{millis}-{counter}-{name}` and prunes by that name prefix after 7 days, never by mtime
-- **Local servers and preview**: `plugin_local_server_start`/`stop` (live-reload injection, path-traversal protection), `preview_server_start`/`stop`, `preview_frame_check`, `open_external_url`
+- **Local servers and preview**: `plugin_local_server_start`/`stop` (live-reload injection, path-traversal protection), `preview_server_start`, `preview_frame_check`, `open_external_url`
 - **Updates**: `updater_check`, `updater_install` — signed GitHub release endpoints, Stable/Beta channels
 - **Window**: `set_native_background_blur` (window-vibrancy; Linux build pins a git rev, see `Cargo.toml`)
 
@@ -156,8 +169,9 @@ npm run dev:lan             # Vite on 0.0.0.0:1420 for testing from other device
 | `PLUGIN_API.md` | Full plugin API reference (keep in sync when changing the plugin API) |
 | `DESIGN_SYSTEM.md` | Token contract, primitive catalog, patterns, gallery URL, and UI checklist |
 | `ARC_AGENT_KIT.md` | Agent-facing contract for the Build tab wizard (plugin + theme generation, install handshake). Keep in sync with plugin and theme formats |
+| `RELEASE_GUIDE.md` | Step-by-step release guide |
+| `THIRD_PARTY_NOTICES.md` | Third-party license notices |
 | `research/webview-panel.md` | Research notes for the web preview feature, including Linux child-webview limits |
-| `graphify-out/GRAPH_REPORT.md` | Generated knowledge graph report; see the graphify section below |
 
 ## Release process
 
@@ -165,17 +179,3 @@ npm run dev:lan             # Vite on 0.0.0.0:1420 for testing from other device
 2. Stable release: tag on `main` as `vX.Y.Z`. Pre-release: use a hyphenated tag such as `vX.Y.Z-beta.1`; the workflow requires it on the `pre-release` branch.
 3. `.github/workflows/release.yml` builds Linux (deb/rpm/AppImage), Windows (msi/nsis), macOS (universal dmg) and publishes a GitHub Release with generated notes.
 4. Hyphenated releases also update the `beta` release pointer used by the Beta update channel.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
-
-Rules:
-- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
-- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.

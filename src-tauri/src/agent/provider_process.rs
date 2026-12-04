@@ -14,7 +14,6 @@ const MIN_VERSION: (u64, u64, u64) = (1, 19, 5);
 const MAX_MAJOR: u64 = 3;
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[allow(dead_code)]
 pub struct ServerHandle {
     pub instance_id: String,
     pub port: u16,

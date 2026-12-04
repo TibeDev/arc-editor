@@ -608,11 +608,6 @@ pub fn bootstrap(ctx: &Ctx) -> serde_json::Value {
 }
 
 #[tauri::command]
-pub fn remote_config_get(state: State<'_, RemoteState>) -> config::RemoteConfig {
-    lock(&state.ctx.config).clone()
-}
-
-#[tauri::command]
 pub async fn remote_config_set(
     state: State<'_, RemoteState>,
     enabled: bool,
@@ -769,11 +764,6 @@ pub async fn remote_firewall_allow(
         config.save(&ctx.data_dir)?;
     }
     Ok(message)
-}
-
-#[tauri::command]
-pub fn remote_sessions_list(state: State<'_, RemoteState>) -> Vec<auth::SessionInfo> {
-    lock(&state.ctx.auth).list()
 }
 
 #[tauri::command]

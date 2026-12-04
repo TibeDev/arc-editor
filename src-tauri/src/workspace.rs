@@ -185,16 +185,6 @@ pub(crate) fn workspace_set_current(
     Ok(value)
 }
 
-#[tauri::command]
-pub(crate) fn workspace_current(state: State<'_, WorkspaceState>) -> Option<String> {
-    state
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .as_ref()
-        .map(|path| path.to_string_lossy().into_owned())
-}
-
 #[derive(Serialize)]
 pub(crate) struct ImportResult {
     pub(crate) name: String,

@@ -298,8 +298,6 @@ pub fn delete_session(api: &Api, directory: &str, session_id: &str) -> Result<()
 #[derive(Clone, Debug)]
 pub struct ChildSession {
     pub id: String,
-    #[allow(dead_code)]
-    pub parent_id: Option<String>,
     pub title: Option<String>,
     pub agent: Option<String>,
 }
@@ -317,11 +315,6 @@ fn child_session(value: &Value) -> Option<ChildSession> {
     });
     Some(ChildSession {
         id,
-        parent_id: info
-            .get("parentID")
-            .or_else(|| info.get("parentId"))
-            .and_then(Value::as_str)
-            .map(str::to_string),
         title: info
             .get("title")
             .and_then(Value::as_str)

@@ -38,32 +38,6 @@
   -webkit-backdrop-filter: var(--glass-settings-filter);
 }
 
-.settings-close {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: var(--z-content);
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--app-muted);
-  cursor: pointer;
-}
-.settings-close:hover {
-  background: transparent;
-  color: var(--app-text);
-}
-.settings-close:focus-visible {
-  outline: 1px solid var(--app-focus-ring);
-  outline-offset: 1px;
-}
-
 .settings-dialog .settings-header {
   position: relative;
   z-index: var(--z-popover);

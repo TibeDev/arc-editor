@@ -181,22 +181,6 @@ textarea:focus-visible,
   font-size: 16px;
 }
 
-.remote-topbar-action {
-  width: var(--touch-min);
-  height: var(--touch-min);
-  display: grid;
-  place-items: center;
-  flex: 0 0 var(--touch-min);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--app-muted);
-}
-
-.remote-topbar-action:active {
-  background: var(--app-selected);
-  color: var(--app-text);
-}
-
 .remote-bottom-nav {
   flex: 0 0 auto;
   display: grid;
@@ -364,20 +348,6 @@ textarea:focus-visible,
   color: var(--app-text);
 }
 
-.remote-refresh {
-  margin-left: auto;
-}
-
-.remote-file-path {
-  color: var(--app-muted);
-  font-family: var(--editor-font);
-  font-size: var(--font-sm);
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .remote-list {
   list-style: none;
   margin: 0;
@@ -527,46 +497,6 @@ textarea:focus-visible,
   color: var(--app-muted);
   font-size: var(--font-xs);
   font-weight: 500;
-}
-
-.remote-settings-hosts {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.remote-host-row {
-  min-height: var(--touch-min);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 12px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--app-text);
-  font-size: 14px;
-  text-align: left;
-}
-
-.remote-host-row span:last-child {
-  color: var(--app-muted);
-  font-size: 12px;
-}
-
-.remote-host-row.active {
-  border-color: var(--app-accent);
-  background: color-mix(in srgb, var(--app-accent) 14%, transparent);
-}
-
-.remote-host-row.active span:last-child {
-  color: var(--app-accent-strong);
-}
-
-.remote-host-add {
-  border-style: dashed;
-  color: var(--app-accent-strong);
 }
 
 .remote-settings-list {

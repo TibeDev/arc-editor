@@ -64,11 +64,6 @@ pub(crate) fn preview_server_start(
 }
 
 #[tauri::command(async)]
-pub(crate) fn preview_server_stop(state: State<'_, LocalHttpServerState>) -> Result<bool, String> {
-    stop_local_server(&state, "arc-preview")
-}
-
-#[tauri::command(async)]
 pub(crate) async fn preview_frame_check(url: String) -> Result<bool, String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("Only http:// and https:// URLs can be previewed.".to_string());

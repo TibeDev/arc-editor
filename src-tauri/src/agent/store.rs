@@ -229,7 +229,6 @@ impl AgentStore {
         }
     }
 
-    #[allow(dead_code)]
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -353,17 +352,6 @@ impl AgentStore {
             }
         }
         Ok(records)
-    }
-
-    #[allow(dead_code)]
-    pub fn thread_has_user_item(&self, thread_id: &str) -> bool {
-        self.read_records(thread_id)
-            .map(|records| {
-                records.iter().any(
-                    |record| matches!(record, AgentRecord::Item { item } if item.kind == "user"),
-                )
-            })
-            .unwrap_or(false)
     }
 
     pub fn compact_thread(&self, thread_id: &str, records: &[AgentRecord]) -> Result<bool, String> {
@@ -706,32 +694,6 @@ mod tests {
         assert_eq!(items[0].text.as_deref(), Some("patched"));
         assert_eq!(items[1].id, "item-2");
         assert!(!store.compact_thread("thread-1", &compacted).unwrap());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn detects_user_items_in_transcripts() {
-        let root = temp_root("has-user");
-        let store = AgentStore::new(root.clone()).unwrap();
-        let item = AgentItem {
-            id: "item-1".into(),
-            run_id: "run-1".into(),
-            kind: "user".into(),
-            text: Some("hello".into()),
-            reasoning: None,
-            name: None,
-            input: None,
-            output: None,
-            status: None,
-            message: None,
-            subagent_id: None,
-            created_at: "2026-01-01T00:00:00.000Z".into(),
-        };
-        store
-            .append_record("thread-1", &AgentRecord::Item { item })
-            .unwrap();
-        assert!(store.thread_has_user_item("thread-1"));
-        assert!(!store.thread_has_user_item("thread-2"));
         fs::remove_dir_all(root).unwrap();
     }
 
