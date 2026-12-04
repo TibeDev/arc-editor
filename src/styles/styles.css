@@ -147,8 +147,8 @@ input:focus-visible {
   background: var(--panel);
 }
 .explorer-heading {
-  height: 36px;
-  flex: 0 0 36px;
+  height: var(--tab-strip-height);
+  flex: 0 0 var(--tab-strip-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -964,26 +964,25 @@ input:focus-visible {
 .file-explorer-resizer {
   position: relative;
   z-index: var(--z-resizer);
-  width: 9px;
-  flex: 0 0 9px;
-  margin: 0 -4.5px;
-  background: transparent;
+  width: 2px;
+  flex: 0 0 2px;
+  background: var(--app-border);
   cursor: col-resize;
   touch-action: none;
   user-select: none;
-}
-.file-explorer-resizer span {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 2px;
-  background: var(--app-border);
-  transform: translateX(-50%);
   transition: background var(--motion-fast) var(--ease-standard);
 }
-.file-explorer-resizer:hover span,
-.file-explorer-resizer:active span {
+.file-explorer-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+.file-explorer-resizer span {
+  display: none;
+}
+.file-explorer-resizer:hover,
+.file-explorer-resizer:active,
+.file-explorer-resizer:focus-visible {
   background: var(--app-accent);
 }
 .theme-swatches {
