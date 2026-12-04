@@ -34,8 +34,15 @@ const disableBrowserBehaviors = () => {
 disableBrowserBehaviors();
 
 async function start() {
-  const gallery = import.meta.env.DEV && new URLSearchParams(window.location.search).has("ui");
+  const params = new URLSearchParams(window.location.search);
+  const gallery = import.meta.env.DEV && params.has("ui");
+  const preview = import.meta.env.DEV && params.has("preview");
   const root = ReactDOM.createRoot(document.getElementById("root")!);
+  if (preview) {
+    const { renderPreview } = await import("./dev/preview");
+    await renderPreview(root, params);
+    return;
+  }
   if (gallery) {
     const { default: UiGallery } = await import("./ui/gallery/UiGallery");
     root.render(

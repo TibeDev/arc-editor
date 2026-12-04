@@ -136,6 +136,7 @@ const BuildWizard = lazy(() => import('./components/BuildWizard'));
 const AgentsWorkspace = lazy(() => import('./components/agents/DesktopAgentsWorkspace'));
 const WebPreview = lazy(() => import('./components/WebPreview'));
 
+// #region Types and constants
 type DiskFile = { name: string; path: string; kind: 'file' | 'directory' };
 type ImportResult = {
   name: string;
@@ -195,6 +196,9 @@ const BUILDER_TAB_KEY = 'internal:builder';
 const PREVIEW_PREFIX = 'internal:preview:';
 const MIN_VIEWER_WIDTH = 140;
 
+// #endregion
+
+// #region Plugin view host and shortcuts
 function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
@@ -265,6 +269,9 @@ function matchesPluginShortcut(
   );
 }
 
+// #endregion
+
+// #region Split layout helpers
 function insertSplit(
   layout: LayoutNode,
   targetId: GroupId,
@@ -336,6 +343,9 @@ function resizeLayout(
 }
 
 
+// #endregion
+
+// #region File and format helpers
 const extensionOf = (name: string) =>
   name.split('.').pop()?.toLowerCase() ?? '';
 
@@ -487,6 +497,9 @@ function removeNestedEntries(entries: DiskFile[]): DiskFile[] {
   });
 }
 
+// #endregion
+
+// #region File icons and image viewer
 function FileIcon({ name }: { name: string }) {
   const ext = extensionOf(name);
   if (['html', 'htm'].includes(ext))
@@ -707,6 +720,9 @@ function ImageView({
   );
 }
 
+// #endregion
+
+// #region EditorPane
 let applyingExternalModelEdit = false;
 
 function EditorPane({
@@ -1340,6 +1356,9 @@ function EditorPane({
   );
 }
 
+// #endregion
+
+// #region SplitContainer
 function SplitContainer({
   node,
   first,
@@ -1474,7 +1493,10 @@ function SplitContainer({
   );
 }
 
+// #endregion
+
 function App() {
+  // #region App state
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [editorBackgroundUrl, setEditorBackgroundUrl] = useState("");
   const [themes, setThemes] = useState<ThemeDefinition[]>(BUILTIN_THEMES);
@@ -1651,6 +1673,9 @@ function App() {
       container.scrollTop = Math.max(0, top - 24);
     }
   }, [newItemKind, selectedDirectory, visibleTreeNodes]);
+  // #endregion
+
+  // #region Themes and updates
   const savedActiveTheme =
     themes.find((entry) => entry.id === settings.selectedTheme) ??
     DEFAULT_THEME;
@@ -1887,6 +1912,9 @@ function App() {
       );
   }, [settings.titleBarEnabled]);
 
+  // #endregion
+
+  // #region Plugin toolbar and status actions
   const runPluginAction = async (action: PluginToolbarAction) => {
     try {
       await action.onClick();
@@ -1976,6 +2004,9 @@ function App() {
     }
   }, [settings.zoomLevel]);
 
+  // #endregion
+
+  // #region Settings, viewer resize, and theme files
   const updateSettings = (patch: Partial<AppSettings>) =>
     setSettings((current) => ({ ...current, ...patch }));
 
@@ -2194,6 +2225,9 @@ function App() {
     };
   }, []);
 
+  // #endregion
+
+  // #region Editor groups and splits
   const normalizeGroups = (
     nextGroups: EditorGroup[],
     preferredId?: GroupId,
@@ -2241,6 +2275,9 @@ function App() {
 
   // ---- Live file tree updates (backend watcher) ----
 
+  // #endregion
+
+  // #region Workspace watcher events
   const processFsEvents = async (events: FsEvent[]) => {
     if (!watcherRoot.current) return;
     const root = watcherRoot.current;
@@ -2564,6 +2601,9 @@ function App() {
     };
   }, [workspace]);
 
+  // #endregion
+
+  // #region Terminals, panels, and previews
   const updateTerminalTitle = useCallback((id: string, title: string) => {
     setTerminals((current) =>
       current.map((terminal) =>
@@ -2773,6 +2813,9 @@ function App() {
     setLayout((current) => resizeLayout(current, splitId, ratio));
   };
 
+  // #endregion
+
+  // #region Workspace refresh
   const refreshWorkspace = useCallback(
     async (rootPath: string) => {
       const generation = ++scanGeneration.current;
@@ -2910,6 +2953,9 @@ function App() {
     void refreshWorkspace(workspace);
   }, [refreshWorkspace, settings.showHiddenFiles, workspace]);
 
+  // #endregion
+
+  // #region File copy and move
   const parentDirectory = (path: string) =>
     path.split('/').slice(0, -1).join('/');
 
@@ -3169,6 +3215,9 @@ function App() {
     })();
   }, [refreshWorkspace]);
 
+  // #endregion
+
+  // #region Open, save, and close files
   const openWorkspaceAtPath = async (path?: string) => {
     const useDialog = path === undefined;
     if (useDialog) {
@@ -3654,6 +3703,9 @@ function App() {
     [groups, normalizeGroups, openFiles, saveFile, terminals],
   );
 
+  // #endregion
+
+  // #region File tree create, rename, and delete
   const createFile = async (input: string) => {
     if (!workspace) {
       setMessage('Open a folder first.');
@@ -4125,6 +4177,9 @@ function App() {
     );
   };
 
+  // #endregion
+
+  // #region Tabs and keybindings
   const setActiveTab = (groupId: GroupId, path: string) => {
     setGroups((current) =>
       current.map((group) =>
@@ -4411,6 +4466,9 @@ function App() {
     return () => window.removeEventListener('keydown', dispatchKey);
   }, []);
 
+  // #endregion
+
+  // #region File tree drag and drop
   const startTreeDrag = (
     event: ReactDragEvent<HTMLElement>,
     entry: DiskFile,
@@ -4603,6 +4661,9 @@ function App() {
     };
   }, [refreshWorkspace, settings.zoomLevel, workspace]);
 
+  // #endregion
+
+  // #region Search and file tree rendering
   const deferredFilter = useDeferredValue(filter);
   const normalizedFilter = deferredFilter.trim().toLowerCase();
   const filteredFiles = useMemo(
@@ -4912,6 +4973,9 @@ function App() {
     </>
   );
 
+  // #endregion
+
+  // #region Plugin host
   const openPluginView = (id: string) => {
     const path = `${PLUGIN_VIEW_PREFIX}${id}`;
     const targetGroupId = activeGroupId;
@@ -5212,6 +5276,9 @@ function App() {
     });
   }, [pluginRuntime.emitEvent, settings, activeTheme]);
 
+  // #endregion
+
+  // #region Command palette
   const appCommands: PluginCommandDefinition[] = commandPaletteOpen ? [
     { id: 'open-folder', title: 'Open Folder', run: () => openWorkspace() },
     { id: 'new-file', title: 'New File', run: () => startCreating('file') },
@@ -5335,6 +5402,9 @@ function App() {
     }
   };
 
+  // #endregion
+
+  // #region Editor layout rendering
   const agentsPanel = (visible: boolean) => (
     <Suspense fallback={<div className="editor-empty" />}>
       <AgentsWorkspace
@@ -5478,6 +5548,9 @@ function App() {
     return renderEditorGroup(group);
   };
 
+  // #endregion
+
+  // #region Toolbar
   const themeMaker = themeMakerOpen ? (
     <Suspense fallback={null}>
       <ThemeMaker
@@ -5674,6 +5747,9 @@ function App() {
     .sort((a, b) => a.rank - b.rank)
     .map(({ item }) => item);
 
+  // #endregion
+
+  // #region Render: shell, sidebar, editor, context menus, dialogs
   return (
     <main
       className={`app-shell app-theme-${settings.appTheme} ${settings.editorGlassEnabled ? 'editor-glass-enabled' : ''} ${editorBackgroundUrl ? 'has-editor-background' : ''}       ${settings.titleBarEnabled ? '' : 'titlebar-off'}`}
@@ -6404,6 +6480,7 @@ function App() {
       {themeMaker}
     </main>
   );
+  // #endregion
 }
 
 export default App;

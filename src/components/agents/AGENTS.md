@@ -1,0 +1,31 @@
+# Agents UI (`src/components/agents/`)
+
+One agents UI, used by the desktop app and the remote SPA. Read this before changing anything here. UI work also follows `.claude/skills/arc-ui/SKILL.md`.
+
+## Host boundary
+
+- Desktop-only behavior (terminal panes, file attachments, drag and drop, GitHub device sign-in, folder-picked clones, external links through Rust) comes from the `AgentsHost` adapter in `host.tsx`.
+- `DesktopAgentsWorkspace.tsx` builds the desktop host and is the only module here that imports `@tauri-apps/*`. ESLint fails on a Tauri import in any other file in this folder.
+- The remote SPA uses `browserAgentsHost` from `host.tsx`. Never import the plugin runtime, terminal WASM, or updater from here except through the host.
+- `App.tsx` opens Agents as an editor tab (`internal:agents`) from the footer toolbar, the command palette, or Ctrl+Shift+A.
+
+## Behavior that must survive changes
+
+- Questions and approvals dock above the composer, not inside the transcript. Questions are `AgentQuestion` cards with typed prompts (`text`, `number`, `boolean`, `select`, `multiselect`), optional `Other`, required validation, and source labels for subagents.
+- Secret prompts accept answers but history shows "Answer hidden". Answered and rejected questions stay in transcript history by `createdAt`.
+- The sidebar shows every project with its chats nested beneath it and subagent rows nested under chats. Selecting a project opens its most recent unarchived chat (`lastVisitedAt`, then `updatedAt`). Each project has its own new-chat action.
+- Unstarted chats stay out of the list; the first message titles the chat and adds it.
+- The sidebar shows a non-blocking `Untrusted` pill. Trust is confirmed through `ensureProjectTrusted` (see `src/lib/agents/AGENTS.md`).
+- Open in: the conversation top bar opens `thread.worktreePath ?? project.path` in the editor stored in `agentOpenInEditor` (Arc on desktop; VS Code, Cursor, or Zed on remote). Project and chat menus reuse the same helper.
+- Deleting a chat or project with a worktree confirms that worktree changes are discarded.
+- Terminal provider chats (`kind: "terminal"`) render `AgentTerminalPane`, which runs the launch command in an embedded `TerminalView`. The store closes the terminal before deleting a chat or project. The remote UI shows a desktop-only panel for these chats.
+- `ProviderInstallDialog` shows the detected install command with Copy and an install-guide link and re-detects when the user checks again. Arc never runs the install itself.
+- Provider switching requires a new chat.
+
+## Arc Mobile parity
+
+arc-mobile keeps a copy of this folder in `app/src/components/agents/`. After a feature or fix here, ask the user before ending the turn whether arc-mobile needs the same change. Desktop-only work (terminal panes, file attachments, Tauri-only commands) does not need the question. Load `.claude/skills/arc-mobile-parity/SKILL.md`.
+
+## Verify
+
+`npm run verify:fast`, then screenshots through the preview harness (`?preview=agents`, see `docs/design/README.md`).
