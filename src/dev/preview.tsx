@@ -4,7 +4,7 @@ import "../styles/pluginExtensions.css";
 import "../styles/layout-overrides.css";
 import "../styles/app-themes.css";
 import "./preview.css";
-import { APP_SETTINGS_VERSION, BUILTIN_THEMES, resolveInterfaceFont, themeCss } from "../lib/settings";
+import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, resolveInterfaceFont, themeCss } from "../lib/settings";
 import { installTauriMock } from "./tauriMock";
 import { PREVIEW_THEMES, previewSettings, previewThemes, type PreviewThemeId } from "./fixtures/settings";
 import { PREVIEW_WORKSPACE } from "./fixtures/workspace";
@@ -37,11 +37,14 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
         <SettingsPanel
           settings={settings}
           themes={themes}
+          appThemes={APP_THEMES}
           onChange={noop}
           onClose={noop}
           onOpenThemeMaker={noop}
           customThemeIds={customThemeIds}
+          customAppThemeIds={new Set()}
           onDeleteTheme={noop}
+          onDeleteAppTheme={noop}
           appVersion="0.0.0-preview"
           updateAvailable={null}
           updateChecking={false}
@@ -177,11 +180,12 @@ export async function renderPreview(root: Root, params: URLSearchParams): Promis
 
   const settings = previewSettings(themeId);
   const { theme } = PREVIEW_THEMES[themeId];
+  const appTheme = APP_THEMES.find((entry) => entry.id === settings.appTheme) ?? APP_THEMES[0];
   root.render(
     <StrictMode>
       <style>{themeCss(theme, settings)}</style>
       <main
-        className={`app-shell app-theme-${settings.appTheme} titlebar-off arc-preview-shell`}
+        className={`app-shell app-theme-${appTheme.id} titlebar-off arc-preview-shell`}
         data-preview-surface={surface}
         style={{ fontFamily: resolveInterfaceFont(settings) }}
       >

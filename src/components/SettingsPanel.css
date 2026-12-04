@@ -613,14 +613,16 @@
 
 .theme-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   gap: var(--space-sm);
   max-height: 260px;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
 .theme-choice {
   position: relative;
+  min-width: 0;
   min-height: 84px;
   display: flex;
   align-items: center;
@@ -662,6 +664,7 @@
   gap: 2px;
   max-width: 100%;
   padding-right: 24px;
+  overflow-wrap: anywhere;
   font-size: var(--font-md);
 }
 
@@ -680,6 +683,50 @@
   padding: var(--space-lg) var(--space-sm);
   color: var(--app-muted);
   font-size: var(--font-md);
+}
+
+.app-theme-choice .ui-button-content {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.app-theme-choice-description {
+  display: -webkit-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.app-theme-choice-tags {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: 2px;
+}
+
+.app-theme-choice-tags > span {
+  max-width: 100%;
+  padding: 1px var(--space-xs);
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-pill);
+  color: var(--app-secondary);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings-provider-grid {

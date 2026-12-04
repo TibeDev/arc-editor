@@ -16,6 +16,7 @@ import {
   Network,
   Palette,
   PanelRight,
+  PanelsTopLeft,
   PlugZap,
   Puzzle,
   Rocket,
@@ -38,17 +39,22 @@ import {
   freeAiPromptFile,
 } from "../lib/agent/kit";
 import {
+  APP_THEME_BASES,
+  APP_THEME_TRAITS,
   PLUGIN_NEEDS,
   PLUGIN_SURFACES,
   THEME_BASES,
   THEME_SEED_KEYS,
+  appThemeBrief,
   artifactPath,
+  emptyAppThemeAnswers,
   emptyPluginAnswers,
   emptyThemeAnswers,
   pluginBrief,
   slug,
   themeBrief,
   themeSeed,
+  type AppThemeAnswers,
   type BuilderTarget,
   type PluginAnswers,
   type ThemeAnswers,
@@ -90,6 +96,9 @@ type QuestionId =
   | "mood"
   | "base"
   | "colors"
+  | "feel"
+  | "appBase"
+  | "traits"
   | "notes"
   | "review";
 
@@ -109,6 +118,9 @@ const META: Record<QuestionId, { icon: LucideIcon; title: string }> = {
   mood: { icon: Palette, title: "How should it feel?" },
   base: { icon: Layers, title: "Start from a base" },
   colors: { icon: SwatchBook, title: "Pick seed colors" },
+  feel: { icon: Palette, title: "How should the app feel?" },
+  appBase: { icon: Layers, title: "Start from a base" },
+  traits: { icon: ListChecks, title: "Pick presentation traits" },
   notes: { icon: StickyNote, title: "Anything else?" },
   review: { icon: Rocket, title: "Review and launch" },
 };
@@ -117,6 +129,12 @@ const MODES = [
   { value: "dark", label: "Dark", icon: Moon },
   { value: "light", label: "Light", icon: Sun },
 ] as const;
+
+const TARGET_META: Record<BuilderTarget, { label: string; icon: LucideIcon }> = {
+  plugin: { label: "Plugin", icon: Puzzle },
+  theme: { label: "Theme", icon: Palette },
+  "app-theme": { label: "App theme", icon: PanelsTopLeft },
+};
 
 export default function BuildWizard({
   settings,
@@ -133,6 +151,7 @@ export default function BuildWizard({
   const [step, setStep] = useState(initialTarget ? 1 : 0);
   const [plugin, setPlugin] = useState<PluginAnswers>(emptyPluginAnswers);
   const [theme, setTheme] = useState<ThemeAnswers>(emptyThemeAnswers);
+  const [appTheme, setAppTheme] = useState<AppThemeAnswers>(emptyAppThemeAnswers);
   const [briefDraft, setBriefDraft] = useState("");
   const [error, setError] = useState("");
   const [launching, setLaunching] = useState(false);
@@ -142,7 +161,7 @@ export default function BuildWizard({
   const [savingPrompt, setSavingPrompt] = useState(false);
   const savingPromptRef = useRef(false);
 
-  const name = target === "plugin" ? plugin.name : theme.name;
+  const name = target === "plugin" ? plugin.name : target === "app-theme" ? appTheme.name : theme.name;
   const id = useMemo(() => slug(name || target || "item"), [name, target]);
   const output = target ? artifactPath(target, id) : "";
 
@@ -153,6 +172,9 @@ export default function BuildWizard({
     if (!target) return list;
     if (target === "theme") {
       return [...list, "name", "mode", "mood", "base", "colors", "notes", "review"];
+    }
+    if (target === "app-theme") {
+      return [...list, "name", "feel", "appBase", "traits", "notes", "review"];
     }
     list.push("name", "purpose", "behavior", "surfaces", "needs");
     if (plugin.surfaces.includes("panel")) list.push("panelDetails");
@@ -178,6 +200,10 @@ export default function BuildWizard({
     setTheme((current) => ({ ...current, ...patch }));
     setLaunched(false);
   };
+  const updateAppTheme = (patch: Partial<AppThemeAnswers>) => {
+    setAppTheme((current) => ({ ...current, ...patch }));
+    setLaunched(false);
+  };
   const toggleList = (key: "surfaces" | "needs", value: string) => {
     setPlugin((current) => ({
       ...current,
@@ -200,6 +226,7 @@ export default function BuildWizard({
     if (question === "name" && !name.trim()) return "Name is required.";
     if (question === "purpose" && !plugin.purpose.trim()) return "Purpose is required.";
     if (question === "mood" && !theme.mood.trim()) return "Mood is required.";
+    if (question === "feel" && !appTheme.feel.trim()) return "Feel is required.";
     return "";
   };
 
@@ -214,7 +241,11 @@ export default function BuildWizard({
     const nextIndex = index + 1;
     if (questions[nextIndex] === "review" && target) {
       setBriefDraft(
-        target === "plugin" ? pluginBrief(plugin, id) : themeBrief(theme, id),
+        target === "plugin"
+          ? pluginBrief(plugin, id)
+          : target === "app-theme"
+            ? appThemeBrief(appTheme, id)
+            : themeBrief(theme, id),
       );
     }
     setStep(nextIndex);
@@ -225,6 +256,7 @@ export default function BuildWizard({
       setTarget(null);
       setPlugin(emptyPluginAnswers());
       setTheme(emptyThemeAnswers());
+      setAppTheme(emptyAppThemeAnswers());
       setBriefDraft("");
       setLaunched(false);
       setError("");
@@ -307,6 +339,10 @@ export default function BuildWizard({
               <Palette size={20} />
               <strong>Theme</strong>
             </Button>
+            <Button className="bw-option bw-target" onClick={() => chooseTarget("app-theme")}>
+              <PanelsTopLeft size={20} />
+              <strong>App theme</strong>
+            </Button>
           </div>
         );
       case "name":
@@ -317,9 +353,11 @@ export default function BuildWizard({
             onChange={(event) =>
               target === "plugin"
                 ? updatePlugin({ name: event.target.value })
-                : updateTheme({ name: event.target.value })
+                : target === "app-theme"
+                  ? updateAppTheme({ name: event.target.value })
+                  : updateTheme({ name: event.target.value })
             }
-            placeholder={target === "plugin" ? "Live CSS Preview" : "Copper Dusk"}
+            placeholder={target === "plugin" ? "Live CSS Preview" : target === "app-theme" ? "Square Slate" : "Copper Dusk"}
             autoFocus
           />
         );
@@ -555,23 +593,91 @@ export default function BuildWizard({
             </Button>
           </div>
         );
+      case "feel":
+        return (
+          <textarea
+            className="bw-input"
+            value={appTheme.feel}
+            onChange={(event) => updateAppTheme({ feel: event.target.value })}
+            rows={5}
+            placeholder="Compact, square controls with quiet chrome and fast, subtle motion."
+          />
+        );
+      case "appBase":
+        return (
+          <div className="bw-list">
+            <div className="bw-options">
+              {APP_THEME_BASES.map((base) => {
+                const active = appTheme.base === base.id;
+                return (
+                  <Button
+                    type="button"
+                    key={base.id}
+                    className={`bw-option${active ? " active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => updateAppTheme({ base: base.id })}
+                  >
+                    <span>{base.label}</span>
+                    {active && <Check size={15} />}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      case "traits":
+        return (
+          <div className="bw-options">
+            {APP_THEME_TRAITS.map((trait) => {
+              const active = appTheme.traits.includes(trait);
+              return (
+                <Button
+                  type="button"
+                  key={trait}
+                  className={`bw-option${active ? " active" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    updateAppTheme({
+                      traits: active
+                        ? appTheme.traits.filter((entry) => entry !== trait)
+                        : [...appTheme.traits, trait],
+                    });
+                  }}
+                >
+                  <span>{trait}</span>
+                  {active && <Check size={15} />}
+                </Button>
+              );
+            })}
+          </div>
+        );
       case "notes":
         return (
           <textarea
             className="bw-input"
-            value={theme.notes}
-            onChange={(event) => updateTheme({ notes: event.target.value })}
+            value={target === "app-theme" ? appTheme.notes : theme.notes}
+            onChange={(event) =>
+              target === "app-theme"
+                ? updateAppTheme({ notes: event.target.value })
+                : updateTheme({ notes: event.target.value })
+            }
             rows={5}
-            placeholder="Avoid pure white text. Accent should work for selection."
+            placeholder={
+              target === "app-theme"
+                ? "Keep the tree compact. Soften the active tab without moving it."
+                : "Avoid pure white text. Accent should work for selection."
+            }
           />
         );
-      case "review":
+      case "review": {
+        const targetMeta = TARGET_META[target ?? "plugin"];
+        const TargetIcon = targetMeta.icon;
         return (
           <div className="bw-review">
             <div className="bw-review-grid">
               <div>
-                {target === "plugin" ? <Puzzle size={15} /> : <Palette size={15} />}
-                <span>{target === "plugin" ? "Plugin" : "Theme"}</span>
+                <TargetIcon size={15} />
+                <span>{targetMeta.label}</span>
               </div>
               <div>
                 <Type size={15} />
@@ -625,6 +731,7 @@ export default function BuildWizard({
             )}
           </div>
         );
+      }
     }
   };
 

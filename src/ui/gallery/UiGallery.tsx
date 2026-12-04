@@ -15,7 +15,7 @@ import {
   Input,
   Select,
 } from "../index";
-import { BUILTIN_THEMES, DEFAULT_THEME, loadSettings, themeCss } from "../../lib/settings";
+import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME, loadSettings, themeCss } from "../../lib/settings";
 import "./UiGallery.css";
 
 function Example({ code }: { code: string }) {
@@ -37,11 +37,12 @@ export default function UiGallery() {
   const [select, setSelect] = useState("blue");
   const theme =
     BUILTIN_THEMES.find((entry) => entry.id === settings.selectedTheme) ?? DEFAULT_THEME;
+  const appTheme = APP_THEMES.find((entry) => entry.id === settings.appTheme) ?? APP_THEMES[0];
 
   return (
     <>
       <style>{themeCss(theme, settings)}</style>
-      <main className={`app-shell ui-gallery app-theme-${settings.appTheme}`}>
+      <main className={`app-shell ui-gallery app-theme-${appTheme.id}`}>
         <header className="ui-gallery-header">
           <div>
             <h1>Arc UI gallery</h1>

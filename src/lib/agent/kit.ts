@@ -16,8 +16,14 @@ export const AGENT_KIT_FILES = {
   "plugin-api.md": pluginApi,
 };
 
+const TARGET_LABELS: Record<BuilderTarget, string> = {
+  plugin: "plugin",
+  theme: "color theme",
+  "app-theme": "app theme",
+};
+
 export function launchPrompt(target: BuilderTarget): string {
-  return `Read brief.md and kit.md, then build the requested Arc ${target}. Follow kit.md exactly, including its install confirmation step.`;
+  return `Read brief.md and kit.md, then build the requested Arc ${TARGET_LABELS[target]}. Follow kit.md exactly, including its install confirmation step.`;
 }
 
 export function freeAiPrompt(target: BuilderTarget, brief: string): string {
@@ -44,7 +50,7 @@ ${api}
 # Output format
 
 1. Each artifact file, complete, in its own fenced code block.
-2. A short numbered guide: where to save each file and how to install it in Arc (Plugin manager or Theme maker).
+2. A short numbered guide: where to save each file and how to install it in Arc (Plugin manager, Theme maker, or the app theme folder).
 Do not ask to install it yourself. Do not omit the final guide.
 `;
 }
