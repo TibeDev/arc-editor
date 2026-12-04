@@ -2,13 +2,13 @@ import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "luc
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
-import { scopeAppThemeCssForPreview } from "../lib/appThemes";
 import appThemesCss from "../styles/app-themes.css?inline";
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
+import AppThemePreview from "./AppThemePreview";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
 import { Badge, Button, Dialog, IconButton, Input, Select } from "../ui";
@@ -393,30 +393,6 @@ function PluginConfigField({ id, label, property, value, onChange }: {
   </SettingRow>;
 }
 
-function AppThemePreview({ theme }: { theme: AppThemeDefinition }) {
-  return (
-    <span className={`app-shell app-theme-card-preview app-theme-${theme.id}`} aria-hidden="true">
-      <span className="titlebar app-theme-preview-titlebar">
-        <i />
-        <i />
-      </span>
-      <span className="tab-strip app-theme-preview-tabs">
-        <span className="editor-tab active">App.tsx</span>
-        <span className="editor-tab">index.tsx</span>
-      </span>
-      <span className="app-theme-preview-body">
-        <span className="app-theme-preview-tree">
-          <span className="tree-row">src</span>
-          <span className="tree-row selected">App.tsx</span>
-        </span>
-        <span className="app-theme-preview-canvas">
-          <span className="action-button action-button--compact">+</span>
-        </span>
-      </span>
-    </span>
-  );
-}
-
 export default function SettingsPanel({
   settings,
   themes,
@@ -465,6 +441,7 @@ export default function SettingsPanel({
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(readSettingsCategory);
   const [navOpen, setNavOpen] = useState(false);
   const [themeSearch, setThemeSearch] = useState("");
+  const [appThemeSearch, setAppThemeSearch] = useState("");
   const [agentProviders, setAgentProviders] = useState<AgentProviderInstance[]>([]);
   const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
   const [remoteError, setRemoteError] = useState("");
@@ -574,18 +551,13 @@ export default function SettingsPanel({
     terminal: terminalFonts.filter((option) => isFontAvailable(option.value)),
   }), []);
   const filteredThemes = useMemo(() => themes.filter((theme) => theme.name.toLowerCase().includes(themeSearch.toLowerCase())), [themeSearch, themes]);
-  const appThemePreviewCss = useMemo(
-    () =>
-      appThemes
-        .map((theme) =>
-          scopeAppThemeCssForPreview(
-            theme.id === "arc-modern" ? appThemesCss : (theme.css ?? ""),
-            theme.id,
-          ),
-        )
-        .join("\n"),
-    [appThemes],
-  );
+  const filteredAppThemes = useMemo(() => {
+    const query = appThemeSearch.trim().toLowerCase();
+    if (!query) return appThemes;
+    return appThemes.filter((theme) =>
+      `${theme.name} ${theme.description} ${theme.tags.join(" ")}`.toLowerCase().includes(query),
+    );
+  }, [appThemeSearch, appThemes]);
   const selectedTheme = themes.find((theme) => theme.id === settings.selectedTheme) ?? DEFAULT_THEME;
   const terminalSelectionColor = settings.terminalSelectionColor || selectedTheme.colors.selection.slice(0, 7);
   const updatePercent = updateProgress.total
@@ -841,21 +813,22 @@ export default function SettingsPanel({
           <div className="settings-scroll" ref={scrollRef}>
             <SettingsPage title="Appearance" description="Theme, colors, and app surfaces." hidden={activeCategory !== "appearance"}>
               <SettingsSection title="Theme">
-                <SettingRow id="appTheme" label="App theme" description="App style is independent of the editor color theme. App themes never change colors." wide>
+                <SettingRow id="appTheme" label="App theme" wide>
+                  <Input className="settings-theme-search" leading={<Search size={14} />} value={appThemeSearch} onChange={(event) => setAppThemeSearch(event.target.value)} placeholder="Search app themes" aria-label="Search app themes" />
                   <div className="theme-list" role="list" aria-label="App themes">
-                    <style>{appThemePreviewCss}</style>
-                    {appThemes.map((theme) => {
+                    {filteredAppThemes.map((theme) => {
                       const active = settings.appTheme === theme.id;
                       return <div className={`theme-choice app-theme-choice ${active ? "active" : ""}`} key={theme.id} role="listitem">
                         <Button type="button" aria-pressed={active} onClick={() => onChange({ appTheme: theme.id })}>
                           <span className="theme-choice-name">{theme.name}<small>{customAppThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
+                          <AppThemePreview theme={theme} css={theme.id === "arc-modern" ? appThemesCss : (theme.css ?? "")} />
                           {theme.description && <span className="app-theme-choice-description">{theme.description}</span>}
                           {theme.tags.length > 0 && <span className="app-theme-choice-tags">{theme.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
-                          <AppThemePreview theme={theme} />
                         </Button>
                         {customAppThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteAppTheme(theme.id)}><Trash2 size={15} /></IconButton>}
                       </div>;
                     })}
+                    {!filteredAppThemes.length && <div className="theme-list-empty">No matching app themes.</div>}
                   </div>
                 </SettingRow>
                 <SettingRow id="selectedTheme" label="Color theme" wide>

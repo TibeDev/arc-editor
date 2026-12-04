@@ -188,14 +188,14 @@ describe("scopeAppThemeCssForPreview", () => {
     `;
     const scoped = scopeAppThemeCssForPreview(css, "square-slate");
     expect(scoped).toContain(
-      ".theme-choice .app-theme-card-preview.app-theme-square-slate .tree-row{ height: 24px; }",
+      ".app-theme-card-preview.app-theme-square-slate .tree-row{ height: 24px; }",
     );
     expect(scoped).toContain(
-      ".theme-choice .app-theme-card-preview.app-theme-square-slate.app-shell{ font-size: var(--font-lg); }",
+      ".app-theme-card-preview.app-theme-square-slate.app-shell{ font-size: var(--font-lg); }",
     );
     expect(scoped).toContain("@media (prefers-reduced-motion: reduce) {");
     expect(scoped).toContain(
-      ".theme-choice .app-theme-card-preview.app-theme-square-slate button{ transition: none; }",
+      ".app-theme-card-preview.app-theme-square-slate button{ transition: none; }",
     );
   });
 });

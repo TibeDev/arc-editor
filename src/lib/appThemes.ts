@@ -362,11 +362,10 @@ export function scopeAppThemeCssForPreview(css: string, id: string): string {
         result += prelude;
       } else {
         result += splitTopLevel(prelude, ",")
-          .map(
-            (selector) =>
-              `.theme-choice ${selector
-                .trim()
-                .replace(`.app-theme-${id}`, `.app-theme-card-preview.app-theme-${id}`)}`,
+          .map((selector) =>
+            selector
+              .trim()
+              .replace(`.app-theme-${id}`, `.app-theme-card-preview.app-theme-${id}`),
           )
           .join(", ");
       }
