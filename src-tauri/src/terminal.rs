@@ -370,7 +370,8 @@ pub(crate) fn terminal_close(
 ) -> Result<(), String> {
     let process = {
         let mut sessions = state.0.lock().map_err(|error| error.to_string())?;
-        if !sessions.closed.iter().any(|closed| closed == &id) {
+        let known = sessions.active.contains_key(&id) || sessions.starting.contains(&id);
+        if known && !sessions.closed.iter().any(|closed| closed == &id) {
             sessions.closed.push_back(id.clone());
             if sessions.closed.len() > 128 {
                 sessions.closed.pop_front();

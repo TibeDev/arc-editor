@@ -77,7 +77,6 @@ pub(crate) struct AgentState {
     terminal_generations: HashMap<String, u32>,
     acp_segments: HashMap<String, (String, String)>,
     availability: Option<(Instant, Vec<catalog::Availability>)>,
-    install_generations: HashMap<String, u32>,
     model_cache: HashMap<String, ModelCacheEntry>,
 }
 
@@ -360,7 +359,6 @@ impl AgentState {
             terminal_generations: HashMap::new(),
             acp_segments: HashMap::new(),
             availability: None,
-            install_generations: HashMap::new(),
             model_cache: HashMap::new(),
         }
     }
@@ -1695,64 +1693,6 @@ pub async fn agent_provider_detect(
     })
     .await
     .map_err(|error| error.to_string())
-}
-
-#[derive(serde::Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentInstallLaunch {
-    pub session_id: String,
-    pub cwd: String,
-    pub command: String,
-}
-
-#[tauri::command]
-pub fn agent_provider_install_command(
-    app: AppHandle,
-    state: State<'_, AgentManager>,
-    provider_instance_id: String,
-    target: Option<String>,
-) -> Result<AgentInstallLaunch, String> {
-    let provider = state
-        .lock()
-        .providers
-        .iter()
-        .find(|provider| provider.id == provider_instance_id)
-        .cloned()
-        .ok_or_else(|| "Provider instance not found.".to_string())?;
-    let os = catalog::current_os();
-    let step = match target.as_deref() {
-        None | Some("provider") => catalog::recipe_for(&provider.driver, os),
-        Some("node") => catalog::node_install_for(os, catalog::is_arch_linux()),
-        Some(_) => return Err("Unknown install target.".to_string()),
-    }
-    .filter(|step| step.auto)
-    .ok_or_else(|| {
-        format!(
-            "Arc can't install {} automatically. Follow its install guide.",
-            provider.label
-        )
-    })?;
-    let cwd = app
-        .path()
-        .home_dir()
-        .map_err(|error| format!("Could not resolve the home folder: {error}"))?
-        .to_string_lossy()
-        .into_owned();
-    let generation = {
-        let mut state = state.lock();
-        state.availability = None;
-        let generation = state
-            .install_generations
-            .entry(provider.driver.clone())
-            .or_insert(0);
-        *generation += 1;
-        *generation
-    };
-    Ok(AgentInstallLaunch {
-        session_id: format!("agent-install:{}:{generation}", provider.driver),
-        cwd,
-        command: catalog::install_terminal_command(&step.command, os),
-    })
 }
 
 #[tauri::command]

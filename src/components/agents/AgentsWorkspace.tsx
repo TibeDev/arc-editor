@@ -452,7 +452,6 @@ export default function AgentsWorkspace({
           key={installProvider.id}
           provider={installProvider}
           availability={state.availability[installProvider.id]}
-          renderTerminal={host.renderInstallTerminal}
           openExternalUrl={host.openExternalUrl}
           onClose={() => store.closeInstall()}
         />

@@ -232,7 +232,6 @@ export type PushStatus = {
 
 export type ProviderInstallStep = {
   command: string;
-  auto: boolean;
   shell: "sh" | "powershell" | "cmd";
   needsNpm: boolean;
 };
@@ -255,14 +254,6 @@ export type ProviderAvailability = {
   docsUrl: string;
   nodeDocsUrl: string;
   loginHint?: string;
-};
-
-export type ProviderInstallTarget = "provider" | "node";
-
-export type AgentInstallLaunch = {
-  sessionId: string;
-  cwd: string;
-  command: string;
 };
 
 export type AgentTerminalLaunch = {

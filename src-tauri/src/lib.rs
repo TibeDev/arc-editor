@@ -943,7 +943,6 @@ pub fn run() {
             agent::manager::agent_provider_list,
             agent::manager::agent_provider_status,
             agent::manager::agent_provider_detect,
-            agent::manager::agent_provider_install_command,
             agent::manager::agent_provider_start,
             agent::manager::agent_provider_stop,
             agent::manager::agent_provider_restart,

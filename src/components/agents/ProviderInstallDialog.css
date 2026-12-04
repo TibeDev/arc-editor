@@ -78,16 +78,3 @@
   gap: var(--space-sm);
 }
 
-.agents-install-terminal {
-  position: relative;
-  height: 260px;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-md);
-  background: var(--app-canvas);
-}
-
-.agents-install-terminal .terminal-view {
-  height: 100%;
-}

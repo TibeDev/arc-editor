@@ -1,26 +1,17 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
-import { Check, Copy, Download, ExternalLink, RefreshCw } from "lucide-react";
-import { agentsApi } from "../../lib/agents/api";
+import { Check, Copy, ExternalLink, RefreshCw } from "lucide-react";
 import { copyText } from "../../lib/agents/sanitize";
 import { providerNeedsInstall, store } from "../../lib/agents/store";
 import type {
-  AgentInstallLaunch,
   AgentProviderInstance,
   ProviderAvailability,
   ProviderInstallStep,
-  ProviderInstallTarget,
 } from "../../lib/agents/types";
 import { Badge, Button, Dialog } from "../../ui";
-import type { AgentInstallTerminalProps } from "./host";
 import ProviderIcon from "./ProviderIcon";
 import "./ProviderInstallDialog.css";
 
-type Phase = "idle" | "running" | "checking" | "done";
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+type Phase = "idle" | "checking" | "done";
 
 function summary(
   label: string,
@@ -68,32 +59,29 @@ function CommandBlock({
 export default function ProviderInstallDialog({
   provider,
   availability,
-  renderTerminal,
   openExternalUrl,
   onClose,
 }: {
   provider: AgentProviderInstance;
   availability: ProviderAvailability | undefined;
-  renderTerminal?: (props: AgentInstallTerminalProps) => ReactNode;
   openExternalUrl: (url: string) => void;
   onClose: () => void;
 }) {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [launch, setLaunch] = useState<AgentInstallLaunch | null>(null);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState<ProviderInstallTarget | null>(null);
+  const [copied, setCopied] = useState<"provider" | "node" | null>(null);
   const label = provider.label;
   const install = availability?.install;
   const nodeInstall = availability?.nodeInstall;
   const needsNode = Boolean(availability?.npmMissing);
-  const canRun = Boolean(renderTerminal);
   const installed = availability?.status === "installed";
   const hostWindows = [install?.shell, nodeInstall?.shell].some(
     (shell) => shell === "cmd" || shell === "powershell",
   );
+  const checking = phase === "checking";
 
-  const copy = (target: ProviderInstallTarget, command: string) => {
+  const copy = (target: "provider" | "node", command: string) => {
     void copyText(command)
       .then(() => {
         setCopied(target);
@@ -120,24 +108,12 @@ export default function ProviderInstallDialog({
       setResult(
         hostWindows
           ? `Arc still can't find ${label}. If the install finished, restart Arc so it picks up the new PATH.`
-          : `Arc still can't find ${label}. Check the terminal output above.`,
+          : `Arc still can't find ${label}. If the install finished, check again or restart Arc.`,
       );
     }
     setPhase("done");
   };
 
-  const run = async (target: ProviderInstallTarget) => {
-    setError("");
-    setResult("");
-    try {
-      setLaunch(await agentsApi.installCommand(provider.id, target));
-      setPhase("running");
-    } catch (cause) {
-      setError(message(cause));
-    }
-  };
-
-  const running = phase === "running" || phase === "checking";
   const showProviderStep = Boolean(install) && !installed;
   const npmNote =
     install?.needsNpm && !hostWindows
@@ -155,7 +131,7 @@ export default function ProviderInstallDialog({
         </span>
       }
       description={summary(label, availability)}
-      closeOnBackdrop={!running}
+      closeOnBackdrop={!checking}
       className="agents-install-dialog"
       onClose={onClose}
       footer={
@@ -172,26 +148,15 @@ export default function ProviderInstallDialog({
           </Button>
           <Button
             variant="ghost"
-            disabled={running}
+            disabled={checking}
             onClick={() => void recheck()}
           >
             <RefreshCw size={14} />
             Check again
           </Button>
           <Button variant="secondary" onClick={onClose}>
-            {phase === "running" ? "Cancel" : "Close"}
+            Close
           </Button>
-          {showProviderStep && install?.auto && canRun && !needsNode ? (
-            <Button
-              variant="primary"
-              disabled={running}
-              loading={phase === "running"}
-              onClick={() => void run("provider")}
-            >
-              <Download size={14} />
-              Install
-            </Button>
-          ) : null}
         </>
       }
     >
@@ -214,17 +179,6 @@ export default function ProviderInstallDialog({
               />
             ) : null}
             <div className="agents-install-step-actions">
-              {nodeInstall?.auto && canRun ? (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={running}
-                  onClick={() => void run("node")}
-                >
-                  <Download size={14} />
-                  Install Node.js
-                </Button>
-              ) : null}
               <Button
                 size="sm"
                 variant="ghost"
@@ -258,11 +212,6 @@ export default function ProviderInstallDialog({
               </p>
             ) : null}
             {npmNote ? <p className="agents-install-note">{npmNote}</p> : null}
-            {!canRun ? (
-              <p className="agents-install-note">
-                Run this command on the computer where Arc is running.
-              </p>
-            ) : null}
           </section>
         ) : null}
         {!install && !installed ? (
@@ -271,16 +220,8 @@ export default function ProviderInstallDialog({
             check again.
           </p>
         ) : null}
-        {availability?.loginHint && !running ? (
+        {availability?.loginHint && !checking ? (
           <p className="agents-install-note">{availability.loginHint}</p>
-        ) : null}
-        {launch && renderTerminal ? (
-          <div className="agents-install-terminal">
-            {renderTerminal({
-              launch,
-              onExit: () => void recheck(),
-            })}
-          </div>
         ) : null}
         {result ? (
           <p className="agents-install-result" role="status">

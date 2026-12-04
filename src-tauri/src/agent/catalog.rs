@@ -165,7 +165,6 @@ pub fn recipe(driver: &str) -> Option<&'static ProviderRecipe> {
 #[serde(rename_all = "camelCase")]
 pub struct InstallStep {
     pub command: String,
-    pub auto: bool,
     pub shell: &'static str,
     pub needs_npm: bool,
 }
@@ -182,21 +181,18 @@ pub fn recipe_for(driver: &str, os: Os) -> Option<InstallStep> {
     match recipe(driver)?.install {
         Install::Npm(packages) => Some(InstallStep {
             command: format!("npm i -g {packages}"),
-            auto: true,
             shell: default_shell(os),
             needs_npm: true,
         }),
         Install::Script { unix, windows } => Some(if os == Os::Windows {
             InstallStep {
                 command: windows.to_string(),
-                auto: true,
                 shell: "powershell",
                 needs_npm: false,
             }
         } else {
             InstallStep {
                 command: unix.to_string(),
-                auto: true,
                 shell: "sh",
                 needs_npm: false,
             }
@@ -216,7 +212,6 @@ pub fn node_install_for(os: Os, arch_linux: bool) -> Option<InstallStep> {
     };
     Some(InstallStep {
         command: command.to_string(),
-        auto: true,
         shell: default_shell(os),
         needs_npm: false,
     })
@@ -349,14 +344,6 @@ pub fn availability(
     })
 }
 
-pub fn install_terminal_command(command: &str, os: Os) -> String {
-    if os == Os::Windows {
-        format!("{command} & exit")
-    } else {
-        format!("{command}; exit")
-    }
-}
-
 pub fn launch_args(recipe: &ProviderRecipe, launch: &Launch) -> Vec<String> {
     let mut args = Vec::new();
     if let Launch::Npx(_, package) = launch {
@@ -433,7 +420,7 @@ mod tests {
         let npm = recipe_for("opencode", Os::Windows).unwrap();
         assert_eq!(npm.command, "npm i -g opencode-ai");
         assert_eq!(npm.shell, "cmd");
-        assert!(npm.needs_npm && npm.auto);
+        assert!(npm.needs_npm);
         assert_eq!(recipe_for("opencode", Os::Linux).unwrap().shell, "sh");
         let cursor_unix = recipe_for("cursor", Os::Macos).unwrap();
         assert_eq!(
@@ -617,18 +604,6 @@ mod tests {
         )
         .is_none());
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn install_command_exits_the_shell_when_done() {
-        assert_eq!(
-            install_terminal_command("npm i -g freebuff", Os::Linux),
-            "npm i -g freebuff; exit"
-        );
-        assert_eq!(
-            install_terminal_command("npm i -g freebuff", Os::Windows),
-            "npm i -g freebuff & exit"
-        );
     }
 
     #[test]

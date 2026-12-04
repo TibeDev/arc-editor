@@ -1,7 +1,6 @@
 import { invoke, listen } from "../transport";
 import type {
   AgentApproval,
-  AgentInstallLaunch,
   AgentItem,
   AgentModel,
   AgentModelRef,
@@ -22,7 +21,6 @@ import type {
   OpenInEditor,
   ProviderAvailability,
   ProviderCommand,
-  ProviderInstallTarget,
   ProviderSkill,
   ProviderStatus,
   PushStatus,
@@ -49,14 +47,6 @@ export const agentsApi = {
     }),
   detectProviders: (refresh = false) =>
     invoke<ProviderAvailability[]>("agent_provider_detect", { refresh }),
-  installCommand: (
-    providerInstanceId: string,
-    target: ProviderInstallTarget = "provider",
-  ) =>
-    invoke<AgentInstallLaunch>("agent_provider_install_command", {
-      providerInstanceId,
-      target,
-    }),
   listThreads: (projectId?: string) =>
     invoke<AgentThreadSummary[]>("agent_thread_list", {
       projectId: projectId ?? null,

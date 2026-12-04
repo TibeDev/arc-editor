@@ -4,7 +4,6 @@ const BLOCKED_COMMANDS = new Set([
   "updater_check",
   "updater_install",
   "agent_provider_detect",
-  "agent_provider_install_command",
 ]);
 
 const BLOCKED_PREFIXES = ["plugin_secret_", "remote_", "push_"];
