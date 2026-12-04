@@ -2,6 +2,8 @@ import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "luc
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
+import { scopeAppThemeCssForPreview } from "../lib/appThemes";
+import appThemesCss from "../styles/app-themes.css?inline";
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
 import { agentsApi } from "../lib/agents/api";
@@ -572,6 +574,18 @@ export default function SettingsPanel({
     terminal: terminalFonts.filter((option) => isFontAvailable(option.value)),
   }), []);
   const filteredThemes = useMemo(() => themes.filter((theme) => theme.name.toLowerCase().includes(themeSearch.toLowerCase())), [themeSearch, themes]);
+  const appThemePreviewCss = useMemo(
+    () =>
+      appThemes
+        .map((theme) =>
+          scopeAppThemeCssForPreview(
+            theme.id === "arc-modern" ? appThemesCss : (theme.css ?? ""),
+            theme.id,
+          ),
+        )
+        .join("\n"),
+    [appThemes],
+  );
   const selectedTheme = themes.find((theme) => theme.id === settings.selectedTheme) ?? DEFAULT_THEME;
   const terminalSelectionColor = settings.terminalSelectionColor || selectedTheme.colors.selection.slice(0, 7);
   const updatePercent = updateProgress.total
@@ -829,6 +843,7 @@ export default function SettingsPanel({
               <SettingsSection title="Theme">
                 <SettingRow id="appTheme" label="App theme" description="App style is independent of the editor color theme. App themes never change colors." wide>
                   <div className="theme-list" role="list" aria-label="App themes">
+                    <style>{appThemePreviewCss}</style>
                     {appThemes.map((theme) => {
                       const active = settings.appTheme === theme.id;
                       return <div className={`theme-choice app-theme-choice ${active ? "active" : ""}`} key={theme.id} role="listitem">

@@ -229,7 +229,7 @@ Install path Arc reads: `<appData>/themes/<theme-id>/theme.json`.
 
 ## App theme anatomy
 
-An app theme changes layout, density, radii, typography, motion, chrome, scrollbars, and component shape. It is presentation only. It never changes colors: colors always come from the selected color theme.
+An app theme changes layout, density, radii, typography, transitions, chrome, scrollbars, and component shape. It is presentation only. It never changes colors: colors always come from the selected color theme.
 
 `app-theme.json`:
 
@@ -247,7 +247,7 @@ An app theme changes layout, density, radii, typography, motion, chrome, scrollb
 
 Manifest rules (enforced by Arc):
 
-- `id`: matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Do not use built-in IDs: `arc-modern`, `arc-classic`.
+- `id`: matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Do not use built-in IDs: `arc-modern`, `arc-classic`. The install folder name must equal the id.
 - `name`: non-empty string, at most 80 characters.
 - `description`: string, at most 200 characters.
 - `tags`: optional array of at most three non-empty strings, each at most 32 characters.
@@ -280,7 +280,7 @@ CSS rules (enforced by Arc):
 - Reference colors only through `var(--app-*)`, `transparent`, `currentColor`, `inherit`, or `none`.
 - Do not use literal colors: no hex, `rgb()`, `hsl()`, or named colors.
 - Do not assign canonical color tokens such as `--app-*`, `--bg`, `--panel`, `--line`, `--text`, `--muted`, `--subtle`, `--selected`, `--hover`, `--secondary-text`, `--accent*`, `--warning`, `--error`, `--string`, `--ai-*`, `--editor-*`, or `--glass-*`.
-- Do not use `@import`, `url(`, `javascript:`, `@font-face`, or at-rules other than `@media` and `@supports`.
+- Do not use `@import`, `url(`, `image-set(`, `javascript:`, `@font-face`, `@keyframes`, or at-rules other than `@media` and `@supports`.
 - Keep the CSS at or below 60 KB.
 - Keep every primary navigation element, tab, and the editor visible and usable. Validation cannot stop `display: none` on real chrome.
 
@@ -309,7 +309,7 @@ App theme:
 1. `app-theme.json` is valid JSON and passes every manifest rule above.
 2. Every CSS selector starts with `.app-theme-<id>`.
 3. Colors use only `var(--app-*)` or the safe keywords above.
-4. No literal colors, color-token assignments, `@import`, `url(`, `javascript:`, `@font-face`, or unknown at-rules.
+4. No literal colors, color-token assignments, `@import`, `url(`, `image-set(`, `javascript:`, `@font-face`, `@keyframes`, or unknown at-rules.
 5. Primary navigation, tabs, and the editor remain visible and usable.
 6. The folder contains `app-theme.json` and, when present, `app-theme.css` only.
 

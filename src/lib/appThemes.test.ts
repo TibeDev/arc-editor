@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   APP_THEME_ID_PATTERN,
   normalizeAppThemeDefinition,
+  scopeAppThemeCssForPreview,
   setAppThemeRegistry,
   validateAppThemeCss,
 } from "./appThemes";
@@ -73,6 +74,10 @@ describe("validateAppThemeCss", () => {
       .app-theme-square-slate.app-shell {
         font-size: var(--font-lg);
       }
+      .app-theme-square-slate .tree-row {
+        background-size: cover;
+        background-position: center;
+      }
       @media (prefers-reduced-motion: reduce) {
         .app-theme-square-slate button {
           transition: none;
@@ -102,6 +107,48 @@ describe("validateAppThemeCss", () => {
   });
 
   it.each([
+    [".app-theme-square-slate { border: 1px solid red; }"],
+    [".app-theme-square-slate { box-shadow: 0 0 0 1px var(--app-highlight), 0 0 0 2px red; }"],
+    [".app-theme-square-slate { background: color-mix(in srgb, red 60%, transparent); }"],
+    [".app-theme-square-slate { color: var(--app-text, red); }"],
+    [".app-theme-square-slate { color: ButtonText; }"],
+  ])("rejects a named color mixed with allowed values: %s", (css) => {
+    expect(validateAppThemeCss(css, id).ok).toBe(false);
+  });
+
+  it("accepts non-color background properties and quoted color words", () => {
+    const css = `
+      .app-theme-square-slate {
+        background-size: cover;
+        background-position: center;
+        font-family: "Red Hat Display";
+        content: "/* not a comment */ { red }";
+      }
+    `;
+    expect(validateAppThemeCss(css, id)).toEqual({ ok: true });
+  });
+
+  it("rejects an unscoped selector inside @media and @supports", () => {
+    expect(
+      validateAppThemeCss("@media (prefers-reduced-motion: reduce) { .tree-row { height: 24px; } }", id)
+        .ok,
+    ).toBe(false);
+    expect(
+      validateAppThemeCss("@supports (display: grid) { .tree-row { height: 24px; } }", id).ok,
+    ).toBe(false);
+  });
+
+  it("rejects CSS escapes outside strings", () => {
+    expect(
+      validateAppThemeCss(".app-theme-square-slate { background-image: \\75rl(x.png); }", id).ok,
+    ).toBe(false);
+    expect(validateAppThemeCss("@\\69mport \"x.css\";", id).ok).toBe(false);
+    expect(
+      validateAppThemeCss('.app-theme-square-slate { content: "\\2014"; }', id).ok,
+    ).toBe(true);
+  });
+
+  it.each([
     [".app-theme-square-slate { --app-accent: red; }"],
     [".app-theme-square-slate { --text: #fff; }"],
     [".app-theme-square-slate { --bg: #000; }"],
@@ -127,6 +174,29 @@ describe("validateAppThemeCss", () => {
       validateAppThemeCss("@keyframes spin { to { transform: rotate(1turn); } }", id).ok,
     ).toBe(false);
     expect(validateAppThemeCss("@layer base;", id).ok).toBe(false);
+  });
+});
+
+describe("scopeAppThemeCssForPreview", () => {
+  it("prefixes selectors and adds the preview class to the theme root", () => {
+    const css = `
+      .app-theme-square-slate .tree-row { height: 24px; }
+      .app-theme-square-slate.app-shell { font-size: var(--font-lg); }
+      @media (prefers-reduced-motion: reduce) {
+        .app-theme-square-slate button { transition: none; }
+      }
+    `;
+    const scoped = scopeAppThemeCssForPreview(css, "square-slate");
+    expect(scoped).toContain(
+      ".theme-choice .app-theme-card-preview.app-theme-square-slate .tree-row{ height: 24px; }",
+    );
+    expect(scoped).toContain(
+      ".theme-choice .app-theme-card-preview.app-theme-square-slate.app-shell{ font-size: var(--font-lg); }",
+    );
+    expect(scoped).toContain("@media (prefers-reduced-motion: reduce) {");
+    expect(scoped).toContain(
+      ".theme-choice .app-theme-card-preview.app-theme-square-slate button{ transition: none; }",
+    );
   });
 });
 

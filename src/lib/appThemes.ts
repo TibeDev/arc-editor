@@ -1,13 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
-import {
-  exists,
-  mkdir,
-  readDir,
-  readTextFile,
-  remove,
-  writeTextFile,
-} from "@tauri-apps/plugin-fs";
+import { exists, readDir, readTextFile, remove } from "@tauri-apps/plugin-fs";
 import {
   APP_THEME_ID_PATTERN,
   setAppThemeRegistry,
@@ -21,9 +14,43 @@ export const COLOR_TOKEN_PATTERN =
 
 const STORAGE_PREFIX = "arc.app-theme.";
 const MAX_CSS_LENGTH = 60 * 1024;
-const SAFE_COLOR_VALUE = /var\(--app-|transparent|currentcolor|inherit|none/i;
 const LITERAL_HEX = /#[\da-f]{3,8}\b/i;
-const LITERAL_COLOR_FUNCTION = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i;
+const LITERAL_COLOR_FUNCTION =
+  /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark|device-cmyk|color-contrast)\(/i;
+const BRANDED_COLOR = /(?<![\w-])[a-z][a-z0-9-]*(?![\w-])/gi;
+const NAMED_COLORS = new Set(
+  `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
+  blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk
+  crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki
+  darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
+  darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue
+  dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite
+  gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
+  lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+  lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen
+  magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
+  mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
+  mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
+  palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+  powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown
+  seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen
+  steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow
+  yellowgreen`
+    .split(/\s+/)
+    .filter(Boolean),
+);
+const SYSTEM_COLORS = new Set(
+  `accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas
+  canvastext field fieldtext graytext highlight highlighttext linktext mark marktext
+  selecteditem selecteditemtext visitedtext activeborder activecaption appworkspace
+  background buttonhighlight buttonshadow captiontext inactiveborder inactivecaption
+  inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow
+  threedface threedhighlight threedlightshadow threedshadow window windowframe windowtext`
+    .split(/\s+/)
+    .filter(Boolean),
+);
+const ALLOWED_COLOR_KEYWORDS = new Set(["transparent", "currentcolor", "inherit", "none"]);
 
 function normalizeFont(value: unknown): string | null {
   if (value === undefined || value === null) return "";
@@ -79,33 +106,72 @@ export function normalizeAppThemeDefinition(
 }
 
 function stripComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, "");
+  let result = "";
+  let index = 0;
+  let quote: string | null = null;
+  while (index < css.length) {
+    const char = css[index];
+    if (quote) {
+      result += char;
+      if (char === "\\") {
+        result += css[index + 1] ?? "";
+        index += 2;
+      } else {
+        if (char === quote) quote = null;
+        index += 1;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      result += char;
+      index += 1;
+      continue;
+    }
+    if (char === "/" && css[index + 1] === "*") {
+      const end = css.indexOf("*/", index + 2);
+      index = end < 0 ? css.length : end + 2;
+      continue;
+    }
+    result += char;
+    index += 1;
+  }
+  return result;
 }
 
 function stripStrings(value: string): string {
   return value.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function hasUnquotedBackslash(value: string): boolean {
+  let quote: string | null = null;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if (quote) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === "\\") return true;
+  }
+  return false;
 }
 
-function isColorProperty(property: string): boolean {
-  return (
-    property === "color" ||
-    property.startsWith("background") ||
-    /^border(?:-.*)?-color$/.test(property) ||
-    property === "outline-color" ||
-    property === "box-shadow" ||
-    property === "text-shadow" ||
-    property === "fill" ||
-    property === "stroke" ||
-    property === "caret-color" ||
-    property === "accent-color" ||
-    property === "scrollbar-color" ||
-    property === "text-decoration-color" ||
-    property === "column-rule-color"
-  );
+function namedColor(value: string): string | null {
+  for (const match of value.matchAll(BRANDED_COLOR)) {
+    const word = match[0].toLowerCase();
+    if (ALLOWED_COLOR_KEYWORDS.has(word)) continue;
+    if (NAMED_COLORS.has(word) || SYSTEM_COLORS.has(word)) return match[0];
+  }
+  return null;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function declarationError(declaration: string): string | null {
@@ -121,9 +187,8 @@ function declarationError(declaration: string): string | null {
   if (LITERAL_HEX.test(scanned) || LITERAL_COLOR_FUNCTION.test(scanned)) {
     return `uses the literal color "${value}"`;
   }
-  if (isColorProperty(property) && !SAFE_COLOR_VALUE.test(value)) {
-    return `sets ${property} without a --app-* color`;
-  }
+  const keyword = namedColor(scanned);
+  if (keyword) return `uses the literal color "${keyword}" in "${value}"`;
   return null;
 }
 
@@ -251,10 +316,16 @@ export function validateAppThemeCss(
 ): { ok: true } | { ok: false; reason: string } {
   if (css.length > MAX_CSS_LENGTH) return { ok: false, reason: "CSS is larger than 60 KB" };
   const cleaned = stripComments(css);
-  if (/@import/i.test(cleaned)) return { ok: false, reason: "CSS may not use @import" };
-  if (/url\(/i.test(cleaned)) return { ok: false, reason: "CSS may not load external resources" };
-  if (/javascript:/i.test(cleaned)) return { ok: false, reason: "CSS may not contain javascript:" };
-  for (const match of cleaned.matchAll(/@([\w-]+)/g)) {
+  if (hasUnquotedBackslash(cleaned)) {
+    return { ok: false, reason: "CSS may not use escapes outside strings" };
+  }
+  const scanned = stripStrings(cleaned);
+  if (/@import/i.test(scanned)) return { ok: false, reason: "CSS may not use @import" };
+  if (/\b(?:url|image-set|-webkit-image-set|expression)\s*\(/i.test(scanned)) {
+    return { ok: false, reason: "CSS may not load external resources" };
+  }
+  if (/javascript:/i.test(scanned)) return { ok: false, reason: "CSS may not contain javascript:" };
+  for (const match of scanned.matchAll(/@([\w-]+)/g)) {
     const name = match[1].toLowerCase();
     if (name !== "media" && name !== "supports") {
       return { ok: false, reason: `CSS may not use @${name}` };
@@ -265,8 +336,59 @@ export function validateAppThemeCss(
   return { ok: true };
 }
 
+export function scopeAppThemeCssForPreview(css: string, id: string): string {
+  const cleaned = stripComments(css).trim();
+  if (!cleaned) return "";
+  let result = "";
+  let index = 0;
+  let start = 0;
+  let quote: string | null = null;
+  while (index < cleaned.length) {
+    const char = cleaned[index];
+    if (quote) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = null;
+      index += 1;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      index += 1;
+      continue;
+    }
+    if (char === "{") {
+      const prelude = cleaned.slice(start, index);
+      if (prelude.trimStart().startsWith("@")) {
+        result += prelude;
+      } else {
+        result += splitTopLevel(prelude, ",")
+          .map(
+            (selector) =>
+              `.theme-choice ${selector
+                .trim()
+                .replace(`.app-theme-${id}`, `.app-theme-card-preview.app-theme-${id}`)}`,
+          )
+          .join(", ");
+      }
+      result += "{";
+      index += 1;
+      start = index;
+      continue;
+    }
+    if (char === "}") {
+      result += cleaned.slice(start, index + 1);
+      index += 1;
+      start = index;
+      continue;
+    }
+    index += 1;
+  }
+  return result + cleaned.slice(start);
+}
+
 export async function loadAppThemes(): Promise<AppThemeDefinition[]> {
   const loaded: AppThemeDefinition[] = [];
+  const seen = new Set<string>();
   if (!isTauri()) {
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(STORAGE_PREFIX)) continue;
@@ -278,12 +400,13 @@ export async function loadAppThemes(): Promise<AppThemeDefinition[]> {
           stored?.manifest,
           typeof stored?.css === "string" ? stored.css : "",
         );
-        if (!theme) continue;
+        if (!theme || key !== `${STORAGE_PREFIX}${theme.id}` || seen.has(theme.id)) continue;
         const validation = validateAppThemeCss(theme.css ?? "", theme.id);
         if (!validation.ok) {
           console.warn(`Skipping app theme ${key}: ${validation.reason}`);
           continue;
         }
+        seen.add(theme.id);
         loaded.push(theme);
       } catch {
         // Ignore corrupt browser storage entries.
@@ -306,46 +429,26 @@ export async function loadAppThemes(): Promise<AppThemeDefinition[]> {
         console.warn(`Skipping app theme ${manifestPath}: invalid manifest`);
         continue;
       }
+      if (theme.id !== entry.name) {
+        console.warn(`Skipping app theme ${manifestPath}: folder name must match the manifest id`);
+        continue;
+      }
+      if (seen.has(theme.id)) {
+        console.warn(`Skipping app theme ${manifestPath}: duplicate id`);
+        continue;
+      }
       const validation = validateAppThemeCss(theme.css ?? "", theme.id);
       if (!validation.ok) {
         console.warn(`Skipping app theme ${manifestPath}: ${validation.reason}`);
         continue;
       }
+      seen.add(theme.id);
       loaded.push(theme);
     } catch {
       console.warn(`Skipping app theme ${manifestPath}: could not read manifest`);
     }
   }
   return loaded;
-}
-
-function manifestOf(theme: AppThemeDefinition) {
-  return {
-    id: theme.id,
-    name: theme.name,
-    description: theme.description,
-    tags: theme.tags,
-    interfaceFont: theme.interfaceFont,
-    editorFont: theme.editorFont,
-    terminalFont: theme.terminalFont,
-  };
-}
-
-export async function persistAppTheme(theme: AppThemeDefinition): Promise<void> {
-  const manifest = manifestOf(theme);
-  if (!isTauri()) {
-    localStorage.setItem(
-      `${STORAGE_PREFIX}${theme.id}`,
-      JSON.stringify({ manifest, css: theme.css ?? "" }),
-    );
-    return;
-  }
-  const folder = await join(await appDataDir(), "app-themes", theme.id);
-  await mkdir(folder, { recursive: true });
-  await writeTextFile(await join(folder, "app-theme.json"), JSON.stringify(manifest, null, 2));
-  if (theme.css?.trim()) {
-    await writeTextFile(await join(folder, "app-theme.css"), theme.css);
-  }
 }
 
 export async function deleteAppTheme(id: string): Promise<void> {

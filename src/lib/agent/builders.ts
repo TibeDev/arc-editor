@@ -33,8 +33,8 @@ export const APP_THEME_TRAITS = [
   "Borderless chrome",
   "Uppercase labels",
   "Monospace interface",
-  "Quiet motion",
-  "Expressive motion",
+  "Quiet transitions",
+  "Expressive transitions",
   "Custom scrollbars",
   "Glass chrome",
   "Minimal chrome",
@@ -265,8 +265,8 @@ ${section("Notes", answers.notes)}
 2. Create only \`app-theme.json\` and \`app-theme.css\` inside \`${artifactPath("app-theme", id)}\`.
 3. Scope every CSS selector to \`.app-theme-${id}\`, including selectors inside \`@media\` and \`@supports\`.
 4. Reference colors only through \`var(--app-*)\`, \`transparent\`, \`currentColor\`, \`inherit\`, or \`none\`. Do not use literal colors or assign color tokens.
-5. Do not use \`@import\`, \`url(\`, \`javascript:\`, or at-rules other than \`@media\` and \`@supports\`.
-6. Change layout, density, radii, typography, motion, chrome, scrollbars, and component shape only. App themes are presentation only and never change colors.
+5. Do not use \`@import\`, \`url(\`, \`javascript:\`, \`@keyframes\`, or at-rules other than \`@media\` and \`@supports\`.
+6. Change layout, density, radii, typography, transitions, chrome, scrollbars, and component shape only. App themes are presentation only and never change colors.
 7. Keep every primary navigation element, tab, and the editor visible and usable.
 8. Validate the manifest and CSS against \`kit.md\`.
 9. Ask the user before installing. Never overwrite an existing app theme without explicit confirmation.
