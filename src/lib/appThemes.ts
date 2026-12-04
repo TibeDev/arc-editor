@@ -336,55 +336,6 @@ export function validateAppThemeCss(
   return { ok: true };
 }
 
-export function scopeAppThemeCssForPreview(css: string, id: string): string {
-  const cleaned = stripComments(css).trim();
-  if (!cleaned) return "";
-  let result = "";
-  let index = 0;
-  let start = 0;
-  let quote: string | null = null;
-  while (index < cleaned.length) {
-    const char = cleaned[index];
-    if (quote) {
-      if (char === "\\") index += 1;
-      else if (char === quote) quote = null;
-      index += 1;
-      continue;
-    }
-    if (char === '"' || char === "'") {
-      quote = char;
-      index += 1;
-      continue;
-    }
-    if (char === "{") {
-      const prelude = cleaned.slice(start, index);
-      if (prelude.trimStart().startsWith("@")) {
-        result += prelude;
-      } else {
-        result += splitTopLevel(prelude, ",")
-          .map((selector) =>
-            selector
-              .trim()
-              .replace(`.app-theme-${id}`, `.app-theme-card-preview.app-theme-${id}`),
-          )
-          .join(", ");
-      }
-      result += "{";
-      index += 1;
-      start = index;
-      continue;
-    }
-    if (char === "}") {
-      result += cleaned.slice(start, index + 1);
-      index += 1;
-      start = index;
-      continue;
-    }
-    index += 1;
-  }
-  return result + cleaned.slice(start);
-}
-
 export async function loadAppThemes(): Promise<AppThemeDefinition[]> {
   const loaded: AppThemeDefinition[] = [];
   const seen = new Set<string>();

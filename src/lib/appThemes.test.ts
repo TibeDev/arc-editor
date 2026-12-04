@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   APP_THEME_ID_PATTERN,
   normalizeAppThemeDefinition,
-  scopeAppThemeCssForPreview,
   setAppThemeRegistry,
   validateAppThemeCss,
 } from "./appThemes";
@@ -174,29 +173,6 @@ describe("validateAppThemeCss", () => {
       validateAppThemeCss("@keyframes spin { to { transform: rotate(1turn); } }", id).ok,
     ).toBe(false);
     expect(validateAppThemeCss("@layer base;", id).ok).toBe(false);
-  });
-});
-
-describe("scopeAppThemeCssForPreview", () => {
-  it("prefixes selectors and adds the preview class to the theme root", () => {
-    const css = `
-      .app-theme-square-slate .tree-row { height: 24px; }
-      .app-theme-square-slate.app-shell { font-size: var(--font-lg); }
-      @media (prefers-reduced-motion: reduce) {
-        .app-theme-square-slate button { transition: none; }
-      }
-    `;
-    const scoped = scopeAppThemeCssForPreview(css, "square-slate");
-    expect(scoped).toContain(
-      ".app-theme-card-preview.app-theme-square-slate .tree-row{ height: 24px; }",
-    );
-    expect(scoped).toContain(
-      ".app-theme-card-preview.app-theme-square-slate.app-shell{ font-size: var(--font-lg); }",
-    );
-    expect(scoped).toContain("@media (prefers-reduced-motion: reduce) {");
-    expect(scoped).toContain(
-      ".app-theme-card-preview.app-theme-square-slate button{ transition: none; }",
-    );
   });
 });
 

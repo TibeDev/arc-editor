@@ -2,13 +2,11 @@ import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "luc
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
-import appThemesCss from "../styles/app-themes.css?inline";
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
-import AppThemePreview from "./AppThemePreview";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
 import { Badge, Button, Dialog, IconButton, Input, Select } from "../ui";
@@ -821,7 +819,6 @@ export default function SettingsPanel({
                       return <div className={`theme-choice app-theme-choice ${active ? "active" : ""}`} key={theme.id} role="listitem">
                         <Button type="button" aria-pressed={active} onClick={() => onChange({ appTheme: theme.id })}>
                           <span className="theme-choice-name">{theme.name}<small>{customAppThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
-                          <AppThemePreview theme={theme} css={theme.id === "arc-modern" ? appThemesCss : (theme.css ?? "")} />
                           {theme.description && <span className="app-theme-choice-description">{theme.description}</span>}
                           {theme.tags.length > 0 && <span className="app-theme-choice-tags">{theme.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
                         </Button>

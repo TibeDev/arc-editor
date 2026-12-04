@@ -729,15 +729,6 @@
   white-space: nowrap;
 }
 
-.app-theme-card-preview-host {
-  display: block;
-  width: 100%;
-  height: 72px;
-  min-height: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
 .settings-provider-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
