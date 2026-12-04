@@ -1,7 +1,9 @@
 ---
-status: in-progress
+status: done
 updated: 2026-12-04
 ---
+
+> Archived. The code is the source of truth; this plan is history.
 
 # App theme builder
 
@@ -252,4 +254,22 @@ Files: `ARC_AGENT_KIT.md`, `DESIGN_SYSTEM.md`, `src/lib/AGENTS.md`.
 
 ## Outcome
 
-Leave empty until the work lands.
+Landed on `feature/app-theme-builder`.
+
+- `src/lib/appThemes.ts` loads folder and localStorage app themes, normalizes manifests, validates CSS, scopes previews, and registers fonts.
+- Settings → Appearance shows app themes as a card grid with target descriptions, tags, a real-chrome mini preview, delete for custom themes, and no color-theme coupling.
+- Build tab has an `App theme` target with feel, base, traits, notes, brief, and `arc-app-theme-<id>/` output. Color-theme bases now derive from every built-in theme.
+- `APP_SETTINGS_VERSION` is 12, `AppTheme` is `string`, and unknown stored ids fall back to Arc Modern.
+- `ARC_AGENT_KIT.md`, `DESIGN_SYSTEM.md`, `AGENTS.md`, `src/lib/AGENTS.md`, the preview harness, and the UI gallery are updated.
+- Tests cover acceptance, rejection, mixed colors, escapes, scoped media rules, and the preview scoper.
+
+Deviations from the plan:
+
+- The Build target grid is `repeat(auto-fit, minmax(180px, 1fr))` so three cards fit.
+- The preview is a `<span>` inside the `Button` primitive, keeping valid content and the raw-button ratchet.
+- Literal colors are rejected in every declaration, not only color properties, matching the plan's color-isolation decision.
+- The active app theme's rules bleed into previews, so `SettingsPanel` injects preview-scoped CSS after the global theme CSS.
+
+Verification: `npm run verify` passed on 2026-12-04 with 103 frontend tests, both builds, the bundle check, cargo fmt/clippy, and 177 Rust tests. The visual UI check was declined by the user, so no app or browser was opened.
+
+Commits: `7a94254`, `c54ea8c`, `624c2d2`, `a64b58b`.
