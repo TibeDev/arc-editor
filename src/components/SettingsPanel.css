@@ -682,6 +682,137 @@
   font-size: var(--font-md);
 }
 
+.app-theme-choice {
+  min-height: 0;
+  align-items: stretch;
+}
+
+.app-theme-choice > button:first-child {
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-lg);
+  justify-content: flex-start;
+}
+
+.app-theme-choice .ui-button-content {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.app-theme-choice-description {
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  line-height: 1.35;
+}
+
+.app-theme-choice-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.app-theme-choice-tags > span {
+  padding: 1px var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-pill);
+  color: var(--app-secondary);
+  font-size: var(--font-xs);
+}
+
+.theme-choice .app-theme-card-preview {
+  width: 100%;
+  height: 72px;
+  min-height: 0;
+  padding-top: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-sm);
+  background: var(--app-canvas);
+  color: var(--app-text);
+  font-family: var(--font-ui);
+  font-size: var(--font-xs);
+  line-height: 1;
+  pointer-events: none;
+}
+
+.theme-choice .app-theme-card-preview .titlebar {
+  position: static;
+  flex: 0 0 14px;
+  height: 14px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 var(--space-xs);
+}
+
+.app-theme-preview-titlebar i {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-circle);
+  background: var(--app-muted);
+}
+
+.theme-choice .app-theme-card-preview .tab-strip {
+  flex: 0 0 18px;
+  height: 18px;
+  gap: 2px;
+  padding: 0;
+}
+
+.theme-choice .app-theme-card-preview .editor-tab {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: none;
+  height: 100%;
+  gap: 0;
+  padding: 0 var(--space-xs);
+  border-right: 0;
+  font-size: var(--font-xs);
+}
+
+.app-theme-preview-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.app-theme-preview-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 44%;
+  padding: 2px;
+  border-right: 1px solid var(--app-border);
+}
+
+.theme-choice .app-theme-card-preview .tree-row {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  gap: 0;
+  padding: 0 var(--space-xs);
+  font-size: var(--font-xs);
+}
+
+.app-theme-preview-canvas {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: var(--space-xs);
+}
+
+.theme-choice .app-theme-card-preview .action-button {
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+  padding: 0;
+  font-size: var(--font-xs);
+}
+
 .settings-provider-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));

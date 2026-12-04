@@ -108,6 +108,7 @@ import {
 } from './lib/pluginRuntime';
 import {
   APP_SETTINGS_VERSION,
+  APP_THEMES,
   BUILTIN_THEMES,
   DEFAULT_SETTINGS,
   DEFAULT_THEME,
@@ -117,9 +118,15 @@ import {
   loadSettings,
   themeCss,
   type AppSettings,
+  type AppThemeDefinition,
   type ThemeDefinition,
   type UpdateChannel,
 } from './lib/settings';
+import {
+  deleteAppTheme as deleteAppThemeFiles,
+  loadAppThemes,
+  setAppThemeRegistry,
+} from './lib/appThemes';
 import type { UpdateDownloadEvent, UpdateInfo } from './lib/updater';
 import { fetchPluginFiles, type MarketplaceEntry } from './lib/marketplace';
 import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
@@ -1501,11 +1508,13 @@ function App() {
   const [editorBackgroundUrl, setEditorBackgroundUrl] = useState("");
   const [themes, setThemes] = useState<ThemeDefinition[]>(BUILTIN_THEMES);
   const [customThemeIds, setCustomThemeIds] = useState<Set<string>>(new Set());
+  const [appThemes, setAppThemes] = useState<AppThemeDefinition[]>(APP_THEMES);
+  const [customAppThemeIds, setCustomAppThemeIds] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMakerOpen, setThemeMakerOpen] = useState(false);
   const [themePreview, setThemePreview] = useState<ThemeDefinition | null>(null);
   const [builderInitialTarget, setBuilderInitialTarget] = useState<
-    'plugin' | 'theme' | undefined
+    'plugin' | 'theme' | 'app-theme' | undefined
   >(undefined);
   const [builderIntentKey, setBuilderIntentKey] = useState(0);
   const [appVersion, setAppVersion] = useState('');
@@ -1688,6 +1697,16 @@ function App() {
   useEffect(() => {
     if (!themeMakerOpen) setThemePreview(null);
   }, [themeMakerOpen]);
+  const activeAppTheme =
+    appThemes.find((theme) => theme.id === settings.appTheme) ?? APP_THEMES[0];
+  const customAppThemeCss = useMemo(
+    () =>
+      appThemes
+        .filter((theme) => theme.source === "custom" && theme.css)
+        .map((theme) => theme.css)
+        .join("\n"),
+    [appThemes],
+  );
   const dynamicThemeCss = useMemo(
     () => themeCss(activeTheme, settings),
     [
@@ -1995,6 +2014,25 @@ function App() {
   }, []);
 
   useEffect(() => {
+    void loadAppThemes()
+      .then((loaded) => {
+        const custom = loaded.filter(
+          (theme) => !APP_THEMES.some((builtin) => builtin.id === theme.id),
+        );
+        const merged = [...APP_THEMES, ...custom];
+        setAppThemes(merged);
+        setCustomAppThemeIds(new Set(custom.map((theme) => theme.id)));
+        setAppThemeRegistry(merged);
+        setSettings((current) =>
+          merged.some((theme) => theme.id === current.appTheme)
+            ? current
+            : { ...current, appTheme: DEFAULT_SETTINGS.appTheme },
+        );
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     if (isTauri()) {
       void getCurrentWebview()
         .setZoom(settings.zoomLevel)
@@ -2176,6 +2214,29 @@ function App() {
         updateSettings({ selectedTheme: DEFAULT_THEME.id });
     } catch (error) {
       setMessage(`Could not remove theme: ${String(error)}`);
+    }
+  };
+
+  const deleteAppTheme = async (id: string) => {
+    const theme = appThemes.find((entry) => entry.id === id);
+    if (
+      !theme ||
+      !customAppThemeIds.has(id) ||
+      !window.confirm(`Remove app theme “${theme.name}”? This cannot be undone.`)
+    )
+      return;
+    try {
+      await deleteAppThemeFiles(id);
+      const next = appThemes.filter((entry) => entry.id !== id);
+      setAppThemes(next);
+      setCustomAppThemeIds(
+        (current) => new Set([...current].filter((entry) => entry !== id)),
+      );
+      setAppThemeRegistry(next);
+      if (settings.appTheme === id)
+        updateSettings({ appTheme: DEFAULT_SETTINGS.appTheme });
+    } catch (error) {
+      setMessage(`Could not remove app theme: ${String(error)}`);
     }
   };
 
@@ -5752,7 +5813,7 @@ function App() {
   // #region Render: shell, sidebar, editor, context menus, dialogs
   return (
     <main
-      className={`app-shell app-theme-${settings.appTheme} ${settings.editorGlassEnabled ? 'editor-glass-enabled' : ''} ${editorBackgroundUrl ? 'has-editor-background' : ''}       ${settings.titleBarEnabled ? '' : 'titlebar-off'}`}
+      className={`app-shell app-theme-${activeAppTheme.id} ${settings.editorGlassEnabled ? 'editor-glass-enabled' : ''} ${editorBackgroundUrl ? 'has-editor-background' : ''}       ${settings.titleBarEnabled ? '' : 'titlebar-off'}`}
       style={{
         fontFamily: resolveInterfaceFont(settings),
         '--editor-background-image': editorBackgroundUrl
@@ -5764,6 +5825,7 @@ function App() {
       }}
     >
       <style>{dynamicThemeCss}</style>
+      {customAppThemeCss && <style>{customAppThemeCss}</style>}
       {availableUpdate && availableUpdate.version !== dismissedUpdateVersion && (
         <aside className="update-banner" aria-label="Update available">
           <div className="update-banner-copy" role="status" aria-live="polite">
@@ -6456,6 +6518,8 @@ function App() {
             settings={settings}
             themes={themes}
             customThemeIds={customThemeIds}
+            appThemes={appThemes}
+            customAppThemeIds={customAppThemeIds}
             onChange={updateSettings}
             onClose={() => setSettingsOpen(false)}
             onOpenThemeMaker={() => {
@@ -6463,6 +6527,7 @@ function App() {
               setThemeMakerOpen(true);
             }}
             onDeleteTheme={(id) => void deleteTheme(id)}
+            onDeleteAppTheme={(id) => void deleteAppTheme(id)}
             pluginConfigurations={pluginRuntime.configurations}
             getPluginConfigValue={pluginRuntime.getConfiguration}
             onUpdatePluginConfig={pluginRuntime.updateConfiguration}

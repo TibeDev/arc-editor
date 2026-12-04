@@ -2,15 +2,21 @@ import type { AgentCli } from "./agent/kit";
 
 export type UpdateChannel = "stable" | "beta";
 
-export type AppTheme = "arc-classic" | "arc-modern";
+export type AppTheme = string;
+
+export const APP_THEME_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export type AppThemeDefinition = {
-  id: AppTheme;
+  id: string;
   name: string;
+  description: string;
+  tags: string[];
   interfaceFont: string;
   editorFont: string;
   terminalFont: string;
   defaultColorTheme: string;
+  source: "builtin" | "custom";
+  css?: string;
 };
 
 export const UI_FONT_STACK =
@@ -22,25 +28,32 @@ export const APP_THEMES: AppThemeDefinition[] = [
   {
     id: "arc-modern",
     name: "Arc Modern",
+    description: "Linear-inspired chrome with soft radii and quiet depth.",
+    tags: ["Fluid", "Rounded", "Glass chrome"],
     interfaceFont: UI_FONT_STACK,
     editorFont: CODE_FONT_STACK,
     terminalFont: CODE_FONT_STACK,
     defaultColorTheme: "modern",
+    source: "builtin",
   },
   {
     id: "arc-classic",
     name: "Arc Classic",
+    description: "The default Arc layout with flat chrome and tight spacing.",
+    tags: ["Dense", "Square", "Minimal chrome"],
     interfaceFont: UI_FONT_STACK,
     editorFont: CODE_FONT_STACK,
     terminalFont: CODE_FONT_STACK,
     defaultColorTheme: "midnight",
+    source: "builtin",
   },
 ];
 
-export const APP_THEME_OPTIONS = APP_THEMES.map(({ id, name }) => ({
-  value: id,
-  label: name,
-}));
+const appThemeRegistry: AppThemeDefinition[] = [];
+
+export function setAppThemeRegistry(themes: AppThemeDefinition[]): void {
+  appThemeRegistry.splice(0, appThemeRegistry.length, ...themes);
+}
 
 export type AppSettings = {
   prettierOnSave: boolean;
@@ -100,7 +113,7 @@ export type AppSettings = {
   closeToTray: boolean;
 };
 
-export const APP_SETTINGS_VERSION = 11;
+export const APP_SETTINGS_VERSION = 12;
 
 export const GLASS_BLUR = 18;
 
@@ -205,7 +218,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export function appThemeDefinition(id: AppTheme): AppThemeDefinition {
-  return APP_THEMES.find((theme) => theme.id === id) ?? APP_THEMES[0];
+  return appThemeRegistry.find((theme) => theme.id === id)
+    ?? APP_THEMES.find((theme) => theme.id === id)
+    ?? APP_THEMES[0];
 }
 
 export function resolveInterfaceFont(settings: Pick<AppSettings, "interfaceFontFamily" | "appTheme">): string {
@@ -357,7 +372,7 @@ export function loadSettings(): AppSettings {
     if (settings.selectedTheme === "t3-code") {
       settings.selectedTheme = "modern";
     }
-    if (!APP_THEME_OPTIONS.some((option) => option.value === settings.appTheme)) {
+    if (typeof settings.appTheme !== "string" || !APP_THEME_ID_PATTERN.test(settings.appTheme)) {
       settings.appTheme = DEFAULT_SETTINGS.appTheme;
     }
     // App theme was not user-selectable before version 3; adopt the new default.

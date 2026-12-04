@@ -1,7 +1,7 @@
 import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { APP_THEME_OPTIONS, appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type ThemeDefinition } from "../lib/settings";
+import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
 import { agentsApi } from "../lib/agents/api";
@@ -155,7 +155,7 @@ type SettingsIndexEntry = {
 };
 
 const SETTINGS_INDEX: SettingsIndexEntry[] = [
-  { id: "appTheme", label: "App theme", description: "App style and editor color theme are independent.", category: "appearance", section: "Theme", keywords: ["theme", "style", "dark mode", "light mode"] },
+  { id: "appTheme", label: "App theme", description: "App style is independent of the editor color theme. App themes never change colors.", category: "appearance", section: "Theme", keywords: ["theme", "style", "dark mode", "light mode"] },
   { id: "selectedTheme", label: "Color theme", description: "Editor syntax colors.", category: "appearance", section: "Theme", keywords: ["theme", "colors", "dark mode", "light", "syntax"] },
   { id: "interfaceFontFamily", label: "Interface font", description: "Font used across the app interface.", category: "appearance", section: "Interface", keywords: ["font", "typeface", "ui"] },
   { id: "zoomLevel", label: "App zoom", description: "Scale the whole interface.", category: "appearance", section: "Interface", keywords: ["zoom", "scale", "size"] },
@@ -391,14 +391,41 @@ function PluginConfigField({ id, label, property, value, onChange }: {
   </SettingRow>;
 }
 
+function AppThemePreview({ theme }: { theme: AppThemeDefinition }) {
+  return (
+    <span className={`app-shell app-theme-card-preview app-theme-${theme.id}`} aria-hidden="true">
+      <span className="titlebar app-theme-preview-titlebar">
+        <i />
+        <i />
+      </span>
+      <span className="tab-strip app-theme-preview-tabs">
+        <span className="editor-tab active">App.tsx</span>
+        <span className="editor-tab">index.tsx</span>
+      </span>
+      <span className="app-theme-preview-body">
+        <span className="app-theme-preview-tree">
+          <span className="tree-row">src</span>
+          <span className="tree-row selected">App.tsx</span>
+        </span>
+        <span className="app-theme-preview-canvas">
+          <span className="action-button action-button--compact">+</span>
+        </span>
+      </span>
+    </span>
+  );
+}
+
 export default function SettingsPanel({
   settings,
   themes,
+  appThemes,
   onChange,
   onClose,
   onOpenThemeMaker,
   customThemeIds,
+  customAppThemeIds,
   onDeleteTheme,
+  onDeleteAppTheme,
   pluginConfigurations,
   getPluginConfigValue,
   onUpdatePluginConfig,
@@ -413,11 +440,14 @@ export default function SettingsPanel({
 }: {
   settings: AppSettings;
   themes: ThemeDefinition[];
+  appThemes: AppThemeDefinition[];
   onChange: (settings: Partial<AppSettings>) => void;
   onClose: () => void;
   onOpenThemeMaker: () => void;
   customThemeIds: Set<string>;
+  customAppThemeIds: Set<string>;
   onDeleteTheme: (id: string) => void;
+  onDeleteAppTheme: (id: string) => void;
   pluginConfigurations?: PluginConfigurationContribution[];
   getPluginConfigValue?: (pluginId: string, key: string, fallback?: unknown) => unknown;
   onUpdatePluginConfig?: (pluginId: string, key: string, value: unknown, scope?: "global" | "workspace") => void;
@@ -797,11 +827,21 @@ export default function SettingsPanel({
           <div className="settings-scroll" ref={scrollRef}>
             <SettingsPage title="Appearance" description="Theme, colors, and app surfaces." hidden={activeCategory !== "appearance"}>
               <SettingsSection title="Theme">
-                <SettingRow id="appTheme" label="App theme" description="App style and editor color theme are independent.">
-                  <Select value={settings.appTheme} ariaLabel="App theme" onChange={(next) => {
-                    const appTheme = next as AppSettings["appTheme"];
-                    onChange({ appTheme, selectedTheme: appThemeDefinition(appTheme).defaultColorTheme });
-                  }} options={APP_THEME_OPTIONS} />
+                <SettingRow id="appTheme" label="App theme" description="App style is independent of the editor color theme. App themes never change colors." wide>
+                  <div className="theme-list" role="list" aria-label="App themes">
+                    {appThemes.map((theme) => {
+                      const active = settings.appTheme === theme.id;
+                      return <div className={`theme-choice app-theme-choice ${active ? "active" : ""}`} key={theme.id} role="listitem">
+                        <Button type="button" aria-pressed={active} onClick={() => onChange({ appTheme: theme.id })}>
+                          <span className="theme-choice-name">{theme.name}<small>{customAppThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
+                          {theme.description && <span className="app-theme-choice-description">{theme.description}</span>}
+                          {theme.tags.length > 0 && <span className="app-theme-choice-tags">{theme.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
+                          <AppThemePreview theme={theme} />
+                        </Button>
+                        {customAppThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteAppTheme(theme.id)}><Trash2 size={15} /></IconButton>}
+                      </div>;
+                    })}
+                  </div>
                 </SettingRow>
                 <SettingRow id="selectedTheme" label="Color theme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" aria-label="Search color themes" />
