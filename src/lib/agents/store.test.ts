@@ -112,6 +112,16 @@ async function startedStore() {
   return store.getSnapshot();
 }
 
+function item(patch: Partial<AgentItem> = {}): AgentItem {
+  return {
+    id: "item-1",
+    runId: "run-1",
+    kind: "user",
+    createdAt: "1",
+    ...patch,
+  };
+}
+
 describe("agents catalog loading", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -141,7 +151,7 @@ describe("agents catalog loading", () => {
   });
 
   it("shows models before slower catalog calls finish", async () => {
-    let finishSkills: (value: unknown[]) => void = () => undefined;
+    let finishSkills!: (value: unknown[]) => void;
     api.skills.mockReturnValue(
       new Promise((resolve) => {
         finishSkills = resolve;
@@ -215,16 +225,6 @@ describe("agents store reducers", () => {
     api.listThreads.mockResolvedValue([]);
     api.openThread.mockResolvedValue(detail());
   });
-
-  function item(patch: Partial<AgentItem> = {}): AgentItem {
-    return {
-      id: "item-1",
-      runId: "run-1",
-      kind: "user",
-      createdAt: "1",
-      ...patch,
-    };
-  }
 
   it("updates an item in place and marks the thread in one notification", async () => {
     const store = await openedStore();

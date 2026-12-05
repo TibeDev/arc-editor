@@ -29,6 +29,15 @@ function PluginIcon({ image, glyph, color, fallback }: { image?: string; glyph?:
   return <div className="plugin-card-icon">{image ? <img src={image} alt="" /> : glyph ? <span className="plugin-glyph" aria-hidden="true" style={color ? { color } : undefined}>{glyph}</span> : fallback}</div>;
 }
 
+function downloadApiGuide() {
+  const url = URL.createObjectURL(new Blob([pluginApiMarkdown], { type: "text/markdown;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "arc-plugin-api.md";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function PluginPanel({
   plugins,
   pluginDirectory,
@@ -242,15 +251,6 @@ export default function PluginPanel({
     } catch (error_) {
       setError(`Could not open plugin files: ${String(error_)}`);
     }
-  };
-
-  const downloadApiGuide = () => {
-    const url = URL.createObjectURL(new Blob([pluginApiMarkdown], { type: "text/markdown;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "arc-plugin-api.md";
-    anchor.click();
-    URL.revokeObjectURL(url);
   };
 
   const viewSwitch = <button className="plugin-view-switch" title={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-label={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-pressed={view === "grid"} onClick={() => changeView(view === "list" ? "grid" : "list")}>

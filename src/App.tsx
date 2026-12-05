@@ -1255,6 +1255,24 @@ function SplitContainer({
 
 // #endregion
 
+function parentDirectory(path: string) {
+  return path.split('/').slice(0, -1).join('/');
+}
+
+function toolbarDropTarget(footer: HTMLDivElement, clientX: number) {
+  let targetId = '';
+  let after = false;
+  for (const button of footer.querySelectorAll<HTMLElement>('[data-toolbar-id]')) {
+    const rect = button.getBoundingClientRect();
+    if (clientX < rect.left + rect.width / 2) {
+      return { targetId: button.dataset.toolbarId ?? '', after: false };
+    }
+    targetId = button.dataset.toolbarId ?? '';
+    after = true;
+  }
+  return { targetId, after };
+}
+
 function App() {
   // #region App state
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
@@ -2774,9 +2792,6 @@ function App() {
   // #endregion
 
   // #region File copy and move
-  const parentDirectory = (path: string) =>
-    path.split('/').slice(0, -1).join('/');
-
   const copyTreeEntry = async (
     source: string,
     destination: string,
@@ -5416,20 +5431,6 @@ function App() {
       return 'settings-launch';
     }
     return `settings-launch ${toolbarDrag.after ? 'toolbar-drop-after' : 'toolbar-drop-before'}`;
-  };
-
-  const toolbarDropTarget = (footer: HTMLDivElement, clientX: number) => {
-    let targetId = '';
-    let after = false;
-    for (const button of footer.querySelectorAll<HTMLElement>('[data-toolbar-id]')) {
-      const rect = button.getBoundingClientRect();
-      if (clientX < rect.left + rect.width / 2) {
-        return { targetId: button.dataset.toolbarId ?? '', after: false };
-      }
-      targetId = button.dataset.toolbarId ?? '';
-      after = true;
-    }
-    return { targetId, after };
   };
 
   const reorderToolbar = (sourceId: string, targetId: string, after: boolean) => {

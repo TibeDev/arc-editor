@@ -514,6 +514,10 @@ export function loadSettings(): AppSettings {
   }
 }
 
+function isHex(color: unknown): color is string {
+  return typeof color === "string" && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(color);
+}
+
 export function normalizeThemeDefinition(value: unknown): ThemeDefinition | null {
   if (!value || typeof value !== "object") return null;
   const theme = value as Partial<ThemeDefinition>;
@@ -541,21 +545,19 @@ export function normalizeThemeDefinition(value: unknown): ThemeDefinition | null
   ];
   if (!core.every((key) => typeof colors[key] === "string")) return null;
   const merged = { ...DEFAULT_THEME.colors };
-  const hex = (color: unknown): color is string =>
-    typeof color === "string" && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(color);
   const derived: Partial<Record<keyof ThemeColors, string>> = {
-    accent: hex(colors.function) ? colors.function : undefined,
-    accentStrong: hex(colors.accent)
+    accent: isHex(colors.function) ? colors.function : undefined,
+    accentStrong: isHex(colors.accent)
       ? colors.accent
-      : hex(colors.function) ? colors.function : undefined,
-    accentText: hex(colors.background) ? colors.background : undefined,
-    input: hex(colors.raised) ? colors.raised : undefined,
-    warning: hex(colors.number) ? colors.number : undefined,
-    error: hex(colors.control) ? colors.control : undefined,
+      : isHex(colors.function) ? colors.function : undefined,
+    accentText: isHex(colors.background) ? colors.background : undefined,
+    input: isHex(colors.raised) ? colors.raised : undefined,
+    warning: isHex(colors.number) ? colors.number : undefined,
+    error: isHex(colors.control) ? colors.control : undefined,
   };
   for (const key of Object.keys(merged) as (keyof ThemeColors)[]) {
     const color = colors[key];
-    if (hex(color)) {
+    if (isHex(color)) {
       merged[key] = color;
     } else if (derived[key]) {
       merged[key] = derived[key];

@@ -149,13 +149,14 @@ function hslHex(h: number, s: number, l: number) {
   return toHex(hslToRgb({ h, s: clamp(s, 0, 1), l: clamp(l, 0, 1) }));
 }
 
+function linearChannel(channel: number) {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
 function relativeLuminance(color: string) {
   const { r, g, b } = colorOr(color, FALLBACK_BACKGROUND);
-  const linear = (value: number) => {
-    const channel = value / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return 0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b);
 }
 
 function contrastRatio(a: string, b: string) {

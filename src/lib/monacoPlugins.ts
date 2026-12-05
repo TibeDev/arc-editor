@@ -481,6 +481,10 @@ export function registerMonacoPluginLanguages(
   };
 }
 
+function pathFor(model: Monaco.editor.ITextModel) {
+  return pathForModel(model) ?? uriToPath(model.uri.toString());
+}
+
 export function registerMonacoPluginProviders(options: BridgeOptions): PluginDisposable {
   const { monaco, providers, workspace } = options;
   if (!providers.length) return noDisposable;
@@ -489,7 +493,6 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
   const languageList = languageOptions(options);
   const applies = (entry: PluginLanguageProviderEntry, path: string, language: string) =>
     selectorMatchesPath(entry.selector, { path, language, languages: languageList });
-  const pathFor = (model: Monaco.editor.ITextModel) => pathForModel(model) ?? uriToPath(model.uri.toString());
   const completionModels = new WeakMap<object, Monaco.editor.ITextModel>();
 
   for (const entry of providers) {

@@ -81,7 +81,6 @@ export default defineConfig({
     "typescript/no-unsafe-assignment": "off", // 23
     "typescript/no-unsafe-return": "off", // 19
     "typescript/no-unsafe-type-assertion": "off", // 155
-    "unicorn/consistent-function-scoping": "off", // 15
     "unicorn/numeric-separators-style": "off", // 28
     "unicorn/prefer-string-raw": "off", // 27
     "unicorn/prefer-string-replace-all": "off", // 71

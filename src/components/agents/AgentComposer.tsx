@@ -121,6 +121,20 @@ function tokenBeforeCaret(range: Range): HTMLElement | null {
   return null;
 }
 
+function selectRange(range: Range) {
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function placeCaretAfter(token: HTMLElement) {
+  const range = document.createRange();
+  range.setStartAfter(token);
+  range.collapse(true);
+  selectRange(range);
+  return range;
+}
+
 export default function AgentComposer({
   onSend,
   onStop,
@@ -236,20 +250,6 @@ export default function AgentComposer({
   const applyAttachments = (next: Attachment[]) => {
     attachmentsRef.current = next;
     setAttachments(next);
-  };
-
-  const selectRange = (range: Range) => {
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  };
-
-  const placeCaretAfter = (token: HTMLElement) => {
-    const range = document.createRange();
-    range.setStartAfter(token);
-    range.collapse(true);
-    selectRange(range);
-    return range;
   };
 
   useLayoutEffect(() => {

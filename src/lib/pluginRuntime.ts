@@ -1064,6 +1064,8 @@ export function usePluginRuntime(
     if (refreshTimer.current !== null) return;
     refreshTimer.current = window.setTimeout(() => {
       refreshTimer.current = null;
+      // The closure drains waiters owned by this hook instance.
+      // eslint-disable-next-line unicorn/consistent-function-scoping
       const finish = () => {
         const waiters = refreshWaiters.current;
         refreshWaiters.current = [];
@@ -1261,16 +1263,10 @@ export function usePluginRuntime(
           const createCollection = (name: string): PluginDiagnosticsCollection => {
             const diagnostics = new Map<string, PluginDiagnostic[]>();
             const owner = `${plugin.id}:${name}`;
-            const modelFor = (monaco: typeof Monaco, uri: string) => {
-              const direct = getModel(uri);
-              if (direct) return direct;
-              const path = uriToPath(uri);
-              return getModel(path) ?? monaco.editor.getModel(monaco.Uri.parse(uri));
-            };
             const apply = async (uri: string) => {
               const monaco = await getMonaco();
               if (!isLive(active, activeModules.current.get(plugin.id))) return;
-              const model = modelFor(monaco, uri);
+              const model = pluginDiagnosticModel(monaco, uri);
               if (!model) return;
               monaco.editor.setModelMarkers(model, owner, (diagnostics.get(uri) ?? []).map((item) => diagnosticToMarker(item, model)));
             };
@@ -2547,6 +2543,8 @@ export function usePluginRuntime(
                 const id = `debug-${Date.now()}-${++debugCounter}`;
                 const adapter = await factory(configuration);
                 const candidate = (adapter ?? {}) as { start?: (configuration: unknown) => unknown; stop?: () => unknown; command?: string; executable?: string; args?: string[]; cwd?: string; env?: Record<string, string> };
+                // The stop closure captures this session's process and id.
+                // eslint-disable-next-line unicorn/consistent-function-scoping
                 let stop: () => Promise<void> = async () => undefined;
                 if (typeof candidate.start === "function") {
                   await candidate.start(configuration);
@@ -3728,6 +3726,22 @@ function showNotificationToast(message: string, options?: { severity?: "info" | 
   return id;
 }
 
+function pluginDiagnosticModel(monaco: typeof Monaco, uri: string) {
+  const direct = getModel(uri);
+  if (direct) return direct;
+  const path = uriToPath(uri);
+  return getModel(path) ?? monaco.editor.getModel(monaco.Uri.parse(uri));
+}
+
+function diffColumn(uri: string) {
+  const pre = document.createElement("pre");
+  pre.textContent = uri;
+  if (uri.startsWith("file://")) {
+    void readTextFile(uriToPath(uri)).then((text) => { pre.textContent = text; }).catch(() => undefined);
+  }
+  return pre;
+}
+
 function showDiffOverlay(leftUri: string, rightUri: string, title?: string): Promise<void> {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
@@ -3738,15 +3752,7 @@ function showDiffOverlay(leftUri: string, rightUri: string, title?: string): Pro
     heading.textContent = title ?? "Diff";
     const columns = document.createElement("div");
     columns.className = "arc-plugin-diff-columns";
-    const make = (uri: string) => {
-      const pre = document.createElement("pre");
-      pre.textContent = uri;
-      if (uri.startsWith("file://")) {
-        void readTextFile(uriToPath(uri)).then((text) => { pre.textContent = text; }).catch(() => undefined);
-      }
-      return pre;
-    };
-    columns.append(make(leftUri), make(rightUri));
+    columns.append(diffColumn(leftUri), diffColumn(rightUri));
     const close = document.createElement("button");
     close.textContent = "Close";
     close.addEventListener("click", () => { overlay.remove(); resolve(); });

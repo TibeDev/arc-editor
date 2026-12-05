@@ -21,7 +21,7 @@ import {
 } from "./githubAuth";
 
 function listener() {
-  let emit: (data: string) => void = () => undefined;
+  let emit!: (data: string) => void;
   const unsubscribe = vi.fn();
   terminal.subscribe.mockImplementation((_id: string, handler: (data: string) => void) => {
     emit = handler;
