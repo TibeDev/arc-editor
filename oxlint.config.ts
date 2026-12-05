@@ -90,7 +90,6 @@ export default defineConfig({
     "typescript/no-unsafe-call": "off", // 1
     "typescript/no-unsafe-return": "off", // 19
     "typescript/no-unsafe-type-assertion": "off", // 155
-    "typescript/require-array-sort-compare": "off", // 2
     "typescript/switch-exhaustiveness-check": "off", // 1
     "typescript/unbound-method": "off", // 4
     "typescript/use-unknown-in-catch-callback-variable": "off", // 13

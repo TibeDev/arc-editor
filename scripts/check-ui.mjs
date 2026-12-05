@@ -174,7 +174,7 @@ if (update) {
   for (const [metric, perFile] of Object.entries(counts)) {
     const previousMetric = baseline?.files?.[metric];
     nextFiles[metric] = {};
-    for (const [file, value] of Object.entries(perFile).sort()) {
+    for (const [file, value] of Object.entries(perFile).sort(([a], [b]) => a.localeCompare(b))) {
       const previous = previousMetric?.[file];
       if (previousMetric && (previous ?? 0) < value) refused.push(`${metric} ${file}: ${previous ?? 0} -> ${value}`);
       nextFiles[metric][file] = value;
