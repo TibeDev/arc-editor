@@ -254,6 +254,7 @@ pub(super) fn resolve_approval(
     decision: &str,
 ) -> Result<(), String> {
     state.acp_requests.remove(approval_id);
+    state.codex_requests.remove(approval_id);
     let Some(approval) = state.approvals.get_mut(approval_id) else {
         return Ok(());
     };
