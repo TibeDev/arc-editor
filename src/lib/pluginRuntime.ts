@@ -3426,7 +3426,7 @@ function mimeForPath(path: string): string {
 
 function parseSnippet(snippet: string) {
   let cursor = -1;
-  let stripped = snippet.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_match, first, placeholder, second) => {
+  let stripped = snippet.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_match: string, first: string | undefined, placeholder: string | undefined, second: string | undefined) => {
     const index = Number(first ?? second);
     const text = placeholder ?? "";
     if (cursor < 0 && index !== 0) cursor = -1;
@@ -3436,11 +3436,11 @@ function parseSnippet(snippet: string) {
   cursor = 0;
   if (firstMatch) {
     const offset = firstMatch.index;
-    const before = snippet.slice(0, offset).replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m, _a, b) => b ?? "").length;
+    const before = snippet.slice(0, offset).replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m: string, _a: string | undefined, b: string | undefined) => b ?? "").length;
     const index = Number(firstMatch[1] ?? firstMatch[3]);
     cursor = index === 0 ? stripped.length : before + (firstMatch[2] ?? "").length;
   }
-  stripped = stripped.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m, _a, b) => b ?? "");
+  stripped = stripped.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m: string, _a: string | undefined, b: string | undefined) => b ?? "");
   return { text: stripped, cursor: Math.max(0, Math.min(cursor, stripped.length)) };
 }
 
