@@ -35,7 +35,6 @@ import {
 } from '@tauri-apps/plugin-fs';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
-import type { Plugin } from 'prettier';
 import {
   ChevronDown,
   ChevronRight,
@@ -129,6 +128,31 @@ import {
 } from './lib/appThemes';
 import type { UpdateDownloadEvent, UpdateInfo } from './lib/updater';
 import { fetchPluginFiles, type MarketplaceEntry } from './lib/marketplace';
+import {
+  contentFingerprint,
+  extensionOf,
+  makeTree,
+  prettierFormat,
+  removeNestedEntries,
+  type DiskFile,
+  type TreeNode,
+} from './lib/files';
+import {
+  collectGroupIds,
+  insertSplit,
+  pruneLayout,
+  resizeLayout,
+  splitPlacementFor,
+  EDITOR_TAB_DRAG_TYPE,
+  FILE_DRAG_TYPE,
+  TREE_DIR_DRAG_TYPE,
+  soleTabDragType,
+  type GroupId,
+  type LayoutNode,
+  type SplitDirection,
+  type SplitPlacement,
+} from './lib/splitLayout';
+import { matchesPluginShortcut } from './lib/pluginShortcuts';
 import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
@@ -144,7 +168,6 @@ const AgentsWorkspace = lazy(() => import('./components/agents/DesktopAgentsWork
 const WebPreview = lazy(() => import('./components/WebPreview'));
 
 // #region Types and constants
-type DiskFile = { name: string; path: string; kind: 'file' | 'directory' };
 type ImportResult = {
   name: string;
   path: string | null;
@@ -170,21 +193,7 @@ type TerminalSession = {
   title: string;
   command?: string;
 };
-type TreeNode = DiskFile & { children?: TreeNode[] };
-type GroupId = string;
 type EditorGroup = { id: GroupId; activePath: string; tabs: string[] };
-type SplitDirection = 'vertical' | 'horizontal';
-type SplitPlacement = { direction: SplitDirection; after: boolean };
-type LayoutNode =
-  | { type: 'group'; groupId: GroupId }
-  | {
-      type: 'split';
-      id: string;
-      direction: SplitDirection;
-      ratio: number;
-      first: LayoutNode;
-      second: LayoutNode;
-    };
 type NewItemKind = 'file' | 'folder';
 type ContextMenuState = { x: number; y: number; target?: DiskFile };
 type FileClipboard = { entries: DiskFile[]; workspace: string };
@@ -205,7 +214,7 @@ const MIN_VIEWER_WIDTH = 140;
 
 // #endregion
 
-// #region Plugin view host and shortcuts
+// #region Plugin view host
 function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
@@ -235,155 +244,9 @@ async function requestWorkspaceAccess(root: string): Promise<boolean> {
   return invoke<boolean>('workspace_grant_access', { root });
 }
 
-const parsedShortcuts = new Map<
-  string,
-  { key: string; control: boolean; shift: boolean; alt: boolean }
->();
-
-function parsePluginShortcut(shortcut: string) {
-  const cached = parsedShortcuts.get(shortcut);
-  if (cached) return cached;
-  const parts = shortcut
-    .toLowerCase()
-    .split('+')
-    .map((part) => part.trim());
-  const key = parts.find(
-    (part) => !['ctrl', 'cmd', 'meta', 'shift', 'alt', 'option'].includes(part),
-  );
-  const parsed = key
-    ? {
-        key,
-        control: parts.some((part) => ['ctrl', 'cmd', 'meta'].includes(part)),
-        shift: parts.includes('shift'),
-        alt: parts.some((part) => ['alt', 'option'].includes(part)),
-      }
-    : null;
-  if (parsed) parsedShortcuts.set(shortcut, parsed);
-  return parsed;
-}
-
-function matchesPluginShortcut(
-  event: KeyboardEvent,
-  shortcut: string,
-): boolean {
-  const parsed = parsePluginShortcut(shortcut);
-  if (!parsed) return false;
-  return (
-    (event.ctrlKey || event.metaKey) === parsed.control &&
-    event.shiftKey === parsed.shift &&
-    event.altKey === parsed.alt &&
-    event.key.toLowerCase() === parsed.key
-  );
-}
-
-// #endregion
-
-// #region Split layout helpers
-function insertSplit(
-  layout: LayoutNode,
-  targetId: GroupId,
-  newGroupId: GroupId,
-  placement: SplitPlacement,
-  splitId: string,
-): LayoutNode {
-  if (layout.type === 'group') {
-    if (layout.groupId !== targetId) return layout;
-    const newGroup: LayoutNode = { type: 'group', groupId: newGroupId };
-    return {
-      type: 'split',
-      id: splitId,
-      direction: placement.direction,
-      ratio: 0.5,
-      first: placement.after ? layout : newGroup,
-      second: placement.after ? newGroup : layout,
-    };
-  }
-  const first = insertSplit(
-    layout.first,
-    targetId,
-    newGroupId,
-    placement,
-    splitId,
-  );
-  if (first !== layout.first) return { ...layout, first };
-  const second = insertSplit(
-    layout.second,
-    targetId,
-    newGroupId,
-    placement,
-    splitId,
-  );
-  return second !== layout.second ? { ...layout, second } : layout;
-}
-
-function pruneLayout(
-  layout: LayoutNode,
-  groupIds: Set<GroupId>,
-): LayoutNode | null {
-  if (layout.type === 'group')
-    return groupIds.has(layout.groupId) ? layout : null;
-  const first = pruneLayout(layout.first, groupIds);
-  const second = pruneLayout(layout.second, groupIds);
-  if (!first) return second;
-  if (!second) return first;
-  return { ...layout, first, second };
-}
-
-function collectGroupIds(layout: LayoutNode): GroupId[] {
-  return layout.type === 'group'
-    ? [layout.groupId]
-    : [...collectGroupIds(layout.first), ...collectGroupIds(layout.second)];
-}
-
-const EDITOR_TAB_DRAG_TYPE = 'application/x-arc-editor-tab';
-const FILE_DRAG_TYPE = 'application/x-arc-file';
-const TREE_DIR_DRAG_TYPE = 'application/x-arc-tree-dir';
-// Marks a drag of a group's only tab. Data is unreadable during dragover,
-// so the source group id lives in the type name itself.
-const soleTabDragType = (groupId: GroupId) =>
-  `application/x-arc-sole-tab-${groupId}`;
-
-function splitPlacementFor(
-  bounds: DOMRect,
-  clientX: number,
-  clientY: number,
-  canSplit: boolean,
-  isEditorTab: boolean,
-): SplitPlacement | null {
-  const x = (clientX - bounds.left) / bounds.width;
-  const y = (clientY - bounds.top) / bounds.height;
-  const nearSide =
-    canSplit && (isEditorTab || x < 0.22 || x > 0.78 || y < 0.22 || y > 0.78);
-  if (!nearSide) return null;
-  const direction: SplitDirection =
-    Math.min(x, 1 - x) < Math.min(y, 1 - y) ? 'vertical' : 'horizontal';
-  return {
-    direction,
-    after: direction === 'vertical' ? x > 0.5 : y > 0.5,
-  };
-}
-
-function resizeLayout(
-  layout: LayoutNode,
-  splitId: string,
-  ratio: number,
-): LayoutNode {
-  if (layout.type === 'group') return layout;
-  if (layout.id === splitId) return { ...layout, ratio };
-  return {
-    ...layout,
-    first: resizeLayout(layout.first, splitId, ratio),
-    second: resizeLayout(layout.second, splitId, ratio),
-  };
-}
-
-
 // #endregion
 
 // #region File and format helpers
-const extensionOf = (name: string) =>
-  name.split('.').pop()?.toLowerCase() ?? '';
-
 const IMAGE_MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -396,17 +259,6 @@ const IMAGE_MIME: Record<string, string> = {
 };
 
 const isImageName = (name: string) => extensionOf(name) in IMAGE_MIME;
-
-function contentFingerprint(value: string): string {
-  let hashA = 0x811c9dc5;
-  let hashB = 0x9e3779b9;
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    hashA = Math.imul(hashA ^ code, 0x01000193);
-    hashB = Math.imul(hashB ^ code, 0x85ebca6b);
-  }
-  return `${value.length}:${(hashA >>> 0).toString(36)}:${(hashB >>> 0).toString(36)}`;
-}
 
 async function askDirtyChoice(label: string): Promise<'save' | 'discard' | 'cancel'> {
   if (!isTauri()) {
@@ -440,96 +292,6 @@ async function confirmDialog(question: string): Promise<boolean> {
     ],
   });
   return answer === 'ok';
-}
-
-async function prettierFormat(
-  name: string,
-  content: string,
-): Promise<string | null> {
-  const ext = extensionOf(name);
-  let parser: string;
-  let plugins: Plugin[];
-  if (['html', 'htm', 'svg', 'vue'].includes(ext)) {
-    parser = 'html';
-    plugins = [await import('prettier/plugins/html')];
-  } else if (['css', 'scss'].includes(ext)) {
-    parser = ext === 'scss' ? 'scss' : 'css';
-    plugins = [await import('prettier/plugins/postcss')];
-  } else if (['js', 'mjs', 'cjs', 'jsx'].includes(ext)) {
-    parser = 'babel';
-    plugins = await Promise.all([
-      import('prettier/plugins/babel'),
-      import('prettier/plugins/estree'),
-    ]);
-  } else if (['ts', 'mts', 'cts', 'tsx'].includes(ext)) {
-    parser = 'typescript';
-    plugins = await Promise.all([
-      import('prettier/plugins/typescript'),
-      import('prettier/plugins/estree'),
-    ]);
-  } else if (['json', 'jsonc'].includes(ext)) {
-    parser = 'json';
-    plugins = await Promise.all([
-      import('prettier/plugins/babel'),
-      import('prettier/plugins/estree'),
-    ]);
-  } else if (['md', 'mdx'].includes(ext)) {
-    parser = ext === 'mdx' ? 'mdx' : 'markdown';
-    plugins = [await import('prettier/plugins/markdown')];
-  } else if (['yaml', 'yml'].includes(ext)) {
-    parser = 'yaml';
-    plugins = [await import('prettier/plugins/yaml')];
-  } else {
-    return null;
-  }
-  const prettier = await import('prettier/standalone');
-  return prettier.format(content, {
-    parser,
-    plugins,
-    tabWidth: 2,
-    useTabs: false,
-    singleQuote: true,
-  });
-}
-
-function makeTree(files: DiskFile[]): TreeNode[] {
-  const root: TreeNode[] = [];
-  const directories = new Map<string, TreeNode>();
-  const depths = new Map<string, number>();
-  for (const file of files) depths.set(file.path, file.path.split('/').length);
-  const depthOf = (path: string) => depths.get(path) ?? path.split('/').length;
-  for (const file of [...files].sort((a, b) => {
-    const depth = depthOf(a.path) - depthOf(b.path);
-    if (depth !== 0) return depth;
-    if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  })) {
-    const parentPath = file.path.split('/').slice(0, -1).join('/');
-    const parent = directories.get(parentPath);
-    const node: TreeNode = {
-      ...file,
-      ...(file.kind === 'directory' ? { children: [] } : {}),
-    };
-    (parent?.children ?? root).push(node);
-    if (file.kind === 'directory') directories.set(file.path, node);
-  }
-  return root;
-}
-
-function removeNestedEntries(entries: DiskFile[]): DiskFile[] {
-  const directories = new Set(
-    entries
-      .filter((entry) => entry.kind === 'directory')
-      .map((entry) => entry.path),
-  );
-  return entries.filter((entry) => {
-    let parent = entry.path.split('/').slice(0, -1).join('/');
-    while (parent) {
-      if (directories.has(parent)) return false;
-      parent = parent.split('/').slice(0, -1).join('/');
-    }
-    return true;
-  });
 }
 
 // #endregion
