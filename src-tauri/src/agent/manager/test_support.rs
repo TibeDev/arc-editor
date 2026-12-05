@@ -1,0 +1,45 @@
+use super::*;
+
+pub(super) fn terminal_test_state(label: &str) -> (AgentState, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!("arc-terminal-{label}-{}", random_hex(6)));
+    let store = AgentStore::new(root.clone()).unwrap();
+    let mut providers = Vec::new();
+    seed_providers(&mut providers);
+    let project = AgentProject {
+        id: "project-1".into(),
+        path: root.to_string_lossy().into_owned(),
+        name: "project".into(),
+        trusted: true,
+        created_at: "now".into(),
+        updated_at: "now".into(),
+    };
+    let thread = AgentThread {
+        id: "thread-1".into(),
+        project_id: "project-1".into(),
+        provider_instance_id: "freepi-default".into(),
+        title: "New chat".into(),
+        model: None,
+        permission_mode: PERMISSION_MODE_SUPERVISED.into(),
+        native_session_id: None,
+        worktree_path: None,
+        handoff_pending: false,
+        ui_status: "idle".into(),
+        created_at: "now".into(),
+        updated_at: "now".into(),
+        last_visited_at: None,
+        archived_at: None,
+        pinned_at: None,
+        context_usage: None,
+    };
+    let state = AgentState::new(store, vec![project], providers, vec![thread], Vec::new());
+    (state, root)
+}
+
+pub(super) fn provider(state: &AgentState, id: &str) -> AgentProviderInstance {
+    state
+        .providers
+        .iter()
+        .find(|provider| provider.id == id)
+        .cloned()
+        .unwrap()
+}
