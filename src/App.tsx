@@ -170,6 +170,7 @@ function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
       const cleanup = panel.mount(container.current);
       return () => cleanup?.();
     } catch (error_) {
+  // eslint-disable-next-line react/set-state-in-effect -- Shows the plugin host error when mounting fails.
       setError(String(error_));
     }
   }, [panel]);
@@ -1292,7 +1293,7 @@ function App() {
     'plugin' | 'theme' | 'app-theme' | undefined
   >(undefined);
   const [builderIntentKey, setBuilderIntentKey] = useState(0);
-  const [appVersion, setAppVersion] = useState('');
+  const [appVersion, setAppVersion] = useState(() => (isTauri() ? '' : 'dev'));
   const [availableUpdate, setAvailableUpdate] = useState<
     (UpdateInfo & { channel: UpdateChannel; manual: boolean }) | null
   >(null);
@@ -1470,6 +1471,7 @@ function App() {
     [],
   );
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Clears the theme preview when the editor closes.
     if (!themeMakerOpen) setThemePreview(null);
   }, [themeMakerOpen]);
   const activeAppTheme =
@@ -1532,6 +1534,7 @@ function App() {
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
+  // eslint-disable-next-line react/set-state-in-effect -- Clears the previous editor background before loading a new one.
     setEditorBackgroundUrl("");
     if (!settings.editorBackgroundImage || settings.editorGlassEnabled) return;
     void (async () => {
@@ -1553,10 +1556,7 @@ function App() {
   }, [settings.editorBackgroundImage, settings.editorGlassEnabled]);
 
   useEffect(() => {
-    if (!isTauri()) {
-      setAppVersion('dev');
-      return;
-    }
+    if (!isTauri()) return;
     void getVersion()
       .then(setAppVersion)
       .catch(() => setAppVersion(''));
@@ -1665,6 +1665,7 @@ function App() {
     if (!availableUpdate || !settings.autoInstallUpdates) return;
     if (availableUpdate.channel !== settings.updateChannel) return;
     if (availableUpdate.manual) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Auto-installs a downloaded update.
     void installUpdate(true);
   }, [
     availableUpdate,
@@ -1742,6 +1743,7 @@ function App() {
         });
       const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
       saved.forEach((theme) => merged.set(theme.id, theme));
+  // eslint-disable-next-line react/set-state-in-effect -- Loads saved themes on mount.
       setThemes([...merged.values()]);
       setCustomThemeIds(
         new Set(

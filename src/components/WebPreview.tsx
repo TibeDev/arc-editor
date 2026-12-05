@@ -40,6 +40,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const urlInput = useRef<HTMLInputElement>(null);
 
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the URL draft with the active tab.
   useEffect(() => setDraft(tab.url), [tab.url]);
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
 
   useEffect(() => {
     if (!tab.url || !isTauri()) {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets the blocked state after a frame check.
       setBlocked(false);
       return;
     }

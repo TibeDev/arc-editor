@@ -125,6 +125,7 @@ export default function RemoteApp() {
     const params = new URLSearchParams(window.location.search);
     const threadId = params.get("thread");
     if (!threadId) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Opens the thread named in the URL.
     setTab("agents");
     void store.openThread(threadId);
     params.delete("thread");
@@ -309,6 +310,7 @@ export default function RemoteApp() {
   };
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets rename state when the active thread changes.
     setRenaming(false);
     renameCancelRef.current = false;
   }, [activeThread?.id]);

@@ -135,6 +135,7 @@ export default function PluginPanel({
   }, []);
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Loads the marketplace when its tab opens.
     if (tab === "marketplace") void loadMarketplace();
   }, [tab, loadMarketplace]);
 

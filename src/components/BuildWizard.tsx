@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AlignLeft, ArrowLeft, ArrowRight, Check, Copy, Download, FolderOpen, Layers, LayoutPanelTop, ListChecks, LoaderCircle, MessageSquareText, Moon, Network, Palette, PanelRight, PanelsTopLeft, PlugZap, Puzzle, Rocket, Settings2, Sparkles, StickyNote, Sun, SwatchBook, Terminal, Type, WandSparkles } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { invoke } from "@tauri-apps/api/core";
@@ -139,10 +139,6 @@ export default function BuildWizard({
 
   const index = Math.min(step, questions.length - 1);
   const current = questions[index];
-
-  useEffect(() => {
-    setStep((value) => Math.min(value, questions.length - 1));
-  }, [questions.length]);
 
   const updatePlugin = (patch: Partial<PluginAnswers>) => {
     setPlugin((current) => ({ ...current, ...patch }));

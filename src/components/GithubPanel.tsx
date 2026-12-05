@@ -234,6 +234,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
 
   useEffect(() => {
     touchGithubWorkspace(workspace);
+  // eslint-disable-next-line react/set-state-in-effect -- Refreshes the workspace when it changes.
     setRepoName(workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? "my-project");
     const cached = githubStatusCache.get(workspace) ?? null;
     const loaded = githubLoadedWorkspaces.has(workspace);

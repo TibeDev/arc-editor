@@ -92,6 +92,7 @@ export default function AgentSidebar({
 
   useEffect(() => {
     if (activeProjectId) {
+  // eslint-disable-next-line react/set-state-in-effect -- Expands the sidebar for the active project.
       setExpanded((current) =>
         current.has(activeProjectId)
           ? current

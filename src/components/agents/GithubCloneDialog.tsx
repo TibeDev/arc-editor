@@ -46,6 +46,7 @@ export default function GithubCloneDialog({
   };
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Refreshes clone state when the dialog opens.
     void refresh();
     return endAuth;
   }, []);

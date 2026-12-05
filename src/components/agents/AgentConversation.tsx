@@ -93,12 +93,14 @@ export default function AgentConversation({
     thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
   );
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the selected provider and model to the thread.
     setProviderId(thread.providerInstanceId);
     setModelKey(
       thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
     );
   }, [thread.id, thread.model, thread.providerInstanceId]);
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets handoff state for a new thread.
     setHandoffActive(false);
     handoffBaselineRef.current = null;
   }, [thread.id]);
@@ -135,11 +137,13 @@ export default function AgentConversation({
     );
   const busy = thread.uiStatus === "working" || Boolean(activeRun);
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Clears handoff once the thread is idle.
     if (!busy) setHandoffActive(false);
   }, [busy]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!busy) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Starts a clock while the thread is busy.
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);

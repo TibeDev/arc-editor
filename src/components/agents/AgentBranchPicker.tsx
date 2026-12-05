@@ -34,6 +34,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
   };
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets picker state when the repository root changes.
     setStatus(null);
     setOpen(false);
     setError("");

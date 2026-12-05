@@ -315,6 +315,7 @@ function FontFamilySetting({ id, value, options, fallback, themeDefault, onChang
   const preset = allOptions.find((option) => option.value === value);
   const customName = preset ? "" : fontNameFromStack(value);
   const [customDraft, setCustomDraft] = useState(customName);
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the custom font draft with saved settings.
   useEffect(() => setCustomDraft(customName), [value]);
   return <SettingRow
     id={id}
@@ -356,6 +357,7 @@ function PluginConfigField({ id, label, property, value, onChange }: {
   const [error, setError] = useState("");
   useEffect(() => {
     if (property.type !== "object" && property.type !== "array") return;
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the plugin JSON draft with saved plugins.
     setDraft(typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : String(value ?? ""));
   }, [property.type, value]);
   if (property.enum?.length) {
@@ -503,6 +505,7 @@ export default function SettingsPanel({
   useEffect(() => {
     if (!pendingJump) return;
     const row = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingJump)}"]`);
+  // eslint-disable-next-line react/set-state-in-effect -- Applies a pending settings jump after render.
     setPendingJump(null);
     if (!row) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
