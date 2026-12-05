@@ -57,15 +57,16 @@ export default defineConfig({
     ...a11yWarnings,
     "arc/icon-button-name": "error",
 
-    // Preset rules that fail today, off for the passing baseline. The comment is the finding count.
-    // Phase 6 of plans/codebase-quality-overhaul.md re-enables or justifies them one per commit.
+    // Preset rules kept off after Phase 6. Style rules stay off by project choice; the boundary
+    // rules stay off because renderer code parses Tauri, plugin and provider payloads dynamically
+    // and validates each value where it is consumed.
     "@nkzw/no-instanceof": "off", // 5
     "curly": "off", // 1328
     "eqeqeq": ["error", "smart"],
     "import/no-namespace": "off", // 7
     "no-console": ["error", { allow: ["warn", "error", "info"] }],
     "quality/no-unknown-returns": "off", // 72
-    "quality/no-unsafe-dictionary-type": "off", // 42
+    "quality/no-unsafe-dictionary-type": "off", // 40
     "typescript/array-type": "off", // 437
     "typescript/no-unsafe-type-assertion": "off", // 155
     "unicorn/numeric-separators-style": "off", // 28
