@@ -84,7 +84,6 @@ export default defineConfig({
     "typescript/array-type": "off", // 437
     "typescript/await-thenable": "off", // 28
     "typescript/consistent-type-imports": "off", // 2
-    "typescript/no-explicit-any": "off", // 2
     "typescript/no-floating-promises": "off", // 1
     "typescript/no-misused-promises": "off", // 3
     "typescript/no-misused-spread": "off", // 2

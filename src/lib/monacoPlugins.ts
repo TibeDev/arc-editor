@@ -495,7 +495,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
   for (const entry of providers) {
     if (entry.kind === "workspaceSymbol") continue;
     for (const target of resolveSelectorTargets(entry.selector, languageList, monacoLanguages)) {
-      const provider = entry.provider as Record<string, (...args: any[]) => any>;
+      const provider = entry.provider as Record<string, (...args: unknown[]) => unknown>;
       switch (entry.kind as PluginLanguageProviderKind) {
         case "completion": {
           disposables.push(monaco.languages.registerCompletionItemProvider(target, {
