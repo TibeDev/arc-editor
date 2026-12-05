@@ -116,6 +116,7 @@ import {
   resolveEditorFont,
   resolveInterfaceFont,
   loadSettings,
+  SETTINGS_LIMITS,
   themeCss,
   type AppSettings,
   type AppThemeDefinition,
@@ -4501,12 +4502,12 @@ function App() {
       event.preventDefault();
       if (inCodeEditor)
         updateSettings({
-          fontSize: Math.min(32, settings.fontSize + 1),
+          fontSize: Math.min(SETTINGS_LIMITS.fontSize.max, settings.fontSize + 1),
         });
       else
         updateSettings({
           zoomLevel: Math.min(
-            2,
+            SETTINGS_LIMITS.zoomLevel.max,
             Math.round((settings.zoomLevel + 0.1) * 10) / 10,
           ),
         });
@@ -4516,12 +4517,12 @@ function App() {
       event.preventDefault();
       if (inCodeEditor)
         updateSettings({
-          fontSize: Math.max(8, settings.fontSize - 1),
+          fontSize: Math.max(SETTINGS_LIMITS.fontSize.min, settings.fontSize - 1),
         });
       else
         updateSettings({
           zoomLevel: Math.max(
-            0.5,
+            SETTINGS_LIMITS.zoomLevel.min,
             Math.round((settings.zoomLevel - 0.1) * 10) / 10,
           ),
         });

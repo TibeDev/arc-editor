@@ -159,6 +159,95 @@ export type ThemeColors = {
 
 export type ThemeDefinition = { id: string; name: string; colors: ThemeColors };
 
+/** Shared bounds for stored settings and the controls that edit them. */
+export const SETTINGS_LIMITS = {
+  zoomLevel: { min: 0.5, max: 2, step: 0.05 },
+  fontSize: { min: 8, max: 32, step: 1 },
+  lineHeight: { min: 1.2, max: 2.2, step: 0.1 },
+  terminalFontSize: { min: 10, max: 24, step: 1 },
+  terminalScrollback: { min: 500, max: 5000, step: 500 },
+  terminalPadding: { min: 0, max: 24, step: 2 },
+  editorBackgroundBlur: { min: 0, max: 40, step: 1 },
+  transparency: { min: 0, max: 100, step: 1 },
+  notificationDuration: { min: 1, max: 30, step: 1 },
+  sidebarWidth: { min: 140, max: 480 },
+  agentSidebarWidth: { min: 200, max: 520 },
+} as const;
+
+export const TAB_SIZES = [2, 4, 8] as const;
+
+type SettingRule =
+  | { kind: "bool" }
+  | { kind: "num"; min: number; max: number }
+  | { kind: "oneOf"; values: readonly (string | number)[] }
+  | { kind: "str"; max: number }
+  | { kind: "strArray" };
+
+const bool = (): SettingRule => ({ kind: "bool" });
+const num = (min: number, max: number): SettingRule => ({ kind: "num", min, max });
+const oneOf = (values: readonly (string | number)[]): SettingRule => ({ kind: "oneOf", values });
+const str = (max: number): SettingRule => ({ kind: "str", max });
+const strArray = (): SettingRule => ({ kind: "strArray" });
+
+/** One rule per stored field. Keep this in sync with `AppSettings`. */
+export const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
+  prettierOnSave: bool(),
+  lineNumbers: bool(),
+  indentGuides: bool(),
+  activeLine: bool(),
+  wordWrap: bool(),
+  autoCloseBrackets: bool(),
+  bracketMatching: bool(),
+  autocomplete: bool(),
+  autoIndent: bool(),
+  showHiddenFiles: bool(),
+  sidebarWidth: num(SETTINGS_LIMITS.sidebarWidth.min, SETTINGS_LIMITS.sidebarWidth.max),
+  notificationsEnabled: bool(),
+  notificationAutoDismiss: bool(),
+  notificationDuration: num(SETTINGS_LIMITS.notificationDuration.min, SETTINGS_LIMITS.notificationDuration.max),
+  terminalFontFamily: str(200),
+  terminalFontSize: num(SETTINGS_LIMITS.terminalFontSize.min, SETTINGS_LIMITS.terminalFontSize.max),
+  terminalCursorStyle: oneOf(["block", "underline", "bar"]),
+  terminalScrollback: num(SETTINGS_LIMITS.terminalScrollback.min, SETTINGS_LIMITS.terminalScrollback.max),
+  terminalPadding: num(SETTINGS_LIMITS.terminalPadding.min, SETTINGS_LIMITS.terminalPadding.max),
+  terminalSelectionColor: str(64),
+  terminalShowTitle: bool(),
+  interfaceFontFamily: str(200),
+  fontFamily: str(200),
+  fontSize: num(SETTINGS_LIMITS.fontSize.min, SETTINGS_LIMITS.fontSize.max),
+  lineHeight: num(SETTINGS_LIMITS.lineHeight.min, SETTINGS_LIMITS.lineHeight.max),
+  tabSize: oneOf(TAB_SIZES),
+  zoomLevel: num(SETTINGS_LIMITS.zoomLevel.min, SETTINGS_LIMITS.zoomLevel.max),
+  selectedTheme: str(120),
+  appTheme: str(120),
+  titleBarEnabled: bool(),
+  editorGlassEnabled: bool(),
+  nativeBackgroundBlurEnabled: bool(),
+  editorGlassTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  editorBackgroundImage: str(4096),
+  editorBackgroundTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  editorBackgroundBlur: num(SETTINGS_LIMITS.editorBackgroundBlur.min, SETTINGS_LIMITS.editorBackgroundBlur.max),
+  glassAppTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassSidebarTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassTabsTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassTerminalTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassFloatingTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassSettingsTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassControlsTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  updateChannel: oneOf(["stable", "beta"]),
+  autoCheckUpdates: bool(),
+  autoInstallUpdates: bool(),
+  agentCli: oneOf(["opencode", "claude", "codex", "custom"]),
+  agentCommand: str(500),
+  agentEnabledProviderIds: strArray(),
+  agentSidebarWidth: num(SETTINGS_LIMITS.agentSidebarWidth.min, SETTINGS_LIMITS.agentSidebarWidth.max),
+  agentSidebarHidden: bool(),
+  agentOpenInEditor: oneOf(["arc", "vscode", "cursor", "zed"]),
+  agentConfirmDirtyFiles: bool(),
+  agentNotifications: bool(),
+  closeToTray: bool(),
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
   prettierOnSave: true,
   lineNumbers: true,
@@ -350,30 +439,63 @@ export function migrateStorageNamespace(): void {
   }
 }
 
+type StoredSettings = Partial<AppSettings> & {
+  version?: number;
+  editorGlassSaturation?: unknown;
+  frameRateMode?: unknown;
+  frameRateLimit?: unknown;
+  panelZoom?: unknown;
+};
+
+/** Rename legacy ids and drop retired fields before validation. */
+export function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
+  const saved: StoredSettings = { ...stored };
+  delete saved.version;
+  delete saved.editorGlassSaturation;
+  delete saved.frameRateMode;
+  delete saved.frameRateLimit;
+  delete saved.panelZoom;
+  const legacyAppTheme = ({
+    classic: "arc-classic",
+    modern: "arc-modern",
+    t3: "arc-modern",
+  } as Record<string, AppTheme>)[saved.appTheme as string];
+  if (legacyAppTheme) saved.appTheme = legacyAppTheme;
+  if (saved.selectedTheme === "t3-code") saved.selectedTheme = "modern";
+  return saved;
+}
+
+function coerceSetting(rule: SettingRule, value: unknown, fallback: unknown): unknown {
+  switch (rule.kind) {
+    case "bool":
+      return typeof value === "boolean" ? value : fallback;
+    case "num":
+      return typeof value === "number" && Number.isFinite(value)
+        ? Math.min(rule.max, Math.max(rule.min, value))
+        : fallback;
+    case "oneOf":
+      return rule.values.includes(value as string | number) ? value : fallback;
+    case "str":
+      return typeof value === "string" ? value.slice(0, rule.max) : fallback;
+    case "strArray":
+      return Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string" && Boolean(item))
+        : fallback;
+  }
+}
+
 export function loadSettings(): AppSettings {
   try {
-    const stored = JSON.parse(localStorage.getItem("arc.settings") ?? "null") as (Partial<AppSettings> & { version?: number; editorGlassSaturation?: unknown; frameRateMode?: unknown; frameRateLimit?: unknown; panelZoom?: unknown }) | null;
-    if (!stored) return DEFAULT_SETTINGS;
-    const saved = { ...stored };
-    delete saved.editorGlassSaturation;
-    delete saved.frameRateMode;
-    delete saved.frameRateLimit;
-    delete saved.panelZoom;
-    const settings = { ...DEFAULT_SETTINGS, ...saved };
-    // Renamed app theme ids keep existing user selections.
-    const legacyAppTheme = ({
-      classic: "arc-classic",
-      modern: "arc-modern",
-      t3: "arc-modern",
-    } as Record<string, AppTheme>)[settings.appTheme as string];
-    if (legacyAppTheme) {
-      settings.appTheme = legacyAppTheme;
-    }
-    if (settings.selectedTheme === "t3-code") {
-      settings.selectedTheme = "modern";
-    }
-    if (typeof settings.appTheme !== "string" || !APP_THEME_ID_PATTERN.test(settings.appTheme)) {
-      settings.appTheme = DEFAULT_SETTINGS.appTheme;
+    const stored = JSON.parse(localStorage.getItem("arc.settings") ?? "null") as StoredSettings | null;
+    if (!stored || typeof stored !== "object") return DEFAULT_SETTINGS;
+    const saved = migrateSettings(stored);
+    const settings = { ...DEFAULT_SETTINGS };
+    for (const key of Object.keys(SETTING_RULES) as (keyof AppSettings)[]) {
+      (settings as Record<string, unknown>)[key] = coerceSetting(
+        SETTING_RULES[key],
+        saved[key],
+        DEFAULT_SETTINGS[key],
+      );
     }
     // App theme was not user-selectable before version 3; adopt the new default.
     if ((stored.version ?? 0) < 3) {
@@ -383,69 +505,9 @@ export function loadSettings(): AppSettings {
     if ((stored.version ?? 0) < 1 && stored.glassAppTransparency === 100) {
       settings.glassAppTransparency = DEFAULT_SETTINGS.glassAppTransparency;
     }
-    if (!["stable", "beta"].includes(settings.updateChannel)) {
-      settings.updateChannel = DEFAULT_SETTINGS.updateChannel;
+    if (!APP_THEME_ID_PATTERN.test(settings.appTheme)) {
+      settings.appTheme = DEFAULT_SETTINGS.appTheme;
     }
-    if (typeof settings.autoCheckUpdates !== "boolean") {
-      settings.autoCheckUpdates = DEFAULT_SETTINGS.autoCheckUpdates;
-    }
-    if (typeof settings.autoInstallUpdates !== "boolean") {
-      settings.autoInstallUpdates = DEFAULT_SETTINGS.autoInstallUpdates;
-    }
-    if (!["opencode", "claude", "codex", "custom"].includes(settings.agentCli)) {
-      settings.agentCli = DEFAULT_SETTINGS.agentCli;
-    }
-    settings.agentCommand = typeof settings.agentCommand === "string"
-      ? settings.agentCommand.slice(0, 500)
-      : DEFAULT_SETTINGS.agentCommand;
-    if (!Array.isArray(settings.agentEnabledProviderIds)) {
-      settings.agentEnabledProviderIds = DEFAULT_SETTINGS.agentEnabledProviderIds;
-    } else {
-      settings.agentEnabledProviderIds = settings.agentEnabledProviderIds.filter(
-        (id) => typeof id === "string" && id,
-      );
-    }
-    if (!Number.isFinite(settings.agentSidebarWidth)) {
-      settings.agentSidebarWidth = DEFAULT_SETTINGS.agentSidebarWidth;
-    }
-    settings.agentSidebarWidth = Math.min(520, Math.max(200, settings.agentSidebarWidth));
-    if (
-      settings.agentOpenInEditor !== "arc" &&
-      settings.agentOpenInEditor !== "vscode" &&
-      settings.agentOpenInEditor !== "cursor" &&
-      settings.agentOpenInEditor !== "zed"
-    ) {
-      settings.agentOpenInEditor = DEFAULT_SETTINGS.agentOpenInEditor;
-    }
-    if (typeof settings.agentSidebarHidden !== "boolean") {
-      settings.agentSidebarHidden = DEFAULT_SETTINGS.agentSidebarHidden;
-    }
-    if (typeof settings.agentConfirmDirtyFiles !== "boolean") {
-      settings.agentConfirmDirtyFiles = DEFAULT_SETTINGS.agentConfirmDirtyFiles;
-    }
-    if (typeof settings.agentNotifications !== "boolean") {
-      settings.agentNotifications = DEFAULT_SETTINGS.agentNotifications;
-    }
-    if (typeof settings.closeToTray !== "boolean") {
-      settings.closeToTray = DEFAULT_SETTINGS.closeToTray;
-    }
-    if (typeof settings.notificationsEnabled !== "boolean") {
-      settings.notificationsEnabled = DEFAULT_SETTINGS.notificationsEnabled;
-    }
-    if (typeof settings.notificationAutoDismiss !== "boolean") {
-      settings.notificationAutoDismiss = DEFAULT_SETTINGS.notificationAutoDismiss;
-    }
-    if (!Number.isFinite(settings.notificationDuration)) {
-      settings.notificationDuration = DEFAULT_SETTINGS.notificationDuration;
-    }
-    settings.notificationDuration = Math.min(30, Math.max(1, settings.notificationDuration));
-    if (!Number.isFinite(settings.zoomLevel)) settings.zoomLevel = DEFAULT_SETTINGS.zoomLevel;
-    settings.zoomLevel = Math.min(2, Math.max(0.5, settings.zoomLevel));
-    settings.editorBackgroundImage = typeof settings.editorBackgroundImage === "string" ? settings.editorBackgroundImage : "";
-    if (!Number.isFinite(settings.editorBackgroundTransparency)) settings.editorBackgroundTransparency = DEFAULT_SETTINGS.editorBackgroundTransparency;
-    settings.editorBackgroundTransparency = Math.min(100, Math.max(0, settings.editorBackgroundTransparency));
-    if (!Number.isFinite(settings.editorBackgroundBlur)) settings.editorBackgroundBlur = DEFAULT_SETTINGS.editorBackgroundBlur;
-    settings.editorBackgroundBlur = Math.min(40, Math.max(0, settings.editorBackgroundBlur));
     return settings;
   } catch {
     return DEFAULT_SETTINGS;

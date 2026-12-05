@@ -1,7 +1,7 @@
 import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
+import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
 import { agentsApi } from "../lib/agents/api";
@@ -594,9 +594,9 @@ export default function SettingsPanel({
     id={key}
     label={label}
     value={settings[key]}
-    min={0}
-    max={100}
-    step={1}
+    min={SETTINGS_LIMITS.transparency.min}
+    max={SETTINGS_LIMITS.transparency.max}
+    step={SETTINGS_LIMITS.transparency.step}
     display={`${settings[key]}%`}
     onChange={(value) => onChange({ [key]: value })}
   />;
@@ -845,7 +845,7 @@ export default function SettingsPanel({
               </SettingsSection>
               <SettingsSection title="Interface">
                 <FontFamilySetting id="interfaceFontFamily" label="Interface font" value={settings.interfaceFontFamily} options={availableFonts.interface} fallback="sans-serif" themeDefault={appThemeDefinition(settings.appTheme).interfaceFont} onChange={(interfaceFontFamily) => onChange({ interfaceFontFamily })} />
-                <SettingSlider id="zoomLevel" label="App zoom" value={settings.zoomLevel} min={0.5} max={2} step={0.05} display={`${Math.round(settings.zoomLevel * 100)}%`} onChange={(zoomLevel) => onChange({ zoomLevel })} />
+                <SettingSlider id="zoomLevel" label="App zoom" value={settings.zoomLevel} min={SETTINGS_LIMITS.zoomLevel.min} max={SETTINGS_LIMITS.zoomLevel.max} step={SETTINGS_LIMITS.zoomLevel.step} display={`${Math.round(settings.zoomLevel * 100)}%`} onChange={(zoomLevel) => onChange({ zoomLevel })} />
                 {toggle("titleBarEnabled", "Custom title bar", "Use Arc's title bar. Turn off to use the system window frame.")}
               </SettingsSection>
               <SettingsSection title="Effects">
@@ -871,16 +871,16 @@ export default function SettingsPanel({
                   {settings.editorBackgroundImage && settings.editorGlassEnabled && <p className="settings-note">Disabled while transparency is enabled. Turn off Transparency above to use it.</p>}
                 </SettingRow>
                 {settings.editorBackgroundImage && !settings.editorGlassEnabled && <>
-                  <SettingSlider id="editorBackgroundTransparency" label="Background transparency" value={settings.editorBackgroundTransparency} min={0} max={100} step={1} display={`${settings.editorBackgroundTransparency}%`} onChange={(editorBackgroundTransparency) => onChange({ editorBackgroundTransparency })} />
-                  <SettingSlider id="editorBackgroundBlur" label="Background blur" value={settings.editorBackgroundBlur} min={0} max={40} step={1} display={`${settings.editorBackgroundBlur}px`} onChange={(editorBackgroundBlur) => onChange({ editorBackgroundBlur })} />
+                  <SettingSlider id="editorBackgroundTransparency" label="Background transparency" value={settings.editorBackgroundTransparency} min={SETTINGS_LIMITS.transparency.min} max={SETTINGS_LIMITS.transparency.max} step={SETTINGS_LIMITS.transparency.step} display={`${settings.editorBackgroundTransparency}%`} onChange={(editorBackgroundTransparency) => onChange({ editorBackgroundTransparency })} />
+                  <SettingSlider id="editorBackgroundBlur" label="Background blur" value={settings.editorBackgroundBlur} min={SETTINGS_LIMITS.editorBackgroundBlur.min} max={SETTINGS_LIMITS.editorBackgroundBlur.max} step={SETTINGS_LIMITS.editorBackgroundBlur.step} display={`${settings.editorBackgroundBlur}px`} onChange={(editorBackgroundBlur) => onChange({ editorBackgroundBlur })} />
                 </>}
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Editor" description="Code display, editing, and formatting." hidden={activeCategory !== "editor"}>
               <SettingsSection title="Typography">
                 <FontFamilySetting id="fontFamily" label="Editor font" value={settings.fontFamily} options={availableFonts.editor} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).editorFont} onChange={(fontFamily) => onChange({ fontFamily })} />
-                <SettingSlider id="fontSize" label="Font size" value={settings.fontSize} min={8} max={32} step={1} display={`${settings.fontSize}px`} onChange={(fontSize) => onChange({ fontSize })} />
-                <SettingSlider id="lineHeight" label="Line height" value={settings.lineHeight} min={1.2} max={2.2} step={0.1} display={settings.lineHeight.toFixed(1)} onChange={(lineHeight) => onChange({ lineHeight })} />
+                <SettingSlider id="fontSize" label="Font size" value={settings.fontSize} min={SETTINGS_LIMITS.fontSize.min} max={SETTINGS_LIMITS.fontSize.max} step={SETTINGS_LIMITS.fontSize.step} display={`${settings.fontSize}px`} onChange={(fontSize) => onChange({ fontSize })} />
+                <SettingSlider id="lineHeight" label="Line height" value={settings.lineHeight} min={SETTINGS_LIMITS.lineHeight.min} max={SETTINGS_LIMITS.lineHeight.max} step={SETTINGS_LIMITS.lineHeight.step} display={settings.lineHeight.toFixed(1)} onChange={(lineHeight) => onChange({ lineHeight })} />
               </SettingsSection>
               <SettingsSection title="Display">
                 {toggle("lineNumbers", "Line numbers", "Show line numbers beside code.")}
@@ -894,7 +894,7 @@ export default function SettingsPanel({
                 {toggle("bracketMatching", "Bracket matching", "Highlight matching brackets.")}
                 {toggle("autoIndent", "Auto indent", "Indent new lines based on surrounding code.")}
                 <SettingRow id="tabSize" label="Tab size">
-                  <Select value={String(settings.tabSize)} ariaLabel="Tab size" onChange={(next) => onChange({ tabSize: Number(next) })} options={[{ value: "2", label: "2 spaces" }, { value: "4", label: "4 spaces" }, { value: "8", label: "8 spaces" }]} />
+                  <Select value={String(settings.tabSize)} ariaLabel="Tab size" onChange={(next) => onChange({ tabSize: Number(next) })} options={TAB_SIZES.map((size) => ({ value: String(size), label: `${size} spaces` }))} />
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Formatting">
@@ -906,7 +906,7 @@ export default function SettingsPanel({
             <SettingsPage title="Terminal" description="Terminal appearance and behavior." hidden={activeCategory !== "terminal"}>
               <SettingsSection title="Appearance">
                 <FontFamilySetting id="terminalFontFamily" label="Terminal font" value={settings.terminalFontFamily} options={availableFonts.terminal} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).terminalFont} onChange={(terminalFontFamily) => onChange({ terminalFontFamily })} />
-                <SettingSlider id="terminalFontSize" label="Terminal font size" value={settings.terminalFontSize} min={10} max={24} step={1} display={`${settings.terminalFontSize}px`} onChange={(terminalFontSize) => onChange({ terminalFontSize })} />
+                <SettingSlider id="terminalFontSize" label="Terminal font size" value={settings.terminalFontSize} min={SETTINGS_LIMITS.terminalFontSize.min} max={SETTINGS_LIMITS.terminalFontSize.max} step={SETTINGS_LIMITS.terminalFontSize.step} display={`${settings.terminalFontSize}px`} onChange={(terminalFontSize) => onChange({ terminalFontSize })} />
                 <SettingRow id="terminalCursorStyle" label="Cursor shape">
                   <Select value={settings.terminalCursorStyle} ariaLabel="Cursor shape" onChange={(next) => onChange({ terminalCursorStyle: next as AppSettings["terminalCursorStyle"] })} options={[{ value: "block", label: "Block" }, { value: "underline", label: "Underline" }, { value: "bar", label: "Bar" }]} />
                 </SettingRow>
@@ -919,8 +919,8 @@ export default function SettingsPanel({
               </SettingsSection>
               <SettingsSection title="Behavior">
                 {toggle("terminalShowTitle", "Show shell title", "Use the title reported by the running shell in its tab.")}
-                <SettingSlider id="terminalScrollback" label="Scrollback lines" value={settings.terminalScrollback} min={500} max={5000} step={500} display={String(settings.terminalScrollback)} onChange={(terminalScrollback) => onChange({ terminalScrollback })} />
-                <SettingSlider id="terminalPadding" label="Padding" value={settings.terminalPadding} min={0} max={24} step={2} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
+                <SettingSlider id="terminalScrollback" label="Scrollback lines" value={settings.terminalScrollback} min={SETTINGS_LIMITS.terminalScrollback.min} max={SETTINGS_LIMITS.terminalScrollback.max} step={SETTINGS_LIMITS.terminalScrollback.step} display={String(settings.terminalScrollback)} onChange={(terminalScrollback) => onChange({ terminalScrollback })} />
+                <SettingSlider id="terminalPadding" label="Padding" value={settings.terminalPadding} min={SETTINGS_LIMITS.terminalPadding.min} max={SETTINGS_LIMITS.terminalPadding.max} step={SETTINGS_LIMITS.terminalPadding.step} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="AI" description="Agent providers and the default terminal agent." hidden={activeCategory !== "ai"}>
@@ -1010,7 +1010,7 @@ export default function SettingsPanel({
                 {toggle("notificationsEnabled", "Enable notifications", "Show status messages and plugin toasts.")}
                 {settings.notificationsEnabled && <>
                   {toggle("notificationAutoDismiss", "Auto-dismiss notifications", "Close status messages and plugin toasts by themselves.")}
-                  {settings.notificationAutoDismiss && <SettingSlider id="notificationDuration" label="Auto-dismiss after" value={settings.notificationDuration} min={1} max={30} step={1} display={`${settings.notificationDuration}s`} onChange={(notificationDuration) => onChange({ notificationDuration })} />}
+                  {settings.notificationAutoDismiss && <SettingSlider id="notificationDuration" label="Auto-dismiss after" value={settings.notificationDuration} min={SETTINGS_LIMITS.notificationDuration.min} max={SETTINGS_LIMITS.notificationDuration.max} step={SETTINGS_LIMITS.notificationDuration.step} display={`${settings.notificationDuration}s`} onChange={(notificationDuration) => onChange({ notificationDuration })} />}
                 </>}
               </SettingsSection>
               <p className="settings-note">Hover over a notification to pause its timer.</p>
