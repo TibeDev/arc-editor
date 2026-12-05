@@ -427,6 +427,7 @@ pub(in crate::agent::manager) fn reduce(
         child_for(state, session)
             .map(|child| child.thread_id)
             .or_else(|| thread_for_session(state, session))
+            .or_else(|| acp_session_thread(&state.acp_sessions, session))
     };
     match event {
         ProviderEvent::SubagentStarted {
@@ -1071,6 +1072,7 @@ fn upsert_child(
         .as_ref()
         .map(|entry| entry.thread_id.clone())
         .or_else(|| thread_for_session(state, &parent))
+        .or_else(|| acp_session_thread(&state.acp_sessions, &parent))
     else {
         return;
     };
