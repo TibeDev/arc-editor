@@ -70,7 +70,6 @@ export default defineConfig({
     "no-promise-executor-return": "off", // 2
     "no-unused-expressions": "off", // 1
     "no-useless-assignment": "off", // 3
-    "prefer-const": "off", // 1
     "quality/no-array-filter-map": "off", // 17
     "quality/no-chained-type-assertions": "off", // 11
     "quality/no-conditional-empty-object-spread": "off", // 17

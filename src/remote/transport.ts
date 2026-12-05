@@ -26,7 +26,7 @@ export function createWebSocketTransport(
   let nextId = 1;
   let attempts = 0;
   let reconnectTimer: number | null = null;
-  let closedByUser = false;
+  const closedByUser = false;
 
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`;
 
