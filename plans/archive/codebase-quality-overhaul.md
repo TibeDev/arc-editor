@@ -1,7 +1,9 @@
 ---
-status: in-progress
+status: done
 updated: 2026-12-05
 ---
+
+> Archived 2026-12-05. The code is the source of truth; this plan is history.
 
 # Codebase quality overhaul
 
