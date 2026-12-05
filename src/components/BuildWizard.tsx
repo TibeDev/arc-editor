@@ -385,7 +385,7 @@ export default function BuildWizard({
               }}
             >
               <WandSparkles size={14} />
-              I don't know, choose for me
+              I don&apos;t know, choose for me
               {plugin.needsAuto && <Check size={14} />}
             </Button>
           </div>

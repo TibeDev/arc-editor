@@ -748,7 +748,7 @@ export default function SettingsPanel({
               </Button>;
             })}
             {!searchResults.length && <div className="settings-search-empty">
-              <p>No settings match "{searchQuery}".</p>
+              <p>No settings match &quot;{searchQuery}&quot;.</p>
               <div className="settings-search-suggestions">
                 {(["appearance", "editor", "terminal"] as const).map((id) => {
                   const category = settingsCategories.find((item) => item.id === id)!;
