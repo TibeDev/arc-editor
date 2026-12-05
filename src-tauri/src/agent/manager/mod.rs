@@ -56,7 +56,6 @@ use self::{
     worktree::*,
 };
 
-const ACTIVE_RUN_STATES: [&str; 3] = ["starting", "running", "waiting"];
 const DETECT_CACHE_TTL: Duration = Duration::from_secs(2);
 
 pub struct AgentManager {

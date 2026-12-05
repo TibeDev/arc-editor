@@ -1,22 +1,10 @@
 use super::*;
 
-pub fn provider_kind(driver: &str) -> &'static str {
-    if is_terminal_driver(driver) {
-        "terminal"
-    } else {
-        "protocol"
-    }
-}
-
-pub(super) fn is_terminal_driver(driver: &str) -> bool {
-    matches!(driver, "freepi" | "freebuff")
-}
-
-pub(super) fn terminal_binary(driver: &str) -> Option<&'static str> {
-    if !is_terminal_driver(driver) {
+pub(super) fn terminal_binary(driver: Driver) -> Option<&'static str> {
+    if !driver.is_terminal() {
         return None;
     }
-    catalog::recipe(driver).map(|recipe| recipe.binaries[0])
+    catalog::recipe(driver.as_str()).map(|recipe| recipe.binaries[0])
 }
 
 pub(super) fn detect_provider(
@@ -58,8 +46,8 @@ pub(super) fn missing_provider_error(
     )
 }
 
-pub(super) fn terminal_launch_args(driver: &str, resume: bool) -> Vec<&'static str> {
-    if resume && is_terminal_driver(driver) {
+pub(super) fn terminal_launch_args(driver: Driver, resume: bool) -> Vec<&'static str> {
+    if resume && driver.is_terminal() {
         vec!["--continue"]
     } else {
         Vec::new()
@@ -92,12 +80,12 @@ pub(super) fn provider_is_terminal(state: &AgentState, provider_id: &str) -> boo
         .providers
         .iter()
         .find(|provider| provider.id == provider_id)
-        .map(|provider| is_terminal_driver(&provider.driver))
+        .map(|provider| provider.driver.is_terminal())
         .unwrap_or(false)
 }
 
 pub(super) fn terminal_start_error(provider: &AgentProviderInstance) -> Option<String> {
-    is_terminal_driver(&provider.driver).then(|| {
+    provider.driver.is_terminal().then(|| {
         format!(
             "{} runs in the chat terminal and has no background provider.",
             provider.label
@@ -114,9 +102,9 @@ pub(super) fn terminal_switch_error(
         return None;
     }
     let from_terminal = from
-        .map(|provider| is_terminal_driver(&provider.driver))
+        .map(|provider| provider.driver.is_terminal())
         .unwrap_or(false);
-    if !from_terminal && !is_terminal_driver(&to.driver) {
+    if !from_terminal && !to.driver.is_terminal() {
         return None;
     }
     Some(format!("Start a new chat to use {}.", to.label))
@@ -131,7 +119,7 @@ pub(super) fn resolve_start_provider(
         None => state
             .providers
             .iter()
-            .find(|provider| !is_terminal_driver(&provider.driver)),
+            .find(|provider| !provider.driver.is_terminal()),
     }
     .cloned()
     .ok_or_else(|| "Provider instance not found.".to_string())?;
@@ -231,7 +219,7 @@ pub async fn agent_terminal_launch(
         let provider = provider_for_thread(&state, &thread)
             .cloned()
             .ok_or_else(|| "Provider instance not found.".to_string())?;
-        if !is_terminal_driver(&provider.driver) {
+        if !provider.driver.is_terminal() {
             return Err(format!("{} does not run in a terminal.", provider.label));
         }
         let cwd = thread_working_path(&state, &thread).ok_or_else(|| {
@@ -246,7 +234,7 @@ pub async fn agent_terminal_launch(
         let session_id = terminal_session_id(&state, &thread_id);
         (provider, cwd, resumed, session_id)
     };
-    let recipe = terminal_binary(&provider.driver)
+    let recipe = terminal_binary(provider.driver)
         .and_then(|_| catalog::recipe(&provider.driver))
         .ok_or_else(|| format!("{} does not run in a terminal.", provider.label))?;
     let finder = crate::executable_finder();
@@ -261,7 +249,7 @@ pub async fn agent_terminal_launch(
             ))
         }
     };
-    let args = terminal_launch_args(&provider.driver, resumed && !fresh.unwrap_or(false));
+    let args = terminal_launch_args(provider.driver, resumed && !fresh.unwrap_or(false));
     let command = terminal_command(&binary.to_string_lossy(), &args);
     if !resumed {
         let mut state = state.lock();
@@ -293,7 +281,7 @@ mod tests {
         for driver in ["freepi", "freebuff"] {
             let matches: Vec<_> = providers
                 .iter()
-                .filter(|provider| provider.driver == driver)
+                .filter(|provider| provider.driver.as_str() == driver)
                 .collect();
             assert_eq!(matches.len(), 1, "{driver}");
             assert_eq!(matches[0].kind, "terminal");
@@ -301,7 +289,7 @@ mod tests {
         assert_eq!(
             providers
                 .iter()
-                .find(|provider| provider.driver == "codex")
+                .find(|provider| provider.driver == Driver::Codex)
                 .unwrap()
                 .kind,
             "protocol"
@@ -316,14 +304,14 @@ mod tests {
 
     #[test]
     fn maps_provider_kinds() {
-        assert_eq!(provider_kind("freepi"), "terminal");
-        assert_eq!(provider_kind("freebuff"), "terminal");
-        for driver in ["opencode", "codex", "claude", "pi"] {
-            assert_eq!(provider_kind(driver), "protocol", "{driver}");
+        assert_eq!(Driver::FreePi.kind(), "terminal");
+        assert_eq!(Driver::FreeBuff.kind(), "terminal");
+        for driver in [Driver::OpenCode, Driver::Codex, Driver::Claude, Driver::Pi] {
+            assert_eq!(driver.kind(), "protocol", "{driver}");
         }
-        assert_eq!(terminal_binary("freepi"), Some("free-pi-cli"));
-        assert_eq!(terminal_binary("freebuff"), Some("freebuff"));
-        assert_eq!(terminal_binary("pi"), None);
+        assert_eq!(terminal_binary(Driver::FreePi), Some("free-pi-cli"));
+        assert_eq!(terminal_binary(Driver::FreeBuff), Some("freebuff"));
+        assert_eq!(terminal_binary(Driver::Pi), None);
     }
 
     #[test]
@@ -337,7 +325,7 @@ mod tests {
         assert!(resolve_start_provider(&state, Some("freebuff-default")).is_err());
         assert_eq!(
             resolve_start_provider(&state, None).unwrap().driver,
-            "opencode"
+            Driver::OpenCode
         );
         let _ = fs::remove_dir_all(root);
     }
@@ -393,11 +381,11 @@ mod tests {
 
     #[test]
     fn builds_terminal_launch_arguments() {
-        for driver in ["freepi", "freebuff"] {
+        for driver in [Driver::FreePi, Driver::FreeBuff] {
             assert!(terminal_launch_args(driver, false).is_empty(), "{driver}");
             assert_eq!(terminal_launch_args(driver, true), vec!["--continue"]);
         }
-        assert!(terminal_launch_args("codex", true).is_empty());
+        assert!(terminal_launch_args(Driver::Codex, true).is_empty());
         if !cfg!(target_os = "windows") {
             assert_eq!(
                 terminal_command("/opt/free pi", &["--continue"]),

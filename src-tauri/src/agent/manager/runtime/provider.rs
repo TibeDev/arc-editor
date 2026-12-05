@@ -272,6 +272,10 @@ pub(in crate::agent::manager) enum ProviderEvent {
         session: String,
         usage: AgentContextUsage,
     },
+    ThreadContext {
+        session: String,
+        usage: AgentContextUsage,
+    },
     TextDelta {
         session: String,
         item_id: String,
@@ -305,6 +309,111 @@ pub(in crate::agent::manager) enum ProviderEvent {
     Compacted {
         session: String,
     },
+    MessageDelta {
+        session: String,
+        item_id: String,
+        delta: String,
+        reasoning: bool,
+        activity: Option<String>,
+    },
+    AcpMessage {
+        session: String,
+        message_id: Option<String>,
+        delta: String,
+        reasoning: bool,
+        activity: Option<String>,
+    },
+    OutputDelta {
+        session: String,
+        item_id: String,
+        delta: String,
+    },
+    ThreadStatus {
+        session: String,
+        status: UiStatus,
+    },
+    TurnStarted {
+        session: String,
+        turn_id: Option<String>,
+    },
+    TurnCompleted {
+        session: String,
+        turn_id: String,
+        status: String,
+        error: Option<String>,
+    },
+    ChildUpsert {
+        id: String,
+        parent: String,
+        title: Option<String>,
+        agent: Option<String>,
+        status: String,
+        activity: Option<String>,
+    },
+    ChildActivity {
+        id: String,
+        parent: String,
+        title: Option<String>,
+        agent: Option<String>,
+        status: String,
+        activity: Option<String>,
+    },
+    ToolItem {
+        session: String,
+        item: Box<AgentItem>,
+    },
+    ToolUpdate {
+        session: String,
+        tool: ToolUpdate,
+    },
+    Plan {
+        session: String,
+        text: String,
+    },
+    CodexApproval {
+        session: String,
+        request_id: String,
+        raw_id: Value,
+        title: String,
+        detail: String,
+        action: Option<String>,
+        resources: Option<Vec<String>>,
+        provider_session: String,
+    },
+    AcpApproval {
+        session: String,
+        request_id: String,
+        raw_id: Value,
+        options: Vec<Value>,
+        title: String,
+        detail: String,
+        action: Option<String>,
+        resources: Option<Vec<String>>,
+        provider_session: String,
+    },
+    CodexQuestion {
+        session: String,
+        request_id: String,
+        raw_id: Value,
+        prompts: Vec<AgentQuestionPrompt>,
+    },
+    AcpQuestion {
+        session: String,
+        request_id: String,
+        raw_id: Value,
+        prompts: Vec<AgentQuestionPrompt>,
+        custom: bool,
+    },
+}
+
+pub(in crate::agent::manager) struct ToolUpdate {
+    pub(in crate::agent::manager) id: String,
+    pub(in crate::agent::manager) title: Option<String>,
+    pub(in crate::agent::manager) name: Option<String>,
+    pub(in crate::agent::manager) status: Option<String>,
+    pub(in crate::agent::manager) input: Option<Value>,
+    pub(in crate::agent::manager) output: Option<Value>,
+    pub(in crate::agent::manager) text: Option<String>,
 }
 
 pub(in crate::agent::manager) fn reduce(
@@ -318,6 +427,7 @@ pub(in crate::agent::manager) fn reduce(
         child_for(state, session)
             .map(|child| child.thread_id)
             .or_else(|| thread_for_session(state, session))
+            .or_else(|| acp_session_thread(&state.acp_sessions, session))
     };
     match event {
         ProviderEvent::SubagentStarted {
@@ -365,9 +475,9 @@ pub(in crate::agent::manager) fn reduce(
                 );
             } else if let Some(thread_id) = thread_for(&state, &session) {
                 let status = if running || active_run_id(&state, &thread_id).is_some() {
-                    "working"
+                    UiStatus::Working
                 } else {
-                    "idle"
+                    UiStatus::Idle
                 };
                 set_thread_ui(&mut state, &thread_id, status);
             }
@@ -382,7 +492,7 @@ pub(in crate::agent::manager) fn reduce(
                     Some("Done".to_string()),
                 );
             } else if let Some(thread_id) = thread_for(&state, &session) {
-                finish_run(sink, &mut state, &thread_id, "completed", None);
+                finish_run(sink, &mut state, &thread_id, RunStatus::Completed, None);
             }
         }
         ProviderEvent::Failed { session, message } => {
@@ -395,7 +505,13 @@ pub(in crate::agent::manager) fn reduce(
                     Some("Failed".to_string()),
                 );
             } else if let Some(thread_id) = thread_for(&state, &session) {
-                finish_run(sink, &mut state, &thread_id, "failed", Some(message));
+                finish_run(
+                    sink,
+                    &mut state,
+                    &thread_id,
+                    RunStatus::Failed,
+                    Some(message),
+                );
             }
         }
         ProviderEvent::Context { session, usage } => {
@@ -475,7 +591,7 @@ pub(in crate::agent::manager) fn reduce(
                         )
                         .is_ok()
                         {
-                            set_thread_ui(&mut state, &thread_id, "working");
+                            set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                             return;
                         }
                     }
@@ -545,6 +661,470 @@ pub(in crate::agent::manager) fn reduce(
                 append_item(sink, &mut state, &thread_id, item);
             }
         }
+        ProviderEvent::MessageDelta {
+            session,
+            item_id,
+            delta,
+            reasoning,
+            activity,
+        } => {
+            if let Some(sub) = child_for(&state, &session) {
+                let run_id = active_run_id(&state, &sub.thread_id).unwrap_or_default();
+                append_subagent_text(sink, &mut state, &sub, &run_id, &item_id, &delta, reasoning);
+                if let Some(activity) = activity {
+                    set_subagent_status(sink, &mut state, &sub.id, "running", Some(activity));
+                }
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+                stream_item(
+                    sink, &mut state, &thread_id, &run_id, &item_id, &delta, reasoning,
+                );
+            }
+        }
+        ProviderEvent::AcpMessage {
+            session,
+            message_id,
+            delta,
+            reasoning,
+            activity,
+        } => {
+            if let Some(sub) = child_for(&state, &session) {
+                let run_id = active_run_id(&state, &sub.thread_id).unwrap_or_default();
+                let item_id = match message_id.as_deref() {
+                    Some(id) => acp_message_item_id(id, reasoning),
+                    None => acp_fallback_item_id(&mut state, &sub.id, &run_id, reasoning),
+                };
+                append_subagent_text(sink, &mut state, &sub, &run_id, &item_id, &delta, reasoning);
+                if let Some(activity) = activity {
+                    set_subagent_status(sink, &mut state, &sub.id, "running", Some(activity));
+                }
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+                let item_id = match message_id.as_deref() {
+                    Some(id) => acp_message_item_id(id, reasoning),
+                    None => acp_fallback_item_id(&mut state, &thread_id, &run_id, reasoning),
+                };
+                stream_item(
+                    sink, &mut state, &thread_id, &run_id, &item_id, &delta, reasoning,
+                );
+            }
+        }
+        ProviderEvent::OutputDelta {
+            session,
+            item_id,
+            delta,
+        } => {
+            if let Some(sub) = child_for(&state, &session) {
+                append_subagent_output(sink, &mut state, &sub, &item_id, &delta);
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                append_codex_output(sink, &mut state, &thread_id, &item_id, &delta);
+            }
+        }
+        ProviderEvent::ThreadContext { session, usage } => {
+            if child_for(&state, &session).is_none() {
+                if let Some(thread_id) = thread_for(&state, &session) {
+                    set_thread_context_usage(sink, &mut state, &thread_id, usage);
+                }
+            }
+        }
+        ProviderEvent::ThreadStatus { session, status } => {
+            if let Some(sub) = child_for(&state, &session) {
+                let next = match status {
+                    UiStatus::Working => ("running", "Running"),
+                    UiStatus::Idle => ("completed", "Done"),
+                    _ => ("failed", "Failed"),
+                };
+                set_subagent_status(sink, &mut state, &sub.id, next.0, Some(next.1.to_string()));
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                if status == UiStatus::Idle && active_run_id(&state, &thread_id).is_some() {
+                    return;
+                }
+                set_thread_ui(&mut state, &thread_id, status);
+            }
+        }
+        ProviderEvent::TurnStarted { session, turn_id } => {
+            if let Some(sub) = child_for(&state, &session) {
+                set_subagent_status(
+                    sink,
+                    &mut state,
+                    &sub.id,
+                    "running",
+                    Some("Running".to_string()),
+                );
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+                if let Some(turn_id) = turn_id {
+                    state
+                        .codex_turns
+                        .insert(turn_id, (thread_id.clone(), run_id.clone()));
+                }
+                update_run(
+                    sink,
+                    &mut state,
+                    &thread_id,
+                    &run_id,
+                    RunStatus::Running,
+                    None,
+                    false,
+                );
+                set_thread_ui(&mut state, &thread_id, UiStatus::Working);
+            }
+        }
+        ProviderEvent::TurnCompleted {
+            session,
+            turn_id,
+            status,
+            error,
+        } => {
+            if let Some(sub) = child_for(&state, &session) {
+                let next = match status.as_str() {
+                    "completed" => ("completed", "Done"),
+                    "stopped" => ("idle", "Stopped"),
+                    _ => ("failed", "Failed"),
+                };
+                set_subagent_status(sink, &mut state, &sub.id, next.0, Some(next.1.to_string()));
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                let (run_status, ui) = match status.as_str() {
+                    "completed" => (RunStatus::Completed, UiStatus::Idle),
+                    "stopped" => (RunStatus::Stopped, UiStatus::Idle),
+                    _ => (RunStatus::Failed, UiStatus::Error),
+                };
+                let run_id = state
+                    .codex_turns
+                    .get(&turn_id)
+                    .map(|(_, run)| run.clone())
+                    .or_else(|| active_run_id(&state, &thread_id))
+                    .unwrap_or_default();
+                update_run(
+                    sink,
+                    &mut state,
+                    &thread_id,
+                    &run_id,
+                    run_status,
+                    error.as_deref(),
+                    true,
+                );
+                set_thread_ui(&mut state, &thread_id, ui);
+                state.codex_turns.remove(&turn_id);
+                let _ = save_threads(&state);
+                if let Some(index) = thread_index(&state, &thread_id) {
+                    let thread = state.threads[index].clone();
+                    events::emit(sink, events::THREAD_UPDATED, &thread);
+                }
+            }
+        }
+        ProviderEvent::ChildUpsert {
+            id,
+            parent,
+            title,
+            agent,
+            status,
+            activity,
+        } => upsert_child(sink, &mut state, id, parent, title, agent, status, activity),
+        ProviderEvent::ChildActivity {
+            id,
+            parent,
+            title,
+            agent,
+            status,
+            activity,
+        } => {
+            if state.subagents.contains_key(&parent) {
+                return;
+            }
+            upsert_child(sink, &mut state, id, parent, title, agent, status, activity);
+        }
+        ProviderEvent::ToolItem { session, item } => {
+            if let Some(sub) = child_for(&state, &session) {
+                end_acp_segment(&mut state, &sub.id);
+                set_subagent_status(
+                    sink,
+                    &mut state,
+                    &sub.id,
+                    "running",
+                    Some("Running tool".to_string()),
+                );
+                append_subagent_item(sink, &mut state, &sub, *item);
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                end_acp_segment(&mut state, &thread_id);
+                upsert_item(sink, &mut state, &thread_id, *item);
+            }
+        }
+        ProviderEvent::ToolUpdate { session, tool } => {
+            if let Some(sub) = child_for(&state, &session) {
+                let item_id = format!("{}:{}", sub.id, tool.id);
+                let existing = state
+                    .items
+                    .get(&sub.thread_id)
+                    .and_then(|items| items.iter().find(|item| item.id == item_id))
+                    .cloned();
+                let run_id = active_run_id(&state, &sub.thread_id).unwrap_or_default();
+                let mut item = existing.unwrap_or_else(|| {
+                    tool_item(
+                        tool.id.clone(),
+                        Some("tool".to_string()),
+                        "running".to_string(),
+                        None,
+                        None,
+                    )
+                });
+                apply_tool_update(&mut item, &tool);
+                item.run_id = run_id;
+                let status = item.status.clone().unwrap_or_else(|| "running".to_string());
+                append_subagent_item(sink, &mut state, &sub, item);
+                if status == "running" {
+                    set_subagent_status(
+                        sink,
+                        &mut state,
+                        &sub.id,
+                        "running",
+                        Some("Running tool".to_string()),
+                    );
+                }
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                let existing = state
+                    .items
+                    .get(&thread_id)
+                    .and_then(|items| items.iter().find(|item| item.id == tool.id))
+                    .cloned();
+                let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+                let mut item = existing.unwrap_or_else(|| {
+                    tool_item(
+                        tool.id.clone(),
+                        Some("tool".to_string()),
+                        "running".to_string(),
+                        None,
+                        None,
+                    )
+                });
+                apply_tool_update(&mut item, &tool);
+                item.run_id = run_id;
+                upsert_item(sink, &mut state, &thread_id, item);
+            }
+        }
+        ProviderEvent::Plan { session, text } => {
+            let run_id = active_run_id(&state, &session).unwrap_or_default();
+            let item = AgentItem {
+                id: format!("acp-{run_id}-plan"),
+                run_id,
+                kind: "info".to_string(),
+                text: Some(text),
+                reasoning: None,
+                name: None,
+                input: None,
+                output: None,
+                status: None,
+                message: None,
+                subagent_id: None,
+                created_at: iso_now(),
+            };
+            if let Some(sub) = child_for(&state, &session) {
+                append_subagent_item(sink, &mut state, &sub, item);
+            } else if let Some(thread_id) = thread_for(&state, &session) {
+                upsert_item(sink, &mut state, &thread_id, item);
+            }
+        }
+        ProviderEvent::CodexApproval {
+            session,
+            request_id,
+            raw_id,
+            title,
+            detail,
+            action,
+            resources,
+            provider_session,
+        } => {
+            let Some(thread_id) = thread_for(&state, &session) else {
+                return;
+            };
+            let child = child_for(&state, &session);
+            let approval = AgentApproval {
+                id: new_id("approval"),
+                thread_id: thread_id.clone(),
+                run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+                provider_request_id: request_id,
+                title,
+                detail,
+                action,
+                resources,
+                decision: None,
+                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                provider_session_id: Some(provider_session),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                created_at: iso_now(),
+                resolved_at: None,
+            };
+            state.codex_requests.insert(approval.id.clone(), raw_id);
+            request_approval(sink, &mut state, approval, false);
+        }
+        ProviderEvent::AcpApproval {
+            session,
+            request_id,
+            raw_id,
+            options,
+            title,
+            detail,
+            action,
+            resources,
+            provider_session,
+        } => {
+            let Some(thread_id) = thread_for(&state, &session) else {
+                return;
+            };
+            let child = child_for(&state, &session);
+            let approval = AgentApproval {
+                id: new_id("approval"),
+                thread_id: thread_id.clone(),
+                run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+                provider_request_id: request_id,
+                title,
+                detail,
+                action,
+                resources,
+                decision: None,
+                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                provider_session_id: Some(provider_session),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                created_at: iso_now(),
+                resolved_at: None,
+            };
+            state
+                .acp_requests
+                .insert(approval.id.clone(), AcpApprovalRequest { raw_id, options });
+            request_approval(sink, &mut state, approval, true);
+        }
+        ProviderEvent::CodexQuestion {
+            session,
+            request_id,
+            raw_id,
+            prompts,
+        } => {
+            let Some(thread_id) = thread_for(&state, &session) else {
+                return;
+            };
+            let child = child_for(&state, &session);
+            let question = AgentQuestion {
+                id: new_id("question"),
+                thread_id: thread_id.clone(),
+                run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+                provider_request_id: request_id,
+                questions: prompts,
+                answers: None,
+                status: "pending".to_string(),
+                source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                driver: Some("codex".to_string()),
+                created_at: iso_now(),
+            };
+            state.codex_questions.insert(question.id.clone(), raw_id);
+            request_question(sink, &mut state, question, false);
+        }
+        ProviderEvent::AcpQuestion {
+            session,
+            request_id,
+            raw_id,
+            prompts,
+            custom,
+        } => {
+            let Some(thread_id) = thread_for(&state, &session) else {
+                return;
+            };
+            let child = child_for(&state, &session);
+            let driver =
+                driver_for_thread(&state, &thread_id).map(|driver| driver.as_str().to_string());
+            let question = AgentQuestion {
+                id: new_id("question"),
+                thread_id: thread_id.clone(),
+                run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+                provider_request_id: request_id,
+                questions: prompts,
+                answers: None,
+                status: "pending".to_string(),
+                source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                driver,
+                created_at: iso_now(),
+            };
+            let stored = if custom {
+                json!({ "id": raw_id, "kind": "ask_user_question" })
+            } else {
+                raw_id
+            };
+            state.acp_questions.insert(question.id.clone(), stored);
+            request_question(sink, &mut state, question, false);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn upsert_child(
+    sink: &dyn events::EventSink,
+    state: &mut AgentState,
+    id: String,
+    parent: String,
+    title: Option<String>,
+    agent: Option<String>,
+    status: String,
+    activity: Option<String>,
+) {
+    let parent_sub = state.subagents.get(&parent).cloned();
+    let Some(thread_id) = parent_sub
+        .as_ref()
+        .map(|entry| entry.thread_id.clone())
+        .or_else(|| thread_for_session(state, &parent))
+        .or_else(|| acp_session_thread(&state.acp_sessions, &parent))
+    else {
+        return;
+    };
+    let existing = state.subagents.get(&id).cloned();
+    let title = title
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| existing.as_ref().map(|entry| entry.title.clone()))
+        .or_else(|| agent.clone())
+        .unwrap_or_else(|| "Subagent".to_string());
+    let subagent = AgentSubagent {
+        id,
+        thread_id,
+        parent_subagent_id: parent_sub.map(|entry| entry.id),
+        title,
+        agent: agent.or_else(|| existing.as_ref().and_then(|entry| entry.agent.clone())),
+        status,
+        last_activity: activity.or_else(|| {
+            existing
+                .as_ref()
+                .and_then(|entry| entry.last_activity.clone())
+        }),
+        started_at: String::new(),
+        updated_at: String::new(),
+    };
+    upsert_subagent(sink, state, subagent);
+}
+
+fn acp_message_item_id(id: &str, thought: bool) -> String {
+    if thought {
+        format!("acp-{id}-thought")
+    } else {
+        format!("acp-{id}")
+    }
+}
+
+fn apply_tool_update(item: &mut AgentItem, tool: &ToolUpdate) {
+    if let Some(title) = tool.title.as_ref() {
+        item.name = Some(title.clone());
+    } else if let Some(name) = tool.name.as_ref() {
+        item.name = Some(name.clone());
+    }
+    if let Some(status) = tool.status.as_deref() {
+        item.status = Some(acp_tool_status(status).to_string());
+    }
+    if let Some(input) = tool.input.as_ref().filter(|value| !value.is_null()) {
+        item.input = Some(input.clone());
+    }
+    if let Some(output) = tool.output.as_ref().filter(|value| !value.is_null()) {
+        item.output = Some(output.clone());
+    }
+    if let Some(text) = tool.text.as_ref() {
+        item.output = Some(Value::String(text.clone()));
     }
 }
 

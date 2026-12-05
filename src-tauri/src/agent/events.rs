@@ -14,6 +14,20 @@ pub const PROVIDER_STATUS: &str = "agent://provider-status";
 pub const NOTICE: &str = "agent://notice";
 pub const MODELS_UPDATED: &str = "agent://models-updated";
 
+pub const ALL: &[&str] = &[
+    THREAD_UPDATED,
+    RUN_UPDATED,
+    ITEM_UPDATED,
+    APPROVAL_REQUESTED,
+    APPROVAL_RESOLVED,
+    QUESTION_REQUESTED,
+    QUESTION_RESOLVED,
+    SUBAGENT_UPDATED,
+    PROVIDER_STATUS,
+    NOTICE,
+    MODELS_UPDATED,
+];
+
 pub(crate) trait EventSink: Send + Sync {
     fn emit(&self, event: &str, payload: Value);
 

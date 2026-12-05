@@ -11,8 +11,8 @@ pub(super) fn provider_status(state: &AgentState) -> ProviderStatus {
         .providers
         .iter()
         .find(|provider| provider.id == active_id)
-        .map(|provider| provider.driver.clone())
-        .unwrap_or_else(|| "opencode".to_string());
+        .map(|provider| provider.driver.as_str().to_string())
+        .unwrap_or_else(|| Driver::OpenCode.as_str().to_string());
     let (running, version, binary, started_at) = match state.runtime.as_ref() {
         Some(runtime) => {
             let common = runtime.common();
@@ -35,7 +35,7 @@ pub(super) fn provider_status(state: &AgentState) -> ProviderStatus {
         active_runs: state
             .runs
             .values()
-            .filter(|run| active_run(run.status.as_str()))
+            .filter(|run| active_run(run.status))
             .count(),
         started_at,
     }
@@ -55,7 +55,7 @@ pub fn agent_provider_list(state: State<'_, AgentManager>) -> Vec<AgentProviderI
         .iter()
         .cloned()
         .map(|mut provider| {
-            provider.kind = provider_kind(&provider.driver).to_string();
+            provider.kind = provider.driver.kind().to_string();
             provider
         })
         .collect()
@@ -213,20 +213,13 @@ pub(super) fn start_provider(
         provider
     };
     stop_provider(app, manager, processes);
-    if provider.driver == "codex" {
+    if provider.driver == Driver::Codex {
         return start_codex_provider(app, manager, processes, &provider);
     }
-    if is_acp_driver(&provider.driver) {
+    if provider.driver.is_acp() {
         return start_acp_provider(app, manager, processes, &provider);
     }
     start_opencode_provider(app, manager, processes, &provider)
-}
-
-pub(super) fn is_acp_driver(driver: &str) -> bool {
-    matches!(
-        driver,
-        "claude" | "cursor" | "grok" | "antigravity" | "muse-code" | "pi"
-    )
 }
 
 pub(super) fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: u64) {
@@ -257,9 +250,9 @@ pub(super) fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, g
         app,
         &mut state,
         None,
-        "failed",
+        RunStatus::Failed,
         Some("The Codex provider disconnected."),
-        "error",
+        UiStatus::Error,
         false,
     );
     let status = status_payload(&state, Some("The Codex provider disconnected.".to_string()));
@@ -295,9 +288,9 @@ pub(super) fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, gen
         app,
         &mut state,
         None,
-        "failed",
+        RunStatus::Failed,
         Some("The ACP provider disconnected."),
-        "error",
+        UiStatus::Error,
         false,
     );
     let status = status_payload(&state, Some("The ACP provider disconnected.".to_string()));
@@ -314,9 +307,9 @@ pub(super) fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: 
         app,
         &mut state,
         None,
-        "stopped",
+        RunStatus::Stopped,
         Some("The provider was stopped while the chat was running."),
-        "idle",
+        UiStatus::Idle,
         false,
     );
     if let Some(api) = state
@@ -381,9 +374,9 @@ pub(super) fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>
         app,
         &mut state,
         None,
-        "failed",
+        RunStatus::Failed,
         Some("The OpenCode provider disconnected."),
-        "error",
+        UiStatus::Error,
         false,
     );
     mark_children_unknown(app, &mut state, None);
@@ -400,11 +393,23 @@ mod tests {
 
     #[test]
     fn routes_acp_drivers() {
-        for driver in ["claude", "cursor", "grok", "antigravity", "muse-code", "pi"] {
-            assert!(is_acp_driver(driver), "{driver}");
+        for driver in [
+            Driver::Claude,
+            Driver::Cursor,
+            Driver::Grok,
+            Driver::Antigravity,
+            Driver::MuseCode,
+            Driver::Pi,
+        ] {
+            assert!(driver.is_acp(), "{driver}");
         }
-        for driver in ["opencode", "codex", "freepi", "freebuff"] {
-            assert!(!is_acp_driver(driver), "{driver}");
+        for driver in [
+            Driver::OpenCode,
+            Driver::Codex,
+            Driver::FreePi,
+            Driver::FreeBuff,
+        ] {
+            assert!(!driver.is_acp(), "{driver}");
         }
     }
 }

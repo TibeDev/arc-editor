@@ -33,12 +33,12 @@ pub(in crate::agent::manager) type AcpLaunch = (
 );
 
 pub(in crate::agent::manager) fn acp_launch(
-    driver: &str,
+    driver: Driver,
     label: &str,
     binary_path: Option<&str>,
 ) -> Result<AcpLaunch, String> {
-    let recipe = catalog::recipe(driver)
-        .filter(|_| is_acp_driver(driver))
+    let recipe = catalog::recipe(driver.as_str())
+        .filter(|_| driver.is_acp())
         .ok_or_else(|| format!("{label} is not an ACP provider."))?;
     let finder = crate::executable_finder();
     let detection = detect_provider(recipe, binary_path, &finder);
@@ -66,7 +66,7 @@ pub(in crate::agent::manager) fn start_acp_provider(
 ) -> Result<ProviderStatus, String> {
     let started = Instant::now();
     let (binary, args, env, display) = acp_launch(
-        &provider.driver,
+        provider.driver,
         &provider.label,
         provider.binary_path.as_deref(),
     )?;
@@ -192,39 +192,6 @@ pub(in crate::agent::manager) fn acp_custom_question(value: &Value) -> Option<&V
     }
 }
 
-pub(in crate::agent::manager) fn register_acp_question(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    thread_id: String,
-    child: Option<AgentSubagent>,
-    raw_id: Value,
-    prompts: Vec<AgentQuestionPrompt>,
-    custom: bool,
-) {
-    let run_id = active_run_id(state, &thread_id).unwrap_or_default();
-    let driver = driver_for_thread(state, &thread_id);
-    let question = AgentQuestion {
-        id: new_id("question"),
-        thread_id: thread_id.clone(),
-        run_id,
-        provider_request_id: raw_id.to_string(),
-        questions: prompts,
-        answers: None,
-        status: "pending".to_string(),
-        source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-        source_title: child.as_ref().map(|entry| entry.title.clone()),
-        driver,
-        created_at: iso_now(),
-    };
-    let stored = if custom {
-        json!({ "id": raw_id, "kind": "ask_user_question" })
-    } else {
-        raw_id
-    };
-    state.acp_questions.insert(question.id.clone(), stored);
-    request_question(sink, state, question, false);
-}
-
 pub(in crate::agent::manager) fn handle_acp_custom_question(
     sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
@@ -237,7 +204,7 @@ pub(in crate::agent::manager) fn handle_acp_custom_question(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let prompts = parse_grok_questions(params);
-    let mut state = inner.lock_or_recover();
+    let state = inner.lock_or_recover();
     let child = state.subagents.get(session_id).cloned();
     let Some(thread_id) = child
         .as_ref()
@@ -251,7 +218,19 @@ pub(in crate::agent::manager) fn handle_acp_custom_question(
         let _ = client.reply(&raw_id, json!({ "outcome": "skip_interview" }));
         return;
     }
-    register_acp_question(sink, &mut state, thread_id, child, raw_id, prompts, true);
+    let _ = thread_id;
+    drop(state);
+    reduce(
+        sink,
+        inner,
+        ProviderEvent::AcpQuestion {
+            session: session_id.to_string(),
+            request_id: raw_id.to_string(),
+            raw_id,
+            prompts,
+            custom: true,
+        },
+    );
 }
 
 pub(in crate::agent::manager) fn handle_acp_elicitation(
@@ -270,7 +249,7 @@ pub(in crate::agent::manager) fn handle_acp_elicitation(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let prompts = parse_acp_elicitation(params);
-    let mut state = inner.lock_or_recover();
+    let state = inner.lock_or_recover();
     let child = state.subagents.get(session_id).cloned();
     let Some(thread_id) = child
         .as_ref()
@@ -287,7 +266,19 @@ pub(in crate::agent::manager) fn handle_acp_elicitation(
         );
         return;
     }
-    register_acp_question(sink, &mut state, thread_id, child, raw_id, prompts, false);
+    let _ = thread_id;
+    drop(state);
+    reduce(
+        sink,
+        inner,
+        ProviderEvent::AcpQuestion {
+            session: session_id.to_string(),
+            request_id: raw_id.to_string(),
+            raw_id,
+            prompts,
+            custom: false,
+        },
+    );
 }
 
 pub(in crate::agent::manager) fn handle_acp_request(
@@ -363,43 +354,40 @@ pub(in crate::agent::manager) fn handle_acp_request(
                 &raw_id,
                 json!({ "outcome": { "outcome": "selected", "optionId": option_id } }),
             );
-            set_thread_ui(&mut state, &thread_id, "working");
+            set_thread_ui(&mut state, &thread_id, UiStatus::Working);
             return;
         }
     }
-    let approval = AgentApproval {
-        id: new_id("approval"),
-        thread_id: thread_id.clone(),
-        run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
-        provider_request_id: raw_id.to_string(),
-        title,
-        detail,
-        action: tool.get("name").and_then(Value::as_str).map(str::to_string),
-        resources: tool
-            .get("locations")
-            .and_then(Value::as_array)
-            .map(|locations| {
-                locations
-                    .iter()
-                    .filter_map(|location| {
-                        location
-                            .get("path")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                    })
-                    .collect()
-            }),
-        decision: None,
-        subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-        provider_session_id: Some(session_id.clone()),
-        source_title: child.as_ref().map(|entry| entry.title.clone()),
-        created_at: iso_now(),
-        resolved_at: None,
-    };
-    state
-        .acp_requests
-        .insert(approval.id.clone(), AcpApprovalRequest { raw_id, options });
-    request_approval(sink, &mut state, approval, true);
+    let _ = (&child, &thread_id);
+    drop(state);
+    reduce(
+        sink,
+        inner,
+        ProviderEvent::AcpApproval {
+            session: session_id.clone(),
+            request_id: raw_id.to_string(),
+            raw_id,
+            options,
+            title,
+            detail,
+            action: tool.get("name").and_then(Value::as_str).map(str::to_string),
+            resources: tool
+                .get("locations")
+                .and_then(Value::as_array)
+                .map(|locations| {
+                    locations
+                        .iter()
+                        .filter_map(|location| {
+                            location
+                                .get("path")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        })
+                        .collect()
+                }),
+            provider_session: session_id,
+        },
+    );
 }
 
 pub(in crate::agent::manager) fn acp_thread_for_session(
@@ -423,160 +411,189 @@ pub(in crate::agent::manager) fn acp_session_thread(
         .find_map(|(thread_id, session)| (session == session_id).then(|| thread_id.clone()))
 }
 
-pub(in crate::agent::manager) fn apply_acp_subagent_update(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    update: &Value,
-    kind: &str,
-    subagent: &AgentSubagent,
-) {
-    let run_id = active_run_id(state, &subagent.thread_id).unwrap_or_default();
-    match kind {
-        "agent_message_chunk" => {
-            if let Some(text) = update
-                .get("content")
-                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
-                .and_then(|content| content.get("text"))
-                .and_then(Value::as_str)
-            {
-                let item_id = match update.get("messageId").and_then(Value::as_str) {
-                    Some(id) => format!("acp-{id}"),
-                    None => acp_fallback_item_id(state, &subagent.id, &run_id, false),
-                };
-                append_subagent_text(sink, state, subagent, &run_id, &item_id, text, false);
-                set_subagent_status(
-                    sink,
-                    state,
-                    &subagent.id,
-                    "running",
-                    Some("Writing".to_string()),
-                );
-            }
+pub(in crate::agent::manager) struct AcpAdapter;
+
+impl AcpAdapter {
+    pub(in crate::agent::manager) fn notification(&self, value: &Value) -> Vec<ProviderEvent> {
+        let method = value.get("method").and_then(Value::as_str).unwrap_or("");
+        if method != "session/update" {
+            return Vec::new();
         }
-        "agent_thought_chunk" => {
-            if let Some(text) = update
-                .get("content")
-                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
-                .and_then(|content| content.get("text"))
-                .and_then(Value::as_str)
-            {
-                let item_id = match update.get("messageId").and_then(Value::as_str) {
-                    Some(id) => format!("acp-{id}-thought"),
-                    None => acp_fallback_item_id(state, &subagent.id, &run_id, true),
-                };
-                append_subagent_text(sink, state, subagent, &run_id, &item_id, text, true);
-            }
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        let Some(session_id) = params.get("sessionId").and_then(Value::as_str) else {
+            return Vec::new();
+        };
+        let Some(update) = params.get("update") else {
+            return Vec::new();
+        };
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if kind == "subagent_update" {
+            return acp_subagent_update(update, session_id)
+                .into_iter()
+                .collect();
         }
-        "tool_call" => {
-            end_acp_segment(state, &subagent.id);
-            if let Some(item) = acp_tool_item(update, &run_id) {
-                set_subagent_status(
-                    sink,
-                    state,
-                    &subagent.id,
-                    "running",
-                    Some("Running tool".to_string()),
-                );
-                append_subagent_item(sink, state, subagent, item);
-            }
-        }
-        "tool_call_update" => {
-            let Some(tool_id) = update.get("toolCallId").and_then(Value::as_str) else {
-                return;
-            };
-            let item_id = format!("{}:{tool_id}", subagent.id);
-            let existing = state
-                .items
-                .get(&subagent.thread_id)
-                .and_then(|items| items.iter().find(|item| item.id == item_id))
-                .cloned();
-            let mut item = existing.unwrap_or_else(|| AgentItem {
-                id: tool_id.to_string(),
-                run_id: run_id.clone(),
-                kind: "tool".to_string(),
-                text: None,
-                reasoning: None,
-                name: Some("tool".to_string()),
-                input: None,
-                output: None,
-                status: Some("running".to_string()),
-                message: None,
-                subagent_id: None,
-                created_at: iso_now(),
-            });
-            if let Some(title) = update.get("title").and_then(Value::as_str) {
-                item.name = Some(title.to_string());
-            } else if let Some(name) = update.get("name").and_then(Value::as_str) {
-                item.name = Some(name.to_string());
-            }
-            if let Some(status) = update.get("status").and_then(Value::as_str) {
-                item.status = Some(acp_tool_status(status).to_string());
-            }
-            if let Some(raw_input) = update.get("rawInput").filter(|value| !value.is_null()) {
-                item.input = Some(raw_input.clone());
-            }
-            if let Some(raw_output) = update.get("rawOutput").filter(|value| !value.is_null()) {
-                item.output = Some(raw_output.clone());
-            }
-            if let Some(text) = update.get("content").and_then(acp_content_text) {
-                item.output = Some(Value::String(text));
-            }
-            let status = item.status.clone().unwrap_or_else(|| "running".to_string());
-            append_subagent_item(sink, state, subagent, item);
-            if status == "running" {
-                set_subagent_status(
-                    sink,
-                    state,
-                    &subagent.id,
-                    "running",
-                    Some("Running tool".to_string()),
-                );
-            }
-        }
-        "plan" => {
-            let text = update
-                .get("entries")
-                .and_then(Value::as_array)
-                .map(|entries| {
-                    entries
-                        .iter()
-                        .filter_map(|entry| {
-                            entry.get("content").and_then(Value::as_str).map(|content| {
-                                let status = entry
-                                    .get("status")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("pending");
-                                format!("[{status}] {content}")
-                            })
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
+        let session = session_id.to_string();
+        match kind {
+            "usage_update" => acp_context_usage(update)
+                .map(|usage| ProviderEvent::ThreadContext { session, usage })
+                .into_iter()
+                .collect(),
+            "agent_message_chunk" => acp_text(update)
+                .map(|delta| ProviderEvent::AcpMessage {
+                    session,
+                    message_id: update
+                        .get("messageId")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    delta,
+                    reasoning: false,
+                    activity: Some("Writing".to_string()),
                 })
-                .unwrap_or_default();
-            if !text.is_empty() {
-                append_subagent_item(
-                    sink,
-                    state,
-                    subagent,
-                    AgentItem {
-                        id: format!("acp-{run_id}-plan"),
-                        run_id,
-                        kind: "info".to_string(),
-                        text: Some(text),
-                        reasoning: None,
-                        name: None,
-                        input: None,
-                        output: None,
-                        status: None,
-                        message: None,
-                        subagent_id: None,
-                        created_at: iso_now(),
-                    },
-                );
-            }
+                .into_iter()
+                .collect(),
+            "agent_thought_chunk" => acp_text(update)
+                .map(|delta| ProviderEvent::AcpMessage {
+                    session,
+                    message_id: update
+                        .get("messageId")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    delta,
+                    reasoning: true,
+                    activity: None,
+                })
+                .into_iter()
+                .collect(),
+            "tool_call" => acp_tool_item(update, "")
+                .map(|item| ProviderEvent::ToolItem {
+                    session,
+                    item: Box::new(item),
+                })
+                .into_iter()
+                .collect(),
+            "tool_call_update" => acp_tool_update(update)
+                .map(|tool| ProviderEvent::ToolUpdate { session, tool })
+                .into_iter()
+                .collect(),
+            "plan" => acp_plan_text(update)
+                .map(|text| ProviderEvent::Plan { session, text })
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
         }
-        _ => {}
     }
+}
+
+fn acp_subagent_update(update: &Value, session_id: &str) -> Option<ProviderEvent> {
+    let child_id = update.get("sessionId").and_then(Value::as_str)?;
+    let state_value = update.get("state").cloned().unwrap_or(Value::Null);
+    let stop_reason = state_value.get("stopReason").and_then(Value::as_str);
+    let status = match stop_reason {
+        Some("error") => "failed",
+        Some("cancelled") => "idle",
+        _ => match state_value.get("state").and_then(Value::as_str) {
+            Some("running") => "running",
+            Some("requires_action") => "waiting",
+            Some("idle") => "idle",
+            Some("completed") => "completed",
+            Some("unknown") => "unknown",
+            _ => "starting",
+        },
+    };
+    let agent = update
+        .get("agent")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            update
+                .get("capabilities")
+                .and_then(|capabilities| capabilities.get("agent"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+    let title = update
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|title| !title.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| agent.clone())
+        .unwrap_or_else(|| "Subagent".to_string());
+    Some(ProviderEvent::ChildUpsert {
+        id: child_id.to_string(),
+        parent: session_id.to_string(),
+        title: Some(title),
+        agent,
+        status: status.to_string(),
+        activity: update
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| {
+                state_value
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            }),
+    })
+}
+
+fn acp_text(update: &Value) -> Option<String> {
+    update
+        .get("content")
+        .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
+        .and_then(|content| content.get("text"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn acp_tool_update(update: &Value) -> Option<ToolUpdate> {
+    Some(ToolUpdate {
+        id: update
+            .get("toolCallId")
+            .and_then(Value::as_str)?
+            .to_string(),
+        title: update
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        name: update
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        status: update
+            .get("status")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        input: update.get("rawInput").cloned(),
+        output: update.get("rawOutput").cloned(),
+        text: update.get("content").and_then(acp_content_text),
+    })
+}
+
+fn acp_plan_text(update: &Value) -> Option<String> {
+    let text = update
+        .get("entries")
+        .and_then(Value::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    entry.get("content").and_then(Value::as_str).map(|content| {
+                        let status = entry
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .unwrap_or("pending");
+                        format!("[{status}] {content}")
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    (!text.is_empty()).then_some(text)
 }
 
 pub(in crate::agent::manager) fn handle_acp_notification(
@@ -584,223 +601,8 @@ pub(in crate::agent::manager) fn handle_acp_notification(
     inner: &Arc<Mutex<AgentState>>,
     value: &Value,
 ) {
-    let method = value.get("method").and_then(Value::as_str).unwrap_or("");
-    if method != "session/update" {
-        return;
-    }
-    let params = value.get("params").cloned().unwrap_or(Value::Null);
-    let Some(session_id) = params.get("sessionId").and_then(Value::as_str) else {
-        return;
-    };
-    let Some(update) = params.get("update") else {
-        return;
-    };
-    let kind = update
-        .get("sessionUpdate")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let mut state = inner.lock_or_recover();
-    if kind == "subagent_update" {
-        let Some(child_id) = update.get("sessionId").and_then(Value::as_str) else {
-            return;
-        };
-        let parent = state.subagents.get(session_id).cloned();
-        let Some(thread_id) = parent
-            .as_ref()
-            .map(|entry| entry.thread_id.clone())
-            .or_else(|| acp_session_thread(&state.acp_sessions, session_id))
-        else {
-            return;
-        };
-        let state_value = update.get("state").cloned().unwrap_or(Value::Null);
-        let stop_reason = state_value.get("stopReason").and_then(Value::as_str);
-        let status = match stop_reason {
-            Some("error") => "failed",
-            Some("cancelled") => "idle",
-            _ => match state_value.get("state").and_then(Value::as_str) {
-                Some("running") => "running",
-                Some("requires_action") => "waiting",
-                Some("idle") => "idle",
-                Some("completed") => "completed",
-                Some("unknown") => "unknown",
-                _ => "starting",
-            },
-        };
-        let agent = update
-            .get("agent")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .or_else(|| {
-                update
-                    .get("capabilities")
-                    .and_then(|capabilities| capabilities.get("agent"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            });
-        let title = update
-            .get("title")
-            .and_then(Value::as_str)
-            .filter(|title| !title.trim().is_empty())
-            .map(str::to_string)
-            .or_else(|| agent.clone())
-            .unwrap_or_else(|| "Subagent".to_string());
-        let subagent = AgentSubagent {
-            id: child_id.to_string(),
-            thread_id,
-            parent_subagent_id: parent.map(|entry| entry.id),
-            title,
-            agent,
-            status: status.to_string(),
-            last_activity: update
-                .get("description")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .or_else(|| {
-                    state_value
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                }),
-            started_at: String::new(),
-            updated_at: String::new(),
-        };
-        upsert_subagent(sink, &mut state, subagent);
-        return;
-    }
-    if let Some(subagent) = state.subagents.get(session_id).cloned() {
-        apply_acp_subagent_update(sink, &mut state, update, kind, &subagent);
-        return;
-    }
-    let Some(thread_id) = acp_thread_for_session(&state, session_id) else {
-        return;
-    };
-    let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
-    match kind {
-        "usage_update" => {
-            if let Some(usage) = acp_context_usage(update) {
-                set_thread_context_usage(sink, &mut state, &thread_id, usage);
-            }
-        }
-        "agent_message_chunk" => {
-            if let Some(text) = update
-                .get("content")
-                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
-                .and_then(|content| content.get("text"))
-                .and_then(Value::as_str)
-            {
-                let item_id = match update.get("messageId").and_then(Value::as_str) {
-                    Some(id) => format!("acp-{id}"),
-                    None => acp_fallback_item_id(&mut state, &thread_id, &run_id, false),
-                };
-                append_codex_text(sink, &mut state, &thread_id, &run_id, &item_id, text, false);
-            }
-        }
-        "agent_thought_chunk" => {
-            if let Some(text) = update
-                .get("content")
-                .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
-                .and_then(|content| content.get("text"))
-                .and_then(Value::as_str)
-            {
-                let item_id = match update.get("messageId").and_then(Value::as_str) {
-                    Some(id) => format!("acp-{id}-thought"),
-                    None => acp_fallback_item_id(&mut state, &thread_id, &run_id, true),
-                };
-                append_codex_text(sink, &mut state, &thread_id, &run_id, &item_id, text, true);
-            }
-        }
-        "tool_call" => {
-            end_acp_segment(&mut state, &thread_id);
-            if let Some(item) = acp_tool_item(update, &run_id) {
-                upsert_item(sink, &mut state, &thread_id, item);
-            }
-        }
-        "tool_call_update" => {
-            let Some(tool_id) = update.get("toolCallId").and_then(Value::as_str) else {
-                return;
-            };
-            let item_id = tool_id.to_string();
-            let existing = state
-                .items
-                .get(&thread_id)
-                .and_then(|items| items.iter().find(|item| item.id == item_id))
-                .cloned();
-            let mut item = existing.unwrap_or_else(|| AgentItem {
-                id: item_id.clone(),
-                run_id: run_id.clone(),
-                kind: "tool".to_string(),
-                text: None,
-                reasoning: None,
-                name: Some("tool".to_string()),
-                input: None,
-                output: None,
-                status: Some("running".to_string()),
-                message: None,
-                subagent_id: None,
-                created_at: iso_now(),
-            });
-            if let Some(title) = update.get("title").and_then(Value::as_str) {
-                item.name = Some(title.to_string());
-            } else if let Some(name) = update.get("name").and_then(Value::as_str) {
-                item.name = Some(name.to_string());
-            }
-            if let Some(status) = update.get("status").and_then(Value::as_str) {
-                item.status = Some(acp_tool_status(status).to_string());
-            }
-            if let Some(raw_input) = update.get("rawInput").filter(|value| !value.is_null()) {
-                item.input = Some(raw_input.clone());
-            }
-            if let Some(raw_output) = update.get("rawOutput").filter(|value| !value.is_null()) {
-                item.output = Some(raw_output.clone());
-            }
-            if let Some(text) = update.get("content").and_then(acp_content_text) {
-                item.output = Some(Value::String(text));
-            }
-            upsert_item(sink, &mut state, &thread_id, item);
-        }
-        "plan" => {
-            let text = update
-                .get("entries")
-                .and_then(Value::as_array)
-                .map(|entries| {
-                    entries
-                        .iter()
-                        .filter_map(|entry| {
-                            entry.get("content").and_then(Value::as_str).map(|content| {
-                                let status = entry
-                                    .get("status")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("pending");
-                                format!("[{status}] {content}")
-                            })
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .unwrap_or_default();
-            if !text.is_empty() {
-                upsert_item(
-                    sink,
-                    &mut state,
-                    &thread_id,
-                    AgentItem {
-                        id: format!("acp-{run_id}-plan"),
-                        run_id: run_id.clone(),
-                        kind: "info".to_string(),
-                        text: Some(text),
-                        reasoning: None,
-                        name: None,
-                        input: None,
-                        output: None,
-                        status: None,
-                        message: None,
-                        subagent_id: None,
-                        created_at: iso_now(),
-                    },
-                );
-            }
-        }
-        _ => {}
+    for event in AcpAdapter.notification(value) {
+        reduce(sink, inner, event);
     }
 }
 
@@ -894,7 +696,7 @@ pub(in crate::agent::manager) fn acp_send(
             .find(|provider| provider.id == thread.provider_instance_id)
             .cloned()
             .ok_or_else(|| "Provider instance not found.".to_string())?;
-        if !is_acp_driver(&provider.driver) {
+        if !provider.driver.is_acp() {
             return Err("This chat does not use an ACP provider.".to_string());
         }
         if !state
@@ -991,9 +793,21 @@ pub(in crate::agent::manager) fn acp_send(
                 let mut state = inner.lock_or_recover();
                 clear_handoff_pending(&prompt_app, &mut state, &prompt_thread);
                 if stopped {
-                    finish_run(&prompt_app, &mut state, &prompt_thread, "stopped", None);
+                    finish_run(
+                        &prompt_app,
+                        &mut state,
+                        &prompt_thread,
+                        RunStatus::Stopped,
+                        None,
+                    );
                 } else {
-                    finish_run(&prompt_app, &mut state, &prompt_thread, "completed", None);
+                    finish_run(
+                        &prompt_app,
+                        &mut state,
+                        &prompt_thread,
+                        RunStatus::Completed,
+                        None,
+                    );
                 }
             }
             Err(error) => {

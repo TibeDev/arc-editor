@@ -31,10 +31,10 @@ pub(super) fn update_thread(
     sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
-    ui_status: &str,
+    ui_status: UiStatus,
 ) -> Option<AgentThread> {
     let index = thread_index(state, thread_id)?;
-    state.threads[index].ui_status = ui_status.to_string();
+    state.threads[index].ui_status = ui_status;
     state.threads[index].updated_at = iso_now();
     save_and_emit_thread(sink, state, thread_id)
 }
@@ -58,13 +58,13 @@ pub(super) fn open_run(
     let run = AgentRun {
         id: new_id("run"),
         thread_id: thread_id.to_string(),
-        status: "starting".to_string(),
+        status: RunStatus::Starting,
         started_at: now.clone(),
         ended_at: None,
         error: None,
     };
     state.runs.insert(run.id.clone(), run.clone());
-    state.threads[index].ui_status = "working".to_string();
+    state.threads[index].ui_status = UiStatus::Working;
     state.threads[index].updated_at = now;
     ensure_thread_loaded(state, thread_id);
     if let Err(error) = state
@@ -72,7 +72,7 @@ pub(super) fn open_run(
         .append_record(thread_id, &AgentRecord::Run { run: run.clone() })
     {
         state.runs.remove(&run.id);
-        state.threads[index].ui_status = "error".to_string();
+        state.threads[index].ui_status = UiStatus::Error;
         state.threads[index].updated_at = iso_now();
         return Err(error);
     }
@@ -111,12 +111,12 @@ pub(super) fn update_run(
     state: &mut AgentState,
     thread_id: &str,
     run_id: &str,
-    status: &str,
+    status: RunStatus,
     error: Option<&str>,
     ended: bool,
 ) -> Option<AgentRun> {
     let run = state.runs.get_mut(run_id)?;
-    run.status = status.to_string();
+    run.status = status;
     if ended {
         run.ended_at = Some(iso_now());
     }
@@ -207,7 +207,7 @@ pub(super) fn request_approval(
     );
     let index = thread_index(state, &approval.thread_id);
     if let Some(index) = index {
-        state.threads[index].ui_status = "needs-input".to_string();
+        state.threads[index].ui_status = UiStatus::NeedsInput;
         state.threads[index].updated_at = iso_now();
         save(state);
         if emit_thread {
@@ -236,7 +236,7 @@ pub(super) fn request_question(
     );
     let index = thread_index(state, &question.thread_id);
     if let Some(index) = index {
-        state.threads[index].ui_status = "needs-input".to_string();
+        state.threads[index].ui_status = UiStatus::NeedsInput;
         state.threads[index].updated_at = iso_now();
         save(state);
         if emit_thread {
@@ -254,6 +254,7 @@ pub(super) fn resolve_approval(
     decision: &str,
 ) -> Result<(), String> {
     state.acp_requests.remove(approval_id);
+    state.codex_requests.remove(approval_id);
     let Some(approval) = state.approvals.get_mut(approval_id) else {
         return Ok(());
     };
@@ -267,7 +268,7 @@ pub(super) fn resolve_approval(
             decision: decision.to_string(),
         },
     )?;
-    update_thread(sink, state, &approval.thread_id, "working");
+    update_thread(sink, state, &approval.thread_id, UiStatus::Working);
     events::emit(sink, events::APPROVAL_RESOLVED, &approval);
     Ok(())
 }
@@ -334,7 +335,7 @@ pub(super) fn resolve_question(
             status: status.to_string(),
         },
     )?;
-    update_thread(sink, state, &stored.thread_id, "working");
+    update_thread(sink, state, &stored.thread_id, UiStatus::Working);
     events::emit(sink, events::QUESTION_RESOLVED, &stored);
     Ok(())
 }
@@ -403,14 +404,14 @@ pub(super) fn fail_run(
 ) {
     let mut state = inner.lock_or_recover();
     if let Some(run) = state.runs.get_mut(run_id) {
-        run.status = "failed".to_string();
+        run.status = RunStatus::Failed;
         run.ended_at = Some(iso_now());
         run.error = Some(error.to_string());
         let run = run.clone();
         append(&state, thread_id, &AgentRecord::Run { run: run.clone() });
         events::emit(sink, events::RUN_UPDATED, &run);
     }
-    update_thread(sink, &mut state, thread_id, "error");
+    update_thread(sink, &mut state, thread_id, UiStatus::Error);
     append_item(
         sink,
         &mut state,
@@ -466,15 +467,15 @@ pub(super) struct EndedRuns {
 pub(super) fn end_runs(
     state: &mut AgentState,
     thread_id: Option<&str>,
-    status: &str,
+    status: RunStatus,
     error: Option<&str>,
-    ui_status: &str,
+    ui_status: UiStatus,
 ) -> EndedRuns {
     let now = iso_now();
     let mut runs = Vec::new();
     for run in state.runs.values_mut() {
-        if active_run(run.status.as_str()) && thread_id.is_none_or(|id| run.thread_id == id) {
-            run.status = status.to_string();
+        if active_run(run.status) && thread_id.is_none_or(|id| run.thread_id == id) {
+            run.status = status;
             run.ended_at = Some(now.clone());
             run.error = error.map(str::to_string);
             runs.push(run.clone());
@@ -492,7 +493,7 @@ pub(super) fn end_runs(
     let mut threads = Vec::new();
     for thread in state.threads.iter_mut() {
         if thread_ids.contains(thread.id.as_str()) {
-            thread.ui_status = ui_status.to_string();
+            thread.ui_status = ui_status;
             thread.updated_at = now.clone();
             threads.push(thread.clone());
         }
@@ -507,13 +508,13 @@ pub(super) fn finish_run(
     sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
-    status: &str,
+    status: RunStatus,
     error: Option<String>,
 ) {
-    let ui_status = if status == "completed" || status == "stopped" {
-        "idle"
+    let ui_status = if matches!(status, RunStatus::Completed | RunStatus::Stopped) {
+        UiStatus::Idle
     } else {
-        "error"
+        UiStatus::Error
     };
     end_active_runs(
         sink,
@@ -530,9 +531,9 @@ pub(super) fn end_active_runs(
     sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: Option<&str>,
-    status: &str,
+    status: RunStatus,
     error: Option<&str>,
-    ui_status: &str,
+    ui_status: UiStatus,
     notify: bool,
 ) {
     let ended = end_runs(state, thread_id, status, error, ui_status);
@@ -542,7 +543,7 @@ pub(super) fn end_active_runs(
     for thread in &ended.threads {
         events::emit(sink, events::THREAD_UPDATED, thread);
     }
-    if !notify || !(status == "completed" || status == "failed") {
+    if !notify || !matches!(status, RunStatus::Completed | RunStatus::Failed) {
         return;
     }
     let Some(app) = sink.app() else {
@@ -564,7 +565,7 @@ pub(super) fn end_active_runs(
             notify::CompletionNotification {
                 thread_id: &thread.id,
                 thread_title: title,
-                status,
+                status: status.as_str(),
                 error,
             },
         );
@@ -579,13 +580,13 @@ mod tests {
     #[test]
     fn provider_disconnect_fails_runs_and_marks_threads_error() {
         let (mut state, root) = terminal_test_state("disconnect");
-        state.threads[0].ui_status = "working".into();
+        state.threads[0].ui_status = UiStatus::Working;
         state.runs.insert(
             "run-1".into(),
             AgentRun {
                 id: "run-1".into(),
                 thread_id: "thread-1".into(),
-                status: "running".into(),
+                status: RunStatus::Running,
                 started_at: "now".into(),
                 ended_at: None,
                 error: None,
@@ -594,17 +595,17 @@ mod tests {
         let ended = end_runs(
             &mut state,
             None,
-            "failed",
+            RunStatus::Failed,
             Some("The Codex provider disconnected."),
-            "error",
+            UiStatus::Error,
         );
         assert_eq!(ended.runs.len(), 1);
-        assert_eq!(state.runs["run-1"].status, "failed");
+        assert_eq!(state.runs["run-1"].status, RunStatus::Failed);
         assert_eq!(
             state.runs["run-1"].error.as_deref(),
             Some("The Codex provider disconnected.")
         );
-        assert_eq!(state.threads[0].ui_status, "error");
+        assert_eq!(state.threads[0].ui_status, UiStatus::Error);
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -630,7 +631,7 @@ mod tests {
         };
         request_approval(&sink, &mut state, approval, false);
         resolve_approval(&sink, &mut state, "approval-1", "once").unwrap();
-        assert_eq!(state.threads[0].ui_status, "working");
+        assert_eq!(state.threads[0].ui_status, UiStatus::Working);
         assert_eq!(
             state.approvals["approval-1"].decision.as_deref(),
             Some("once")
@@ -661,7 +662,7 @@ mod tests {
         };
         request_question(&sink, &mut state, question, false);
         resolve_question(&sink, &mut state, "question-1", "answered", None).unwrap();
-        assert_eq!(state.threads[0].ui_status, "working");
+        assert_eq!(state.threads[0].ui_status, UiStatus::Working);
         assert_eq!(state.questions["question-1"].status, "answered");
         assert!(sink
             .names()

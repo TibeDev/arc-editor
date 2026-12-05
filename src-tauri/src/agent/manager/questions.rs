@@ -1,5 +1,42 @@
 use super::*;
 
+/// Provider frames differ in field names, but every parser produces the same
+/// prompt model. Keep the wire details in the parse functions and the shape in
+/// one place.
+pub(super) struct QuestionDraft {
+    pub(super) id: String,
+    pub(super) header: String,
+    pub(super) question: String,
+    pub(super) options: Option<Vec<AgentQuestionOption>>,
+    pub(super) multiple: Option<bool>,
+    pub(super) kind: Option<String>,
+    pub(super) required: Option<bool>,
+    pub(super) allow_custom: Option<bool>,
+    pub(super) secret: Option<bool>,
+    pub(super) default_value: Option<Value>,
+    pub(super) min: Option<f64>,
+    pub(super) max: Option<f64>,
+}
+
+impl From<QuestionDraft> for AgentQuestionPrompt {
+    fn from(draft: QuestionDraft) -> Self {
+        Self {
+            id: draft.id,
+            header: draft.header,
+            question: draft.question,
+            options: draft.options,
+            multiple: draft.multiple,
+            kind: draft.kind,
+            required: draft.required,
+            allow_custom: draft.allow_custom,
+            secret: draft.secret,
+            default_value: draft.default_value,
+            min: draft.min,
+            max: draft.max,
+        }
+    }
+}
+
 pub(super) fn parse_acp_elicitation(params: &Value) -> Vec<AgentQuestionPrompt> {
     let Some(properties) = params
         .get("requestedSchema")
@@ -34,7 +71,7 @@ pub(super) fn parse_acp_elicitation(params: &Value) -> Vec<AgentQuestionPrompt> 
                 "text"
             };
             let title = schema.get("title").and_then(Value::as_str).unwrap_or(key);
-            AgentQuestionPrompt {
+            QuestionDraft {
                 id: key.clone(),
                 header: title.to_string(),
                 question: schema
@@ -71,6 +108,7 @@ pub(super) fn parse_acp_elicitation(params: &Value) -> Vec<AgentQuestionPrompt> 
                     .or_else(|| schema.get("max"))
                     .and_then(Value::as_f64),
             }
+            .into()
         })
         .collect()
 }
@@ -113,20 +151,23 @@ pub(super) fn parse_grok_questions(params: &Value) -> Vec<AgentQuestionPrompt> {
             } else {
                 "text"
             };
-            Some(AgentQuestionPrompt {
-                id: text.clone(),
-                header: "Question".to_string(),
-                question: text,
-                options,
-                multiple: multiple.then_some(true),
-                kind: Some(kind.to_string()),
-                required: Some(true),
-                allow_custom: Some(false),
-                secret: Some(false),
-                default_value: None,
-                min: None,
-                max: None,
-            })
+            Some(
+                QuestionDraft {
+                    id: text.clone(),
+                    header: "Question".to_string(),
+                    question: text,
+                    options,
+                    multiple: multiple.then_some(true),
+                    kind: Some(kind.to_string()),
+                    required: Some(true),
+                    allow_custom: Some(false),
+                    secret: Some(false),
+                    default_value: None,
+                    min: None,
+                    max: None,
+                }
+                .into(),
+            )
         })
         .collect()
 }
@@ -186,46 +227,49 @@ pub(super) fn parse_questions(props: &Value) -> Vec<AgentQuestionPrompt> {
                         .collect()
                 });
             let kind = question_kind(&value);
-            Some(AgentQuestionPrompt {
-                id: value
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| new_id("q")),
-                header: value
-                    .get("header")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Question")
-                    .to_string(),
-                question,
-                options,
-                multiple: value.get("multiple").and_then(Value::as_bool),
-                kind,
-                required: value.get("required").and_then(Value::as_bool),
-                allow_custom: value
-                    .get("custom")
-                    .or_else(|| value.get("allowCustom"))
-                    .or_else(|| value.get("allow_custom"))
-                    .or_else(|| value.get("isOther"))
-                    .and_then(Value::as_bool)
-                    .or(Some(true)),
-                secret: value
-                    .get("secret")
-                    .or_else(|| value.get("isSecret"))
-                    .and_then(Value::as_bool),
-                default_value: value
-                    .get("default")
-                    .or_else(|| value.get("defaultValue"))
-                    .cloned(),
-                min: value
-                    .get("min")
-                    .or_else(|| value.get("minimum"))
-                    .and_then(Value::as_f64),
-                max: value
-                    .get("max")
-                    .or_else(|| value.get("maximum"))
-                    .and_then(Value::as_f64),
-            })
+            Some(
+                QuestionDraft {
+                    id: value
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| new_id("q")),
+                    header: value
+                        .get("header")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Question")
+                        .to_string(),
+                    question,
+                    options,
+                    multiple: value.get("multiple").and_then(Value::as_bool),
+                    kind,
+                    required: value.get("required").and_then(Value::as_bool),
+                    allow_custom: value
+                        .get("custom")
+                        .or_else(|| value.get("allowCustom"))
+                        .or_else(|| value.get("allow_custom"))
+                        .or_else(|| value.get("isOther"))
+                        .and_then(Value::as_bool)
+                        .or(Some(true)),
+                    secret: value
+                        .get("secret")
+                        .or_else(|| value.get("isSecret"))
+                        .and_then(Value::as_bool),
+                    default_value: value
+                        .get("default")
+                        .or_else(|| value.get("defaultValue"))
+                        .cloned(),
+                    min: value
+                        .get("min")
+                        .or_else(|| value.get("minimum"))
+                        .and_then(Value::as_f64),
+                    max: value
+                        .get("max")
+                        .or_else(|| value.get("maximum"))
+                        .and_then(Value::as_f64),
+                }
+                .into(),
+            )
         })
         .collect()
 }

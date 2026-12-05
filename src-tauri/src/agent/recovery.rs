@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 
 use super::store::AgentRecord;
-use super::types::{AgentApproval, AgentRun, AgentThread};
-
-const ACTIVE_RUN_STATES: [&str; 3] = ["starting", "running", "waiting"];
+use super::types::{AgentApproval, AgentRun, AgentThread, RunStatus, UiStatus};
 
 /// Repairs state left behind by a previous Arc process. Returns records that
 /// must be appended to the thread transcript.
@@ -20,30 +18,28 @@ pub fn repair_thread(
     for run in runs.values().filter(|run| run.thread_id == thread.id) {
         if run.started_at >= last_started {
             last_started = run.started_at.clone();
-            last_failed = run.status == "failed";
+            last_failed = run.status == RunStatus::Failed;
         }
     }
     let run_ids: Vec<String> = runs
         .values()
-        .filter(|run| {
-            run.thread_id == thread.id && ACTIVE_RUN_STATES.contains(&run.status.as_str())
-        })
+        .filter(|run| run.thread_id == thread.id && run.status.is_active())
         .map(|run| run.id.clone())
         .collect();
     for run_id in run_ids {
         if let Some(run) = runs.get_mut(&run_id) {
-            run.status = "stopped".to_string();
+            run.status = RunStatus::Stopped;
             run.ended_at = Some(now.to_string());
             run.error = Some("Arc restarted while the agent was running.".to_string());
             interrupted = true;
             records.push(AgentRecord::Run { run: run.clone() });
         }
     }
-    if thread.ui_status == "working" || thread.ui_status == "needs-input" {
+    if matches!(thread.ui_status, UiStatus::Working | UiStatus::NeedsInput) {
         thread.ui_status = if interrupted || last_failed {
-            "error".to_string()
+            UiStatus::Error
         } else {
-            "idle".to_string()
+            UiStatus::Idle
         };
         thread.updated_at = now.to_string();
     }
@@ -68,7 +64,7 @@ pub fn repair_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::types::AgentApproval;
+    use crate::agent::types::{AgentApproval, RunStatus, UiStatus};
 
     fn thread() -> AgentThread {
         AgentThread {
@@ -81,7 +77,7 @@ mod tests {
             native_session_id: Some("session-1".into()),
             worktree_path: None,
             handoff_pending: false,
-            ui_status: "working".into(),
+            ui_status: UiStatus::Working,
             created_at: "2026-01-01T00:00:00.000Z".into(),
             updated_at: "2026-01-01T00:00:00.000Z".into(),
             last_visited_at: None,
@@ -91,11 +87,11 @@ mod tests {
         }
     }
 
-    fn run(status: &str) -> AgentRun {
+    fn run(status: RunStatus) -> AgentRun {
         AgentRun {
             id: "run-1".into(),
             thread_id: "thread-1".into(),
-            status: status.into(),
+            status,
             started_at: "2026-01-01T00:00:00.000Z".into(),
             ended_at: None,
             error: None,
@@ -105,7 +101,7 @@ mod tests {
     #[test]
     fn repairs_interrupted_runs_and_pending_approvals() {
         let mut thread = thread();
-        let mut runs = HashMap::from([("run-1".into(), run("running"))]);
+        let mut runs = HashMap::from([("run-1".into(), run(RunStatus::Running))]);
         let mut approvals = HashMap::from([(
             "approval-1".into(),
             AgentApproval {
@@ -131,8 +127,8 @@ mod tests {
             &mut approvals,
             "2026-01-02T00:00:00.000Z",
         );
-        assert_eq!(runs["run-1"].status, "stopped");
-        assert_eq!(thread.ui_status, "error");
+        assert_eq!(runs["run-1"].status, RunStatus::Stopped);
+        assert_eq!(thread.ui_status, UiStatus::Error);
         assert_eq!(approvals["approval-1"].decision.as_deref(), Some("expired"));
         assert!(records
             .iter()

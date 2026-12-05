@@ -120,7 +120,7 @@ pub(in crate::agent::manager) fn backfill_opencode_subagents(
             .providers
             .iter()
             .find(|provider| provider.id == thread.provider_instance_id)
-            .map(|provider| provider.driver == "opencode")
+            .map(|provider| provider.driver == Driver::OpenCode)
             .unwrap_or(false);
         if !is_opencode {
             return;
@@ -597,7 +597,7 @@ pub(in crate::agent::manager) fn apply_event(
     let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
     let props = event.get("properties").cloned().unwrap_or(Value::Null);
     match kind {
-        "session.idle" => finish_run(sink, &mut state, &thread_id, "completed", None),
+        "session.idle" => finish_run(sink, &mut state, &thread_id, RunStatus::Completed, None),
         "session.error" => {
             let message = props
                 .get("error")
@@ -609,7 +609,13 @@ pub(in crate::agent::manager) fn apply_event(
                         .unwrap_or_else(|| error.to_string())
                 })
                 .unwrap_or_else(|| "The provider reported an error.".to_string());
-            finish_run(sink, &mut state, &thread_id, "failed", Some(message));
+            finish_run(
+                sink,
+                &mut state,
+                &thread_id,
+                RunStatus::Failed,
+                Some(message),
+            );
         }
         "session.status" => {
             let status = props
@@ -619,10 +625,10 @@ pub(in crate::agent::manager) fn apply_event(
                 .or_else(|| props.get("status").and_then(Value::as_str));
             match status {
                 Some("busy" | "running" | "working") => {
-                    set_thread_ui(&mut state, &thread_id, "working");
+                    set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                 }
                 Some("idle") if active_run_id(&state, &thread_id).is_none() => {
-                    set_thread_ui(&mut state, &thread_id, "idle");
+                    set_thread_ui(&mut state, &thread_id, UiStatus::Idle);
                 }
                 _ => {}
             }
@@ -732,7 +738,7 @@ pub(in crate::agent::manager) fn apply_event(
                         )
                         .is_ok()
                         {
-                            set_thread_ui(&mut state, &thread_id, "working");
+                            set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                             return;
                         }
                     }

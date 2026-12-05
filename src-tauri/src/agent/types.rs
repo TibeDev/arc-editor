@@ -1,5 +1,169 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum RunStatus {
+    Starting,
+    Running,
+    Waiting,
+    Completed,
+    Failed,
+    Stopped,
+}
+
+impl RunStatus {
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Starting | Self::Running | Self::Waiting)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiStatus {
+    Idle,
+    Working,
+    NeedsInput,
+    Error,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Driver {
+    #[serde(rename = "opencode")]
+    OpenCode,
+    #[serde(rename = "codex")]
+    Codex,
+    #[serde(rename = "claude")]
+    Claude,
+    #[serde(rename = "cursor")]
+    Cursor,
+    #[serde(rename = "grok")]
+    Grok,
+    #[serde(rename = "antigravity")]
+    Antigravity,
+    #[serde(rename = "muse-code")]
+    MuseCode,
+    #[serde(rename = "pi")]
+    Pi,
+    #[serde(rename = "freepi")]
+    FreePi,
+    #[serde(rename = "freebuff")]
+    FreeBuff,
+}
+
+impl Driver {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenCode => "opencode",
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::Cursor => "cursor",
+            Self::Grok => "grok",
+            Self::Antigravity => "antigravity",
+            Self::MuseCode => "muse-code",
+            Self::Pi => "pi",
+            Self::FreePi => "freepi",
+            Self::FreeBuff => "freebuff",
+        }
+    }
+
+    pub fn is_acp(self) -> bool {
+        matches!(
+            self,
+            Self::Claude
+                | Self::Cursor
+                | Self::Grok
+                | Self::Antigravity
+                | Self::MuseCode
+                | Self::Pi
+        )
+    }
+
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::FreePi | Self::FreeBuff)
+    }
+
+    pub fn kind(self) -> &'static str {
+        if self.is_terminal() {
+            "terminal"
+        } else {
+            "protocol"
+        }
+    }
+}
+
+impl std::ops::Deref for Driver {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl std::fmt::Display for Driver {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl RunStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Running => "running",
+            Self::Waiting => "waiting",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn status_enums_keep_wire_strings() {
+        for (status, wire) in [
+            (RunStatus::Starting, "starting"),
+            (RunStatus::Running, "running"),
+            (RunStatus::Waiting, "waiting"),
+            (RunStatus::Completed, "completed"),
+            (RunStatus::Failed, "failed"),
+            (RunStatus::Stopped, "stopped"),
+        ] {
+            assert_eq!(serde_json::to_value(status).unwrap(), json!(wire));
+            assert_eq!(status.as_str(), wire);
+        }
+        for (status, wire) in [
+            (UiStatus::Idle, "idle"),
+            (UiStatus::Working, "working"),
+            (UiStatus::NeedsInput, "needs-input"),
+            (UiStatus::Error, "error"),
+        ] {
+            assert_eq!(serde_json::to_value(status).unwrap(), json!(wire));
+        }
+        for driver in [
+            Driver::OpenCode,
+            Driver::Codex,
+            Driver::Claude,
+            Driver::Cursor,
+            Driver::Grok,
+            Driver::Antigravity,
+            Driver::MuseCode,
+            Driver::Pi,
+            Driver::FreePi,
+            Driver::FreeBuff,
+        ] {
+            assert_eq!(
+                serde_json::to_value(driver).unwrap(),
+                json!(driver.as_str())
+            );
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentProject {
@@ -15,7 +179,7 @@ pub struct AgentProject {
 #[serde(rename_all = "camelCase")]
 pub struct AgentProviderInstance {
     pub id: String,
-    pub driver: String,
+    pub driver: Driver,
     pub label: String,
     #[serde(default)]
     pub kind: String,
@@ -59,7 +223,7 @@ pub struct AgentThread {
     pub worktree_path: Option<String>,
     #[serde(default)]
     pub handoff_pending: bool,
-    pub ui_status: String,
+    pub ui_status: UiStatus,
     pub created_at: String,
     pub updated_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,7 +244,7 @@ pub struct AgentThreadSummary {
     pub provider_instance_id: String,
     pub title: String,
     pub model: Option<AgentModelRef>,
-    pub ui_status: String,
+    pub ui_status: UiStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
     pub updated_at: String,
@@ -101,7 +265,7 @@ impl From<&AgentThread> for AgentThreadSummary {
             provider_instance_id: thread.provider_instance_id.clone(),
             title: thread.title.clone(),
             model: thread.model.clone(),
-            ui_status: thread.ui_status.clone(),
+            ui_status: thread.ui_status,
             worktree_path: thread.worktree_path.clone(),
             updated_at: thread.updated_at.clone(),
             last_visited_at: thread.last_visited_at.clone(),
@@ -168,7 +332,7 @@ impl From<&AgentSubagent> for AgentSubagentSummary {
 pub struct AgentRun {
     pub id: String,
     pub thread_id: String,
-    pub status: String,
+    pub status: RunStatus,
     pub started_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<String>,

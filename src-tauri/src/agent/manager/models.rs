@@ -184,7 +184,7 @@ pub(super) fn acp_models_for_provider(
 ) -> Result<(String, Vec<AgentModel>), String> {
     let started = Instant::now();
     let (binary, args, env, _) = acp_launch(
-        &provider.driver,
+        provider.driver,
         &provider.label,
         provider.binary_path.as_deref(),
     )?;
@@ -289,7 +289,7 @@ pub(super) fn model_list(
             provider,
         )
     };
-    if is_terminal_driver(&provider.driver) {
+    if provider.driver.is_terminal() {
         return Ok(Vec::new());
     }
     if !active || !running {
@@ -364,17 +364,17 @@ pub(super) fn probe_models(
     if let Some(models) = cached_models(&manager.lock(), &provider.id) {
         return Ok(models);
     }
-    let (version, binary, models) = if is_acp_driver(&provider.driver) {
+    let (version, binary, models) = if provider.driver.is_acp() {
         let (version, models) = acp_models_for_provider(provider, processes)?;
         let binary = acp_launch(
-            &provider.driver,
+            provider.driver,
             &provider.label,
             provider.binary_path.as_deref(),
         )
         .map(|(_, _, _, display)| display)
         .unwrap_or_default();
         (version, binary, models)
-    } else if provider.driver == "opencode" {
+    } else if provider.driver == Driver::OpenCode {
         opencode_models_for_provider(provider, processes)?
     } else {
         return Ok(Vec::new());

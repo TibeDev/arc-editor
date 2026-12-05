@@ -115,7 +115,7 @@ pub async fn agent_project_remove(
     let has_active = state
         .runs
         .values()
-        .any(|run| thread_ids.contains(&run.thread_id) && active_run(run.status.as_str()));
+        .any(|run| thread_ids.contains(&run.thread_id) && active_run(run.status));
     if has_active {
         return Err("Stop the running agent before removing this project.".to_string());
     }
@@ -246,7 +246,7 @@ pub async fn agent_thread_create(
         native_session_id: None,
         worktree_path: None,
         handoff_pending: false,
-        ui_status: "idle".to_string(),
+        ui_status: UiStatus::Idle,
         created_at: now.clone(),
         updated_at: now,
         last_visited_at: None,
@@ -450,7 +450,7 @@ pub async fn agent_thread_set_provider(
     state.threads[index].native_session_id = None;
     state.threads[index].model = None;
     state.threads[index].handoff_pending = true;
-    state.threads[index].ui_status = "idle".to_string();
+    state.threads[index].ui_status = UiStatus::Idle;
     state.threads[index].context_usage = None;
     state.threads[index].updated_at = iso_now();
     state.codex_loaded_threads.remove(&thread_id);
@@ -524,7 +524,7 @@ pub async fn agent_thread_delete(
     if state
         .runs
         .values()
-        .any(|run| run.thread_id == thread_id && active_run(run.status.as_str()))
+        .any(|run| run.thread_id == thread_id && active_run(run.status))
     {
         return Err("Stop the running agent before deleting this chat.".to_string());
     }
@@ -573,7 +573,7 @@ pub async fn agent_thread_send(
         let mut state = state.lock();
         if let Some(index) = thread_index(&state, &thread_id) {
             if let Some(provider) = provider_for_thread(&state, &state.threads[index]) {
-                if is_terminal_driver(&provider.driver) {
+                if provider.driver.is_terminal() {
                     return Err(format!(
                         "{} runs in the chat terminal. Type in the terminal instead.",
                         provider.label
@@ -602,13 +602,13 @@ pub async fn agent_thread_send(
                     .iter()
                     .find(|provider| provider.id == thread.provider_instance_id)
             })
-            .map(|provider| provider.driver.clone())
+            .map(|provider| provider.driver)
             .ok_or_else(|| "Chat not found.".to_string())?
     };
-    if driver == "codex" {
+    if driver == Driver::Codex {
         return codex_send(&app, &state, thread_id, text, model);
     }
-    if is_acp_driver(&driver) {
+    if driver.is_acp() {
         return acp_send(&app, &state, thread_id, text, model);
     }
     let (run_id, thread, project, api, seed) = {
@@ -691,7 +691,13 @@ pub async fn agent_thread_send(
     clear_handoff_pending(&app, &mut state, &thread_id);
     let _ = message_id;
     update_run(
-        &app, &mut state, &thread_id, &run_id, "running", None, false,
+        &app,
+        &mut state,
+        &thread_id,
+        &run_id,
+        RunStatus::Running,
+        None,
+        false,
     );
     save_threads(&state)?;
     Ok(run_id)
@@ -715,12 +721,12 @@ pub async fn agent_thread_interrupt(
                     .iter()
                     .find(|provider| provider.id == thread.provider_instance_id)
             })
-            .map(|provider| provider.driver.clone());
+            .map(|provider| provider.driver);
         drop(manager);
-        if driver.as_deref() == Some("codex") {
+        if driver == Some(Driver::Codex) {
             return codex_interrupt(&app, &state, &thread_id);
         }
-        if driver.as_deref().is_some_and(is_acp_driver) {
+        if driver.is_some_and(Driver::is_acp) {
             return acp_interrupt(&state, &thread_id);
         }
     }
@@ -747,9 +753,9 @@ pub async fn agent_thread_interrupt(
             &app,
             &mut state.lock(),
             Some(&thread_id),
-            "stopped",
+            RunStatus::Stopped,
             None,
-            "idle",
+            UiStatus::Idle,
             false,
         );
     }

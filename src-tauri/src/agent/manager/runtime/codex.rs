@@ -118,13 +118,6 @@ pub(in crate::agent::manager) fn handle_codex_request(
         );
         return;
     };
-    let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
-    let run_id = state
-        .codex_turns
-        .get(turn_id)
-        .map(|(_, run)| run.clone())
-        .or_else(|| active_run_id(&state, &thread_id))
-        .unwrap_or_default();
     let mode = state
         .threads
         .iter()
@@ -141,31 +134,29 @@ pub(in crate::agent::manager) fn handle_codex_request(
             let cwd = params.get("cwd").and_then(Value::as_str).unwrap_or("");
             if permissions::should_auto_approve(&mode, "command", &command) {
                 let _ = client.reply(&raw_id, json!({ "decision": "accept" }));
-                set_thread_ui(&mut state, &thread_id, "working");
+                set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                 return;
             }
-            let approval = AgentApproval {
-                id: new_id("approval"),
-                thread_id: thread_id.clone(),
-                run_id,
-                provider_request_id: raw_id.to_string(),
-                title: "Approve command".to_string(),
-                detail: if cwd.is_empty() {
-                    command.clone()
-                } else {
-                    format!("{command}\n\ncwd: {cwd}")
-                },
-                action: Some("command".to_string()),
-                resources: Some(vec![command]),
-                decision: None,
-                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-                provider_session_id: Some(native.to_string()),
-                source_title: child.as_ref().map(|entry| entry.title.clone()),
-                created_at: iso_now(),
-                resolved_at: None,
+            let detail = if cwd.is_empty() {
+                command.clone()
+            } else {
+                format!("{command}\n\ncwd: {cwd}")
             };
-            state.codex_requests.insert(approval.id.clone(), raw_id);
-            request_approval(sink, &mut state, approval, false);
+            drop(state);
+            reduce(
+                sink,
+                inner,
+                ProviderEvent::CodexApproval {
+                    session: native.to_string(),
+                    request_id: raw_id.to_string(),
+                    raw_id,
+                    title: "Approve command".to_string(),
+                    detail,
+                    action: Some("command".to_string()),
+                    resources: Some(vec![command]),
+                    provider_session: native.to_string(),
+                },
+            );
         }
         "item/fileChange/requestApproval" | "applyPatchApproval" => {
             let reason = params
@@ -174,27 +165,24 @@ pub(in crate::agent::manager) fn handle_codex_request(
                 .unwrap_or("Codex wants to change files.");
             if permissions::should_auto_approve(&mode, "fileChange", reason) {
                 let _ = client.reply(&raw_id, json!({ "decision": "accept" }));
-                set_thread_ui(&mut state, &thread_id, "working");
+                set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                 return;
             }
-            let approval = AgentApproval {
-                id: new_id("approval"),
-                thread_id: thread_id.clone(),
-                run_id,
-                provider_request_id: raw_id.to_string(),
-                title: "Approve file changes".to_string(),
-                detail: reason.to_string(),
-                action: Some("fileChange".to_string()),
-                resources: None,
-                decision: None,
-                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-                provider_session_id: Some(native.to_string()),
-                source_title: child.as_ref().map(|entry| entry.title.clone()),
-                created_at: iso_now(),
-                resolved_at: None,
-            };
-            state.codex_requests.insert(approval.id.clone(), raw_id);
-            request_approval(sink, &mut state, approval, false);
+            drop(state);
+            reduce(
+                sink,
+                inner,
+                ProviderEvent::CodexApproval {
+                    session: native.to_string(),
+                    request_id: raw_id.to_string(),
+                    raw_id,
+                    title: "Approve file changes".to_string(),
+                    detail: reason.to_string(),
+                    action: Some("fileChange".to_string()),
+                    resources: None,
+                    provider_session: native.to_string(),
+                },
+            );
         }
         "item/tool/requestUserInput" => {
             let questions = params
@@ -233,52 +221,51 @@ pub(in crate::agent::manager) fn handle_codex_request(
                     } else {
                         "text"
                     };
-                    Some(AgentQuestionPrompt {
-                        id,
-                        header: question
-                            .get("header")
-                            .and_then(Value::as_str)
-                            .unwrap_or("Question")
-                            .to_string(),
-                        question: question
-                            .get("question")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_string(),
-                        options,
-                        multiple: None,
-                        kind: Some(kind.to_string()),
-                        required: question.get("required").and_then(Value::as_bool),
-                        allow_custom: question
-                            .get("isOther")
-                            .or_else(|| question.get("allowCustom"))
-                            .and_then(Value::as_bool),
-                        secret: question.get("isSecret").and_then(Value::as_bool),
-                        default_value: question.get("default").cloned(),
-                        min: question.get("min").and_then(Value::as_f64),
-                        max: question.get("max").and_then(Value::as_f64),
-                    })
+                    Some(
+                        QuestionDraft {
+                            id,
+                            header: question
+                                .get("header")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Question")
+                                .to_string(),
+                            question: question
+                                .get("question")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                            options,
+                            multiple: None,
+                            kind: Some(kind.to_string()),
+                            required: question.get("required").and_then(Value::as_bool),
+                            allow_custom: question
+                                .get("isOther")
+                                .or_else(|| question.get("allowCustom"))
+                                .and_then(Value::as_bool),
+                            secret: question.get("isSecret").and_then(Value::as_bool),
+                            default_value: question.get("default").cloned(),
+                            min: question.get("min").and_then(Value::as_f64),
+                            max: question.get("max").and_then(Value::as_f64),
+                        }
+                        .into(),
+                    )
                 })
                 .collect();
             if prompts.is_empty() {
                 let _ = client.reply(&raw_id, json!({ "answers": {} }));
                 return;
             }
-            let question = AgentQuestion {
-                id: new_id("question"),
-                thread_id: thread_id.clone(),
-                run_id,
-                provider_request_id: raw_id.to_string(),
-                questions: prompts,
-                answers: None,
-                status: "pending".to_string(),
-                source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-                source_title: child.as_ref().map(|entry| entry.title.clone()),
-                driver: Some("codex".to_string()),
-                created_at: iso_now(),
-            };
-            state.codex_questions.insert(question.id.clone(), raw_id);
-            request_question(sink, &mut state, question, false);
+            drop(state);
+            reduce(
+                sink,
+                inner,
+                ProviderEvent::CodexQuestion {
+                    session: native.to_string(),
+                    request_id: raw_id.to_string(),
+                    raw_id,
+                    prompts,
+                },
+            );
         }
         _ => {
             let _ = client.reply(
@@ -289,57 +276,202 @@ pub(in crate::agent::manager) fn handle_codex_request(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::agent::manager) fn upsert_codex_child(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    child_id: &str,
-    parent_native: &str,
-    title: Option<String>,
-    agent: Option<String>,
-    status: &str,
-    activity: Option<String>,
-) {
-    let parent = state.subagents.get(parent_native).cloned();
-    let Some(thread_id) = parent
-        .as_ref()
-        .map(|entry| entry.thread_id.clone())
-        .or_else(|| thread_for_session(state, parent_native))
-    else {
-        return;
-    };
-    let existing = state.subagents.get(child_id).cloned();
-    let title = title
-        .filter(|title| !title.trim().is_empty())
-        .or_else(|| existing.as_ref().map(|entry| entry.title.clone()))
-        .or_else(|| agent.clone())
-        .unwrap_or_else(|| "Subagent".to_string());
-    let subagent = AgentSubagent {
+pub(in crate::agent::manager) struct CodexAdapter;
+
+impl CodexAdapter {
+    pub(in crate::agent::manager) fn notification(&self, value: &Value) -> Vec<ProviderEvent> {
+        let method = value.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        let Some(native) = params
+            .get("threadId")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                params
+                    .get("thread")
+                    .and_then(|thread| thread.get("id"))
+                    .and_then(Value::as_str)
+            })
+            .map(str::to_string)
+        else {
+            return Vec::new();
+        };
+        if method == "thread/started" {
+            return codex_child_started(&params).into_iter().collect();
+        }
+        let mut events = Vec::new();
+        if method == "item/started" || method == "item/completed" {
+            events.extend(codex_item_children(&params, &native));
+        }
+        let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
+        match method {
+            "thread/tokenUsage/updated" => {
+                if let Some(usage) = params.get("tokenUsage").and_then(codex_context_usage) {
+                    events.push(ProviderEvent::ThreadContext {
+                        session: native,
+                        usage,
+                    });
+                }
+            }
+            "thread/status/changed" => {
+                let status = params
+                    .get("status")
+                    .and_then(|status| status.get("type"))
+                    .and_then(Value::as_str);
+                if let Some(status) = status.and_then(|status| match status {
+                    "active" => Some(UiStatus::Working),
+                    "idle" => Some(UiStatus::Idle),
+                    "systemError" => Some(UiStatus::Error),
+                    _ => None,
+                }) {
+                    events.push(ProviderEvent::ThreadStatus {
+                        session: native,
+                        status,
+                    });
+                }
+            }
+            "turn/started" => events.push(ProviderEvent::TurnStarted {
+                session: native,
+                turn_id: params
+                    .get("turn")
+                    .and_then(|turn| turn.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            }),
+            "turn/completed" => {
+                let turn = params.get("turn").cloned().unwrap_or(Value::Null);
+                let status = match turn
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("completed")
+                {
+                    "completed" => "completed",
+                    "interrupted" => "stopped",
+                    _ => "failed",
+                };
+                let error = turn
+                    .get("error")
+                    .and_then(|error| error.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                events.push(ProviderEvent::TurnCompleted {
+                    session: native,
+                    turn_id: turn_id.to_string(),
+                    status: status.to_string(),
+                    error,
+                });
+            }
+            "item/agentMessage/delta" => {
+                if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                    events.push(ProviderEvent::MessageDelta {
+                        session: native,
+                        item_id: params
+                            .get("itemId")
+                            .and_then(Value::as_str)
+                            .unwrap_or("assistant")
+                            .to_string(),
+                        delta: delta.to_string(),
+                        reasoning: false,
+                        activity: None,
+                    });
+                }
+            }
+            "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
+                if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                    events.push(ProviderEvent::MessageDelta {
+                        session: native,
+                        item_id: params
+                            .get("itemId")
+                            .and_then(Value::as_str)
+                            .unwrap_or("reasoning")
+                            .to_string(),
+                        delta: delta.to_string(),
+                        reasoning: true,
+                        activity: None,
+                    });
+                }
+            }
+            "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+                if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                    events.push(ProviderEvent::OutputDelta {
+                        session: native,
+                        item_id: params
+                            .get("itemId")
+                            .and_then(Value::as_str)
+                            .unwrap_or("tool")
+                            .to_string(),
+                        delta: delta.to_string(),
+                    });
+                }
+            }
+            "item/started" | "item/completed" => {
+                if let Some(item) = params.get("item").and_then(|item| codex_item(item, "")) {
+                    events.push(ProviderEvent::Item {
+                        session: native,
+                        item: Box::new(item),
+                    });
+                }
+            }
+            "error" => {
+                let message = params
+                    .get("error")
+                    .and_then(|error| error.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("Codex reported an error.")
+                    .to_string();
+                events.push(ProviderEvent::Failed {
+                    session: native,
+                    message,
+                });
+            }
+            "serverRequest/resolved" => {
+                if let Some(request_id) = params.get("requestId") {
+                    events.push(ProviderEvent::ApprovalResolved {
+                        request_id: request_id.to_string(),
+                        decision: "expired".to_string(),
+                    });
+                }
+            }
+            _ => {}
+        }
+        events
+    }
+}
+
+fn codex_child_started(params: &Value) -> Option<ProviderEvent> {
+    let info = params.get("thread").unwrap_or(params);
+    let child_id = info
+        .get("id")
+        .or_else(|| info.get("threadId"))
+        .and_then(Value::as_str)?;
+    let parent = info
+        .get("parentThreadId")
+        .or_else(|| info.get("parentThreadID"))
+        .or_else(|| params.get("parentThreadId"))
+        .and_then(Value::as_str)?;
+    Some(ProviderEvent::ChildUpsert {
         id: child_id.to_string(),
-        thread_id,
-        parent_subagent_id: parent.map(|entry| entry.id),
-        title,
-        agent: agent.or_else(|| existing.as_ref().and_then(|entry| entry.agent.clone())),
-        status: status.to_string(),
-        last_activity: activity.or_else(|| {
-            existing
-                .as_ref()
-                .and_then(|entry| entry.last_activity.clone())
-        }),
-        started_at: String::new(),
-        updated_at: String::new(),
-    };
-    upsert_subagent(sink, state, subagent);
+        parent: parent.to_string(),
+        title: info
+            .get("title")
+            .or_else(|| info.get("name"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        agent: info
+            .get("agentName")
+            .or_else(|| info.get("agent"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        status: "starting".to_string(),
+        activity: Some("Starting".to_string()),
+    })
 }
 
 pub(in crate::agent::manager) fn codex_item_children(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
     params: &Value,
     native: &str,
-) {
+) -> Vec<ProviderEvent> {
     let Some(item) = params.get("item") else {
-        return;
+        return Vec::new();
     };
     let item_type = item.get("type").and_then(Value::as_str).unwrap_or("");
     let status = item
@@ -360,7 +492,7 @@ pub(in crate::agent::manager) fn codex_item_children(
                 .or_else(|| item.get("threadId"))
                 .and_then(Value::as_str)
             else {
-                return;
+                return Vec::new();
             };
             let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
             let status = if kind.contains("fail") || kind.contains("error") {
@@ -376,25 +508,25 @@ pub(in crate::agent::manager) fn codex_item_children(
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .or_else(|| Some(kind.to_string()).filter(|value| !value.is_empty()));
-            upsert_codex_child(
-                sink,
-                state,
-                child_id,
-                native,
-                item.get("title")
+            vec![ProviderEvent::ChildActivity {
+                id: child_id.to_string(),
+                parent: native.to_string(),
+                title: item
+                    .get("title")
                     .and_then(Value::as_str)
                     .map(str::to_string),
-                item.get("agentName")
+                agent: item
+                    .get("agentName")
                     .or_else(|| item.get("agent"))
                     .and_then(Value::as_str)
                     .map(str::to_string),
-                status,
+                status: status.to_string(),
                 activity,
-            );
+            }]
         }
         "collabAgentToolCall" => {
             let Some(children) = item.get("receiverThreadIds").and_then(Value::as_array) else {
-                return;
+                return Vec::new();
             };
             let title = item
                 .get("title")
@@ -406,170 +538,20 @@ pub(in crate::agent::manager) fn codex_item_children(
                 .or_else(|| item.get("tool"))
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            for child in children {
-                let Some(child_id) = child.as_str() else {
-                    continue;
-                };
-                upsert_codex_child(
-                    sink,
-                    state,
-                    child_id,
-                    native,
-                    title.clone(),
-                    agent.clone(),
-                    child_status,
-                    Some("Delegating".to_string()),
-                );
-            }
+            children
+                .iter()
+                .filter_map(|child| child.as_str())
+                .map(|child_id| ProviderEvent::ChildActivity {
+                    id: child_id.to_string(),
+                    parent: native.to_string(),
+                    title: title.clone(),
+                    agent: agent.clone(),
+                    status: child_status.to_string(),
+                    activity: Some("Delegating".to_string()),
+                })
+                .collect()
         }
-        _ => {}
-    }
-}
-
-pub(in crate::agent::manager) fn codex_thread_started_child(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    params: &Value,
-    _native: &str,
-) {
-    let info = params.get("thread").unwrap_or(params);
-    let Some(child_id) = info
-        .get("id")
-        .or_else(|| info.get("threadId"))
-        .and_then(Value::as_str)
-    else {
-        return;
-    };
-    let Some(parent_id) = info
-        .get("parentThreadId")
-        .or_else(|| info.get("parentThreadID"))
-        .or_else(|| params.get("parentThreadId"))
-        .and_then(Value::as_str)
-    else {
-        return;
-    };
-    upsert_codex_child(
-        sink,
-        state,
-        child_id,
-        parent_id,
-        info.get("title")
-            .or_else(|| info.get("name"))
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        info.get("agentName")
-            .or_else(|| info.get("agent"))
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        "starting",
-        Some("Starting".to_string()),
-    );
-}
-
-pub(in crate::agent::manager) fn handle_codex_child_notification(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    method: &str,
-    params: &Value,
-    subagent: &AgentSubagent,
-) {
-    let run_id = active_run_id(state, &subagent.thread_id).unwrap_or_default();
-    match method {
-        "thread/started" => {
-            codex_thread_started_child(sink, state, params, &subagent.id);
-        }
-        "thread/status/changed" => {
-            let status = params
-                .get("status")
-                .and_then(|status| status.get("type"))
-                .and_then(Value::as_str);
-            match status {
-                Some("active") => set_subagent_status(
-                    sink,
-                    state,
-                    &subagent.id,
-                    "running",
-                    Some("Running".to_string()),
-                ),
-                Some("idle") => set_subagent_status(
-                    sink,
-                    state,
-                    &subagent.id,
-                    "completed",
-                    Some("Done".to_string()),
-                ),
-                Some("systemError") => set_subagent_status(
-                    sink,
-                    state,
-                    &subagent.id,
-                    "failed",
-                    Some("Failed".to_string()),
-                ),
-                _ => {}
-            }
-        }
-        "turn/started" => set_subagent_status(
-            sink,
-            state,
-            &subagent.id,
-            "running",
-            Some("Running".to_string()),
-        ),
-        "turn/completed" => {
-            let status = params
-                .get("turn")
-                .and_then(|turn| turn.get("status"))
-                .and_then(Value::as_str)
-                .unwrap_or("completed");
-            let next = match status {
-                "completed" => ("completed", "Done"),
-                "interrupted" => ("idle", "Stopped"),
-                _ => ("failed", "Failed"),
-            };
-            set_subagent_status(sink, state, &subagent.id, next.0, Some(next.1.to_string()));
-        }
-        "item/agentMessage/delta" => {
-            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
-                let item_id = params
-                    .get("itemId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("assistant");
-                append_subagent_text(sink, state, subagent, &run_id, item_id, delta, false);
-            }
-        }
-        "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
-            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
-                let item_id = params
-                    .get("itemId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("reasoning");
-                append_subagent_text(sink, state, subagent, &run_id, item_id, delta, true);
-            }
-        }
-        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
-            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
-                let item_id = params
-                    .get("itemId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("tool");
-                append_subagent_output(sink, state, subagent, item_id, delta);
-            }
-        }
-        "item/started" | "item/completed" => {
-            if let Some(item) = params.get("item") {
-                if let Some(mapped) = codex_item(item, &run_id) {
-                    append_subagent_item(sink, state, subagent, mapped);
-                }
-            }
-        }
-        "error" => set_subagent_status(
-            sink,
-            state,
-            &subagent.id,
-            "failed",
-            Some("Failed".to_string()),
-        ),
-        _ => {}
+        _ => Vec::new(),
     }
 }
 
@@ -578,185 +560,35 @@ pub(in crate::agent::manager) fn handle_codex_notification(
     inner: &Arc<Mutex<AgentState>>,
     value: &Value,
 ) {
-    let method = value.get("method").and_then(Value::as_str).unwrap_or("");
-    let params = value.get("params").cloned().unwrap_or(Value::Null);
-    let mut state = inner.lock_or_recover();
-    let Some(native) = params
-        .get("threadId")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            params
-                .get("thread")
-                .and_then(|thread| thread.get("id"))
-                .and_then(Value::as_str)
-        })
-        .map(str::to_string)
-    else {
-        return;
-    };
-    if let Some(child) = subagent_for_provider_session(&state, &native) {
-        handle_codex_child_notification(sink, &mut state, method, &params, &child);
+    let events = CodexAdapter.notification(value);
+    if events.is_empty() {
         return;
     }
-    if method == "thread/started" {
-        codex_thread_started_child(sink, &mut state, &params, &native);
+    {
+        let native = value
+            .get("params")
+            .and_then(|params| {
+                params.get("threadId").and_then(Value::as_str).or_else(|| {
+                    params
+                        .get("thread")
+                        .and_then(|thread| thread.get("id"))
+                        .and_then(Value::as_str)
+                })
+            })
+            .unwrap_or_default();
+        let mut state = inner.lock_or_recover();
+        let thread_id = state
+            .subagents
+            .get(native)
+            .map(|child| child.thread_id.clone())
+            .or_else(|| thread_for_session(&state, native));
+        if let Some(thread_id) = thread_id {
+            ensure_thread_loaded(&mut state, &thread_id);
+        }
     }
-    let Some(thread_id) = codex_thread_id(&state, &native) else {
-        return;
-    };
-    ensure_thread_loaded(&mut state, &thread_id);
-    if method == "thread/started" {
-        return;
+    for event in events {
+        reduce(sink, inner, event);
     }
-    if method == "item/started" || method == "item/completed" {
-        codex_item_children(sink, &mut state, &params, &native);
-    }
-    let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
-    let run_id = state
-        .codex_turns
-        .get(turn_id)
-        .map(|(_, run)| run.clone())
-        .or_else(|| active_run_id(&state, &thread_id))
-        .unwrap_or_default();
-    match method {
-        "thread/tokenUsage/updated" => {
-            if let Some(usage) = params.get("tokenUsage").and_then(codex_context_usage) {
-                set_thread_context_usage(sink, &mut state, &thread_id, usage);
-            }
-        }
-        "thread/status/changed" => {
-            let status = params
-                .get("status")
-                .and_then(|status| status.get("type"))
-                .and_then(Value::as_str);
-            match status {
-                Some("active") => set_thread_ui(&mut state, &thread_id, "working"),
-                Some("idle") => {
-                    if active_run_id(&state, &thread_id).is_none() {
-                        set_thread_ui(&mut state, &thread_id, "idle");
-                    }
-                }
-                Some("systemError") => set_thread_ui(&mut state, &thread_id, "error"),
-                _ => {}
-            }
-        }
-        "turn/started" => {
-            if let Some(id) = params
-                .get("turn")
-                .and_then(|turn| turn.get("id"))
-                .and_then(Value::as_str)
-            {
-                state
-                    .codex_turns
-                    .insert(id.to_string(), (thread_id.clone(), run_id.clone()));
-            }
-            update_run(
-                sink, &mut state, &thread_id, &run_id, "running", None, false,
-            );
-            set_thread_ui(&mut state, &thread_id, "working");
-        }
-        "turn/completed" => {
-            let turn = params.get("turn").cloned().unwrap_or(Value::Null);
-            let status = turn
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("completed");
-            let error = turn
-                .get("error")
-                .and_then(|error| error.get("message"))
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            let (run_status, ui) = match status {
-                "completed" => ("completed", "idle"),
-                "interrupted" => ("stopped", "idle"),
-                _ => ("failed", "error"),
-            };
-            update_run(
-                sink,
-                &mut state,
-                &thread_id,
-                &run_id,
-                run_status,
-                error.as_deref(),
-                true,
-            );
-            set_thread_ui(&mut state, &thread_id, ui);
-            state.codex_turns.remove(turn_id);
-            let _ = save_threads(&state);
-            if let Some(index) = thread_index(&state, &thread_id) {
-                let thread = state.threads[index].clone();
-                events::emit(sink, events::THREAD_UPDATED, &thread);
-            }
-        }
-        "item/agentMessage/delta" => {
-            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
-                let item_id = params
-                    .get("itemId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("assistant");
-                append_codex_text(sink, &mut state, &thread_id, &run_id, item_id, delta, false);
-            }
-        }
-        "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
-            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
-                let item_id = params
-                    .get("itemId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("reasoning");
-                append_codex_text(sink, &mut state, &thread_id, &run_id, item_id, delta, true);
-            }
-        }
-        "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
-            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
-                let item_id = params
-                    .get("itemId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("tool");
-                append_codex_output(sink, &mut state, &thread_id, item_id, delta);
-            }
-        }
-        "item/started" | "item/completed" => {
-            if let Some(item) = params.get("item") {
-                if let Some(mapped) = codex_item(item, &run_id) {
-                    upsert_item(sink, &mut state, &thread_id, mapped);
-                }
-            }
-        }
-        "error" => {
-            let message = params
-                .get("error")
-                .and_then(|error| error.get("message"))
-                .and_then(Value::as_str)
-                .unwrap_or("Codex reported an error.")
-                .to_string();
-            finish_run(sink, &mut state, &thread_id, "failed", Some(message));
-        }
-        "serverRequest/resolved" => {
-            let request_id = params.get("requestId").cloned().unwrap_or(Value::Null);
-            let approval_id = state
-                .codex_requests
-                .iter()
-                .find(|(_, raw)| *raw == &request_id)
-                .map(|(id, _)| id.clone());
-            if let Some(approval_id) = approval_id {
-                state.codex_requests.remove(&approval_id);
-                let _ = resolve_approval(sink, &mut state, &approval_id, "expired");
-            }
-        }
-        _ => {}
-    }
-}
-
-pub(in crate::agent::manager) fn append_codex_text(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    thread_id: &str,
-    run_id: &str,
-    item_id: &str,
-    delta: &str,
-    reasoning: bool,
-) {
-    stream_item(sink, state, thread_id, run_id, item_id, delta, reasoning);
 }
 
 pub(in crate::agent::manager) fn append_codex_output(
@@ -903,7 +735,7 @@ pub(in crate::agent::manager) fn codex_send(
             .find(|provider| provider.id == thread.provider_instance_id)
             .cloned()
             .ok_or_else(|| "Provider instance not found.".to_string())?;
-        if provider.driver != "codex" {
+        if provider.driver != Driver::Codex {
             return Err("This chat does not use Codex.".to_string());
         }
         if !state
@@ -1014,7 +846,15 @@ pub(in crate::agent::manager) fn codex_send(
             .codex_turns
             .insert(turn_id.clone(), (thread_id.clone(), run_id.clone()));
     }
-    update_run(app, &mut state, &thread_id, &run_id, "running", None, false);
+    update_run(
+        app,
+        &mut state,
+        &thread_id,
+        &run_id,
+        RunStatus::Running,
+        None,
+        false,
+    );
     save_threads(&state)?;
     Ok(run_id)
 }
@@ -1056,9 +896,17 @@ pub(in crate::agent::manager) fn codex_interrupt(
         );
     }
     let mut state = manager.lock();
-    update_run(app, &mut state, thread_id, &run_id, "stopped", None, true);
+    update_run(
+        app,
+        &mut state,
+        thread_id,
+        &run_id,
+        RunStatus::Stopped,
+        None,
+        true,
+    );
     state.codex_turns.remove(&turn_id);
-    set_thread_ui(&mut state, thread_id, "idle");
+    set_thread_ui(&mut state, thread_id, UiStatus::Idle);
     let _ = save_threads(&state);
     Ok(())
 }
