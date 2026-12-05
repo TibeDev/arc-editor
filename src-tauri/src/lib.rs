@@ -17,7 +17,7 @@ mod updater;
 mod watcher;
 mod workspace;
 
-use agent::ids::percent_encode_path;
+use agent::ids::{now_millis, percent_encode_path};
 use base64::Engine as _;
 use github::*;
 use http::*;
@@ -143,13 +143,6 @@ fn open_project_in_editor(path: String, editor: String) -> Result<(), String> {
         let _ = child.wait();
     });
     Ok(())
-}
-
-fn now_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
 }
 
 #[tauri::command]

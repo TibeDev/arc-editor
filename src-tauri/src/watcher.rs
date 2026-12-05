@@ -62,11 +62,9 @@ pub(crate) fn build_watch_filter(root: &Path) -> ignore::gitignore::Gitignore {
             let _ = builder.add_line(None, line);
         }
     }
-    builder.build().unwrap_or_else(|_| {
-        ignore::gitignore::GitignoreBuilder::new(Path::new(""))
-            .build()
-            .expect("empty gitignore builder cannot fail")
-    })
+    builder
+        .build()
+        .unwrap_or_else(|_| ignore::gitignore::Gitignore::empty())
 }
 
 /// True when a path should produce no tree-sync events because it sits in a

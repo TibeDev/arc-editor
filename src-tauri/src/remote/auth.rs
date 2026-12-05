@@ -5,8 +5,8 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::agent::ids::now_millis;
 use crate::fsutil::write_private_file;
 
 // Every session receives all scopes, so a paired device has full access.
@@ -63,17 +63,10 @@ struct StoredSession {
     last_seen_at: u64,
 }
 
-pub fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 pub fn random_token() -> String {
     let mut bytes = [0u8; 32];
     if getrandom::fill(&mut bytes).is_err() {
-        let seed = now_ms()
+        let seed = now_millis()
             .wrapping_mul(6364136223846793005)
             .wrapping_add(std::process::id() as u64);
         for (index, byte) in bytes.iter_mut().enumerate() {
@@ -131,7 +124,7 @@ impl AuthStore {
             path,
         };
         let before = store.sessions.len();
-        let now = now_ms();
+        let now = now_millis();
         store.sessions.retain(|session| !is_expired(session, now));
         if store.sessions.len() < before {
             store.save();
@@ -158,7 +151,7 @@ impl AuthStore {
     }
 
     pub fn rate_limit_ok(&mut self, client: &str) -> bool {
-        self.rate_limit_ok_at(client, now_ms())
+        self.rate_limit_ok_at(client, now_millis())
     }
 
     fn rate_limit_ok_at(&mut self, client: &str, now: u64) -> bool {
@@ -180,7 +173,7 @@ impl AuthStore {
 
     pub fn create_session(&mut self, label: &str) -> String {
         let token = random_token();
-        let now = now_ms();
+        let now = now_millis();
         while self.sessions.len() >= MAX_SESSIONS {
             let Some(oldest) = self
                 .sessions
@@ -206,7 +199,7 @@ impl AuthStore {
     }
 
     pub fn find(&mut self, token: &str) -> Option<SessionInfo> {
-        self.find_at(token, now_ms())
+        self.find_at(token, now_millis())
     }
 
     fn find_at(&mut self, token: &str, now: u64) -> Option<SessionInfo> {
@@ -248,7 +241,7 @@ impl AuthStore {
 
     pub fn prune_expired(&mut self) -> bool {
         let before = self.sessions.len();
-        let now = now_ms();
+        let now = now_millis();
         self.sessions.retain(|session| !is_expired(session, now));
         let changed = self.sessions.len() < before;
         if changed {
@@ -316,7 +309,7 @@ mod tests {
     fn distinguishes_expired_and_live_sessions() {
         let mut store = store();
         let token = store.create_session("Test browser");
-        let now = now_ms();
+        let now = now_millis();
         store.sessions[0].created_at = now - SESSION_TTL_MS - 1;
         assert!(store.find_at(&token, now).is_none());
         assert!(store.list().is_empty());
@@ -332,7 +325,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("arc-remote-auth-{}", random_token()));
         let mut store = AuthStore::load(&dir);
         let token = store.create_session("Test browser");
-        store.sessions[0].created_at = now_ms() - SESSION_TTL_MS - 1;
+        store.sessions[0].created_at = now_millis() - SESSION_TTL_MS - 1;
         store.save();
         let mut reloaded = AuthStore::load(&dir);
         assert!(reloaded.find(&token).is_none());
@@ -347,7 +340,7 @@ mod tests {
         for index in 0..MAX_SESSIONS {
             tokens.push(store.create_session(&format!("Browser {index}")));
         }
-        let now = now_ms();
+        let now = now_millis();
         for (index, session) in store.sessions.iter_mut().enumerate() {
             session.last_seen_at = now + index as u64;
         }
@@ -363,7 +356,7 @@ mod tests {
     #[test]
     fn limits_pairing_per_client_and_globally() {
         let mut per_client = store();
-        let now = now_ms();
+        let now = now_millis();
         for _ in 0..PAIRING_MAX_PER_WINDOW {
             assert!(per_client.rate_limit_ok_at("10.0.0.1", now));
         }
@@ -381,7 +374,7 @@ mod tests {
     #[test]
     fn pairing_window_drops_old_attempts() {
         let mut store = store();
-        let now = now_ms();
+        let now = now_millis();
         for _ in 0..PAIRING_MAX_PER_WINDOW {
             assert!(store.rate_limit_ok_at("10.0.0.1", now));
         }

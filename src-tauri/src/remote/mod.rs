@@ -93,7 +93,7 @@ impl RemoteState {
             config.save(&data_dir)?;
         }
         if config.access_token_created_at.is_none() {
-            config.access_token_created_at = Some(auth::now_ms());
+            config.access_token_created_at = Some(crate::agent::ids::now_millis());
             config.save(&data_dir)?;
         }
         let auth = auth::AuthStore::load(&data_dir);
@@ -695,7 +695,7 @@ pub fn remote_link_reset(state: State<'_, RemoteState>) -> Result<RemoteStatus, 
     {
         let mut config = ctx.config.lock_or_recover();
         config.access_token = Some(auth::random_token());
-        config.access_token_created_at = Some(auth::now_ms());
+        config.access_token_created_at = Some(crate::agent::ids::now_millis());
         config.save(&ctx.data_dir)?;
     }
     ctx.auth.lock_or_recover().revoke_all();
