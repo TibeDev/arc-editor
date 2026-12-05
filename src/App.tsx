@@ -94,6 +94,7 @@ import {
   languageIdForPath,
 } from './lib/monaco';
 import { applyMonacoTheme } from './lib/monacoTheme';
+import { basename } from './lib/paths';
 import { showArcDialog } from './lib/dialog';
 import {
   usePluginRuntime,
@@ -5064,7 +5065,7 @@ function App() {
         ? [
             {
               path: workspace,
-              name: workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? workspace,
+              name: basename(workspace) || workspace,
               index: 0,
             },
           ]

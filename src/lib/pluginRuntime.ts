@@ -14,6 +14,15 @@ import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
 import { compareVersions, fetchPluginFiles, type MarketplaceEntry } from "./marketplace";
 import { showArcDialog } from "./dialog";
+import {
+  basename,
+  extensionOf,
+  isWindowsHost,
+  matchGlob,
+  parentPath,
+  pathToUri,
+  uriToPath,
+} from "./paths";
 import { assertPluginCommandAllowed } from "./pluginInvoke";
 import { getModel, getMonaco } from "./monaco";
 import {
@@ -1659,7 +1668,7 @@ export function usePluginRuntime(
               relative: (from, to) => relativeNativePath(from, to),
               toUri: (path) => pathToUri(path),
               fromUri: (uri) => uriToPath(uri),
-              basename: (path) => path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "",
+              basename: (path) => basename(path),
               dirname: (path) => parentDirectoryPath(path),
               extname: (path) => {
                 const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
@@ -3019,8 +3028,7 @@ function pluginWorkspacePath(root: string, path: string, allowRoot = false): str
 }
 
 function parentDirectoryPath(path: string): string {
-  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return index < 0 ? path : path.slice(0, index);
+  return parentPath(path) || ".";
 }
 
 async function writePluginFiles(folder: string, manifest: PluginManifest, source: string, iconSource?: string) {
@@ -3514,11 +3522,6 @@ function configurationEntries(pluginId: string): [string, { properties: Record<s
 
 const configurationStore = new Map<string, { schema: Record<string, unknown>; properties: Record<string, { default?: unknown }> }>();
 
-function extensionOf(name: string): string {
-  const index = name.lastIndexOf(".");
-  return index < 0 ? "" : name.slice(index + 1).toLowerCase();
-}
-
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "output";
 }
@@ -3575,7 +3578,6 @@ function normalizePosix(path: string): string {
   return `${absolute ? "/" : ""}${stack.join("/")}` || (absolute ? "/" : ".");
 }
 
-const isWindowsHost = /win/i.test(navigator.platform);
 const hostSeparator = isWindowsHost ? "\\" : "/";
 
 function joinNativePath(...parts: string[]): string {
@@ -3602,42 +3604,6 @@ function relativeNativePath(from: string, to: string): string {
   const up = new Array(normalizedFrom.length - index).fill("..");
   const down = normalizedTo.slice(index);
   return [...up, ...down].join("/") || ".";
-}
-
-function pathToUri(path: string): string {
-  const normalized = path.replace(/\\/g, "/");
-  const prefixed = normalized.startsWith("/") ? normalized : `/${normalized}`;
-  return `file://${prefixed.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
-}
-
-function uriToPath(uri: string): string {
-  if (!uri.startsWith("file://")) return decodeURIComponent(uri);
-  const raw = decodeURIComponent(uri.slice("file://".length));
-  return isWindowsHost ? raw.replace(/^\//, "").replace(/\//g, "\\") : raw;
-}
-
-const globPatternCache = new Map<string, RegExp | null>();
-
-function matchGlob(path: string, pattern: string): boolean {
-  let matcher = globPatternCache.get(pattern);
-  if (matcher === undefined) {
-    const escaped = pattern
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "\u0000")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\?/g, "[^/]")
-      .replace(/\u0000/g, ".*");
-    try {
-      matcher = new RegExp(`^${escaped}$`);
-    } catch {
-      matcher = null;
-    }
-    if (globPatternCache.size > 500) globPatternCache.clear();
-    globPatternCache.set(pattern, matcher);
-  }
-  return matcher
-    ? matcher.test(path.replace(/\\/g, "/"))
-    : path.includes(pattern);
 }
 
 async function listWorkspaceFiles(
@@ -4040,7 +4006,7 @@ async function startPluginLanguageServer(
   const initialized = await server.request("initialize", {
     processId: null,
     rootUri: options.cwd ? pathToUri(options.cwd) : null,
-    workspaceFolders: options.cwd ? [{ uri: pathToUri(options.cwd), name: options.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? "workspace" }] : null,
+    workspaceFolders: options.cwd ? [{ uri: pathToUri(options.cwd), name: basename(options.cwd) || "workspace" }] : null,
     capabilities: { textDocument: { synchronization: { dynamicRegistration: true } }, workspace: { workspaceFolders: true } },
     initializationOptions: options.initializationOptions ?? null,
   }) as { capabilities?: unknown };

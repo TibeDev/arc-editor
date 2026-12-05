@@ -3,6 +3,7 @@ import { FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-
 import AgentsWorkspace from "../components/agents/AgentsWorkspace";
 import { browserAgentsHost } from "../components/agents/host";
 import { showArcDialog } from "../lib/dialog";
+import { errorMessage } from "../lib/errors";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
 import type { OpenInEditor } from "../lib/agents/types";
@@ -56,7 +57,7 @@ export default function RemoteApp() {
         if (!cancelled) setSession(body);
       } catch (cause) {
         if (!cancelled)
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(errorMessage(cause));
       }
     })();
     return () => {
@@ -153,7 +154,7 @@ export default function RemoteApp() {
       else await disablePush();
       setPushState(await pushAvailability());
     } catch (cause) {
-      setPushError(cause instanceof Error ? cause.message : String(cause));
+      setPushError(errorMessage(cause));
       setPushState(await pushAvailability().catch(() => "unsupported"));
     } finally {
       setPushBusy(false);
@@ -260,7 +261,7 @@ export default function RemoteApp() {
       location.assign("/");
     } catch (cause) {
       setDisconnectError(
-        cause instanceof Error ? cause.message : String(cause),
+        errorMessage(cause),
       );
     } finally {
       setDisconnecting(false);

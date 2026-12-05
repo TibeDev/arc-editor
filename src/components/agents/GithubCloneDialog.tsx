@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { Badge, Button, Dialog, Input } from "../../ui";
 import { agentsApi } from "../../lib/agents/api";
+import { errorMessage } from "../../lib/errors";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { GithubCliStatus, GithubRepo } from "../../lib/agents/types";
 import { useAgentsHost } from "./host";
@@ -37,7 +38,7 @@ export default function GithubCloneDialog({
         setRepos(await agentsApi.githubListRepos());
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(false);
       setLoading(false);
@@ -86,7 +87,7 @@ export default function GithubCloneDialog({
       setAuthActive(true);
     } catch (cause) {
       setAuthActive(false);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -101,7 +102,7 @@ export default function GithubCloneDialog({
       await ensureProjectTrusted(project);
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }

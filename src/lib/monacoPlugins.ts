@@ -1,5 +1,6 @@
 import type * as Monaco from "monaco-editor";
 import { getModel, modelUri, pathForModel } from "./monaco";
+import { matchGlob, uriToPath } from "./paths";
 import type {
   PluginCompletionItem,
   PluginDisposable,
@@ -149,39 +150,12 @@ export function resolveSelectorTargets(
   return [...targets];
 }
 
-const globCache = new Map<string, RegExp | null>();
-
-const matchGlob = (path: string, pattern: string): boolean => {
-  let matcher = globCache.get(pattern);
-  if (matcher === undefined) {
-    const escaped = pattern
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "\u0000")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\?/g, "[^/]")
-      .replace(/\u0000/g, ".*");
-    try {
-      matcher = new RegExp(`^${escaped}$`);
-    } catch {
-      matcher = null;
-    }
-    if (globCache.size > 500) globCache.clear();
-    globCache.set(pattern, matcher);
-  }
-  return matcher ? matcher.test(path.replace(/\\/g, "/")) : path.includes(pattern);
-};
-
 const schemeOfPath = (path: string) => {
   const match = /^([a-z][a-z0-9+.-]*):/i.exec(path);
   return match ? match[1].toLowerCase() : "file";
 };
 
-const pathFromUri = (uri: string): string => {
-  if (!uri.startsWith("file://")) return decodeURIComponent(uri);
-  return decodeURIComponent(uri.slice("file://".length));
-};
-
-function selectorMatchesPath(
+export function selectorMatchesPath(
   selector: PluginLanguageSelector,
   context: { language: string; path: string; languages: LanguageLike[] },
 ): boolean {
@@ -261,7 +235,7 @@ type LocationLike = {
 
 const locationPath = (location: LocationLike): string | null => {
   if (typeof location.path === "string" && location.path) return location.path;
-  if (typeof location.uri === "string" && location.uri) return pathFromUri(location.uri);
+  if (typeof location.uri === "string" && location.uri) return uriToPath(location.uri);
   return null;
 };
 
@@ -300,8 +274,8 @@ export function toMonacoLocations(result: unknown, workspace: string, monaco: ty
 
 const workspaceEntries = (edit: PluginWorkspaceEdit): { path: string; edits: PluginEdit[]; version?: number }[] => {
   const entries: { path: string; edits: PluginEdit[]; version?: number }[] = [];
-  if (edit.changes) for (const [path, edits] of Object.entries(edit.changes)) entries.push({ path: pathFromUri(path), edits });
-  if (edit.documentChanges) for (const change of edit.documentChanges) entries.push({ path: pathFromUri(change.uri), edits: change.edits, version: change.version });
+  if (edit.changes) for (const [path, edits] of Object.entries(edit.changes)) entries.push({ path: uriToPath(path), edits });
+  if (edit.documentChanges) for (const change of edit.documentChanges) entries.push({ path: uriToPath(change.uri), edits: change.edits, version: change.version });
   return entries;
 };
 
@@ -515,7 +489,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
   const languageList = languageOptions(options);
   const applies = (entry: PluginLanguageProviderEntry, path: string, language: string) =>
     selectorMatchesPath(entry.selector, { path, language, languages: languageList });
-  const pathFor = (model: Monaco.editor.ITextModel) => pathForModel(model) ?? pathFromUri(model.uri.toString());
+  const pathFor = (model: Monaco.editor.ITextModel) => pathForModel(model) ?? uriToPath(model.uri.toString());
   const completionModels = new WeakMap<object, Monaco.editor.ITextModel>();
 
   for (const entry of providers) {

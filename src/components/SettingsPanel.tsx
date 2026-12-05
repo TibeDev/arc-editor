@@ -3,7 +3,8 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
 import type { UpdateInfo } from "../lib/updater";
-import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
+import { remoteApi, useRemoteStatus } from "../lib/remote";
+import { errorMessage } from "../lib/errors";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
@@ -441,9 +442,12 @@ export default function SettingsPanel({
   const [themeSearch, setThemeSearch] = useState("");
   const [appThemeSearch, setAppThemeSearch] = useState("");
   const [agentProviders, setAgentProviders] = useState<AgentProviderInstance[]>([]);
-  const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
-  const [remoteError, setRemoteError] = useState("");
-  const [remoteBusy, setRemoteBusy] = useState(false);
+  const {
+    status: remoteStatus,
+    busy: remoteBusy,
+    error: remoteError,
+    run: runRemote,
+  } = useRemoteStatus();
   const [pushStatus, setPushStatus] = useState<PushStatus | null>(null);
   const [pushError, setPushError] = useState("");
   const [notificationTestError, setNotificationTestError] = useState("");
@@ -463,11 +467,6 @@ export default function SettingsPanel({
   }, []);
   useEffect(() => {
     localStorage.setItem(settingsCategoryStorageKey, activeCategory);
-  }, [activeCategory]);
-  useEffect(() => {
-    if (activeCategory !== "remote") return;
-    setRemoteError("");
-    void remoteApi.status().then(setRemoteStatus).catch((cause: unknown) => setRemoteError(String(cause)));
   }, [activeCategory]);
   useEffect(() => {
     if (activeCategory !== "notifications") return;
@@ -629,7 +628,7 @@ export default function SettingsPanel({
       await agentsApi.testNotification();
     } catch (cause) {
       setNotificationTestError(
-        cause instanceof Error ? cause.message : String(cause),
+        errorMessage(cause),
       );
     }
   };
@@ -639,67 +638,30 @@ export default function SettingsPanel({
     try {
       await agentsApi.testPush();
     } catch (cause) {
-      setPushError(cause instanceof Error ? cause.message : String(cause));
+      setPushError(errorMessage(cause));
     }
   };
 
   const changeRemotePort = async (port: number) => {
     if (!remoteStatus || !Number.isFinite(port) || port === remoteStatus.port) return;
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.configSet({
+    await runRemote(() =>
+      remoteApi.configSet({
         enabled: remoteStatus.enabled,
         port,
         allowedHosts: remoteStatus.allowedHosts,
         publicHost: remoteStatus.publicHost,
-      }));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
+      }),
+    );
   };
 
-  const setRemoteAutoStart = async (enabled: boolean) => {
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.setAutoStart(enabled));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
+  const setRemoteAutoStart = (enabled: boolean) =>
+    runRemote(() => remoteApi.setAutoStart(enabled));
 
-  const setRemoteLan = async (enabled: boolean) => {
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.setLan(enabled));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
+  const setRemoteLan = (enabled: boolean) =>
+    runRemote(() => remoteApi.setLan(enabled));
 
-  const setRemoteTailscale = async (enabled: boolean) => {
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.setTailscale(enabled));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
+  const setRemoteTailscale = (enabled: boolean) =>
+    runRemote(() => remoteApi.setTailscale(enabled));
 
   return <Dialog open title="Settings" size="lg" className="settings-dialog" closeOnBackdrop onClose={onClose} initialFocusRef={searchInputRef}>
     <section className="settings-panel" aria-label="Settings">

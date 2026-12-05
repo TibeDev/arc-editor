@@ -14,7 +14,7 @@ import "./GithubPanel.setup.css";
 
 import Select from "../ui/Select";
 import { Badge, Button, Card, EmptyState, IconButton, Input } from "../ui";
-import { forgetTerminalOutput, subscribeTerminalOutput, terminalOutputReady } from "../lib/terminalOutput";
+import { startGithubDeviceAuth } from "../lib/githubAuth";
 
 export type GithubChange = {
   path: string;
@@ -101,13 +101,12 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
   const [branchName, setBranchName] = useState("");
   const [commitMessage, setCommitMessage] = useState("");
   const [commitDescription, setCommitDescription] = useState("");
-  const [authSessionId, setAuthSessionId] = useState<string | null>(null);
+  const [authActive, setAuthActive] = useState(false);
   const [authDeviceCode, setAuthDeviceCode] = useState("");
   const [authError, setAuthError] = useState("");
   const [platformOverride, setPlatformOverride] = useState<SetupPlatform | "">("");
   const [linuxDistro, setLinuxDistro] = useState<LinuxDistro>("debian");
-  const authSession = useRef<{ id: string; unsubscribe: () => void; enterSent: boolean } | null>(null);
-  const authOutput = useRef("");
+  const authSession = useRef<(() => void) | null>(null);
   const requestRef = useRef(0);
 
   const refresh = useCallback(async (fetchRemote = false): Promise<GithubStatus | null> => {
@@ -160,97 +159,62 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
     }
   }, [workspace]);
 
-  const finishAuth = useCallback(async (id: string) => {
-    const session = authSession.current;
-    if (!session || session.id !== id) return;
-    session.unsubscribe();
+  const finishAuth = useCallback(async () => {
+    const stop = authSession.current;
+    if (!stop) return;
     authSession.current = null;
-    setAuthSessionId(null);
-    await invoke("terminal_close", { id }).catch(() => undefined);
-    forgetTerminalOutput(id);
+    setAuthActive(false);
+    stop();
     const next = await refresh();
     if (next?.authenticated) setNotice("GitHub account connected.");
   }, [refresh]);
 
   useEffect(() => {
-    if (!authSessionId) return;
+    if (!authActive) return;
     let inFlight = false;
     const interval = window.setInterval(() => {
       if (inFlight) return;
       inFlight = true;
       void invoke<boolean>("github_auth_status", { root: workspace }).then((authenticated) => {
-        if (authenticated) void finishAuth(authSessionId);
+        if (authenticated) void finishAuth();
       }).catch(() => undefined).finally(() => {
         inFlight = false;
       });
     }, 1500);
     return () => window.clearInterval(interval);
-  }, [authSessionId, finishAuth, workspace]);
+  }, [authActive, finishAuth, workspace]);
 
   useEffect(() => () => {
-    const session = authSession.current;
-    if (!session) return;
-    session.unsubscribe();
-    void invoke("terminal_close", { id: session.id });
-    forgetTerminalOutput(session.id);
+    authSession.current?.();
     authSession.current = null;
   }, []);
 
   const beginAuth = async () => {
-    const id = `github-auth-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    authOutput.current = "";
     setAuthDeviceCode("");
     setAuthError("");
     setNotice("");
     setBusy(true);
     try {
-      await terminalOutputReady();
-      const unsubscribe = subscribeTerminalOutput(id, (data) => {
-        authOutput.current = `${authOutput.current}${data}`.slice(-12000);
-        const plain = authOutput.current
-          .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-          .replace(/\r/g, "\n");
-        const match = plain.match(/one-time code\s*:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i)
-          ?? plain.match(/\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/i);
-        const session = authSession.current;
-        if (match && session?.id === id) {
-          setAuthDeviceCode(match[1].toUpperCase());
-          if (!session.enterSent) {
-            session.enterSent = true;
-            void invoke("terminal_write", { id, data: "\r" });
-          }
-        }
-        if (plain.includes("__ARC_GH_AUTH_FAILED__")) {
-          setAuthError("GitHub sign-in did not complete. Try again.");
-        }
-      });
-      authSession.current = { id, unsubscribe, enterSent: false };
-      setAuthSessionId(id);
-      await invoke("terminal_spawn", {
-        id,
+      const stop = await startGithubDeviceAuth({
         cwd: workspace || null,
-        command: "gh auth login --hostname github.com --git-protocol https --web && echo __ARC_GH_AUTH_DONE__ || echo __ARC_GH_AUTH_FAILED__",
+        onCode: setAuthDeviceCode,
+        onFailed: () => setAuthError("GitHub sign-in did not complete. Try again."),
       });
+      authSession.current = stop;
+      setAuthActive(true);
     } catch (cause) {
-      authSession.current?.unsubscribe();
-      authSession.current = null;
-      setAuthSessionId(null);
       setAuthError(String(cause));
-      await invoke("terminal_close", { id }).catch(() => undefined);
-      forgetTerminalOutput(id);
     } finally {
       setBusy(false);
     }
   };
 
-  const cancelAuth = async () => {
-    const session = authSession.current;
-    if (!session) return;
-    session.unsubscribe();
+  const cancelAuth = () => {
+    const stop = authSession.current;
+    if (!stop) return;
     authSession.current = null;
-    setAuthSessionId(null);
-    await invoke("terminal_close", { id: session.id }).catch(() => undefined);
-    forgetTerminalOutput(session.id);
+    setAuthActive(false);
+    stop();
   };
 
   const checkForUpdates = useCallback(async () => {
@@ -378,13 +342,13 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
     </section> : !status.authenticated ? <section className="github-setup-card">
       <div className="github-setup-icon"><Github size={24} /></div>
       <h2>Set up GitHub with Arc</h2>
-      {authSessionId ? <div className="github-auth-flow">
+      {authActive ? <div className="github-auth-flow">
         <p>{authDeviceCode ? "Enter this one-time code on GitHub:" : "Starting secure GitHub sign-in…"}</p>
         {authDeviceCode && <div className="github-device-code"><code>{authDeviceCode}</code><Button variant="secondary" onClick={() => void writeText(authDeviceCode).then(() => setNotice("Device code copied." )).catch((cause) => setAuthError(String(cause)))}>Copy code</Button></div>}
         <span className="github-help">Browser opens automatically. Arc waits here until you approve sign-in.</span>
         {authDeviceCode && <Button variant="secondary" onClick={() => void openLink("https://github.com/login/device")}><ExternalLink size={15} /> Open GitHub device page</Button>}
         {authError && <span className="github-auth-error">{authError}</span>}
-        <Button variant="ghost" size="sm" className="github-text-button" onClick={() => void cancelAuth()}>Cancel sign-in</Button>
+        <Button variant="ghost" size="sm" className="github-text-button" onClick={cancelAuth}>Cancel sign-in</Button>
       </div> : <>
         <p>Sign in once. Arc completes GitHub’s device authorization inside this panel.</p>
         <Button variant="primary" disabled={busy} onClick={() => void beginAuth()}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Github size={15} />} Sign in to GitHub</Button>
