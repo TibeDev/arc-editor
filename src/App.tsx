@@ -4651,7 +4651,7 @@ function App() {
         <FileIcon name={entry.name} />
       )}
       <input
-        
+
         value={renameName}
         onChange={(event) => setRenameName(event.target.value)}
         onBlur={() => {
@@ -4684,7 +4684,7 @@ function App() {
         <FolderPlus size={14} />
       )}
       <input
-        
+
         aria-label={`New ${kind} name`}
         placeholder={kind === 'file' ? 'filename.ext' : 'folder name'}
         value={newItemName}
@@ -5831,7 +5831,7 @@ function App() {
                 <label className="search-row">
                   <Search size={15} />
                   <Input
-                    
+
                     value={filter}
                     onChange={(event) => setFilter(event.target.value)}
                     placeholder="Find file"

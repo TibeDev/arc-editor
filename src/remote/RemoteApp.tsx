@@ -344,7 +344,7 @@ export default function RemoteApp() {
           {renaming && activeThread ? (
             <Input
               className="remote-topbar-rename"
-              
+
               value={renameValue}
               aria-label="Chat name"
               enterKeyHint="done"

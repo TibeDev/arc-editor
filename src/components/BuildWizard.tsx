@@ -301,7 +301,7 @@ export default function BuildWizard({
                   : updateTheme({ name: event.target.value })
             }
             placeholder={TARGETS[target ?? "plugin"].namePlaceholder}
-            
+
           />
         );
       case "purpose":
