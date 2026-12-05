@@ -12,6 +12,7 @@ import type { OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
 import { errorMessage } from "../../lib/errors";
+import { SETTINGS_LIMITS } from "../../lib/settings";
 import { Button, IconButton } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
@@ -21,8 +22,8 @@ import ProviderInstallDialog from "./ProviderInstallDialog";
 import { AgentsHostProvider, browserAgentsHost, type AgentsHost } from "./host";
 import "./AgentsWorkspace.css";
 
-const MIN_SIDEBAR_WIDTH = 200;
-const MAX_SIDEBAR_WIDTH = 520;
+const MIN_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.min;
+const MAX_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.max;
 
 export default function AgentsWorkspace({
   editorWorkspace,
