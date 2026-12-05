@@ -66,7 +66,6 @@ export default defineConfig({
     "no-console": ["error", { allow: ["warn", "error", "info"] }],
     "quality/no-unknown-returns": "off", // 72
     "quality/no-unsafe-dictionary-type": "off", // 42
-    "react/purity": "off", // 5
     "react/refs": "off", // 16
     "react/set-state-in-effect": "off", // 27
     "typescript/array-type": "off", // 437

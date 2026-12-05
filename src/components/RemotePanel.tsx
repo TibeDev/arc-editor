@@ -136,6 +136,7 @@ export default function RemotePanel() {
           </div>
           {url && status?.accessTokenExpiresAt ? (
             <p className="remote-hint">
+              {/* eslint-disable-next-line react/purity -- Pairing link expiry is checked at render time. */}
               {status.accessTokenExpiresAt > Date.now()
                 ? `New devices can pair with this link until ${new Date(status.accessTokenExpiresAt).toLocaleString()}.`
                 : "This link has expired for new devices. Reset it to pair another device."}

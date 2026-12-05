@@ -2451,6 +2451,7 @@ function App() {
       setMessage('Terminal sessions are available in Arc desktop.');
       return null;
     }
+    // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const id = `terminal-${Date.now()}-${++terminalCounter.current}`;
     const targetGroupId = activeGroupId;
     const session = {
@@ -2594,6 +2595,7 @@ function App() {
   };
 
   const openPreview = (url = '') => {
+    // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter.current}`;
     const targetGroupId = activeGroupId;
     setPreviews((current) => [...current, { key, url, title: '' }]);
@@ -3851,6 +3853,7 @@ function App() {
       for (const entry of entries) {
         const trashedPath = await join(
           trashRoot,
+          // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
           `${Date.now()}-${++trashCounter.current}-${entry.name}`,
         );
         try {

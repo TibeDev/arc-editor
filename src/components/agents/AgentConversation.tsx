@@ -137,7 +137,7 @@ export default function AgentConversation({
   useEffect(() => {
     if (!busy) setHandoffActive(false);
   }, [busy]);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!busy) return;
     setNow(Date.now());
