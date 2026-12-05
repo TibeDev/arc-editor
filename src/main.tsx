@@ -61,4 +61,6 @@ async function start() {
   );
 }
 
-await start();
+// The Vite browser targets do not support top-level await.
+// eslint-disable-next-line unicorn/prefer-top-level-await
+void start();

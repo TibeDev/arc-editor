@@ -7,16 +7,17 @@ Rust owns all Agents state. Read this before changing anything in this folder. A
 - `AgentManager` owns projects, threads, runs, transcripts, approvals, questions, subagents, and the provider process. Do not put agent projects, threads, or messages in settings or `localStorage`.
 - Data lives under `$APPDATA/dev.arc.ide/agent/` as JSON indexes plus per-thread JSONL.
 - Streamed deltas update the in-memory item and go through `AgentStore::stream_item`: emits are throttled to one per 50 ms per item (a ticker thread sends the final state), and an item record is written at most once per second plus on run end, provider disconnect, and app exit.
+- `manager/ledger.rs` owns every transcript write and its update events. Providers call ledger operations; only the ledger touches `AgentRecord` and `agent::events::*` directly. Persistence failures are logged without prompt content.
 - Item records skip `fsync`; run, approval, question, and subagent records sync. Transcripts with more than 3 item records per unique item are compacted on load.
 - Provider switching requires a new thread.
 - `repair_all` strips the Windows verbatim prefix from stored project and worktree paths and merges projects that become duplicates. Canonicalize with `dunce::canonicalize` only.
 
 ## Manager layout (`manager/`)
 
-- `mod.rs`: `AgentManager`, `AgentState`, runtime structs, `blocking`. Commands are re-exported here, so `generate_handler!` and `src-tauri/src/remote/rpc.rs` use `agent::manager::<command>`.
-- `state.rs` (lookups, `fold_records`, `save_*`, `purge_thread`), `repair.rs`, `worktree.rs`, `terminal.rs` (terminal providers and their commands), `commands.rs` (project, thread, send, interrupt, approval, question, reconcile commands), `lifecycle.rs` (detect, start, stop, restart, `mark_*_down`), `models.rs` (model cache and catalog commands), `runs.rs`, `items.rs`, `subagents.rs`, `questions.rs`.
-- `manager/runtime/opencode.rs`, `manager/runtime/codex.rs`, `manager/runtime/acp.rs`: each protocol's start, send, interrupt, and reader handlers. `manager/runtime/mod.rs` holds the runtime generation guard.
-- Tests sit beside their module; shared fixtures are in `test_support.rs`.
+- `mod.rs`: `AgentManager`, `AgentState`, `ProviderRuntime`, `RuntimeCommon`, `blocking`. Commands are re-exported here, so `generate_handler!` and `src-tauri/src/remote/rpc.rs` use `agent::manager::<command>`.
+- `state.rs` (lookups, `fold_records`, `save_*`, `purge_thread`), `repair.rs`, `worktree.rs`, `terminal.rs` (terminal providers and their commands), `commands.rs` (project, thread, send, interrupt, approval, question, reconcile commands), `lifecycle.rs` (detect, start, stop, restart, `mark_*_down`), `models.rs` (model cache and catalog commands), `ledger.rs` (transcript writes and updates), `runs.rs`, `items.rs`, `subagents.rs`, `questions.rs`.
+- `manager/runtime/opencode.rs`, `manager/runtime/codex.rs`, `manager/runtime/acp.rs`: each protocol's start, send, interrupt, and reader handlers. `manager/runtime/provider.rs` maps OpenCode 2.x, Codex, and ACP frames to `ProviderEvent`, and `reduce` applies them. `manager/runtime/mod.rs` holds the runtime generation counter.
+- Tests sit beside their module; shared fixtures are in `test_support.rs`, transcript fixtures in `src-tauri/fixtures/agent/`, and golden snapshots in `manager/golden.rs`.
 
 ## Providers
 

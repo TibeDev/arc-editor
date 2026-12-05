@@ -7,6 +7,13 @@ Plain TypeScript used by `App.tsx`, the components, and (for some files) the rem
 | File | Role |
 | --- | --- |
 | `pluginRuntime.ts` | Plugin loader and the full plugin API (`api.files`, `api.editor`, `api.terminal`, `api.ui`, `api.events`, `api.storage`, `api.process`, `api.mcp`, ...). ZIP import, built-in plugin inlining through `import.meta.glob`, language and editor contributions |
+| `plugin/api.ts` | Shared plugin host bridge: `track`, `isLive`, and `subscribeHostHandler` |
+| `files.ts` | Shared file-tree, formatting, fingerprint, and nested-entry helpers used by the editor shell |
+| `paths.ts` | One path helper set: `extensionOf`, `basename`, `parentPath`, `matchGlob`, `uriToPath`, `pathToUri`, Windows detection |
+| `splitLayout.ts` | Split layout helpers and types extracted from `App.tsx` |
+| `pluginShortcuts.ts` | Plugin shortcut parsing |
+| `githubAuth.ts` | Shared GitHub device-code sign-in flow, device-code parser, and ANSI strip |
+| `errors.ts` | `errorMessage` for caught unknown values |
 | `pluginInvoke.ts` | Plugin `api.invoke` denylist |
 | `marketplace.ts` | Marketplace client: fetches and validates the GitHub-hosted registry, verifies SHA-256 checksums, caches the index, compares versions, loads icons |
 | `settings.ts` | `AppSettings`, `DEFAULT_SETTINGS`, `ThemeColors`, `ThemeDefinition`, `BUILTIN_THEMES`, app themes, `themeCss()`, persistence and migration |
@@ -17,7 +24,7 @@ Plain TypeScript used by `App.tsx`, the components, and (for some files) the rem
 | `themeGenerator.ts` | Theme generation for the Theme Maker |
 | `dialog.ts` | Arc dialog (`showArcDialog`, `showArcPrompt`) |
 | `updater.ts` | Updater types shared with the Rust updater commands |
-| `remote.ts` | Remote Development settings client |
+| `remote.ts` | Remote Development status hook (`useRemoteStatus`) and settings client |
 | `agent/kit.ts`, `agent/builders.ts` | Build tab prompts, agent CLI commands, plugin, color theme, and app theme briefs |
 
 ## Plugin rules
@@ -33,7 +40,7 @@ Changing anything plugins can call or see: load `.claude/skills/arc-plugin-api/S
 
 Adding or changing a setting: load `.claude/skills/arc-setting/SKILL.md`.
 
-- The settings shape is versioned: `APP_SETTINGS_VERSION` in `settings.ts`, currently `12`. A new setting goes into `AppSettings`, `DEFAULT_SETTINGS`, and the merge and migration logic, then into `components/SettingsPanel.tsx`.
+- The settings shape is versioned: `APP_SETTINGS_VERSION` in `settings.ts`, currently `12`. `SETTING_RULES` is the one validation table (`bool`, `num`, `oneOf`, `str`, `strArray`), with an explicit `migrateSettings` step before the loop. A new setting goes into `AppSettings`, `DEFAULT_SETTINGS`, `SETTING_RULES`, and `components/SettingsPanel.tsx`; UI limits come from `SETTINGS_LIMITS`.
 - `agentEnabledProviderIds` controls which providers appear in Agents and which starts automatically.
 - Themes are `ThemeDefinition` objects with 35 color slots. `appTheme` controls interface style, `selectedTheme` controls editor colors. `themeCss()` generates the `--app-*` variables; new UI colors map to theme slots, never hex.
 - App themes are presentation only and never change `selectedTheme`. Custom themes load from `<appData>/app-themes/<id>/` at startup and register with `setAppThemeRegistry` so `appThemeDefinition()` resolves their fonts from terminal and font code that does not receive the theme list. CSS validation is in `appThemes.ts`.
