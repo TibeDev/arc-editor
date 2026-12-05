@@ -33,12 +33,12 @@ pub(in crate::agent::manager) type AcpLaunch = (
 );
 
 pub(in crate::agent::manager) fn acp_launch(
-    driver: &str,
+    driver: Driver,
     label: &str,
     binary_path: Option<&str>,
 ) -> Result<AcpLaunch, String> {
-    let recipe = catalog::recipe(driver)
-        .filter(|_| is_acp_driver(driver))
+    let recipe = catalog::recipe(driver.as_str())
+        .filter(|_| driver.is_acp())
         .ok_or_else(|| format!("{label} is not an ACP provider."))?;
     let finder = crate::executable_finder();
     let detection = detect_provider(recipe, binary_path, &finder);
@@ -66,7 +66,7 @@ pub(in crate::agent::manager) fn start_acp_provider(
 ) -> Result<ProviderStatus, String> {
     let started = Instant::now();
     let (binary, args, env, display) = acp_launch(
-        &provider.driver,
+        provider.driver,
         &provider.label,
         provider.binary_path.as_deref(),
     )?;
@@ -202,7 +202,7 @@ pub(in crate::agent::manager) fn register_acp_question(
     custom: bool,
 ) {
     let run_id = active_run_id(state, &thread_id).unwrap_or_default();
-    let driver = driver_for_thread(state, &thread_id);
+    let driver = driver_for_thread(state, &thread_id).map(|driver| driver.as_str().to_string());
     let question = AgentQuestion {
         id: new_id("question"),
         thread_id: thread_id.clone(),
@@ -363,7 +363,7 @@ pub(in crate::agent::manager) fn handle_acp_request(
                 &raw_id,
                 json!({ "outcome": { "outcome": "selected", "optionId": option_id } }),
             );
-            set_thread_ui(&mut state, &thread_id, "working");
+            set_thread_ui(&mut state, &thread_id, UiStatus::Working);
             return;
         }
     }
@@ -708,7 +708,7 @@ pub(in crate::agent::manager) fn acp_send(
             .find(|provider| provider.id == thread.provider_instance_id)
             .cloned()
             .ok_or_else(|| "Provider instance not found.".to_string())?;
-        if !is_acp_driver(&provider.driver) {
+        if !provider.driver.is_acp() {
             return Err("This chat does not use an ACP provider.".to_string());
         }
         if !state
@@ -805,9 +805,21 @@ pub(in crate::agent::manager) fn acp_send(
                 let mut state = inner.lock_or_recover();
                 clear_handoff_pending(&prompt_app, &mut state, &prompt_thread);
                 if stopped {
-                    finish_run(&prompt_app, &mut state, &prompt_thread, "stopped", None);
+                    finish_run(
+                        &prompt_app,
+                        &mut state,
+                        &prompt_thread,
+                        RunStatus::Stopped,
+                        None,
+                    );
                 } else {
-                    finish_run(&prompt_app, &mut state, &prompt_thread, "completed", None);
+                    finish_run(
+                        &prompt_app,
+                        &mut state,
+                        &prompt_thread,
+                        RunStatus::Completed,
+                        None,
+                    );
                 }
             }
             Err(error) => {

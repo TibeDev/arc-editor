@@ -141,7 +141,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
             let cwd = params.get("cwd").and_then(Value::as_str).unwrap_or("");
             if permissions::should_auto_approve(&mode, "command", &command) {
                 let _ = client.reply(&raw_id, json!({ "decision": "accept" }));
-                set_thread_ui(&mut state, &thread_id, "working");
+                set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                 return;
             }
             let approval = AgentApproval {
@@ -174,7 +174,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
                 .unwrap_or("Codex wants to change files.");
             if permissions::should_auto_approve(&mode, "fileChange", reason) {
                 let _ = client.reply(&raw_id, json!({ "decision": "accept" }));
-                set_thread_ui(&mut state, &thread_id, "working");
+                set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                 return;
             }
             let approval = AgentApproval {
@@ -334,14 +334,14 @@ impl CodexAdapter {
                     .and_then(|status| status.get("type"))
                     .and_then(Value::as_str);
                 if let Some(status) = status.and_then(|status| match status {
-                    "active" => Some("working"),
-                    "idle" => Some("idle"),
-                    "systemError" => Some("error"),
+                    "active" => Some(UiStatus::Working),
+                    "idle" => Some(UiStatus::Idle),
+                    "systemError" => Some(UiStatus::Error),
                     _ => None,
                 }) {
                     events.push(ProviderEvent::ThreadStatus {
                         session: native,
-                        status: status.to_string(),
+                        status,
                     });
                 }
             }
@@ -751,7 +751,7 @@ pub(in crate::agent::manager) fn codex_send(
             .find(|provider| provider.id == thread.provider_instance_id)
             .cloned()
             .ok_or_else(|| "Provider instance not found.".to_string())?;
-        if provider.driver != "codex" {
+        if provider.driver != Driver::Codex {
             return Err("This chat does not use Codex.".to_string());
         }
         if !state
@@ -862,7 +862,15 @@ pub(in crate::agent::manager) fn codex_send(
             .codex_turns
             .insert(turn_id.clone(), (thread_id.clone(), run_id.clone()));
     }
-    update_run(app, &mut state, &thread_id, &run_id, "running", None, false);
+    update_run(
+        app,
+        &mut state,
+        &thread_id,
+        &run_id,
+        RunStatus::Running,
+        None,
+        false,
+    );
     save_threads(&state)?;
     Ok(run_id)
 }
@@ -904,9 +912,17 @@ pub(in crate::agent::manager) fn codex_interrupt(
         );
     }
     let mut state = manager.lock();
-    update_run(app, &mut state, thread_id, &run_id, "stopped", None, true);
+    update_run(
+        app,
+        &mut state,
+        thread_id,
+        &run_id,
+        RunStatus::Stopped,
+        None,
+        true,
+    );
     state.codex_turns.remove(&turn_id);
-    set_thread_ui(&mut state, thread_id, "idle");
+    set_thread_ui(&mut state, thread_id, UiStatus::Idle);
     let _ = save_threads(&state);
     Ok(())
 }

@@ -76,9 +76,9 @@ pub(super) fn acp_context_usage(update: &Value) -> Option<AgentContextUsage> {
     })
 }
 
-pub(super) fn set_thread_ui(state: &mut AgentState, thread_id: &str, status: &str) {
+pub(super) fn set_thread_ui(state: &mut AgentState, thread_id: &str, status: UiStatus) {
     if let Some(index) = thread_index(state, thread_id) {
-        state.threads[index].ui_status = status.to_string();
+        state.threads[index].ui_status = status;
         state.threads[index].updated_at = iso_now();
     }
 }

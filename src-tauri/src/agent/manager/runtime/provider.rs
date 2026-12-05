@@ -330,7 +330,7 @@ pub(in crate::agent::manager) enum ProviderEvent {
     },
     ThreadStatus {
         session: String,
-        status: String,
+        status: UiStatus,
     },
     TurnStarted {
         session: String,
@@ -440,9 +440,9 @@ pub(in crate::agent::manager) fn reduce(
                 );
             } else if let Some(thread_id) = thread_for(&state, &session) {
                 let status = if running || active_run_id(&state, &thread_id).is_some() {
-                    "working"
+                    UiStatus::Working
                 } else {
-                    "idle"
+                    UiStatus::Idle
                 };
                 set_thread_ui(&mut state, &thread_id, status);
             }
@@ -457,7 +457,7 @@ pub(in crate::agent::manager) fn reduce(
                     Some("Done".to_string()),
                 );
             } else if let Some(thread_id) = thread_for(&state, &session) {
-                finish_run(sink, &mut state, &thread_id, "completed", None);
+                finish_run(sink, &mut state, &thread_id, RunStatus::Completed, None);
             }
         }
         ProviderEvent::Failed { session, message } => {
@@ -470,7 +470,13 @@ pub(in crate::agent::manager) fn reduce(
                     Some("Failed".to_string()),
                 );
             } else if let Some(thread_id) = thread_for(&state, &session) {
-                finish_run(sink, &mut state, &thread_id, "failed", Some(message));
+                finish_run(
+                    sink,
+                    &mut state,
+                    &thread_id,
+                    RunStatus::Failed,
+                    Some(message),
+                );
             }
         }
         ProviderEvent::Context { session, usage } => {
@@ -550,7 +556,7 @@ pub(in crate::agent::manager) fn reduce(
                         )
                         .is_ok()
                         {
-                            set_thread_ui(&mut state, &thread_id, "working");
+                            set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                             return;
                         }
                     }
@@ -688,17 +694,17 @@ pub(in crate::agent::manager) fn reduce(
         }
         ProviderEvent::ThreadStatus { session, status } => {
             if let Some(sub) = child_for(&state, &session) {
-                let next = match status.as_str() {
-                    "working" => ("running", "Running"),
-                    "idle" => ("completed", "Done"),
+                let next = match status {
+                    UiStatus::Working => ("running", "Running"),
+                    UiStatus::Idle => ("completed", "Done"),
                     _ => ("failed", "Failed"),
                 };
                 set_subagent_status(sink, &mut state, &sub.id, next.0, Some(next.1.to_string()));
             } else if let Some(thread_id) = thread_for(&state, &session) {
-                if status == "idle" && active_run_id(&state, &thread_id).is_some() {
+                if status == UiStatus::Idle && active_run_id(&state, &thread_id).is_some() {
                     return;
                 }
-                set_thread_ui(&mut state, &thread_id, &status);
+                set_thread_ui(&mut state, &thread_id, status);
             }
         }
         ProviderEvent::TurnStarted { session, turn_id } => {
@@ -718,9 +724,15 @@ pub(in crate::agent::manager) fn reduce(
                         .insert(turn_id, (thread_id.clone(), run_id.clone()));
                 }
                 update_run(
-                    sink, &mut state, &thread_id, &run_id, "running", None, false,
+                    sink,
+                    &mut state,
+                    &thread_id,
+                    &run_id,
+                    RunStatus::Running,
+                    None,
+                    false,
                 );
-                set_thread_ui(&mut state, &thread_id, "working");
+                set_thread_ui(&mut state, &thread_id, UiStatus::Working);
             }
         }
         ProviderEvent::TurnCompleted {
@@ -738,9 +750,9 @@ pub(in crate::agent::manager) fn reduce(
                 set_subagent_status(sink, &mut state, &sub.id, next.0, Some(next.1.to_string()));
             } else if let Some(thread_id) = thread_for(&state, &session) {
                 let (run_status, ui) = match status.as_str() {
-                    "completed" => ("completed", "idle"),
-                    "stopped" => ("stopped", "idle"),
-                    _ => ("failed", "error"),
+                    "completed" => (RunStatus::Completed, UiStatus::Idle),
+                    "stopped" => (RunStatus::Stopped, UiStatus::Idle),
+                    _ => (RunStatus::Failed, UiStatus::Error),
                 };
                 let run_id = state
                     .codex_turns

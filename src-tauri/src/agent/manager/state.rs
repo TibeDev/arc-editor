@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn active_run(status: &str) -> bool {
-    ACTIVE_RUN_STATES.contains(&status)
+pub(super) fn active_run(status: RunStatus) -> bool {
+    status.is_active()
 }
 
 pub(super) fn trim_items(items: &mut Vec<AgentItem>) {
@@ -179,21 +179,21 @@ pub(super) fn save_model_cache(state: &AgentState) {
 
 pub(super) fn seed_providers(providers: &mut Vec<AgentProviderInstance>) {
     for (driver, id, label) in [
-        ("opencode", "opencode-default", "OpenCode"),
-        ("codex", "codex-default", "Codex"),
-        ("claude", "claude-default", "Claude"),
-        ("cursor", "cursor-default", "Cursor"),
-        ("grok", "grok-default", "Grok"),
-        ("antigravity", "antigravity-default", "Antigravity"),
-        ("muse-code", "muse-code-default", "Muse Code"),
-        ("pi", "pi-default", "Pi"),
-        ("freepi", "freepi-default", "FreePi"),
-        ("freebuff", "freebuff-default", "Freebuff"),
+        (Driver::OpenCode, "opencode-default", "OpenCode"),
+        (Driver::Codex, "codex-default", "Codex"),
+        (Driver::Claude, "claude-default", "Claude"),
+        (Driver::Cursor, "cursor-default", "Cursor"),
+        (Driver::Grok, "grok-default", "Grok"),
+        (Driver::Antigravity, "antigravity-default", "Antigravity"),
+        (Driver::MuseCode, "muse-code-default", "Muse Code"),
+        (Driver::Pi, "pi-default", "Pi"),
+        (Driver::FreePi, "freepi-default", "FreePi"),
+        (Driver::FreeBuff, "freebuff-default", "Freebuff"),
     ] {
         if !providers.iter().any(|provider| provider.driver == driver) {
             providers.push(AgentProviderInstance {
                 id: id.to_string(),
-                driver: driver.to_string(),
+                driver,
                 label: label.to_string(),
                 kind: String::new(),
                 binary_path: None,
@@ -203,7 +203,7 @@ pub(super) fn seed_providers(providers: &mut Vec<AgentProviderInstance>) {
         }
     }
     for provider in providers.iter_mut() {
-        provider.kind = provider_kind(&provider.driver).to_string();
+        provider.kind = provider.driver.kind().to_string();
     }
 }
 
@@ -252,12 +252,12 @@ pub(super) fn active_run_id(state: &AgentState, thread_id: &str) -> Option<Strin
     state
         .runs
         .values()
-        .filter(|run| run.thread_id == thread_id && active_run(run.status.as_str()))
+        .filter(|run| run.thread_id == thread_id && active_run(run.status))
         .max_by_key(|run| run.started_at.clone())
         .map(|run| run.id.clone())
 }
 
-pub(super) fn driver_for_thread(state: &AgentState, thread_id: &str) -> Option<String> {
+pub(super) fn driver_for_thread(state: &AgentState, thread_id: &str) -> Option<Driver> {
     let provider_id = state
         .threads
         .iter()
@@ -267,7 +267,7 @@ pub(super) fn driver_for_thread(state: &AgentState, thread_id: &str) -> Option<S
         .providers
         .iter()
         .find(|provider| provider.id == provider_id)
-        .map(|provider| provider.driver.clone())
+        .map(|provider| provider.driver)
 }
 
 #[cfg(test)]
@@ -342,7 +342,7 @@ mod tests {
             native_session_id: None,
             worktree_path: None,
             handoff_pending: false,
-            ui_status: "idle".into(),
+            ui_status: UiStatus::Idle,
             created_at: "now".into(),
             updated_at: "now".into(),
             last_visited_at: None,
@@ -357,9 +357,9 @@ mod tests {
 
     #[test]
     fn recognizes_active_run_states() {
-        assert!(active_run("running"));
-        assert!(active_run("waiting"));
-        assert!(!active_run("completed"));
-        assert!(!active_run("stopped"));
+        assert!(active_run(RunStatus::Running));
+        assert!(active_run(RunStatus::Waiting));
+        assert!(!active_run(RunStatus::Completed));
+        assert!(!active_run(RunStatus::Stopped));
     }
 }

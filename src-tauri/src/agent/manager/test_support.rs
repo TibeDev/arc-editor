@@ -51,7 +51,7 @@ pub(super) fn terminal_test_state(label: &str) -> (AgentState, std::path::PathBu
         native_session_id: None,
         worktree_path: None,
         handoff_pending: false,
-        ui_status: "idle".into(),
+        ui_status: UiStatus::Idle,
         created_at: "now".into(),
         updated_at: "now".into(),
         last_visited_at: None,

@@ -22,13 +22,13 @@ fn frames(raw: &str) -> Vec<Value> {
 fn seeded(label: &str) -> (Arc<Mutex<AgentState>>, PathBuf, RecordingSink) {
     let (mut state, root) = terminal_test_state(label);
     state.threads[0].native_session_id = Some("sess-1".into());
-    state.threads[0].ui_status = "working".into();
+    state.threads[0].ui_status = UiStatus::Working;
     state.runs.insert(
         "run-1".into(),
         AgentRun {
             id: "run-1".into(),
             thread_id: "thread-1".into(),
-            status: "running".into(),
+            status: RunStatus::Running,
             started_at: "now".into(),
             ended_at: None,
             error: None,

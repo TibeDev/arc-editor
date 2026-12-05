@@ -428,6 +428,7 @@ pub fn compact_records(records: &[AgentRecord]) -> Option<Vec<AgentRecord>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::types::RunStatus;
 
     fn temp_root(label: &str) -> PathBuf {
         let suffix = now_millis();
@@ -476,7 +477,7 @@ mod tests {
         let run = AgentRun {
             id: "run-1".into(),
             thread_id: "thread-1".into(),
-            status: "running".into(),
+            status: RunStatus::Running,
             started_at: "2026-01-01T00:00:00.000Z".into(),
             ended_at: None,
             error: None,
@@ -548,7 +549,7 @@ mod tests {
         let run = AgentRun {
             id: "run-1".into(),
             thread_id: "thread-1".into(),
-            status: "completed".into(),
+            status: RunStatus::Completed,
             started_at: "2026-01-01T00:00:00.000Z".into(),
             ended_at: Some("2026-01-01T00:00:01.000Z".into()),
             error: None,
@@ -630,7 +631,7 @@ mod tests {
         let run = AgentRun {
             id: "run-1".into(),
             thread_id: "thread-1".into(),
-            status: "running".into(),
+            status: RunStatus::Running,
             started_at: "2026-01-01T00:00:00.000Z".into(),
             ended_at: None,
             error: None,
