@@ -11,7 +11,7 @@ function walk(directory, keep) {
   const out = [];
   if (!existsSync(directory)) return out;
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (["node_modules", "target", "gen", "dist", "remote-dist", ".git"].includes(entry.name)) continue;
+    if (["node_modules", "target", "gen", "dist", "remote-dist", ".git", "worktrees"].includes(entry.name)) continue;
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) out.push(...walk(full, keep));
     else if (keep(entry.name)) out.push(full);
