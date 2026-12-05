@@ -7,6 +7,7 @@ import type {
   AgentThread,
 } from "../../lib/agents/types";
 import type { AppSettings, ThemeDefinition } from "../../lib/settings";
+import { errorMessage } from "../../lib/errors";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import { Button, IconButton } from "../../ui";
@@ -16,10 +17,6 @@ import ProviderIcon from "./ProviderIcon";
 const TerminalView = lazy(() => import("../TerminalView"));
 
 const ignoreTitle = () => undefined;
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export default function AgentTerminalPane({
   thread,
@@ -58,8 +55,8 @@ export default function AgentTerminalPane({
     try {
       setLaunch(await action());
     } catch (cause) {
-      setError(message(cause));
-      if (/was not found/i.test(message(cause))) {
+      setError(errorMessage(cause));
+      if (/was not found/i.test(errorMessage(cause))) {
         void store.detectProviders();
         store.requestInstall(provider.id);
       }

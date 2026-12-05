@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { listen } from "../../lib/transport";
 import { basename, extensionOf, parentPath } from "../../lib/paths";
+import { errorMessage } from "../../lib/errors";
 
 type Entry = {
   name: string;
@@ -182,7 +183,7 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
       setError("");
     } catch (cause) {
       setEntries([]);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setLoading(false);
     }
@@ -229,7 +230,7 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
         mime: "",
         text: "",
         imageUrl: "",
-        error: cause instanceof Error ? cause.message : String(cause),
+        error: errorMessage(cause),
       });
     }
   };
@@ -240,7 +241,7 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
       if (!response.ok) throw new Error((await response.text()) || "Download failed.");
       downloadBlob(await response.blob(), file);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     }
   };
 

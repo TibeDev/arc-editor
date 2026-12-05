@@ -1,4 +1,5 @@
 import { agentsApi, subscribeAgents } from "./api";
+import { errorMessage } from "../errors";
 import type {
   AgentApproval,
   AgentItem,
@@ -149,12 +150,12 @@ export function providerNeedsInstall(
 }
 
 function isMissingProviderError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return /was not found/i.test(message);
 }
 
 function fail(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   if (/provider disconnected/i.test(message)) return;
   setState({ error: message });
 }
@@ -825,7 +826,7 @@ export const store = {
       await agentsApi.send(threadId, text, model);
       setState({ error: "" });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       const providerFailure =
         /not running|unavailable|connection refused|health check|disconnected/i.test(
           message,

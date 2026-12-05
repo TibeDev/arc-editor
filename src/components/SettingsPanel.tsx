@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, useRemoteStatus } from "../lib/remote";
+import { errorMessage } from "../lib/errors";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
@@ -627,7 +628,7 @@ export default function SettingsPanel({
       await agentsApi.testNotification();
     } catch (cause) {
       setNotificationTestError(
-        cause instanceof Error ? cause.message : String(cause),
+        errorMessage(cause),
       );
     }
   };
@@ -637,7 +638,7 @@ export default function SettingsPanel({
     try {
       await agentsApi.testPush();
     } catch (cause) {
-      setPushError(cause instanceof Error ? cause.message : String(cause));
+      setPushError(errorMessage(cause));
     }
   };
 

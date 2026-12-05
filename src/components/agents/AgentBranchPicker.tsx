@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "../../lib/transport";
+import { errorMessage } from "../../lib/errors";
 import { Check, GitBranch } from "lucide-react";
 import usePopoverMaxHeight from "./usePopoverMaxHeight";
 import { Button } from "../../ui";
@@ -28,7 +29,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
     } catch (loadError) {
       if (request !== requestRef.current) return;
       setStatus(null);
-      setError(loadError instanceof Error ? loadError.message : String(loadError));
+      setError(errorMessage(loadError));
     }
   };
 
@@ -68,7 +69,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
       await load();
     } catch (switchError) {
       setError(
-        switchError instanceof Error ? switchError.message : String(switchError),
+        errorMessage(switchError),
       );
     }
   };
