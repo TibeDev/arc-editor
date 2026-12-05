@@ -130,11 +130,11 @@ const MODES = [
   { value: "light", label: "Light", icon: Sun },
 ] as const;
 
-const TARGET_META: Record<BuilderTarget, { label: string; icon: LucideIcon }> = {
-  plugin: { label: "Plugin", icon: Puzzle },
-  theme: { label: "Theme", icon: Palette },
-  "app-theme": { label: "App theme", icon: PanelsTopLeft },
-};
+const TARGETS = {
+  plugin: { label: "Plugin", icon: Puzzle, namePlaceholder: "Live CSS Preview", empty: emptyPluginAnswers },
+  theme: { label: "Theme", icon: Palette, namePlaceholder: "Copper Dusk", empty: emptyThemeAnswers },
+  "app-theme": { label: "App theme", icon: PanelsTopLeft, namePlaceholder: "Square Slate", empty: emptyAppThemeAnswers },
+} satisfies Record<BuilderTarget, { label: string; icon: LucideIcon; namePlaceholder: string; empty: () => unknown }>;
 
 export default function BuildWizard({
   settings,
@@ -331,18 +331,13 @@ export default function BuildWizard({
       case "target":
         return (
           <div className="bw-options bw-options-target">
-            <Button className="bw-option bw-target" onClick={() => chooseTarget("plugin")}>
-              <Puzzle size={20} />
-              <strong>Plugin</strong>
-            </Button>
-            <Button className="bw-option bw-target" onClick={() => chooseTarget("theme")}>
-              <Palette size={20} />
-              <strong>Theme</strong>
-            </Button>
-            <Button className="bw-option bw-target" onClick={() => chooseTarget("app-theme")}>
-              <PanelsTopLeft size={20} />
-              <strong>App theme</strong>
-            </Button>
+            {(Object.keys(TARGETS) as BuilderTarget[]).map((id) => {
+              const { label, icon: Icon } = TARGETS[id];
+              return <Button key={id} className="bw-option bw-target" onClick={() => chooseTarget(id)}>
+                <Icon size={20} />
+                <strong>{label}</strong>
+              </Button>;
+            })}
           </div>
         );
       case "name":
@@ -357,7 +352,7 @@ export default function BuildWizard({
                   ? updateAppTheme({ name: event.target.value })
                   : updateTheme({ name: event.target.value })
             }
-            placeholder={target === "plugin" ? "Live CSS Preview" : target === "app-theme" ? "Square Slate" : "Copper Dusk"}
+            placeholder={TARGETS[target ?? "plugin"].namePlaceholder}
             autoFocus
           />
         );
@@ -670,7 +665,7 @@ export default function BuildWizard({
           />
         );
       case "review": {
-        const targetMeta = TARGET_META[target ?? "plugin"];
+        const targetMeta = TARGETS[target ?? "plugin"];
         const TargetIcon = targetMeta.icon;
         return (
           <div className="bw-review">
