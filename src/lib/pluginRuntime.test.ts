@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isLive, subscribeHostHandler, track } from "./plugin/api";
 import { teardownActivePlugin, type ActivePlugin } from "./pluginRuntime";
 
 function activePlugin(): ActivePlugin {
@@ -62,5 +63,49 @@ describe("teardownActivePlugin", () => {
     active.shutdownHandlers.push(shutdown);
     teardownActivePlugin(active, { shutdown: true });
     expect(shutdown).toHaveBeenCalled();
+  });
+});
+
+describe("plugin activation seams", () => {
+  it("a fake activation leaves no timers, disposables or contributions after disable", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const active = activePlugin();
+    const contributions = new Set<string>();
+    const disposeContributions = () => contributions.clear();
+
+    // What a plugin's activate() does: register work, then rely on disable to undo it.
+    contributions.add("toolbar:run");
+    active.timers.add(window.setInterval(() => undefined, 10));
+    track(active, disposeContributions);
+
+    teardownActivePlugin(active, { shutdown: false });
+    vi.advanceTimersByTime(50);
+
+    expect(active.timers.size).toBe(0);
+    expect(active.disposables).toHaveLength(1);
+    expect(contributions.size).toBe(0);
+    expect(isLive(active)).toBe(false);
+  });
+
+  it("isLive rejects a replaced activation", () => {
+    const stale = activePlugin();
+    const current = activePlugin();
+    expect(isLive(stale, current)).toBe(false);
+    expect(isLive(current, current)).toBe(true);
+    teardownActivePlugin(stale, { shutdown: false });
+    expect(isLive(stale)).toBe(false);
+  });
+
+  it("removes MCP host handlers with the activation", () => {
+    vi.stubGlobal("window", globalThis);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const active = activePlugin();
+    const handlers = new Set<(request: unknown) => unknown>();
+    subscribeHostHandler(handlers, () => undefined, active);
+    expect(handlers.size).toBe(1);
+    teardownActivePlugin(active, { shutdown: false });
+    expect(handlers.size).toBe(0);
   });
 });

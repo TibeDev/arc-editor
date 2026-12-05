@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { isLive, subscribeHostHandler, track } from "./plugin/api";
 import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
@@ -818,6 +819,50 @@ export function teardownActivePlugin(active: ActivePlugin, { shutdown }: { shutd
   URL.revokeObjectURL(active.url);
 }
 
+type Contributions = {
+  actions: PluginToolbarAction[];
+  contextMenuItems: PluginContextMenuItem[];
+  commands: PluginCommand[];
+  statusItems: PluginStatusItem[];
+  panels: PluginPanelContribution[];
+  languages: PluginLanguageContribution[];
+  configurations: PluginConfigurationContribution[];
+  keybindings: PluginKeybinding[];
+};
+
+type ContributionKind = keyof Contributions;
+type ContributionEntry = Contributions[ContributionKind][number];
+
+const EMPTY_CONTRIBUTIONS: Contributions = {
+  actions: [],
+  contextMenuItems: [],
+  commands: [],
+  statusItems: [],
+  panels: [],
+  languages: [],
+  configurations: [],
+  keybindings: [],
+};
+
+type ContributionAction =
+  | { type: "set"; kind: ContributionKind; update: (current: ContributionEntry[]) => ContributionEntry[] }
+  | { type: "removePlugin"; pluginId: string };
+
+function contributionsReducer(state: Contributions, action: ContributionAction): Contributions {
+  if (action.type === "removePlugin") {
+    const next = { ...state };
+    for (const kind of Object.keys(state) as ContributionKind[]) {
+      const entries = state[kind] as ContributionEntry[];
+      (next as Record<ContributionKind, ContributionEntry[]>)[kind] = entries.filter((entry) => entry.pluginId !== action.pluginId);
+    }
+    return next;
+  }
+  return {
+    ...state,
+    [action.kind]: action.update(state[action.kind] as ContributionEntry[]),
+  } as Contributions;
+}
+
 type PluginModule = {
   activate: (api: PluginApi) => void | (() => void) | Promise<void | (() => void)>;
 };
@@ -937,32 +982,28 @@ export function usePluginRuntime(
   hostActions: PluginHostActions,
 ) {
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
-  const [actions, setActions] = useState<PluginToolbarAction[]>([]);
-  const [contextMenuItems, setContextMenuItems] = useState<PluginContextMenuItem[]>([]);
-  const [commands, setCommands] = useState<PluginCommand[]>([]);
-  const [statusItems, setStatusItems] = useState<PluginStatusItem[]>([]);
-  const [panels, setPanels] = useState<PluginPanelContribution[]>([]);
-  const [languages, setLanguages] = useState<PluginLanguageContribution[]>([]);
-  const [configurations, setConfigurations] = useState<PluginConfigurationContribution[]>([]);
+  const [contributions, dispatchContribution] = useReducer(contributionsReducer, EMPTY_CONTRIBUTIONS);
+  const { actions, contextMenuItems, commands, statusItems, panels, languages, configurations, keybindings } = contributions;
+  const setContribution = <K extends ContributionKind>(kind: K, update: (current: Contributions[K]) => Contributions[K]) => {
+    dispatchContribution({ type: "set", kind, update: update as (current: ContributionEntry[]) => ContributionEntry[] });
+  };
   const [providerVersion, setProviderVersion] = useState(0);
-  const [keybindings, setKeybindings] = useState<PluginKeybinding[]>([]);
   const [iconRegistry, setIconRegistry] = useState<Record<string, string>>({});
   const [pluginDirectory, setPluginDirectory] = useState("");
   const pluginDirectoryRef = useRef("");
   const hostActionsRef = useRef(hostActions);
   hostActionsRef.current = hostActions;
-  pluginHostActions = hostActions;
-  pluginNotifier = notify;
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
-  activeWorkspace = workspace;
+  useLayoutEffect(() => {
+    pluginHost.configure({ hostActions, notify, workspace });
+  }, [hostActions, notify, workspace]);
   const pluginsRef = useRef<InstalledPlugin[]>([]);
   pluginsRef.current = plugins;
   const languagesRef = useRef<PluginLanguageContribution[]>([]);
   languagesRef.current = languages;
   const providerDisposables = useRef<PluginDisposable | null>(null);
   const activeModules = useRef(new Map<string, ActivePlugin>());
-  const listeners = useRef(new Map<string, Set<(payload: unknown) => void>>());
   const commandRef = useRef(new Map<string, PluginCommand>());
   commandRef.current = new Map(commands.map((command) => [command.id, command]));
   const pluginsChangedListeners = useRef(new Set<() => void>());
@@ -970,14 +1011,11 @@ export function usePluginRuntime(
   const configurationListeners = useRef(new Map<string, Set<(event: { key: string; value: unknown }) => void>>());
 
   const emitEvent = useCallback((event: string, payload?: unknown) => {
-    listeners.current.get(event)?.forEach((listener) => {
-      try { listener(payload); } catch (error) { notify(`Plugin event listener failed: ${String(error)}`); }
-    });
     pluginEventListeners.get(event)?.forEach((listener) => {
-      try { listener(payload); } catch (error) { notify(`Plugin event listener failed: ${String(error)}`); }
+      try { listener(payload); } catch (error) { pluginHost.notify(`Plugin event listener failed: ${String(error)}`); }
     });
     window.dispatchEvent(new CustomEvent(`arc:${event}`, { detail: payload }));
-  }, [notify]);
+  }, []);
 
   const refreshTimer = useRef<number | null>(null);
   const refreshWaiters = useRef<(() => void)[]>([]);
@@ -1071,15 +1109,8 @@ export function usePluginRuntime(
       if (plugin && plugin.source === active.source) continue;
       teardownActivePlugin(active, { shutdown: false });
       activeModules.current.delete(id);
-      setActions((current) => current.filter((action) => action.pluginId !== id));
-      setContextMenuItems((current) => current.filter((item) => item.pluginId !== id));
-      setCommands((current) => current.filter((command) => command.pluginId !== id));
-      setStatusItems((current) => current.filter((item) => item.pluginId !== id));
-      setPanels((current) => current.filter((panel) => panel.pluginId !== id));
-      setLanguages((current) => current.filter((language) => language.pluginId !== id));
-      setConfigurations((current) => current.filter((configuration) => configuration.pluginId !== id));
+      dispatchContribution({ type: "removePlugin", pluginId: id });
       pluginContextValues.delete(id);
-      setKeybindings((current) => current.filter((binding) => binding.pluginId !== id));
       removePluginLanguageProvidersForPlugin(id);
       setProviderVersion((version) => version + 1);
     }
@@ -1107,58 +1138,58 @@ export function usePluginRuntime(
       void (async () => {
         try {
           const pluginModule = await import(/* @vite-ignore */ url) as PluginModule;
-          if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+          if (!isLive(active, activeModules.current.get(plugin.id))) return;
           if (typeof pluginModule.activate !== "function") throw new Error("main.js must export activate(api).");
           const validateId = (id: string) => {
             if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id)) throw new Error(`Plugin ${plugin.name} registered an invalid contribution ID.`);
           };
           const registerAction = (definition: PluginActionDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.label.trim() || typeof definition.onClick !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid toolbar action.`);
             const action = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
-            setActions((current) => [...current.filter((entry) => entry.id !== action.id), action]);
+            setContribution("actions", (current) => [...current.filter((entry) => entry.id !== action.id), action]);
           };
           const registerContextMenuItem = (definition: PluginContextMenuDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.label.trim() || typeof definition.onClick !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid context menu item.`);
             const item = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
-            setContextMenuItems((current) => [...current.filter((entry) => entry.id !== item.id), item]);
+            setContribution("contextMenuItems", (current) => [...current.filter((entry) => entry.id !== item.id), item]);
           };
           const registerCommand = (definition: PluginCommandDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.title.trim() || typeof definition.run !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid command.`);
             const command = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
             commandRef.current.set(command.id, command);
-            setCommands((current) => [...current.filter((entry) => entry.id !== command.id), command]);
+            setContribution("commands", (current) => [...current.filter((entry) => entry.id !== command.id), command]);
           };
           const registerStatusItem = (definition: PluginStatusItemDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.text.trim()) throw new Error(`Plugin ${plugin.name} registered an invalid status item.`);
             const item = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
-            setStatusItems((current) => [...current.filter((entry) => entry.id !== item.id), item]);
+            setContribution("statusItems", (current) => [...current.filter((entry) => entry.id !== item.id), item]);
           };
           const registerPanel = (definition: PluginPanelDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.title.trim() || typeof definition.mount !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid panel.`);
             const panel = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
-            setPanels((current) => [...current.filter((entry) => entry.id !== panel.id), panel]);
+            setContribution("panels", (current) => [...current.filter((entry) => entry.id !== panel.id), panel]);
           };
           const registerView = (method: "sidebar" | "bottom" | "customTab") => (definition: PluginPanelDefinition & { icon?: string; order?: number }) => {
             const fullId = `${plugin.id}:${definition.id}`;
             const panelDefinition: PluginPanelDefinition = { id: definition.id, title: definition.title, mount: definition.mount };
             registerPanel(panelDefinition);
             active.contexts.set(`view:${method}:${fullId}`, definition);
-            const dispose = () => setPanels((current) => current.filter((entry) => entry.id !== fullId));
-            active.disposables.push(dispose);
+            const dispose = () => setContribution("panels", (current) => current.filter((entry) => entry.id !== fullId));
+            track(active, dispose);
             return dispose;
           };
           const registerLanguage = (definition: PluginLanguageDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return () => undefined;
             if (typeof (definition as { load?: unknown }).load === "function") {
               throw new Error("api.languages.register no longer accepts load(); provide monarch and configuration instead.");
             }
@@ -1170,13 +1201,13 @@ export function usePluginRuntime(
               pluginId: plugin.id,
               pluginName: plugin.name,
             };
-            setLanguages((current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
-            const dispose = () => setLanguages((current) => current.filter((entry) => entry.id !== contribution.id));
-            active.disposables.push(dispose);
+            setContribution("languages", (current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
+            const dispose = () => setContribution("languages", (current) => current.filter((entry) => entry.id !== contribution.id));
+            track(active, dispose);
             return dispose;
           };
           const registerProvider = (kind: PluginLanguageProviderKind) => (selector: PluginLanguageSelector, provider: unknown, options?: unknown) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return () => undefined;
             const entry: PluginLanguageProviderEntry = { kind, selector, provider, options, pluginId: plugin.id };
             addPluginLanguageProvider(entry);
             setProviderVersion((version) => version + 1);
@@ -1184,7 +1215,7 @@ export function usePluginRuntime(
               removePluginLanguageProvider(entry);
               setProviderVersion((version) => version + 1);
             };
-            active.disposables.push(dispose);
+            track(active, dispose);
             return dispose;
           };
           const createCollection = (name: string): PluginDiagnosticsCollection => {
@@ -1198,7 +1229,7 @@ export function usePluginRuntime(
             };
             const apply = async (uri: string) => {
               const monaco = await getMonaco();
-              if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+              if (!isLive(active, activeModules.current.get(plugin.id))) return;
               const model = modelFor(monaco, uri);
               if (!model) return;
               monaco.editor.setModelMarkers(model, owner, (diagnostics.get(uri) ?? []).map((item) => diagnosticToMarker(item, model)));
@@ -1209,7 +1240,7 @@ export function usePluginRuntime(
               for (const uri of uris) void apply(uri);
               emitEvent("diagnostics:changed", { name, uri: null, items: [] });
             };
-            active.disposables.push(clearCollection);
+            track(active, clearCollection);
             const documentSubscription = subscribeRawEvent("document:opened", (payload) => {
               const path = (payload as { path?: string } | null)?.path;
               if (!path) return;
@@ -1300,7 +1331,7 @@ export function usePluginRuntime(
             const panelId = `${plugin.id}:output-${slugify(name)}`;
             const displayBuffer = () =>
               truncated ? `… earlier output truncated …\n${chunks.join("")}` : chunks.join("");
-            const publish = () => setPanels((current) => [
+            const publish = () => setContribution("panels", (current) => [
               ...current.filter((entry) => entry.id !== panelId),
               {
                 id: panelId,
@@ -1358,13 +1389,13 @@ export function usePluginRuntime(
                   window.clearTimeout(publishTimer);
                   publishTimer = null;
                 }
-                setPanels((current) => current.filter((entry) => entry.id !== panelId));
+                setContribution("panels", (current) => current.filter((entry) => entry.id !== panelId));
               },
             };
             outputChannels.set(name, channel);
             publish();
             const dispose = () => channel.dispose();
-            active.disposables.push(dispose);
+            track(active, dispose);
             return channel;
           };
           const api: PluginApi = {
@@ -1383,7 +1414,7 @@ export function usePluginRuntime(
             disposables: {
               add: <T,>(resource: T) => {
                 const dispose = toDisposer(resource);
-                if (dispose) active.disposables.push(dispose);
+                if (dispose) track(active, dispose);
                 return dispose ?? (() => undefined);
               },
             },
@@ -1394,7 +1425,7 @@ export function usePluginRuntime(
                   const index = active.deactivateHandlers.indexOf(handler);
                   if (index >= 0) active.deactivateHandlers.splice(index, 1);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               onShutdown: (handler) => {
@@ -1403,7 +1434,7 @@ export function usePluginRuntime(
                   const index = active.shutdownHandlers.indexOf(handler);
                   if (index >= 0) active.shutdownHandlers.splice(index, 1);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -1463,7 +1494,7 @@ export function usePluginRuntime(
                   const entries = await provider.list(path);
                   return entries.map((entry) => ({ name: entry.name, path: `${path.replace(/\/$/, "")}/${entry.name}`, kind: entry.kind }));
                 }
-                const directory = await resolveFilePath(path, true);
+                const directory = resolveFilePath(path, true);
                 const entries = await readDir(directory);
                 return entries.map((entry) => ({
                   name: entry.name,
@@ -1493,7 +1524,7 @@ export function usePluginRuntime(
                   disposed = true;
                   unlisten?.();
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               find: async (pattern, options) => {
@@ -1512,8 +1543,8 @@ export function usePluginRuntime(
               write: async (path, content) => {
                 const provider = providerFor(path);
                 if (provider?.write) { await provider.write(path, new TextEncoder().encode(content)); return; }
-                const destination = await resolveFilePath(path);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                const destination = resolveFilePath(path);
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 if (hostActionsRef.current.getEditorSnapshot(path)) {
                   hostActionsRef.current.setEditorText(path, content);
                   if (!await hostActionsRef.current.saveFile(path)) throw new Error(`Could not save ${path}.`);
@@ -1526,14 +1557,14 @@ export function usePluginRuntime(
               writeBytes: async (path, bytes) => {
                 const provider = providerFor(path);
                 if (provider?.write) { await provider.write(path, bytes); return; }
-                const destination = await resolveFilePath(path);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                const destination = resolveFilePath(path);
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 await writeFile(destination, bytes);
                 await scheduleRefresh();
               },
               writeAtomic: async (path, content) => {
-                const destination = await resolveFilePath(path);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                const destination = resolveFilePath(path);
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 const temporary = `${destination}.${Date.now()}.arc-tmp`;
                 await writeTextFile(temporary, content);
                 try {
@@ -1563,8 +1594,8 @@ export function usePluginRuntime(
                 };
               },
               openWriteStream: async (path) => {
-                const destination = await resolveFilePath(path);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                const destination = resolveFilePath(path);
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 const file = await openFsFile(destination, { write: true, create: true, truncate: true });
                 let closed = false;
                 return {
@@ -1595,61 +1626,61 @@ export function usePluginRuntime(
               },
               exists: async (path) => {
                 if (providerFor(path)) return true;
-                return exists(await resolveFilePath(path));
+                return exists(resolveFilePath(path));
               },
               create: async (path, content = "") => {
-                const destination = await resolveFilePath(path);
+                const destination = resolveFilePath(path);
                 if (await exists(destination)) throw new Error(`File already exists: ${path}`);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 await writeTextFile(destination, content);
                 await scheduleRefresh();
               },
               createDirectory: async (path) => {
-                await mkdir(await resolveFilePath(path), { recursive: true });
+                await mkdir(resolveFilePath(path), { recursive: true });
                 await scheduleRefresh();
               },
               delete: async (path) => {
-                await resolveFilePath(path);
+                resolveFilePath(path);
                 await hostActionsRef.current.deleteFile(path);
               },
               rename: async (path, nextPath) => {
-                await resolveFilePath(path);
-                await resolveFilePath(nextPath);
+                resolveFilePath(path);
+                resolveFilePath(nextPath);
                 const oldParts = path.replace(/\\/g, "/").split("/");
                 const nextParts = nextPath.replace(/\\/g, "/").split("/");
                 if (oldParts.slice(0, -1).join("/") !== nextParts.slice(0, -1).join("/")) throw new Error("Rename cannot move files to another directory. Use move().");
                 await hostActionsRef.current.renameFile(path, nextParts.at(-1) ?? "");
               },
               copy: async (path, destination) => {
-                const source = await resolveFilePath(path);
-                const target = await resolveFilePath(destination);
-                await mkdir(await parentDirectoryPath(target), { recursive: true });
+                const source = resolveFilePath(path);
+                const target = resolveFilePath(destination);
+                await mkdir(parentDirectoryPath(target), { recursive: true });
                 await copyFile(source, target);
                 await scheduleRefresh();
               },
               move: async (sourcePath, destinationPath, options) => {
-                const source = await resolveFilePath(sourcePath);
-                const destination = await resolveFilePath(destinationPath);
+                const source = resolveFilePath(sourcePath);
+                const destination = resolveFilePath(destinationPath);
                 if (!options?.overwrite && await exists(destination)) throw new Error(`Destination already exists: ${destinationPath}`);
                 if (options?.overwrite && await exists(destination)) await remove(destination, { recursive: true });
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 await renameFile(source, destination);
                 await scheduleRefresh();
               },
               trash: async (path) => {
-                const absolute = await resolveFilePath(path);
+                const absolute = resolveFilePath(path);
                 await invoke("plugin_trash_path", { path: absolute });
                 await scheduleRefresh();
               },
               open: async (path) => {
-                await resolveFilePath(path);
+                resolveFilePath(path);
                 await hostActionsRef.current.openFile(path);
               },
               refresh: () => hostActionsRef.current.refreshWorkspace(),
               registerProvider: (scheme, provider) => {
                 fileProviders.set(scheme, provider);
                 const dispose = () => fileProviders.delete(scheme);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -1754,7 +1785,7 @@ export function usePluginRuntime(
                 editor.focus();
               },
               openAt: async (path, line, column = 1) => {
-                await resolveFilePath(path);
+                resolveFilePath(path);
                 await hostActionsRef.current.openFile(path);
                 await new Promise((resolve) => window.setTimeout(resolve, 40));
                 const editor = getEditor(path) ?? getEditor(hostActionsRef.current.getEditorContext(path)?.path);
@@ -1781,7 +1812,7 @@ export function usePluginRuntime(
                     if (key.endsWith(`\0${typeId}`)) pluginDecorationIds.delete(key);
                   }
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return typeId;
               },
               setDecorations: (type, ranges, path) => {
@@ -1813,20 +1844,20 @@ export function usePluginRuntime(
               registerContentProvider: (scheme, provider) => {
                 contentProviders.set(scheme, provider);
                 const dispose = () => contentProviders.delete(scheme);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               registerCustomEditor: (filePattern, provider) => {
                 customEditors.set(filePattern, provider);
                 const dispose = () => customEditors.delete(filePattern);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               onWillSave: (handler) => {
                 willSaveHandlers.set(`${plugin.id}:${++willSaveCounter}`, { pluginId: plugin.id, handler });
                 const key = `${plugin.id}:${willSaveCounter}`;
                 const dispose = () => willSaveHandlers.delete(key);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               onActiveChanged: (handler) => subscribeContextEvent("editor:active-changed", handler, active),
@@ -1838,7 +1869,7 @@ export function usePluginRuntime(
               onDocumentSaved: (handler) => subscribeRawEvent("file:saved", handler as (payload: unknown) => void, active),
               focus: (path) => getEditor(path)?.focus(),
               open: async (path) => {
-                await resolveFilePath(path);
+                resolveFilePath(path);
                 await hostActionsRef.current.openFile(path);
               },
               save: async (path) => {
@@ -1869,7 +1900,7 @@ export function usePluginRuntime(
               registerSelectionRangeProvider: registerProvider("selectionRange"),
               startServer: async (options) => {
                 const server = await startPluginLanguageServer(invoke, plugin.id, options);
-                active.disposables.push(() => { void server.shutdown().catch(() => undefined); });
+                track(active, () => { void server.shutdown().catch(() => undefined); });
                 return server;
               },
             },
@@ -1921,13 +1952,13 @@ export function usePluginRuntime(
               isFocused: () => getCurrentWindow().isFocused(),
               onFocusChanged: (handler) => {
                 const stop = subscribeWindowFocus(handler);
-                active.disposables.push(stop);
+                track(active, stop);
                 return stop;
               },
               getVisibility: () => currentVisibility(),
               onVisibilityChanged: (handler) => {
                 const stop = subscribeVisibility(handler);
-                active.disposables.push(stop);
+                track(active, stop);
                 return stop;
               },
               getIdleTime: () => pluginIdleTime(),
@@ -1939,21 +1970,21 @@ export function usePluginRuntime(
               registerAction,
               updateAction: (id, changes) => {
                 const fullId = id.includes(":") ? id : `${plugin.id}:${id}`;
-                setActions((current) => current.map((action) => action.id === fullId ? { ...action, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : action));
+                setContribution("actions", (current) => current.map((action) => action.id === fullId ? { ...action, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : action));
               },
               registerContextMenuItem,
               registerMenuItem: (menu, item) => {
                 const id = `${slugify(menu)}-${item.id}`;
                 registerContextMenuItem({ ...item, id });
                 const fullId = `${plugin.id}:${id}`;
-                const dispose = () => setContextMenuItems((current) => current.filter((entry) => entry.id !== fullId));
-                active.disposables.push(dispose);
+                const dispose = () => setContribution("contextMenuItems", (current) => current.filter((entry) => entry.id !== fullId));
+                track(active, dispose);
                 return dispose;
               },
               registerStatusItem,
               updateStatusItem: (id, changes) => {
                 const fullId = id.includes(":") ? id : `${plugin.id}:${id}`;
-                setStatusItems((current) => current.map((item) => item.id === fullId ? { ...item, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : item));
+                setContribution("statusItems", (current) => current.map((item) => item.id === fullId ? { ...item, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : item));
               },
               registerCommand,
               registerPanel,
@@ -2021,14 +2052,14 @@ export function usePluginRuntime(
                   },
                 });
                 active.contexts.set(`tree:${id}`, options);
-                const dispose = () => setPanels((current) => current.filter((panel) => panel.id !== id));
-                active.disposables.push(dispose);
+                const dispose = () => setContribution("panels", (current) => current.filter((panel) => panel.id !== id));
+                track(active, dispose);
                 return dispose;
               },
               registerCustomTab: (options) => registerView("customTab")(options),
               setViewBadge: (viewId, badge) => {
                 const id = viewId.includes(":") ? viewId : `${plugin.id}:${viewId}`;
-                setStatusItems((current) => {
+                setContribution("statusItems", (current) => {
                   const existing = current.find((item) => item.id === id);
                   if (!badge && existing) return current.filter((item) => item.id !== id);
                   const next = { id, text: String(badge ?? ""), pluginId: plugin.id, pluginName: plugin.name };
@@ -2064,7 +2095,7 @@ export function usePluginRuntime(
                 style.textContent = css;
                 document.head.append(style);
                 const dispose = () => style.remove();
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2082,28 +2113,18 @@ export function usePluginRuntime(
                   pluginId: plugin.id,
                   pluginName: plugin.name,
                 };
-                setKeybindings((current) => [...current.filter((entry) => !(entry.commandId === binding.commandId && entry.shortcut === binding.shortcut)), binding]);
-                const dispose = () => setKeybindings((current) => current.filter((entry) => entry !== binding));
-                active.disposables.push(dispose);
+                setContribution("keybindings", (current) => [...current.filter((entry) => !(entry.commandId === binding.commandId && entry.shortcut === binding.shortcut)), binding]);
+                const dispose = () => setContribution("keybindings", (current) => current.filter((entry) => entry !== binding));
+                track(active, dispose);
                 return dispose;
               },
               unregister: (commandId, shortcut) => {
                 const fullId = commandId.includes(":") ? commandId : `${plugin.id}:${commandId}`;
-                setKeybindings((current) => current.filter((entry) => !(entry.pluginId === plugin.id && entry.commandId === fullId && entry.shortcut === shortcut)));
+                setContribution("keybindings", (current) => current.filter((entry) => !(entry.pluginId === plugin.id && entry.commandId === fullId && entry.shortcut === shortcut)));
               },
             },
             events: {
-              on: (event, listener) => {
-                const callbacks = listeners.current.get(event) ?? new Set<(payload: unknown) => void>();
-                callbacks.add(listener);
-                listeners.current.set(event, callbacks);
-                const dispose = () => {
-                  callbacks.delete(listener);
-                  if (!callbacks.size) listeners.current.delete(event);
-                };
-                active.disposables.push(dispose);
-                return dispose;
-              },
+              on: (event, listener) => subscribeRawEvent(event, listener, active),
               emit: (event, payload) => emitEvent(`plugin:${plugin.id}:${event}`, payload),
             },
             storage: {
@@ -2120,7 +2141,7 @@ export function usePluginRuntime(
             },
             configuration: {
               register: (schema) => {
-                if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
+                if (!isLive(active, activeModules.current.get(plugin.id))) return () => undefined;
                 validateId(schema.id);
                 if (!schema.properties || typeof schema.properties !== "object") throw new Error(`Plugin ${plugin.name} registered an invalid configuration schema.`);
                 const contribution: PluginConfigurationContribution = {
@@ -2132,12 +2153,12 @@ export function usePluginRuntime(
                   pluginName: plugin.name,
                 };
                 configurationStore.set(contribution.id, { schema: schema as unknown as Record<string, unknown>, properties: schema.properties });
-                setConfigurations((current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
+                setContribution("configurations", (current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
                 const dispose = () => {
                   configurationStore.delete(contribution.id);
-                  setConfigurations((current) => current.filter((entry) => entry.id !== contribution.id));
+                  setContribution("configurations", (current) => current.filter((entry) => entry.id !== contribution.id));
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               get: <T,>(key: string, fallback?: T) => {
@@ -2157,7 +2178,7 @@ export function usePluginRuntime(
                   pluginListeners.delete(handler);
                   if (!pluginListeners.size) configurationListeners.current.delete(plugin.id);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2221,7 +2242,7 @@ export function usePluginRuntime(
                     return next;
                   });
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               unregister: (name) => {
@@ -2240,7 +2261,7 @@ export function usePluginRuntime(
                 const resolved = await resolvePluginAsset(relativePath);
                 const bytes = await readFile(resolved);
                 const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mimeForPath(resolved) }));
-                active.disposables.push(() => URL.revokeObjectURL(url));
+                track(active, () => URL.revokeObjectURL(url));
                 return url;
               },
               readText: async (relativePath) => readTextFile(await resolvePluginAsset(relativePath)),
@@ -2257,7 +2278,7 @@ export function usePluginRuntime(
               onChanged: (handler) => {
                 pluginsChangedListeners.current.add(handler);
                 const dispose = () => pluginsChangedListeners.current.delete(handler);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2269,7 +2290,7 @@ export function usePluginRuntime(
                   pluginServices.delete(name);
                   serviceListeners.forEach((listener) => listener());
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               get: (name) => pluginServices.get(name)?.implementation ?? null,
@@ -2282,7 +2303,7 @@ export function usePluginRuntime(
               isRunning: (names) => invoke<boolean>("plugin_process_is_running", { names }),
               spawn: async (executable, args = [], options) => {
                 const handle = await spawnPluginProcess(invoke, plugin.id, executable, args, options);
-                active.disposables.push(() => { void handle.stop().catch(() => undefined); });
+                track(active, () => { void handle.stop().catch(() => undefined); });
                 return handle;
               },
               which: (executable) => invoke<string | null>("plugin_process_which", { executable }),
@@ -2291,7 +2312,7 @@ export function usePluginRuntime(
             pty: {
               spawn: async (executable, args = [], options) => {
                 const handle = await spawnPluginPty(invoke, plugin.id, executable, args, options);
-                active.disposables.push(() => { void handle.stop().catch(() => undefined); });
+                track(active, () => { void handle.stop().catch(() => undefined); });
                 return handle;
               },
             },
@@ -2339,7 +2360,7 @@ export function usePluginRuntime(
                   onError: (listener) => { errorListeners.add(listener); return () => errorListeners.delete(listener); },
                   onClose: (listener) => { closeListeners.add(listener); return () => closeListeners.delete(listener); },
                 };
-                active.disposables.push(() => socket.close());
+                track(active, () => socket.close());
                 return handle;
               },
               connectEventSource: (url, options) => {
@@ -2359,7 +2380,7 @@ export function usePluginRuntime(
                 };
                 attach(source);
                 const close = () => source.close();
-                active.disposables.push(close);
+                track(active, close);
                 return {
                   onMessage: (listener) => { messageListeners.add(listener); return () => messageListeners.delete(listener); },
                   onError: (listener) => { errorListeners.add(listener); return () => errorListeners.delete(listener); },
@@ -2387,8 +2408,8 @@ export function usePluginRuntime(
                 const merged = new Uint8Array(received);
                 let offset = 0;
                 for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.length; }
-                const path = await resolveFilePath(destination);
-                await mkdir(await parentDirectoryPath(path), { recursive: true });
+                const path = resolveFilePath(destination);
+                await mkdir(parentDirectoryPath(path), { recursive: true });
                 await writeFile(path, merged);
                 await scheduleRefresh();
                 return { path: destination, bytes: received };
@@ -2403,7 +2424,7 @@ export function usePluginRuntime(
                   window.removeEventListener("online", online);
                   window.removeEventListener("offline", offline);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2422,7 +2443,7 @@ export function usePluginRuntime(
               onChanged: (_repository, handler) => {
                 const timer = window.setInterval(() => handler(), 2500);
                 const dispose = () => window.clearInterval(timer);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2430,14 +2451,14 @@ export function usePluginRuntime(
               registerProvider: (type, provider) => {
                 taskProviders.set(`${plugin.id}:${type}`, { pluginId: plugin.id, provider });
                 const dispose = () => taskProviders.delete(`${plugin.id}:${type}`);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               run: async (task) => {
                 const definition = task as { command?: string; executable?: string; args?: string[]; cwd?: string; env?: Record<string, string> };
                 const id = `task-${Date.now()}-${++taskCounter}`;
                 const process = await spawnPluginProcess(invoke, plugin.id, definition.executable ?? definition.command ?? "", definition.args ?? [], { cwd: definition.cwd ?? workspaceRef.current, env: definition.env });
-                active.disposables.push(() => { void process.stop().catch(() => undefined); });
+                track(active, () => { void process.stop().catch(() => undefined); });
                 emitEvent("task:started", { id, task });
                 const exitListeners = new Set<(event: { code: number | null }) => void>();
                 process.onExit((event) => {
@@ -2458,7 +2479,7 @@ export function usePluginRuntime(
                 const fullId = `${plugin.id}:${id}`;
                 let items: unknown[] = [];
                 const dispose = () => emitEvent("tests:changed", { id: fullId, items: [], label });
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return {
                   id: fullId,
                   label,
@@ -2473,7 +2494,7 @@ export function usePluginRuntime(
                 if (!type.trim()) throw new Error("A debug adapter type is required.");
                 debugAdapters.set(`${plugin.id}:${type}`, factory);
                 const dispose = () => debugAdapters.delete(`${plugin.id}:${type}`);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               start: async (configuration) => {
@@ -2533,7 +2554,7 @@ export function usePluginRuntime(
               registerProvider: (id, provider) => {
                 authProviders.set(`${plugin.id}:${id}`, provider);
                 const dispose = () => authProviders.delete(`${plugin.id}:${id}`);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               getSession: async (providerId, scopes, options) => {
@@ -2550,7 +2571,7 @@ export function usePluginRuntime(
                 linkHandlers.set(`${plugin.id}:${++linkCounter}`, { pluginId: plugin.id, handler });
                 const key = `${plugin.id}:${linkCounter}`;
                 const dispose = () => linkHandlers.delete(key);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               createCallbackUrl: (path) => `arc://plugin/${plugin.id}/${path.replace(/^\/+/, "")}`,
@@ -2563,7 +2584,7 @@ export function usePluginRuntime(
                   void disconnectMcp(key);
                   mcpServers.delete(key);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               unregisterServer: (id) => {
@@ -2579,7 +2600,7 @@ export function usePluginRuntime(
               connect: async (id, options) => {
                 const key = resolveKey(plugin.id, id);
                 const handle = await connectMcp(key, options?.timeoutMs);
-                active.disposables.push(() => { void disconnectMcp(key).catch(() => undefined); });
+                track(active, () => { void disconnectMcp(key).catch(() => undefined); });
                 return handle;
               },
               disconnect: (id) => disconnectMcp(resolveKey(plugin.id, id)),
@@ -2620,7 +2641,7 @@ export function usePluginRuntime(
                   set.delete(uri);
                   void mcpRequest(key, "resources/unsubscribe", { uri }).catch(() => undefined);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               onResourcesChanged: (serverId, handler) => {
@@ -2641,27 +2662,9 @@ export function usePluginRuntime(
                 mcpRoots.set(key, roots);
                 await entry.client.notify("notifications/roots/list_changed");
               },
-              onSamplingRequest: (handler) => {
-                const listener = handler as (payload: unknown) => unknown;
-                mcpHostHandlers.sampling.add(listener);
-                const dispose = () => { mcpHostHandlers.sampling.delete(listener); };
-                active.disposables.push(dispose);
-                return dispose;
-              },
-              onElicitationRequest: (handler) => {
-                const listener = handler as (payload: unknown) => unknown;
-                mcpHostHandlers.elicitation.add(listener);
-                const dispose = () => { mcpHostHandlers.elicitation.delete(listener); };
-                active.disposables.push(dispose);
-                return dispose;
-              },
-              onAuthorizationRequired: (handler) => {
-                const listener = handler as (payload: unknown) => unknown;
-                mcpHostHandlers.authorization.add(listener);
-                const dispose = () => { mcpHostHandlers.authorization.delete(listener); };
-                active.disposables.push(dispose);
-                return dispose;
-              },
+              onSamplingRequest: (handler) => subscribeHostHandler(mcpHostHandlers.sampling, handler, active),
+              onElicitationRequest: (handler) => subscribeHostHandler(mcpHostHandlers.elicitation, handler, active),
+              onAuthorizationRequired: (handler) => subscribeHostHandler(mcpHostHandlers.authorization, handler, active),
               exposeTool: (definition, handler) => exposeMcp("tool", definition, handler, plugin.id, active),
               exposeResource: (definition, handler) => exposeMcp("resource", definition, handler, plugin.id, active),
               exposeResourceTemplate: (definition, handler) => exposeMcp("resourceTemplate", definition, handler, plugin.id, active),
@@ -2695,11 +2698,11 @@ export function usePluginRuntime(
           };
           const cleanup = await pluginModule.activate(api);
           if (typeof cleanup === "function") {
-            if (active.active) active.cleanup = cleanup;
+            if (isLive(active)) active.cleanup = cleanup;
             else cleanup();
           }
         } catch (error) {
-          if (active.active) notify(`Could not activate plugin ${plugin.name}: ${String(error)}`);
+          if (isLive(active)) notify(`Could not activate plugin ${plugin.name}: ${String(error)}`);
           teardownActivePlugin(active, { shutdown: false });
           if (activeModules.current.get(plugin.id) === active) activeModules.current.delete(plugin.id);
         }
@@ -3179,9 +3182,24 @@ function pluginProviders(kind: PluginLanguageProviderKind, context: PluginLangua
 }
 
 
-let pluginHostActions: PluginHostActions | null = null;
-let pluginNotifier: ((message: string) => void) | null = null;
-function pluginNotify(message: string) { pluginNotifier?.(message); }
+/** Latest host bridge. Written once per layout effect, never during render. */
+export const pluginHost = {
+  hostActions: null as PluginHostActions | null,
+  notifier: null as ((message: string) => void) | null,
+  workspace: "",
+  configure({ hostActions, notify, workspace }: {
+    hostActions: PluginHostActions;
+    notify: (message: string) => void;
+    workspace: string;
+  }) {
+    this.hostActions = hostActions;
+    this.notifier = notify;
+    this.workspace = workspace;
+  },
+  notify(message: string) {
+    this.notifier?.(message);
+  },
+};
 let pluginCommandRunner: ((id: string) => Promise<void>) | null = null;
 
 type PluginLocationLike = {
@@ -3222,7 +3240,7 @@ function normalizeLocationList(value: unknown): PluginLocationLike[] {
 
 async function waitForPluginEditor(path: string, attempts = 30): Promise<Monaco.editor.IStandaloneCodeEditor | null> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const editor = pluginHostActions?.getEditor(path);
+    const editor = pluginHost.hostActions?.getEditor(path);
     if (editor) return editor;
     await new Promise((resolve) => window.setTimeout(resolve, 25));
   }
@@ -3230,10 +3248,10 @@ async function waitForPluginEditor(path: string, attempts = 30): Promise<Monaco.
 }
 
 async function openPluginLocation(location: PluginLocationLike): Promise<boolean> {
-  if (!pluginHostActions) return false;
+  if (!pluginHost.hostActions) return false;
   const path = pluginPathFromLocation(location);
   if (!path) return false;
-  await pluginHostActions.openFile(path);
+  await pluginHost.hostActions.openFile(path);
   const editor = await waitForPluginEditor(path);
   const model = editor?.getModel();
   if (!editor || !model) return false;
@@ -3274,7 +3292,7 @@ async function pluginLanguageLocations(kind: "definition" | "reference"): Promis
       const result = await provider.provideLocations({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word });
       locations.push(...normalizeLocationList(result));
     } catch (error) {
-      pluginNotify(`Plugin ${kind} provider failed: ${String(error)}`);
+      pluginHost.notify(`Plugin ${kind} provider failed: ${String(error)}`);
     }
   }
   return locations;
@@ -3314,11 +3332,11 @@ function normalizeWorkspaceEdit(value: unknown): { path: string; edits: { from: 
 
 async function applyPluginWorkspaceEdit(value: unknown): Promise<boolean> {
   const entries = normalizeWorkspaceEdit(value);
-  if (!entries.length || !pluginHostActions) return false;
+  if (!entries.length || !pluginHost.hostActions) return false;
   for (const entry of entries) {
-    let editor = pluginHostActions.getEditor(entry.path);
+    let editor = pluginHost.hostActions.getEditor(entry.path);
     if (!editor) {
-      await pluginHostActions.openFile(entry.path);
+      await pluginHost.hostActions.openFile(entry.path);
       editor = await waitForPluginEditor(entry.path);
     }
     if (!editor) continue;
@@ -3342,13 +3360,13 @@ export async function pluginRenameSymbol(): Promise<void> {
         : await provider.provideLocations({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word, newName: nextName });
       if (await applyPluginWorkspaceEdit(result)) return;
       const locations = normalizeLocationList(result);
-      if (locations.length && pluginHostActions) {
+      if (locations.length && pluginHost.hostActions) {
         for (const location of locations) {
           const path = pluginPathFromLocation(location);
           if (!path) continue;
-          let editor = pluginHostActions.getEditor(path);
+          let editor = pluginHost.hostActions.getEditor(path);
           if (!editor) {
-            await pluginHostActions.openFile(path);
+            await pluginHost.hostActions.openFile(path);
             editor = await waitForPluginEditor(path);
           }
           if (!editor) continue;
@@ -3367,7 +3385,7 @@ export async function pluginRenameSymbol(): Promise<void> {
         return;
       }
     } catch (error) {
-      pluginNotify(`Plugin rename provider failed: ${String(error)}`);
+      pluginHost.notify(`Plugin rename provider failed: ${String(error)}`);
     }
   }
 }
@@ -3390,7 +3408,7 @@ export async function pluginDocumentSymbols(): Promise<void> {
         }
       }
     } catch (error) {
-      pluginNotify(`Plugin symbol provider failed: ${String(error)}`);
+      pluginHost.notify(`Plugin symbol provider failed: ${String(error)}`);
     }
   }
   if (!symbols.length) return;
@@ -3407,7 +3425,7 @@ export async function pluginWorkspaceSymbols(): Promise<void> {
       const result = await provider.provideLocations({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word });
       locations.push(...normalizeLocationList(result));
     } catch (error) {
-      pluginNotify(`Plugin workspace symbol provider failed: ${String(error)}`);
+      pluginHost.notify(`Plugin workspace symbol provider failed: ${String(error)}`);
     }
   }
   if (!locations.length) return;
@@ -3427,7 +3445,7 @@ export async function pluginCodeActions(): Promise<void> {
         actions.push({ label: action.title ?? action.label ?? String(value), action: value });
       }
     } catch (error) {
-      pluginNotify(`Plugin code action provider failed: ${String(error)}`);
+      pluginHost.notify(`Plugin code action provider failed: ${String(error)}`);
     }
   }
   if (!actions.length) return;
@@ -3451,7 +3469,7 @@ export async function pluginSignatureHelp(): Promise<void> {
         labels.push(item.label ?? item.signature ?? item.documentation ?? String(value));
       }
     } catch (error) {
-      pluginNotify(`Plugin signature provider failed: ${String(error)}`);
+      pluginHost.notify(`Plugin signature provider failed: ${String(error)}`);
     }
   }
   if (labels.length) await showQuickPickModal(labels.map((label) => ({ label })), { placeHolder: "Signatures" });
@@ -3489,10 +3507,9 @@ function readJsonStorage<T>(key: string, fallback?: T): T {
   }
 }
 
-let activeWorkspace = "";
 
 function configurationStorageKey(pluginId: string, key: string, scope?: "global" | "workspace"): string {
-  return `arc.plugin.${pluginId}.config.${scope === "workspace" ? `workspace.${encodeURIComponent(activeWorkspace)}.` : ""}${key}`;
+  return `arc.plugin.${pluginId}.config.${scope === "workspace" ? `workspace.${encodeURIComponent(pluginHost.workspace)}.` : ""}${key}`;
 }
 
 function getConfigurationValue(pluginId: string, key: string): unknown {
@@ -3726,7 +3743,7 @@ function subscribeRawEvent(event: string, handler: (payload: unknown) => void, a
     callbacks.delete(handler);
     if (!callbacks.size) pluginEventListeners.delete(event);
   };
-  active.disposables.push(dispose);
+  track(active, dispose);
   return dispose;
 }
 
@@ -4389,7 +4406,7 @@ function subscribeMcp(channel: string, handler: (payload: unknown) => void, acti
   const listener = (event: Event) => handler((event as CustomEvent).detail);
   window.addEventListener(`arc:mcp:${channel}`, listener);
   const dispose = () => window.removeEventListener(`arc:mcp:${channel}`, listener);
-  active.disposables.push(dispose);
+  track(active, dispose);
   return dispose;
 }
 
@@ -4715,7 +4732,7 @@ async function ensureArcMcpServer(): Promise<void> {
       arcMcpServerUrl = `${arcMcpServerHandle.url.replace(/\/$/, "")}/mcp`;
       emitMcpEvent("server", { id: "arc", state: "connected", url: arcMcpServerUrl });
     } catch (error) {
-      pluginNotify(`Could not start Arc MCP server: ${String(error)}`);
+      pluginHost.notify(`Could not start Arc MCP server: ${String(error)}`);
     } finally {
       arcMcpServerStarting = null;
     }
@@ -4732,6 +4749,6 @@ function exposeMcp(kind: string, definition: unknown, handler: unknown, pluginId
     mcpExposures.delete(id);
     emitMcpEvent("exposure-changed", { pluginId });
   };
-  active.disposables.push(dispose);
+  track(active, dispose);
   return dispose;
 }
