@@ -704,7 +704,7 @@ export type PluginApi = {
   };
   tests: { createController: (id: string, label: string) => { id: string; label: string; setItems: (items: unknown[]) => void; reportResult: (item: unknown) => void; dispose: () => void } };
   debug: {
-    registerAdapter: (type: string, factory: unknown) => () => void;
+    registerAdapter: (type: string, factory: DebugAdapterFactory) => () => void;
     start: (configuration: unknown) => Promise<{ id: string; stop: () => Promise<void> }>;
     stop: (sessionId: string) => Promise<void>;
     getActiveSession: () => unknown;
@@ -1850,7 +1850,7 @@ export function usePluginRuntime(
                 const dispose = () => {
                   decorationTypes.delete(typeId);
                   style.dispose();
-                  for (const key of [...pluginDecorationIds.keys()]) {
+                  for (const key of pluginDecorationIds.keys()) {
                     if (key.endsWith(`\0${typeId}`)) pluginDecorationIds.delete(key);
                   }
                 };
@@ -2545,7 +2545,7 @@ export function usePluginRuntime(
                 const factory = debugAdapters.get(`${plugin.id}:${config.type}`);
                 if (!factory) throw new Error(`No debug adapter registered for type: ${config.type}`);
                 const id = `debug-${Date.now()}-${++debugCounter}`;
-                const adapter = typeof factory === "function" ? await factory(configuration) : factory;
+                const adapter = await factory(configuration);
                 const candidate = (adapter ?? {}) as { start?: (configuration: unknown) => unknown; stop?: () => unknown; command?: string; executable?: string; args?: string[]; cwd?: string; env?: Record<string, string> };
                 let stop: () => Promise<void> = async () => undefined;
                 if (typeof candidate.start === "function") {
@@ -3191,7 +3191,8 @@ let debugCounter = 0;
 let linkCounter = 0;
 let activeDebugSession: { id: string; configuration: unknown; pluginId: string; stop?: () => Promise<void> } | null = null;
 const taskProviders = new Map<string, { pluginId: string; provider: { provideTasks: () => unknown[] | Promise<unknown[]>; resolveTask?: (task: unknown) => unknown } }>();
-const debugAdapters = new Map<string, unknown>();
+type DebugAdapterFactory = (configuration: unknown) => unknown | Promise<unknown>;
+const debugAdapters = new Map<string, DebugAdapterFactory>();
 const authProviders = new Map<string, { getSessions?: (scopes: string[]) => unknown; createSession?: (scopes: string[]) => unknown; removeSession?: (sessionId: string) => unknown }>();
 const linkHandlers = new Map<string, { pluginId: string; handler: (uri: string) => void }>();
 
@@ -3343,7 +3344,7 @@ function sanitizeSvg(svg: string): string {
   if (documentValue.querySelector("parsererror")) throw new Error("Plugin icon is not valid SVG.");
   documentValue.querySelectorAll("script, foreignObject").forEach((node) => node.remove());
   documentValue.querySelectorAll("*").forEach((node) => {
-    for (const attribute of [...node.attributes]) {
+    for (const attribute of node.attributes) {
       if (/^on/i.test(attribute.name) || /javascript:/i.test(attribute.value)) node.removeAttribute(attribute.name);
     }
   });

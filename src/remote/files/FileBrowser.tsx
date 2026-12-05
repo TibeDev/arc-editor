@@ -337,7 +337,7 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
   const shownSegments = segments.length > 2 ? segments.slice(-2) : segments;
   const hiddenCount = segments.length - shownSegments.length;
   const currentFolder =
-    segments[segments.length - 1] || workspaceName;
+    segments.at(-1) || workspaceName;
 
   return (
     <div className="remote-files">

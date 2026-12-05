@@ -2330,6 +2330,8 @@ function App() {
       }
     }
   };
+  // Keep the latest handler in a ref; the handler is updated on every render.
+  // eslint-disable-next-line @nkzw/require-use-effect-arguments
   useEffect(() => {
     processFsEventsRef.current = processFsEvents;
   });
@@ -2338,7 +2340,7 @@ function App() {
     settingsRef.current = settings;
     openFilesRef.current = openFiles;
     groupsRef.current = groups;
-  });
+  }, [settings, openFiles, groups]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -2456,6 +2458,8 @@ function App() {
     setSettingsOpen(false);
     setThemeMakerOpen(false);
     setMessage('');
+    // This callback runs after render, so the runtime const is initialized.
+    // eslint-disable-next-line react/immutability
     pluginRuntime.emitEvent('terminal:opened', { id });
     return id;
   };

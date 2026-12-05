@@ -837,7 +837,7 @@ export function registerPluginDecorationStyle(
   if (!element) {
     element = document.createElement("style");
     element.id = styleId;
-    document.head.appendChild(element);
+    document.head.append(element);
   }
   element.textContent = options.style
     ? `.${styleClass} { ${options.style} }\n.${gutterClass} { ${options.style} }`

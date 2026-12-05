@@ -60,7 +60,6 @@ export default defineConfig({
     // Preset rules that fail today, off for the passing baseline. The comment is the finding count.
     // Phase 6 of plans/codebase-quality-overhaul.md re-enables or justifies them one per commit.
     "@nkzw/no-instanceof": "off", // 5
-    "@nkzw/require-use-effect-arguments": "off", // 2
     "curly": "off", // 1328
     "eqeqeq": ["error", "smart"],
     "import/no-namespace": "off", // 7
@@ -72,8 +71,6 @@ export default defineConfig({
     "quality/no-unknown-returns": "off", // 72
     "quality/no-unsafe-dictionary-type": "off", // 42
     "react/button-has-type": "off", // 62
-    "react/globals": "off", // 3
-    "react/immutability": "off", // 1
     "react/no-unescaped-entities": "off", // 6
     "react/purity": "off", // 5
     "react/refs": "off", // 16
@@ -82,19 +79,14 @@ export default defineConfig({
     "typescript/no-non-null-assertion": "off", // 29
     "typescript/no-unnecessary-type-assertion": "off", // 17
     "typescript/no-unsafe-assignment": "off", // 23
-    "typescript/no-unsafe-call": "off", // 1
     "typescript/no-unsafe-return": "off", // 19
     "typescript/no-unsafe-type-assertion": "off", // 155
     "unicorn/catch-error-name": "off", // 51
     "unicorn/consistent-function-scoping": "off", // 15
-    "unicorn/no-useless-spread": "off", // 2
     "unicorn/numeric-separators-style": "off", // 28
-    "unicorn/prefer-at": "off", // 2
-    "unicorn/prefer-dom-node-append": "off", // 1
     "unicorn/prefer-set-has": "off", // 5
     "unicorn/prefer-string-raw": "off", // 27
     "unicorn/prefer-string-replace-all": "off", // 71
-    "unicorn/prefer-top-level-await": "off", // 1
   },
   overrides: [
     {
