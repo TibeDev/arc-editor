@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -34,6 +34,8 @@ use super::types::*;
 
 const ACTIVE_RUN_STATES: [&str; 3] = ["starting", "running", "waiting"];
 const DETECT_CACHE_TTL: Duration = Duration::from_secs(2);
+
+static RUNTIME_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 pub struct AgentManager {
     inner: Arc<Mutex<AgentState>>,
@@ -81,6 +83,7 @@ pub(crate) struct AgentState {
 }
 
 struct CodexRuntime {
+    generation: u64,
     client: CodexClient,
     child: Child,
     reader: JoinHandle<()>,
@@ -91,6 +94,7 @@ struct CodexRuntime {
 }
 
 struct AcpRuntime {
+    generation: u64,
     client: AcpClient,
     child: Child,
     reader: JoinHandle<()>,
@@ -104,6 +108,20 @@ struct AcpRuntime {
 struct AcpApprovalRequest {
     raw_id: Value,
     options: Vec<Value>,
+}
+
+fn next_runtime_generation() -> u64 {
+    RUNTIME_GENERATION.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Takes the runtime only when it is the one the calling reader was started for,
+/// so a stale reader cannot tear down a newer runtime.
+fn take_current<T>(
+    slot: &mut Option<T>,
+    generation: u64,
+    generation_of: impl Fn(&T) -> u64,
+) -> Option<T> {
+    slot.take_if(|runtime| generation_of(runtime) == generation)
 }
 
 impl AgentManager {
@@ -1915,11 +1933,12 @@ fn start_codex_provider(
         stderr,
         started_at,
     } = codex::spawn(&binary, processes)?;
+    let generation = next_runtime_generation();
     let reader_client = client.clone();
     let reader_app = app.clone();
     let inner = manager.inner.clone();
     let reader = thread::spawn(move || {
-        codex_reader(reader_app, inner, reader_client, stdout);
+        codex_reader(reader_app, inner, reader_client, stdout, generation);
     });
     let started = Instant::now();
     if let Err(error) = client.request(
@@ -1941,6 +1960,7 @@ fn start_codex_provider(
     let _ = client.notify("initialized", json!({}));
     let mut state = manager.lock();
     state.codex = Some(CodexRuntime {
+        generation,
         client,
         child,
         reader,
@@ -1966,6 +1986,7 @@ fn codex_reader(
     inner: Arc<Mutex<AgentState>>,
     client: CodexClient,
     stdout: std::process::ChildStdout,
+    generation: u64,
 ) {
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         let Ok(value) = serde_json::from_str::<Value>(&line) else {
@@ -1981,17 +2002,19 @@ fn codex_reader(
             client.dispatch_response(&value);
         }
     }
-    mark_codex_down(&app, &inner);
+    mark_codex_down(&app, &inner, generation);
 }
 
-fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
+fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: u64) {
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(mut runtime) =
+        take_current(&mut state.codex, generation, |runtime| runtime.generation)
+    else {
+        return;
+    };
     state.store.flush_streaming(None);
-    if let Some(mut runtime) = state.codex.take() {
-        let _ = runtime.child.wait();
-    }
     state.codex_loaded_threads.clear();
     state.codex_turns.clear();
     let expired: Vec<String> = state.codex_questions.keys().cloned().collect();
@@ -2022,6 +2045,8 @@ fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
     }
     let status = status_payload(&state, Some("The Codex provider disconnected.".to_string()));
     events::emit(app, events::PROVIDER_STATUS, &status);
+    drop(state);
+    let _ = runtime.child.wait();
 }
 
 fn codex_thread_id(state: &AgentState, native: &str) -> Option<String> {
@@ -3423,11 +3448,12 @@ fn start_acp_provider(
         stderr,
         started_at,
     } = acp::spawn(&provider.driver, &binary, &args, &env, processes)?;
+    let generation = next_runtime_generation();
     let reader_app = app.clone();
     let inner = manager.inner.clone();
     let reader_client = client.clone();
     let reader = thread::spawn(move || {
-        acp_reader(reader_app, inner, reader_client, stdout);
+        acp_reader(reader_app, inner, reader_client, stdout, generation);
     });
     let started = Instant::now();
     let version = match client.initialize() {
@@ -3448,6 +3474,7 @@ fn start_acp_provider(
     provider_process::log_timing("initialize", &provider.driver, started);
     let mut state = manager.lock();
     state.acp = Some(AcpRuntime {
+        generation,
         client,
         child,
         reader,
@@ -3472,6 +3499,7 @@ fn acp_reader(
     inner: Arc<Mutex<AgentState>>,
     client: AcpClient,
     stdout: std::process::ChildStdout,
+    generation: u64,
 ) {
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         let Ok(value) = serde_json::from_str::<Value>(&line) else {
@@ -3488,17 +3516,18 @@ fn acp_reader(
         }
     }
     client.fail_pending();
-    mark_acp_down(&app, &inner);
+    mark_acp_down(&app, &inner, generation);
 }
 
-fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
+fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: u64) {
     let mut state = inner
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(mut runtime) = take_current(&mut state.acp, generation, |runtime| runtime.generation)
+    else {
+        return;
+    };
     state.store.flush_streaming(None);
-    if let Some(mut runtime) = state.acp.take() {
-        let _ = runtime.child.wait();
-    }
     state.acp_sessions.clear();
     state.acp_requests.clear();
     let expired: Vec<String> = state.acp_questions.keys().cloned().collect();
@@ -3528,6 +3557,8 @@ fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>) {
     }
     let status = status_payload(&state, Some("The ACP provider disconnected.".to_string()));
     events::emit(app, events::PROVIDER_STATUS, &status);
+    drop(state);
+    let _ = runtime.child.wait();
 }
 
 fn active_driver(state: &AgentState) -> Option<String> {
@@ -7347,6 +7378,19 @@ mod tests {
             created_at: "now".into(),
             resolved_at: None,
         }
+    }
+
+    #[test]
+    fn stale_reader_cannot_take_newer_runtime() {
+        let mut slot = Some(7_u64);
+        assert_eq!(take_current(&mut slot, 6, |generation| *generation), None);
+        assert_eq!(slot, Some(7));
+        assert_eq!(
+            take_current(&mut slot, 7, |generation| *generation),
+            Some(7)
+        );
+        assert_eq!(slot, None);
+        assert_eq!(take_current(&mut slot, 7, |generation| *generation), None);
     }
 
     #[test]
