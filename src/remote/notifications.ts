@@ -6,7 +6,7 @@ export type PushAvailability =
   | "subscribed"
   | "available";
 
-export function pushSupported(): boolean {
+function pushSupported(): boolean {
   return (
     window.isSecureContext &&
     "serviceWorker" in navigator &&

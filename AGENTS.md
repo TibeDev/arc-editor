@@ -64,7 +64,7 @@ Run `npm run verify` before saying a change is done. CI runs the same script (`n
 
 ## App.tsx regions
 
-Types and constants, Plugin view host and shortcuts, Split layout helpers, File and format helpers, File icons and image viewer, EditorPane, SplitContainer, then inside `App`: App state, Themes and updates, Plugin toolbar and status actions, Settings, viewer resize, and theme files, Editor groups and splits, Workspace watcher events, Terminals, panels, and previews, Workspace refresh, File copy and move, Open, save, and close files, File tree create, rename, and delete, Tabs and keybindings, File tree drag and drop, Search and file tree rendering, Plugin host, Command palette, Editor layout rendering, Toolbar, Render.
+Types and constants, Plugin view host, File and format helpers, File icons and image viewer, EditorPane, SplitContainer, then inside `App`: App state, Themes and updates, Plugin toolbar and status actions, Settings, viewer resize, and theme files, Editor groups and splits, Workspace watcher events, Terminals, panels, and previews, Workspace refresh, File copy and move, Open, save, and close files, File tree create, rename, and delete, Tabs and keybindings, File tree drag and drop, Search and file tree rendering, Plugin host, Command palette, Editor layout rendering, Toolbar, Render.
 
 ## Before you change X, load Y
 

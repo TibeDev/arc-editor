@@ -3,7 +3,7 @@ import { fixtureHandlers, fixtureMarker } from "./fixtures";
 
 const reported = new Set<string>();
 
-export function unmockedCommands(): string[] {
+function unmockedCommands(): string[] {
   return [...reported].sort();
 }
 

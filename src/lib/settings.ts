@@ -19,9 +19,9 @@ export type AppThemeDefinition = {
   css?: string;
 };
 
-export const UI_FONT_STACK =
+const UI_FONT_STACK =
   '"Allo", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-export const CODE_FONT_STACK =
+const CODE_FONT_STACK =
   '"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 
 export const APP_THEMES: AppThemeDefinition[] = [
@@ -115,7 +115,7 @@ export type AppSettings = {
 
 export const APP_SETTINGS_VERSION = 12;
 
-export const GLASS_BLUR = 18;
+const GLASS_BLUR = 18;
 
 export type ThemeColors = {
   background: string;
@@ -277,7 +277,7 @@ export const DEFAULT_THEME: ThemeDefinition = {
   },
 };
 
-export const MODERN_THEME: ThemeDefinition = {
+const MODERN_THEME: ThemeDefinition = {
   id: "modern",
   name: "Modern",
   colors: {

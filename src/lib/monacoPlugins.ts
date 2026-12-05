@@ -181,7 +181,7 @@ const pathFromUri = (uri: string): string => {
   return decodeURIComponent(uri.slice("file://".length));
 };
 
-export function selectorMatchesPath(
+function selectorMatchesPath(
   selector: PluginLanguageSelector,
   context: { language: string; path: string; languages: LanguageLike[] },
 ): boolean {

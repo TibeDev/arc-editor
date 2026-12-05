@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import "./ThemeMaker.css";
 
 function rgbFromHex(hex: string) {
   const value = hex.slice(1, 7);

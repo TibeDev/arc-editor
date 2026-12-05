@@ -9,7 +9,7 @@ import {
 
 export { APP_THEME_ID_PATTERN, setAppThemeRegistry };
 
-export const COLOR_TOKEN_PATTERN =
+const COLOR_TOKEN_PATTERN =
   /^--(?:app-[\w-]+|bg|panel|line|text|muted|subtle|selected|hover|secondary-text|accent[\w-]*|warning|error|string|ai-[\w-]+|editor-[\w-]+|glass-[\w-]+)$/;
 
 const STORAGE_PREFIX = "arc.app-theme.";
