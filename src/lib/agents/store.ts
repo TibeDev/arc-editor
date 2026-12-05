@@ -754,6 +754,18 @@ export const store = {
       fail(error);
     }
   },
+  async resync() {
+    void store.detectProviders();
+    try {
+      await agentsApi.reconcile();
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    await store.refreshStatus();
+    await store.refreshThreads();
+    if (state.activeThreadId) await store.openThread(state.activeThreadId);
+  },
   async refreshStatus() {
     try {
       setState({ status: await agentsApi.providerStatus() });

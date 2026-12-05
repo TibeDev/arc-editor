@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   skills: vi.fn(),
   modelCache: vi.fn(),
   detectProviders: vi.fn(),
+  reconcile: vi.fn(),
+  listThreads: vi.fn(),
 }));
 
 vi.mock("./api", () => ({
@@ -49,6 +51,8 @@ describe("agents catalog loading", () => {
     api.skills.mockResolvedValue([]);
     api.modelCache.mockResolvedValue({});
     api.detectProviders.mockResolvedValue([]);
+    api.reconcile.mockResolvedValue(undefined);
+    api.listThreads.mockResolvedValue([]);
   });
 
   it("keeps models when an optional catalog call fails", async () => {
@@ -105,5 +109,14 @@ describe("agents catalog loading", () => {
     const snapshot = await startedStore();
     expect(snapshot.models).toEqual([]);
     expect(snapshot.error).toBe("opencode was not found.");
+  });
+
+  it("reports a failed reconcile on resync", async () => {
+    api.reconcile.mockRejectedValue(new Error("Could not reconcile agents."));
+    vi.resetModules();
+    const { store } = await import("./store");
+    await store.resync();
+    expect(store.getSnapshot().error).toBe("Could not reconcile agents.");
+    expect(api.listThreads).not.toHaveBeenCalled();
   });
 });

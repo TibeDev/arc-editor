@@ -176,17 +176,7 @@ export default function AgentsWorkspace({
   useEffect(() => {
     if (visible === undefined) return;
     const resync = () => {
-      if (!visible) return;
-      void store.detectProviders();
-      void (async () => {
-        try {
-          await agentsApi.reconcile();
-          await store.refreshStatus();
-          await store.refreshThreads();
-          const active = store.getSnapshot().activeThreadId;
-          if (active) await store.openThread(active);
-        } catch {}
-      })();
+      if (visible) void store.resync();
     };
     window.addEventListener("focus", resync);
     return () => window.removeEventListener("focus", resync);
