@@ -905,7 +905,7 @@ function parseManifest(value: unknown, allowBuiltin = false): PluginManifest {
   }
   const iconGlyph = typeof manifest.iconGlyph === "string" ? manifest.iconGlyph.trim() : undefined;
   if (iconGlyph !== undefined) {
-    if (!iconGlyph || [...iconGlyph].length > 8 || /\s/.test(iconGlyph)) {
+    if (!iconGlyph || Array.from(iconGlyph).length > 8 || /\s/.test(iconGlyph)) {
       throw new Error("Plugin iconGlyph must be 1–8 non-whitespace characters.");
     }
   }

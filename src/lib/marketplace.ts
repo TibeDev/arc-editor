@@ -128,7 +128,10 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
   }
 
   const iconGlyph = optionalString(entry.iconGlyph, `${label}.iconGlyph`)?.trim();
-  if (iconGlyph !== undefined && (!iconGlyph || [...iconGlyph].length > 8 || /\s/.test(iconGlyph))) {
+  if (
+    iconGlyph !== undefined &&
+    (!iconGlyph || Array.from(iconGlyph).length > 8 || /\s/.test(iconGlyph))
+  ) {
     throw new Error(`${label}.iconGlyph must be 1–8 non-whitespace characters.`);
   }
   const iconColor = optionalString(entry.iconColor, `${label}.iconColor`)?.trim();
