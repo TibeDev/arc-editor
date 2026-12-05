@@ -246,27 +246,21 @@ fn purge_thread(state: &mut AgentState, thread_id: &str) -> Purged {
     state.loaded_threads.remove(thread_id);
     state.acp_sessions.remove(thread_id);
     state.acp_segments.remove(thread_id);
-    let approval_ids: Vec<String> = state
+    let approvals: Vec<_> = state
         .approvals
-        .values()
-        .filter(|approval| approval.thread_id == thread_id)
-        .map(|approval| approval.id.clone())
+        .extract_if(|_, approval| approval.thread_id == thread_id)
         .collect();
-    for id in &approval_ids {
-        state.approvals.remove(id);
-        state.acp_requests.remove(id);
-        state.codex_requests.remove(id);
+    for (id, _) in approvals {
+        state.acp_requests.remove(&id);
+        state.codex_requests.remove(&id);
     }
-    let question_ids: Vec<String> = state
+    let questions: Vec<_> = state
         .questions
-        .values()
-        .filter(|question| question.thread_id == thread_id)
-        .map(|question| question.id.clone())
+        .extract_if(|_, question| question.thread_id == thread_id)
         .collect();
-    for id in &question_ids {
-        state.questions.remove(id);
-        state.acp_questions.remove(id);
-        state.codex_questions.remove(id);
+    for (id, _) in questions {
+        state.acp_questions.remove(&id);
+        state.codex_questions.remove(&id);
     }
     state
         .subagents
