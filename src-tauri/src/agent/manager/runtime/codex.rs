@@ -1,5 +1,5 @@
 use super::*;
-use crate::agent::codex;
+use crate::agent::{codex, jsonrpc};
 
 pub(in crate::agent::manager) fn start_codex_provider(
     app: &AppHandle,
@@ -73,21 +73,12 @@ pub(in crate::agent::manager) fn codex_reader(
     stdout: std::process::ChildStdout,
     generation: u64,
 ) {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let Ok(value) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        if value.get("method").and_then(Value::as_str).is_some() {
-            if value.get("id").is_some() {
-                handle_codex_request(&app, &inner, &client, &value);
-            } else {
-                handle_codex_notification(&app, &inner, &value);
-            }
-        } else {
-            client.dispatch_response(&value);
-        }
-    }
-    client.fail_pending();
+    jsonrpc::read_loop(
+        client.rpc(),
+        stdout,
+        |value| handle_codex_request(&app, &inner, &client, value),
+        |value| handle_codex_notification(&app, &inner, value),
+    );
     mark_codex_down(&app, &inner, generation);
 }
 

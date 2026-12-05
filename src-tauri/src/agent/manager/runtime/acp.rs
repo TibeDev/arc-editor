@@ -1,5 +1,5 @@
 use super::*;
-use crate::agent::acp;
+use crate::agent::{acp, jsonrpc};
 
 pub(in crate::agent::manager) fn acp_fallback_item_id(
     state: &mut AgentState,
@@ -131,21 +131,12 @@ pub(in crate::agent::manager) fn acp_reader(
     stdout: std::process::ChildStdout,
     generation: u64,
 ) {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let Ok(value) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        if value.get("method").and_then(Value::as_str).is_some() {
-            if value.get("id").is_some() {
-                handle_acp_request(&app, &inner, &client, &value);
-            } else {
-                handle_acp_notification(&app, &inner, &value);
-            }
-        } else {
-            client.dispatch_response(&value);
-        }
-    }
-    client.fail_pending();
+    jsonrpc::read_loop(
+        client.rpc(),
+        stdout,
+        |value| handle_acp_request(&app, &inner, &client, value),
+        |value| handle_acp_notification(&app, &inner, value),
+    );
     mark_acp_down(&app, &inner, generation);
 }
 

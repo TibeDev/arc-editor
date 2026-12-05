@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::jsonrpc;
 
 pub(super) fn cache_models(
     state: &mut AgentState,
@@ -197,15 +198,7 @@ pub(super) fn acp_models_for_provider(
     } = acp::spawn(&provider.driver, &binary, &args, &env, processes)?;
     let reader_client = client.clone();
     let reader = thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            let Ok(value) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            if value.get("method").is_none() {
-                reader_client.dispatch_response(&value);
-            }
-        }
-        reader_client.fail_pending();
+        jsonrpc::read_loop(reader_client.rpc(), stdout, |_| {}, |_| {});
     });
     let started = Instant::now();
     let result = client.initialize().and_then(|initialize| {

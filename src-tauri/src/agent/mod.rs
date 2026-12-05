@@ -4,6 +4,7 @@ pub mod codex;
 pub mod events;
 pub mod handoff;
 pub mod ids;
+pub mod jsonrpc;
 pub mod manager;
 pub mod notify;
 pub mod opencode;
