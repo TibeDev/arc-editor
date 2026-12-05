@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -27,7 +28,8 @@ use super::provider_process::{self, ServerHandle};
 use super::recovery;
 use super::store::{
     apply_item_patch, AgentRecord, AgentStore, ModelCacheEntry, ModelCacheIndex, ProjectsIndex,
-    ProvidersIndex, ThreadsIndex, INDEX_VERSION, MODEL_CACHE_FILE, STREAM_EMIT_INTERVAL,
+    ProvidersIndex, RawProvidersIndex, RawThreadsIndex, ThreadsIndex, INDEX_VERSION,
+    MODEL_CACHE_FILE, STREAM_EMIT_INTERVAL,
 };
 use super::types::*;
 use crate::sync::MutexExt;
@@ -275,6 +277,24 @@ impl AgentState {
     }
 }
 
+fn parse_index_entries<T: DeserializeOwned>(
+    name: &str,
+    values: Vec<Value>,
+    warnings: &mut Vec<String>,
+) -> Vec<T> {
+    values
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, value)| match serde_json::from_value(value) {
+            Ok(entry) => Some(entry),
+            Err(error) => {
+                warnings.push(format!("{name} entry {index} was skipped: {error}"));
+                None
+            }
+        })
+        .collect()
+}
+
 impl AgentManager {
     pub fn new(app: &AppHandle) -> Result<Self, String> {
         let data_dir = app
@@ -298,8 +318,10 @@ impl AgentManager {
                 Vec::new()
             }
         };
-        let mut providers = match store.load_index::<ProvidersIndex>("providers.json") {
-            Ok(Some(index)) if index.version <= INDEX_VERSION => index.providers,
+        let mut providers = match store.load_index::<RawProvidersIndex>("providers.json") {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => {
+                parse_index_entries("providers.json", index.providers, &mut warnings)
+            }
             Ok(Some(index)) => {
                 return Err(format!(
                     "Agent provider index uses unsupported version {}.",
@@ -312,8 +334,10 @@ impl AgentManager {
                 Vec::new()
             }
         };
-        let threads = match store.load_index::<ThreadsIndex>("threads.json") {
-            Ok(Some(index)) if index.version <= INDEX_VERSION => index.threads,
+        let threads = match store.load_index::<RawThreadsIndex>("threads.json") {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => {
+                parse_index_entries("threads.json", index.threads, &mut warnings)
+            }
             Ok(Some(index)) => {
                 return Err(format!(
                     "Agent thread index uses unsupported version {}.",
@@ -393,4 +417,22 @@ where
     tauri::async_runtime::spawn_blocking(task)
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+
+    #[test]
+    fn skips_only_entries_that_do_not_deserialize() {
+        let mut warnings = Vec::new();
+        let statuses = parse_index_entries::<UiStatus>(
+            "threads.json",
+            vec![json!("idle"), json!("not-a-status"), json!("working")],
+            &mut warnings,
+        );
+        assert_eq!(statuses, vec![UiStatus::Idle, UiStatus::Working]);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("threads.json entry 1"));
+    }
 }

@@ -247,6 +247,17 @@ pub(super) fn request_question(
     events::emit(sink, events::QUESTION_REQUESTED, &question);
 }
 
+fn has_pending_input(state: &AgentState, thread_id: &str) -> bool {
+    state
+        .approvals
+        .values()
+        .any(|approval| approval.thread_id == thread_id && approval.decision.is_none())
+        || state
+            .questions
+            .values()
+            .any(|question| question.thread_id == thread_id && question.status == "pending")
+}
+
 pub(super) fn resolve_approval(
     sink: &dyn events::EventSink,
     state: &mut AgentState,
@@ -268,7 +279,9 @@ pub(super) fn resolve_approval(
             decision: decision.to_string(),
         },
     )?;
-    update_thread(sink, state, &approval.thread_id, UiStatus::Working);
+    if !has_pending_input(state, &approval.thread_id) {
+        update_thread(sink, state, &approval.thread_id, UiStatus::Working);
+    }
     events::emit(sink, events::APPROVAL_RESOLVED, &approval);
     Ok(())
 }
@@ -335,7 +348,9 @@ pub(super) fn resolve_question(
             status: status.to_string(),
         },
     )?;
-    update_thread(sink, state, &stored.thread_id, UiStatus::Working);
+    if !has_pending_input(state, &stored.thread_id) {
+        update_thread(sink, state, &stored.thread_id, UiStatus::Working);
+    }
     events::emit(sink, events::QUESTION_RESOLVED, &stored);
     Ok(())
 }
@@ -640,6 +655,35 @@ mod tests {
             .names()
             .iter()
             .any(|name| name == events::APPROVAL_RESOLVED));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn resolving_one_of_two_approvals_keeps_the_thread_needs_input() {
+        let (mut state, root) = terminal_test_state("approval-pair");
+        let sink = RecordingSink::new();
+        let approval = |id: &str| AgentApproval {
+            id: id.into(),
+            thread_id: "thread-1".into(),
+            run_id: "run-1".into(),
+            provider_request_id: format!("request-{id}"),
+            title: "Approve".into(),
+            detail: String::new(),
+            action: None,
+            resources: None,
+            decision: None,
+            subagent_id: None,
+            provider_session_id: None,
+            source_title: None,
+            created_at: "now".into(),
+            resolved_at: None,
+        };
+        request_approval(&sink, &mut state, approval("approval-1"), false);
+        request_approval(&sink, &mut state, approval("approval-2"), false);
+        resolve_approval(&sink, &mut state, "approval-1", "once").unwrap();
+        assert_eq!(state.threads[0].ui_status, UiStatus::NeedsInput);
+        resolve_approval(&sink, &mut state, "approval-2", "once").unwrap();
+        assert_eq!(state.threads[0].ui_status, UiStatus::Working);
         let _ = std::fs::remove_dir_all(root);
     }
 

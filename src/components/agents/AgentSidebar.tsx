@@ -24,6 +24,8 @@ import { Button, IconButton, Input } from "../../ui";
 import AgentStatusDot from "./AgentStatusDot";
 import ProviderIcon from "./ProviderIcon";
 
+const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
+
 export default function AgentSidebar({
   projects,
   threads,
@@ -275,6 +277,7 @@ export default function AgentSidebar({
       return (
         <li key={thread.id} className="active">
           <input
+            ref={focusOnMount}
             className="agents-thread-rename-input"
 
             value={renameValue}

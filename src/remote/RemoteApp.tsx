@@ -16,6 +16,8 @@ import { disablePush, enablePush, pushAvailability } from './notifications';
 import type { PushAvailability } from './notifications';
 import { Button, IconButton, Input } from "../ui";
 
+const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
+
 export default function RemoteApp() {
   const [session, setSession] = useState<Bootstrap | null>(null);
   const [error, setError] = useState("");
@@ -343,6 +345,7 @@ export default function RemoteApp() {
         <div className="remote-topbar-text">
           {renaming && activeThread ? (
             <Input
+              ref={focusOnMount}
               className="remote-topbar-rename"
 
               value={renameValue}

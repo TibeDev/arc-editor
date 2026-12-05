@@ -29,6 +29,18 @@ pub struct ProvidersIndex {
     pub providers: Vec<AgentProviderInstance>,
 }
 
+#[derive(Deserialize)]
+pub struct RawProvidersIndex {
+    pub version: u32,
+    pub providers: Vec<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+pub struct RawThreadsIndex {
+    pub version: u32,
+    pub threads: Vec<serde_json::Value>,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct ThreadsIndex {
     pub version: u32,

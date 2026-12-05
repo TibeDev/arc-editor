@@ -103,6 +103,8 @@ import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
 
+const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
+
 const TerminalView = lazy(() => import('./components/TerminalView'));
 const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
 const GithubPanel = lazy(() => import('./components/GithubPanel'));
@@ -4651,7 +4653,7 @@ function App() {
         <FileIcon name={entry.name} />
       )}
       <input
-
+        ref={focusOnMount}
         value={renameName}
         onChange={(event) => setRenameName(event.target.value)}
         onBlur={() => {
@@ -4684,7 +4686,7 @@ function App() {
         <FolderPlus size={14} />
       )}
       <input
-
+        ref={focusOnMount}
         aria-label={`New ${kind} name`}
         placeholder={kind === 'file' ? 'filename.ext' : 'folder name'}
         value={newItemName}
