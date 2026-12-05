@@ -29,11 +29,30 @@ async function fetchBootstrap(): Promise<Response> {
   return fetch("/api/bootstrap", { headers: { accept: "application/json" } });
 }
 
+const DEVICE_KEY = "arc.remote.device-id";
+
+// Kept across pairings so Arc replaces this browser's old session instead of
+// listing it again under Trusted devices.
+function deviceId(): string | undefined {
+  try {
+    const existing = localStorage.getItem(DEVICE_KEY);
+    if (existing) return existing;
+    // getRandomValues also works on plain-HTTP LAN pages, unlike randomUUID.
+    const created = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    localStorage.setItem(DEVICE_KEY, created);
+    return created;
+  } catch {
+    return undefined;
+  }
+}
+
 async function claimAccess(token: string): Promise<void> {
   const response = await fetch("/api/access", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ token, deviceId: deviceId() }),
   });
   if (!response.ok) {
     throw new Error(

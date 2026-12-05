@@ -403,8 +403,8 @@ fn spawn_stream_ticker(app: AppHandle, inner: std::sync::Weak<Mutex<AgentState>>
                 return;
             };
             let state = inner.lock_or_recover();
-            for item in state.store.stream_tick() {
-                events::emit(&app, events::ITEM_UPDATED, &item);
+            for (thread_id, item) in state.store.stream_tick() {
+                events::emit_item(&app, &thread_id, &item);
             }
         });
 }

@@ -23,7 +23,7 @@ pub(super) fn append_subagent_output(
     let stored = item.clone();
     trim_items(items);
     if state.store.stream_item(&subagent.thread_id, &stored) {
-        events::emit(sink, events::ITEM_UPDATED, &stored);
+        events::emit_item(sink, &subagent.thread_id, &stored);
     }
 }
 
@@ -72,7 +72,7 @@ pub(super) fn append_subagent_text(
     let stored = items[index].clone();
     trim_items(items);
     if state.store.stream_item(&subagent.thread_id, &stored) {
-        events::emit(sink, events::ITEM_UPDATED, &stored);
+        events::emit_item(sink, &subagent.thread_id, &stored);
     }
 }
 

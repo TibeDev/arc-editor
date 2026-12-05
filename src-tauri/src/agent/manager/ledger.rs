@@ -102,7 +102,7 @@ pub(super) fn open_run(
     save_threads(state)?;
     events::emit(sink, events::THREAD_UPDATED, &thread);
     events::emit(sink, events::RUN_UPDATED, &run);
-    events::emit(sink, events::ITEM_UPDATED, &item);
+    events::emit_item(sink, thread_id, &item);
     Ok(OpenedRun { run, thread })
 }
 
@@ -137,7 +137,7 @@ pub(super) fn append_item(
     items.push(item.clone());
     trim_items(items);
     append(state, thread_id, &AgentRecord::Item { item: item.clone() });
-    events::emit(sink, events::ITEM_UPDATED, &item);
+    events::emit_item(sink, thread_id, &item);
 }
 
 pub(super) fn upsert_item(
@@ -172,7 +172,7 @@ pub(super) fn upsert_item(
             item: stored.clone(),
         },
     );
-    events::emit(sink, events::ITEM_UPDATED, &stored);
+    events::emit_item(sink, thread_id, &stored);
 }
 
 pub(super) fn stream_item(
@@ -185,7 +185,7 @@ pub(super) fn stream_item(
     reasoning: bool,
 ) {
     if let Some(item) = push_text_delta(state, thread_id, run_id, item_id, delta, reasoning) {
-        events::emit(sink, events::ITEM_UPDATED, &item);
+        events::emit_item(sink, thread_id, &item);
     }
 }
 
@@ -621,6 +621,35 @@ mod tests {
             Some("The Codex provider disconnected.")
         );
         assert_eq!(state.threads[0].ui_status, UiStatus::Error);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn item_events_name_their_thread() {
+        let (mut state, root) = terminal_test_state("item-thread");
+        let sink = RecordingSink::new();
+        let item = AgentItem {
+            id: "item-1".into(),
+            run_id: "run-1".into(),
+            kind: "assistant".into(),
+            text: Some("hello".into()),
+            reasoning: None,
+            name: None,
+            input: None,
+            output: None,
+            status: None,
+            message: None,
+            subagent_id: None,
+            created_at: "now".into(),
+        };
+        append_item(&sink, &mut state, "thread-1", item.clone());
+        upsert_item(&sink, &mut state, "thread-1", item);
+        let payloads = sink.payloads(events::ITEM_UPDATED);
+        assert_eq!(payloads.len(), 2);
+        for payload in payloads {
+            assert_eq!(payload["threadId"], "thread-1");
+            assert_eq!(payload["id"], "item-1");
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 

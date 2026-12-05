@@ -179,11 +179,11 @@ impl AgentStore {
         emit_now
     }
 
-    pub fn stream_tick(&self) -> Vec<AgentItem> {
+    pub fn stream_tick(&self) -> Vec<(String, AgentItem)> {
         self.stream_tick_at(Instant::now())
     }
 
-    fn stream_tick_at(&self, now: Instant) -> Vec<AgentItem> {
+    fn stream_tick_at(&self, now: Instant) -> Vec<(String, AgentItem)> {
         let mut emits = Vec::new();
         let mut writes = Vec::new();
         {
@@ -194,7 +194,7 @@ impl AgentStore {
                 {
                     entry.emit_pending = false;
                     entry.emitted_at = now;
-                    emits.push(entry.item.clone());
+                    emits.push((thread_id.clone(), entry.item.clone()));
                 }
                 let persist_due = entry
                     .persisted_at
@@ -557,7 +557,8 @@ mod tests {
         assert!(emitted <= 11, "emitted {emitted}");
         let pending = store.stream_tick_at(start + Duration::from_millis(600));
         assert_eq!(pending.len(), 1);
-        assert_eq!(pending[0].text.as_deref(), Some(text.as_str()));
+        assert_eq!(pending[0].0, "thread-1");
+        assert_eq!(pending[0].1.text.as_deref(), Some(text.as_str()));
         let run = AgentRun {
             id: "run-1".into(),
             thread_id: "thread-1".into(),

@@ -18,6 +18,15 @@ impl RecordingSink {
             .map(|(name, _)| name.clone())
             .collect()
     }
+
+    pub(super) fn payloads(&self, event: &str) -> Vec<Value> {
+        self.events
+            .lock_or_recover()
+            .iter()
+            .filter(|(name, _)| name == event)
+            .map(|(_, payload)| payload.clone())
+            .collect()
+    }
 }
 
 impl events::EventSink for RecordingSink {

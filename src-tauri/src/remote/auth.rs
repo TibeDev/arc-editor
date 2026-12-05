@@ -40,6 +40,7 @@ struct Session {
     id: String,
     hash: String,
     label: String,
+    device_id: Option<String>,
     scopes: Vec<String>,
     created_at: u64,
     last_seen_at: u64,
@@ -58,6 +59,8 @@ struct StoredSession {
     id: String,
     hash: String,
     label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_id: Option<String>,
     scopes: Vec<String>,
     created_at: u64,
     last_seen_at: u64,
@@ -96,6 +99,15 @@ pub fn constant_time_eq(left: &str, right: &str) -> bool {
     diff == 0
 }
 
+// A random id the device keeps across pairings, so re-pairing replaces its
+// old session instead of adding another trusted device.
+pub fn valid_device_id(value: &str) -> bool {
+    (16..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
 fn is_expired(session: &Session, now: u64) -> bool {
     now.saturating_sub(session.created_at) >= SESSION_TTL_MS
 }
@@ -112,6 +124,7 @@ impl AuthStore {
                 id: entry.id,
                 hash: entry.hash,
                 label: entry.label,
+                device_id: entry.device_id,
                 scopes: entry.scopes,
                 created_at: entry.created_at,
                 last_seen_at: entry.last_seen_at,
@@ -140,6 +153,7 @@ impl AuthStore {
                 id: entry.id.clone(),
                 hash: entry.hash.clone(),
                 label: entry.label.clone(),
+                device_id: entry.device_id.clone(),
                 scopes: entry.scopes.clone(),
                 created_at: entry.created_at,
                 last_seen_at: entry.last_seen_at,
@@ -171,9 +185,14 @@ impl AuthStore {
         allowed
     }
 
-    pub fn create_session(&mut self, label: &str) -> String {
+    pub fn create_session(&mut self, label: &str, device_id: Option<&str>) -> String {
         let token = random_token();
         let now = now_millis();
+        let device_id = device_id.filter(|id| valid_device_id(id));
+        if let Some(device_id) = device_id {
+            self.sessions
+                .retain(|session| session.device_id.as_deref() != Some(device_id));
+        }
         while self.sessions.len() >= MAX_SESSIONS {
             let Some(oldest) = self
                 .sessions
@@ -190,6 +209,7 @@ impl AuthStore {
             id: random_token(),
             hash: hash_token(&token),
             label: label.to_string(),
+            device_id: device_id.map(str::to_string),
             scopes: ALL_SCOPES.iter().map(|scope| scope.to_string()).collect(),
             created_at: now,
             last_seen_at: now,
@@ -294,9 +314,37 @@ mod tests {
     }
 
     #[test]
+    fn re_pairing_a_device_replaces_its_session() {
+        let dir = std::env::temp_dir().join(format!("arc-remote-device-{}", random_token()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut store = AuthStore::load(&dir);
+        let device = "device-0123456789abcdef";
+        let first = store.create_session("Phone", Some(device));
+        let other = store.create_session("Laptop", None);
+        let second = store.create_session("Phone", Some(device));
+        assert_eq!(store.list().len(), 2);
+        assert!(store.find(&first).is_none());
+        assert!(store.find(&second).is_some());
+        assert!(store.find(&other).is_some());
+        let reloaded = AuthStore::load(&dir);
+        assert_eq!(reloaded.list().len(), 2);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn invalid_device_ids_are_ignored() {
+        let mut store = store();
+        store.create_session("Phone", Some("short"));
+        store.create_session("Phone", Some("short"));
+        assert_eq!(store.list().len(), 2);
+        assert!(!valid_device_id("has spaces in it here"));
+        assert!(valid_device_id("abcdefghijklmnop"));
+    }
+
+    #[test]
     fn sessions_can_be_found_and_revoked() {
         let mut store = store();
-        let token = store.create_session("Test browser");
+        let token = store.create_session("Test browser", None);
         let session = store.find(&token).expect("session");
         assert_eq!(session.label, "Test browser");
         assert!(store.revoke(&session.id));
@@ -308,13 +356,13 @@ mod tests {
     #[test]
     fn distinguishes_expired_and_live_sessions() {
         let mut store = store();
-        let token = store.create_session("Test browser");
+        let token = store.create_session("Test browser", None);
         let now = now_millis();
         store.sessions[0].created_at = now - SESSION_TTL_MS - 1;
         assert!(store.find_at(&token, now).is_none());
         assert!(store.list().is_empty());
 
-        let token = store.create_session("Second browser");
+        let token = store.create_session("Second browser", None);
         store.sessions[0].created_at = now - SESSION_TTL_MS + 1000;
         assert!(store.find_at(&token, now).is_some());
         assert_eq!(store.list().len(), 1);
@@ -324,7 +372,7 @@ mod tests {
     fn pruning_expired_sessions_persists_across_reload() {
         let dir = std::env::temp_dir().join(format!("arc-remote-auth-{}", random_token()));
         let mut store = AuthStore::load(&dir);
-        let token = store.create_session("Test browser");
+        let token = store.create_session("Test browser", None);
         store.sessions[0].created_at = now_millis() - SESSION_TTL_MS - 1;
         store.save();
         let mut reloaded = AuthStore::load(&dir);
@@ -338,7 +386,7 @@ mod tests {
         let mut store = store();
         let mut tokens = Vec::new();
         for index in 0..MAX_SESSIONS {
-            tokens.push(store.create_session(&format!("Browser {index}")));
+            tokens.push(store.create_session(&format!("Browser {index}"), None));
         }
         let now = now_millis();
         for (index, session) in store.sessions.iter_mut().enumerate() {
@@ -346,7 +394,7 @@ mod tests {
         }
         store.sessions[5].last_seen_at = now - 10_000;
         let evicted = store.sessions[5].id.clone();
-        store.create_session("Newest");
+        store.create_session("Newest", None);
         assert_eq!(store.list().len(), MAX_SESSIONS);
         assert!(store.list().iter().all(|session| session.id != evicted));
         assert!(store.find(&tokens[5]).is_none());
