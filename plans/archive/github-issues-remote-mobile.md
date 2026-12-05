@@ -1,7 +1,9 @@
 ---
-status: draft
+status: done
 updated: 2026-12-05
 ---
+
+> Archived. The code is the source of truth; this plan is history.
 
 # GitHub Issues tab in Remote and Arc Mobile
 
@@ -157,4 +159,11 @@ Acceptance:
 
 ## Outcome
 
-Empty until the work lands.
+Landed on `feature/github-issues-remote` in both repos.
+
+- Arc editor commit `b5a7ab9`: `IssuesPanel` is transport-agnostic with `openExternal`, optional `pickFolder`, and optional `cloneProject` props. Desktop wrappers stay in `App.tsx`. Remote RPC adds `github_list_issues` and `github_issue_detail` at `READ`. Remote gets an Issues tab, five-column bottom nav, and Agents seed wiring. Docs and ADR 0011 updated.
+- Arc Mobile commit `23ac4aa`: copied `IssuesPanel`, its CSS, and `githubIssues.ts`. Added `IssueChatSeed`, id-returning `createThreadFor`, the same Agents seed handoff, an Issues tab, five-column bottom nav, and plan doc updates.
+- Remote mobile host has no folder picker, so both non-desktop surfaces hide that option.
+- Verification passed: `npm run verify:fast`, `npm run build:remote`, `cargo fmt --check`, `cargo test remote::rpc --lib`, and `cd app && npm run build` in arc-mobile.
+- Not verified at runtime: live issue listing, clone, external link, and seeded chat against a real GitHub session. No visual UI check was requested or run.
+- Both repos remain on their feature branches, unmerged and unpushed.
