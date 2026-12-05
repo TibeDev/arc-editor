@@ -86,7 +86,6 @@ struct CodexRuntime {
     generation: u64,
     client: CodexClient,
     child: Child,
-    reader: JoinHandle<()>,
     version: String,
     binary: String,
     managed_id: Option<u64>,
@@ -97,7 +96,6 @@ struct AcpRuntime {
     generation: u64,
     client: AcpClient,
     child: Child,
-    reader: JoinHandle<()>,
     version: String,
     binary: String,
     managed_id: Option<u64>,
@@ -1937,7 +1935,7 @@ fn start_codex_provider(
     let reader_client = client.clone();
     let reader_app = app.clone();
     let inner = manager.inner.clone();
-    let reader = thread::spawn(move || {
+    thread::spawn(move || {
         codex_reader(reader_app, inner, reader_client, stdout, generation);
     });
     let started = Instant::now();
@@ -1963,7 +1961,6 @@ fn start_codex_provider(
         generation,
         client,
         child,
-        reader,
         version: version.clone(),
         binary: binary.clone(),
         managed_id,
@@ -2024,25 +2021,15 @@ fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: 
     state.codex_questions.clear();
     state.codex_requests.clear();
     mark_children_unknown(app, &mut state, None);
-    let now = iso_now();
-    let run_ids: Vec<String> = state
-        .runs
-        .values()
-        .filter(|run| active_run(run.status.as_str()))
-        .map(|run| run.id.clone())
-        .collect();
-    for run_id in run_ids {
-        if let Some(run) = state.runs.get_mut(&run_id) {
-            run.status = "failed".to_string();
-            run.ended_at = Some(now.clone());
-            run.error = Some("The Codex provider disconnected.".to_string());
-            let run = run.clone();
-            let _ = state
-                .store
-                .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
-            events::emit(app, events::RUN_UPDATED, &run);
-        }
-    }
+    end_active_runs(
+        app,
+        &mut state,
+        None,
+        "failed",
+        Some("The Codex provider disconnected."),
+        "error",
+        false,
+    );
     let status = status_payload(&state, Some("The Codex provider disconnected.".to_string()));
     events::emit(app, events::PROVIDER_STATUS, &status);
     drop(state);
@@ -3452,7 +3439,7 @@ fn start_acp_provider(
     let reader_app = app.clone();
     let inner = manager.inner.clone();
     let reader_client = client.clone();
-    let reader = thread::spawn(move || {
+    thread::spawn(move || {
         acp_reader(reader_app, inner, reader_client, stdout, generation);
     });
     let started = Instant::now();
@@ -3477,7 +3464,6 @@ fn start_acp_provider(
         generation,
         client,
         child,
-        reader,
         version: version.clone(),
         binary: display.clone(),
         managed_id,
@@ -3536,25 +3522,15 @@ fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: u6
     }
     state.acp_questions.clear();
     mark_children_unknown(app, &mut state, None);
-    let now = iso_now();
-    let run_ids: Vec<String> = state
-        .runs
-        .values()
-        .filter(|run| active_run(run.status.as_str()))
-        .map(|run| run.id.clone())
-        .collect();
-    for run_id in run_ids {
-        if let Some(run) = state.runs.get_mut(&run_id) {
-            run.status = "failed".to_string();
-            run.ended_at = Some(now.clone());
-            run.error = Some("The ACP provider disconnected.".to_string());
-            let run = run.clone();
-            let _ = state
-                .store
-                .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
-            events::emit(app, events::RUN_UPDATED, &run);
-        }
-    }
+    end_active_runs(
+        app,
+        &mut state,
+        None,
+        "failed",
+        Some("The ACP provider disconnected."),
+        "error",
+        false,
+    );
     let status = status_payload(&state, Some("The ACP provider disconnected.".to_string()));
     events::emit(app, events::PROVIDER_STATUS, &status);
     drop(state);
@@ -4702,39 +4678,15 @@ fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessMan
     let mut state = manager.lock();
     stop_event_threads(&mut state);
     state.store.flush_streaming(None);
-    let now = iso_now();
-    let run_ids: Vec<String> = state
-        .runs
-        .values()
-        .filter(|run| active_run(run.status.as_str()))
-        .map(|run| run.id.clone())
-        .collect();
-    let mut thread_ids = HashSet::new();
-    for run_id in run_ids {
-        if let Some(run) = state.runs.get_mut(&run_id) {
-            run.status = "stopped".to_string();
-            run.ended_at = Some(now.clone());
-            run.error = Some("The provider was stopped while the chat was running.".to_string());
-            thread_ids.insert(run.thread_id.clone());
-            let run = run.clone();
-            let _ = state
-                .store
-                .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
-            events::emit(app, events::RUN_UPDATED, &run);
-        }
-    }
-    let changed = !thread_ids.is_empty();
-    for thread_id in thread_ids {
-        if let Some(index) = thread_index(&state, &thread_id) {
-            state.threads[index].ui_status = "idle".to_string();
-            state.threads[index].updated_at = now.clone();
-            let thread = state.threads[index].clone();
-            events::emit(app, events::THREAD_UPDATED, &thread);
-        }
-    }
-    if changed {
-        let _ = save_threads(&state);
-    }
+    end_active_runs(
+        app,
+        &mut state,
+        None,
+        "stopped",
+        Some("The provider was stopped while the chat was running."),
+        "idle",
+        false,
+    );
     if let Some(server) = state.server.as_ref() {
         let api = opencode::Api::new(server.port, &server.password, &server.version);
         if !api.v2() {
@@ -4751,7 +4703,6 @@ fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessMan
             let _ = runtime.child.kill();
         }
         let _ = runtime.child.wait();
-        let _ = runtime.reader;
     }
     state.codex_loaded_threads.clear();
     state.codex_turns.clear();
@@ -4785,19 +4736,11 @@ fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: &ProcessMan
             let _ = runtime.child.kill();
         }
         let _ = runtime.child.wait();
-        let _ = runtime.reader;
     }
     state.acp_sessions.clear();
     state.acp_requests.clear();
     state.acp_questions.clear();
     mark_children_unknown(app, &mut state, None);
-    for run in state.runs.values_mut() {
-        if active_run(run.status.as_str()) {
-            run.status = "stopped".to_string();
-            run.ended_at = Some(iso_now());
-            run.error = Some("The provider was stopped.".to_string());
-        }
-    }
     let status = status_payload(&state, None);
     events::emit(app, events::PROVIDER_STATUS, &status);
 }
@@ -5472,42 +5415,34 @@ pub async fn agent_thread_interrupt(
             return acp_interrupt(&state, &thread_id);
         }
     }
-    let (thread, project, run_id, api) = {
+    let (thread, project, has_run, api) = {
         let state = state.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
         let thread = state.threads[index].clone();
         let project =
             thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
-        let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+        let has_run = active_run_id(&state, &thread_id).is_some();
         let api = state
             .server
             .as_ref()
             .map(|server| opencode::Api::new(server.port, &server.password, &server.version))
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
-        (thread, project, run_id, api)
+        (thread, project, has_run, api)
     };
     if let Some(native) = thread.native_session_id.as_deref() {
         let _ = opencode::abort(&api, &project, native);
     }
-    if !run_id.is_empty() {
-        let mut state = state.lock();
-        if let Some(run) = state.runs.get_mut(&run_id) {
-            run.status = "stopped".to_string();
-            run.ended_at = Some(iso_now());
-            let run = run.clone();
-            let _ = state
-                .store
-                .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
-            events::emit(&app, events::RUN_UPDATED, &run);
-        }
-        if let Some(index) = thread_index(&state, &thread_id) {
-            state.threads[index].ui_status = "idle".to_string();
-            state.threads[index].updated_at = iso_now();
-            let thread = state.threads[index].clone();
-            let _ = save_threads(&state);
-            events::emit(&app, events::THREAD_UPDATED, &thread);
-        }
+    if has_run {
+        end_active_runs(
+            &app,
+            &mut state.lock(),
+            Some(&thread_id),
+            "stopped",
+            None,
+            "idle",
+            false,
+        );
     }
     Ok(())
 }
@@ -6222,37 +6157,16 @@ fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, port: u16
         return;
     }
     state.store.flush_streaming(None);
-    let now = iso_now();
-    let run_ids: Vec<String> = state
-        .runs
-        .values()
-        .filter(|run| active_run(run.status.as_str()))
-        .map(|run| run.id.clone())
-        .collect();
-    let mut thread_ids = HashSet::new();
-    for run_id in run_ids {
-        if let Some(run) = state.runs.get_mut(&run_id) {
-            run.status = "failed".to_string();
-            run.ended_at = Some(now.clone());
-            run.error = Some("The OpenCode provider disconnected.".to_string());
-            thread_ids.insert(run.thread_id.clone());
-            let run = run.clone();
-            let _ = state
-                .store
-                .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
-            events::emit(app, events::RUN_UPDATED, &run);
-        }
-    }
-    for thread_id in thread_ids {
-        if let Some(index) = thread_index(&state, &thread_id) {
-            state.threads[index].ui_status = "error".to_string();
-            state.threads[index].updated_at = now.clone();
-            let thread = state.threads[index].clone();
-            events::emit(app, events::THREAD_UPDATED, &thread);
-        }
-    }
+    end_active_runs(
+        app,
+        &mut state,
+        None,
+        "failed",
+        Some("The OpenCode provider disconnected."),
+        "error",
+        false,
+    );
     mark_children_unknown(app, &mut state, None);
-    let _ = save_threads(&state);
     let status = status_payload(
         &state,
         Some("The OpenCode provider disconnected.".to_string()),
@@ -6353,60 +6267,105 @@ fn finish_run(
     status: &str,
     error: Option<String>,
 ) {
+    let ui_status = if status == "completed" || status == "stopped" {
+        "idle"
+    } else {
+        "error"
+    };
+    end_active_runs(
+        app,
+        state,
+        Some(thread_id),
+        status,
+        error.as_deref(),
+        ui_status,
+        true,
+    );
+}
+
+struct EndedRuns {
+    runs: Vec<AgentRun>,
+    threads: Vec<AgentThread>,
+}
+
+/// Ends the active runs of one thread (or of every thread) and sets the UI
+/// status of each thread that had one. A single-thread call always updates
+/// that thread's UI status.
+fn end_runs(
+    state: &mut AgentState,
+    thread_id: Option<&str>,
+    status: &str,
+    error: Option<&str>,
+    ui_status: &str,
+) -> EndedRuns {
     let now = iso_now();
-    let run_ids: Vec<String> = state
-        .runs
-        .values()
-        .filter(|run| run.thread_id == thread_id && active_run(run.status.as_str()))
-        .map(|run| run.id.clone())
-        .collect();
-    let ended = !run_ids.is_empty();
-    let title = thread_index(state, thread_id)
-        .map(|index| state.threads[index].title.clone())
-        .unwrap_or_default();
-    let notify_enabled = state.notify_enabled;
-    let active_thread = state.active_thread.clone();
-    for run_id in run_ids {
-        if let Some(run) = state.runs.get_mut(&run_id) {
+    let mut runs = Vec::new();
+    for run in state.runs.values_mut() {
+        if active_run(run.status.as_str()) && thread_id.is_none_or(|id| run.thread_id == id) {
             run.status = status.to_string();
             run.ended_at = Some(now.clone());
-            run.error = error.clone();
-            let run = run.clone();
-            let _ = state
-                .store
-                .append_record(thread_id, &AgentRecord::Run { run: run.clone() });
-            events::emit(app, events::RUN_UPDATED, &run);
+            run.error = error.map(str::to_string);
+            runs.push(run.clone());
         }
     }
-    set_thread_ui(
-        state,
-        thread_id,
-        if status == "completed" || status == "stopped" {
-            "idle"
-        } else {
-            "error"
-        },
-    );
-    if let Some(index) = thread_index(state, thread_id) {
-        let thread = state.threads[index].clone();
-        let _ = save_threads(state);
-        events::emit(app, events::THREAD_UPDATED, &thread);
+    for run in &runs {
+        let _ = state
+            .store
+            .append_record(&run.thread_id, &AgentRecord::Run { run: run.clone() });
     }
-    if ended && (status == "completed" || status == "failed") {
-        let title = if title.trim().is_empty() {
-            "Agent chat".to_string()
+    let mut thread_ids: HashSet<&str> = runs.iter().map(|run| run.thread_id.as_str()).collect();
+    thread_ids.extend(thread_id);
+    let mut threads = Vec::new();
+    for thread in state.threads.iter_mut() {
+        if thread_ids.contains(thread.id.as_str()) {
+            thread.ui_status = ui_status.to_string();
+            thread.updated_at = now.clone();
+            threads.push(thread.clone());
+        }
+    }
+    if !threads.is_empty() {
+        let _ = save_threads(state);
+    }
+    EndedRuns { runs, threads }
+}
+
+fn end_active_runs(
+    app: &AppHandle,
+    state: &mut AgentState,
+    thread_id: Option<&str>,
+    status: &str,
+    error: Option<&str>,
+    ui_status: &str,
+    notify: bool,
+) {
+    let ended = end_runs(state, thread_id, status, error, ui_status);
+    for run in &ended.runs {
+        events::emit(app, events::RUN_UPDATED, run);
+    }
+    for thread in &ended.threads {
+        events::emit(app, events::THREAD_UPDATED, thread);
+    }
+    if !notify || !(status == "completed" || status == "failed") {
+        return;
+    }
+    for thread in &ended.threads {
+        if !ended.runs.iter().any(|run| run.thread_id == thread.id) {
+            continue;
+        }
+        let title = if thread.title.trim().is_empty() {
+            "Agent chat"
         } else {
-            title
+            thread.title.as_str()
         };
         notify::run_finished(
             app,
-            notify_enabled,
-            active_thread.as_deref(),
+            state.notify_enabled,
+            state.active_thread.as_deref(),
             notify::CompletionNotification {
-                thread_id,
-                thread_title: &title,
+                thread_id: &thread.id,
+                thread_title: title,
                 status,
-                error: error.as_deref(),
+                error,
             },
         );
     }
@@ -7378,6 +7337,38 @@ mod tests {
             created_at: "now".into(),
             resolved_at: None,
         }
+    }
+
+    #[test]
+    fn provider_disconnect_fails_runs_and_marks_threads_error() {
+        let (mut state, root) = terminal_test_state("disconnect");
+        state.threads[0].ui_status = "working".into();
+        state.runs.insert(
+            "run-1".into(),
+            AgentRun {
+                id: "run-1".into(),
+                thread_id: "thread-1".into(),
+                status: "running".into(),
+                started_at: "now".into(),
+                ended_at: None,
+                error: None,
+            },
+        );
+        let ended = end_runs(
+            &mut state,
+            None,
+            "failed",
+            Some("The Codex provider disconnected."),
+            "error",
+        );
+        assert_eq!(ended.runs.len(), 1);
+        assert_eq!(state.runs["run-1"].status, "failed");
+        assert_eq!(
+            state.runs["run-1"].error.as_deref(),
+            Some("The Codex provider disconnected.")
+        );
+        assert_eq!(state.threads[0].ui_status, "error");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
