@@ -216,6 +216,56 @@ fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) {
     }
 }
 
+struct Purged {
+    worktree: Option<String>,
+    native_session: Option<String>,
+}
+
+/// Drops a thread and everything keyed to it from memory. The caller saves the
+/// indexes and then deletes the transcript file.
+fn purge_thread(state: &mut AgentState, thread_id: &str) -> Purged {
+    let thread = thread_index(state, thread_id).map(|index| state.threads.remove(index));
+    state.runs.retain(|_, run| run.thread_id != thread_id);
+    state.items.remove(thread_id);
+    state.loaded_threads.remove(thread_id);
+    state.acp_sessions.remove(thread_id);
+    state.acp_segments.remove(thread_id);
+    let approval_ids: Vec<String> = state
+        .approvals
+        .values()
+        .filter(|approval| approval.thread_id == thread_id)
+        .map(|approval| approval.id.clone())
+        .collect();
+    for id in &approval_ids {
+        state.approvals.remove(id);
+        state.acp_requests.remove(id);
+        state.codex_requests.remove(id);
+    }
+    let question_ids: Vec<String> = state
+        .questions
+        .values()
+        .filter(|question| question.thread_id == thread_id)
+        .map(|question| question.id.clone())
+        .collect();
+    for id in &question_ids {
+        state.questions.remove(id);
+        state.acp_questions.remove(id);
+        state.codex_questions.remove(id);
+    }
+    state
+        .subagents
+        .retain(|_, subagent| subagent.thread_id != thread_id);
+    state
+        .subagent_parent
+        .retain(|_, parent| parent != thread_id);
+    Purged {
+        worktree: thread
+            .as_ref()
+            .and_then(|thread| thread.worktree_path.clone()),
+        native_session: thread.and_then(|thread| thread.native_session_id),
+    }
+}
+
 fn save_projects(state: &AgentState) -> Result<(), String> {
     state.store.write_index(
         "projects.json",
@@ -1030,17 +1080,7 @@ pub async fn agent_project_remove(
     }
     state.projects.retain(|project| project.id != project_id);
     for thread_id in &thread_ids {
-        state.threads.retain(|thread| thread.id != *thread_id);
-        state.runs.retain(|_, run| run.thread_id != *thread_id);
-        state.items.remove(thread_id);
-        state.loaded_threads.remove(thread_id);
-        state
-            .approvals
-            .retain(|_, approval| approval.thread_id != *thread_id);
-        state
-            .questions
-            .retain(|_, question| question.thread_id != *thread_id);
-        let _ = state.store.delete_thread_file(thread_id);
+        purge_thread(&mut state, thread_id);
     }
     if let Some(project) = project_path_value.as_deref() {
         stop_project_stream(&mut state, project);
@@ -1050,6 +1090,9 @@ pub async fn agent_project_remove(
     }
     save_projects(&state)?;
     save_threads(&state)?;
+    for thread_id in &thread_ids {
+        let _ = state.store.delete_thread_file(thread_id);
+    }
     drop(state);
     if let Some(project) = project_path_value {
         for worktree in worktrees {
@@ -1458,13 +1501,10 @@ pub async fn agent_thread_delete(
     {
         return Err("Stop the running agent before deleting this chat.".to_string());
     }
-    let thread = state.threads.remove(index);
-    let working = thread_working_path(&state, &thread);
-    let remote_session = match (
-        state.server.as_ref(),
-        thread.native_session_id.clone(),
-        working,
-    ) {
+    let working = thread_working_path(&state, &state.threads[index]);
+    let project = project_path(&state, &state.threads[index].project_id);
+    let purged = purge_thread(&mut state, &thread_id);
+    let remote_session = match (state.server.as_ref(), purged.native_session, working) {
         (Some(server), Some(native), Some(working)) => Some((
             opencode::Api::new(server.port, &server.password, &server.version),
             working,
@@ -1472,39 +1512,16 @@ pub async fn agent_thread_delete(
         )),
         _ => None,
     };
-    state.runs.retain(|_, run| run.thread_id != thread_id);
-    state.items.remove(&thread_id);
-    state.loaded_threads.remove(&thread_id);
-    state.acp_sessions.remove(&thread_id);
-    let approval_ids: HashSet<String> = state.approvals.keys().cloned().collect();
-    state
-        .acp_requests
-        .retain(|approval_id, _| approval_ids.contains(approval_id));
-    state
-        .approvals
-        .retain(|_, approval| approval.thread_id != thread_id);
-    state
-        .questions
-        .retain(|_, question| question.thread_id != thread_id);
-    state
-        .subagents
-        .retain(|_, subagent| subagent.thread_id != thread_id);
-    let subagent_ids: HashSet<String> = state.subagents.keys().cloned().collect();
-    state
-        .subagent_parent
-        .retain(|id, _| subagent_ids.contains(id));
-    let _ = state.store.delete_thread_file(&thread_id);
-    let project = project_path(&state, &thread.project_id);
-    let worktree = thread.worktree_path.clone();
-    if let Some(worktree) = worktree.as_deref() {
+    if let Some(worktree) = purged.worktree.as_deref() {
         stop_project_stream(&mut state, worktree);
     }
     save_threads(&state)?;
+    let _ = state.store.delete_thread_file(&thread_id);
     drop(state);
     if let Some((api, working, native)) = remote_session {
         let _ = opencode::delete_session(&api, &working, &native);
     }
-    if let (Some(project), Some(worktree)) = (project, worktree) {
+    if let (Some(project), Some(worktree)) = (project, purged.worktree) {
         remove_worktree(&project, &worktree);
     }
     events::emit(&app, events::NOTICE, json!({ "kind": "threads" }));
@@ -7310,6 +7327,61 @@ mod tests {
         assert_eq!(assistants.len(), 2);
         assert_eq!(assistants[0].text.as_deref(), Some("one more"));
         assert_eq!(assistants[1].text.as_deref(), Some("two"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn test_approval(id: &str, thread_id: &str) -> AgentApproval {
+        AgentApproval {
+            id: id.into(),
+            thread_id: thread_id.into(),
+            run_id: "run-1".into(),
+            provider_request_id: "request-1".into(),
+            title: "Run command".into(),
+            detail: String::new(),
+            action: None,
+            resources: None,
+            decision: None,
+            subagent_id: None,
+            provider_session_id: None,
+            source_title: None,
+            created_at: "now".into(),
+            resolved_at: None,
+        }
+    }
+
+    #[test]
+    fn purge_thread_drops_pending_provider_requests() {
+        let (mut state, root) = terminal_test_state("purge-thread");
+        state.threads[0].worktree_path = Some("/tmp/worktree".into());
+        state.threads[0].native_session_id = Some("native-1".into());
+        for (approval, thread) in [("approval-1", "thread-1"), ("approval-2", "thread-2")] {
+            state
+                .approvals
+                .insert(approval.into(), test_approval(approval, thread));
+            state.acp_requests.insert(
+                approval.into(),
+                AcpApprovalRequest {
+                    raw_id: json!(1),
+                    options: Vec::new(),
+                },
+            );
+        }
+        state
+            .codex_requests
+            .insert("approval-1".into(), json!("codex-1"));
+        state
+            .subagent_parent
+            .insert("child-1".into(), "thread-1".into());
+        let purged = purge_thread(&mut state, "thread-1");
+        assert_eq!(purged.worktree.as_deref(), Some("/tmp/worktree"));
+        assert_eq!(purged.native_session.as_deref(), Some("native-1"));
+        assert!(state.threads.is_empty());
+        assert_eq!(
+            state.acp_requests.keys().collect::<Vec<_>>(),
+            vec!["approval-2"]
+        );
+        assert!(state.codex_requests.is_empty());
+        assert!(state.subagent_parent.is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
 
