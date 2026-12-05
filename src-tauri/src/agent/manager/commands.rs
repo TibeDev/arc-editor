@@ -80,9 +80,9 @@ pub async fn agent_project_add(
     save_projects(&state)?;
     if let (Some(api), Some(stop), Some(sender)) = (
         state
-            .server
+            .runtime
             .as_ref()
-            .map(|server| opencode::Api::new(server.port, &server.password, &server.version)),
+            .and_then(|runtime| runtime.opencode_api()),
         state.event_stop.clone(),
         state.event_sender.clone(),
     ) {
@@ -292,9 +292,9 @@ pub async fn agent_thread_create(
     }
     if let (Some(api), Some(stop), Some(sender)) = (
         state
-            .server
+            .runtime
             .as_ref()
-            .map(|server| opencode::Api::new(server.port, &server.password, &server.version)),
+            .and_then(|runtime| runtime.opencode_api()),
         state.event_stop.clone(),
         state.event_sender.clone(),
     ) {
@@ -531,12 +531,15 @@ pub async fn agent_thread_delete(
     let working = thread_working_path(&state, &state.threads[index]);
     let project = project_path(&state, &state.threads[index].project_id);
     let purged = purge_thread(&mut state, &thread_id);
-    let remote_session = match (state.server.as_ref(), purged.native_session, working) {
-        (Some(server), Some(native), Some(working)) => Some((
-            opencode::Api::new(server.port, &server.password, &server.version),
-            working,
-            native,
-        )),
+    let remote_session = match (
+        state
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.opencode_api()),
+        purged.native_session,
+        working,
+    ) {
+        (Some(api), Some(native), Some(working)) => Some((api, working, native)),
         _ => None,
     };
     if let Some(worktree) = purged.worktree.as_deref() {
@@ -621,13 +624,11 @@ pub async fn agent_thread_send(
         }
         let project =
             thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
-        let api = {
-            let server = state
-                .server
-                .as_ref()
-                .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
-            opencode::Api::new(server.port, &server.password, &server.version)
-        };
+        let api = state
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.opencode_api())
+            .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
         if model.is_some() && model != thread.model {
             state.threads[index].model = model.clone();
         }
@@ -732,9 +733,9 @@ pub async fn agent_thread_interrupt(
             thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
         let has_run = active_run_id(&state, &thread_id).is_some();
         let api = state
-            .server
+            .runtime
             .as_ref()
-            .map(|server| opencode::Api::new(server.port, &server.password, &server.version))
+            .and_then(|runtime| runtime.opencode_api())
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
         (thread, project, has_run, api)
     };
@@ -766,12 +767,16 @@ pub async fn agent_approval_respond(
     let decision_value = permissions::validate_decision(&decision)?;
     let codex_reply = {
         let state = state.lock();
-        state.codex.as_ref().and_then(|runtime| {
-            state
-                .codex_requests
-                .get(&approval_id)
-                .map(|raw| (runtime.client.clone(), raw.clone()))
-        })
+        state
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.codex_client())
+            .and_then(|client| {
+                state
+                    .codex_requests
+                    .get(&approval_id)
+                    .map(|raw| (client, raw.clone()))
+            })
     };
     if let Some((client, raw_id)) = codex_reply {
         let mapped = match decision_value {
@@ -787,15 +792,16 @@ pub async fn agent_approval_respond(
     }
     let acp_reply = {
         let state = state.lock();
-        state.acp.as_ref().and_then(|runtime| {
-            state.acp_requests.get(&approval_id).map(|request| {
-                (
-                    runtime.client.clone(),
-                    request.raw_id.clone(),
-                    request.options.clone(),
-                )
+        state
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.acp_client())
+            .and_then(|client| {
+                state
+                    .acp_requests
+                    .get(&approval_id)
+                    .map(|request| (client, request.raw_id.clone(), request.options.clone()))
             })
-        })
     };
     if let Some((client, raw_id, options)) = acp_reply {
         let wanted = match decision_value {
@@ -849,9 +855,9 @@ pub async fn agent_approval_respond(
             .or_else(|| thread.native_session_id.clone())
             .ok_or_else(|| "Provider session not found.".to_string())?;
         let api = state
-            .server
+            .runtime
             .as_ref()
-            .map(|server| opencode::Api::new(server.port, &server.password, &server.version))
+            .and_then(|runtime| runtime.opencode_api())
             .ok_or_else(|| "OpenCode is not running.".to_string())?;
         (approval, project, session, api)
     };
@@ -884,15 +890,17 @@ pub async fn agent_question_respond(
             .ok_or_else(|| "Question not found.".to_string())?;
         let normalized = validate_question_answers(&question, &answers)?;
         let codex = state
-            .codex
+            .runtime
             .as_ref()
+            .and_then(|runtime| runtime.codex_client())
             .zip(state.codex_questions.get(&question_id))
-            .map(|(runtime, raw)| (runtime.client.clone(), raw.clone()));
+            .map(|(client, raw)| (client, raw.clone()));
         let acp = state
-            .acp
+            .runtime
             .as_ref()
+            .and_then(|runtime| runtime.acp_client())
             .zip(state.acp_questions.get(&question_id))
-            .map(|(runtime, raw)| (runtime.client.clone(), raw.clone()));
+            .map(|(client, raw)| (client, raw.clone()));
         let thread = state
             .threads
             .iter()
@@ -907,9 +915,9 @@ pub async fn agent_question_respond(
             .as_ref()
             .and_then(|thread| thread_working_path(&state, thread));
         let api = state
-            .server
+            .runtime
             .as_ref()
-            .map(|server| opencode::Api::new(server.port, &server.password, &server.version));
+            .and_then(|runtime| runtime.opencode_api());
         (normalized, codex, acp, api, session, directory)
     };
     if let Some((client, raw_id)) = codex {
@@ -958,13 +966,11 @@ pub async fn agent_question_respond(
             .ok_or_else(|| "Question not found.".to_string())?;
         let api = match api {
             Some(api) => api,
-            None => {
-                let server = state
-                    .server
-                    .as_ref()
-                    .ok_or_else(|| "OpenCode is not running.".to_string())?;
-                opencode::Api::new(server.port, &server.password, &server.version)
-            }
+            None => state
+                .runtime
+                .as_ref()
+                .and_then(|runtime| runtime.opencode_api())
+                .ok_or_else(|| "OpenCode is not running.".to_string())?,
         };
         let session = session.ok_or_else(|| "Provider session not found.".to_string())?;
         let answers = if api.v2() {
@@ -998,15 +1004,17 @@ pub async fn agent_question_reject(
             .cloned()
             .ok_or_else(|| "Question not found.".to_string())?;
         let codex = state
-            .codex
+            .runtime
             .as_ref()
+            .and_then(|runtime| runtime.codex_client())
             .zip(state.codex_questions.get(&question_id))
-            .map(|(runtime, raw)| (runtime.client.clone(), raw.clone()));
+            .map(|(client, raw)| (client, raw.clone()));
         let acp = state
-            .acp
+            .runtime
             .as_ref()
+            .and_then(|runtime| runtime.acp_client())
             .zip(state.acp_questions.get(&question_id))
-            .map(|(runtime, raw)| (runtime.client.clone(), raw.clone()));
+            .map(|(client, raw)| (client, raw.clone()));
         let thread = state
             .threads
             .iter()
@@ -1021,9 +1029,9 @@ pub async fn agent_question_reject(
             .as_ref()
             .and_then(|thread| thread_working_path(&state, thread));
         let api = state
-            .server
+            .runtime
             .as_ref()
-            .map(|server| opencode::Api::new(server.port, &server.password, &server.version));
+            .and_then(|runtime| runtime.opencode_api());
         (
             codex,
             acp,
@@ -1055,13 +1063,11 @@ pub async fn agent_question_reject(
         let mut state = state.lock();
         let api = match api {
             Some(api) => api,
-            None => {
-                let server = state
-                    .server
-                    .as_ref()
-                    .ok_or_else(|| "OpenCode is not running.".to_string())?;
-                opencode::Api::new(server.port, &server.password, &server.version)
-            }
+            None => state
+                .runtime
+                .as_ref()
+                .and_then(|runtime| runtime.opencode_api())
+                .ok_or_else(|| "OpenCode is not running.".to_string())?,
         };
         let session = session.ok_or_else(|| "Provider session not found.".to_string())?;
         opencode::reject_question(&api, directory.as_deref(), &session, &request_id)?;

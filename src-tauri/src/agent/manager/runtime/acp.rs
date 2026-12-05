@@ -104,17 +104,20 @@ pub(in crate::agent::manager) fn start_acp_provider(
     };
     provider_process::log_timing("initialize", &provider.driver, started);
     let mut state = manager.lock();
-    state.acp = Some(AcpRuntime {
+    let common = RuntimeCommon {
+        provider_id: provider.id.clone(),
         generation,
-        client,
-        child,
         version: version.clone(),
         binary: display.clone(),
         managed_id,
         started_at,
+    };
+    state.runtime = Some(ProviderRuntime::Acp(AcpRuntime {
+        common,
+        client,
+        child,
         models: Vec::new(),
-    });
-    state.active_provider = Some(provider.id.clone());
+    }));
     drop_stale_model_cache(&mut state, &provider.id, &version);
     state.acp_sessions.clear();
     state.acp_requests.clear();
@@ -199,7 +202,7 @@ pub(in crate::agent::manager) fn register_acp_question(
     custom: bool,
 ) {
     let run_id = active_run_id(state, &thread_id).unwrap_or_default();
-    let driver = active_driver(state);
+    let driver = driver_for_thread(state, &thread_id);
     let question = AgentQuestion {
         id: new_id("question"),
         thread_id: thread_id.clone(),
@@ -894,16 +897,20 @@ pub(in crate::agent::manager) fn acp_send(
         if !is_acp_driver(&provider.driver) {
             return Err("This chat does not use an ACP provider.".to_string());
         }
-        if state.active_provider.as_deref() != Some(provider.id.as_str()) {
+        if !state
+            .runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.provider_id() == provider.id)
+        {
             return Err(format!(
                 "Start the {} provider before sending.",
                 provider.label
             ));
         }
         let client = state
-            .acp
+            .runtime
             .as_ref()
-            .map(|runtime| runtime.client.clone())
+            .and_then(|runtime| runtime.acp_client())
             .ok_or_else(|| "The ACP provider is not running. Start it first.".to_string())?;
         let project =
             thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
@@ -1004,9 +1011,9 @@ pub(in crate::agent::manager) fn acp_interrupt(
     let (client, session) = {
         let state = manager.lock();
         let client = state
-            .acp
+            .runtime
             .as_ref()
-            .map(|runtime| runtime.client.clone())
+            .and_then(|runtime| runtime.acp_client())
             .ok_or_else(|| "The ACP provider is not running.".to_string())?;
         let session = state
             .acp_sessions

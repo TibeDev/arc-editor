@@ -328,15 +328,13 @@ mod tests {
 
     #[test]
     fn refuses_to_start_terminal_providers() {
-        let (mut state, root) = terminal_test_state("start");
-        state.active_provider = Some("codex-default".into());
+        let (state, root) = terminal_test_state("start");
         let error = resolve_start_provider(&state, Some("freepi-default")).unwrap_err();
         assert!(
             error.starts_with("FreePi runs in the chat terminal"),
             "{error}"
         );
         assert!(resolve_start_provider(&state, Some("freebuff-default")).is_err());
-        assert_eq!(state.active_provider.as_deref(), Some("codex-default"));
         assert_eq!(
             resolve_start_provider(&state, None).unwrap().driver,
             "opencode"

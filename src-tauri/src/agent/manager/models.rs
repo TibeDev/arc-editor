@@ -48,16 +48,14 @@ pub(super) fn cached_models(state: &AgentState, provider_id: &str) -> Option<Vec
 }
 
 pub(super) fn running_version(state: &AgentState) -> (String, String) {
-    if let Some(runtime) = state.acp.as_ref() {
-        return (runtime.version.clone(), runtime.binary.clone());
-    }
-    if let Some(runtime) = state.codex.as_ref() {
-        return (runtime.version.clone(), runtime.binary.clone());
-    }
-    if let Some(server) = state.server.as_ref() {
-        return (server.version.clone(), server.binary.clone());
-    }
-    (String::new(), String::new())
+    state
+        .runtime
+        .as_ref()
+        .map(|runtime| {
+            let common = runtime.common();
+            (common.version.clone(), common.binary.clone())
+        })
+        .unwrap_or_default()
 }
 
 pub(super) fn codex_models(client: &CodexClient) -> Result<Vec<AgentModel>, String> {
@@ -155,11 +153,14 @@ pub(super) fn cache_acp_models(state: &mut AgentState, provider_id: &str, respon
     if models.is_empty() {
         return;
     }
-    let Some(runtime) = state.acp.as_mut() else {
+    let Some(runtime) = state.runtime.as_mut().and_then(ProviderRuntime::acp_mut) else {
         return;
     };
     runtime.models = models.clone();
-    let (version, binary) = (runtime.version.clone(), runtime.binary.clone());
+    let (version, binary) = (
+        runtime.common.version.clone(),
+        runtime.common.binary.clone(),
+    );
     cache_models(state, provider_id, &version, &binary, &models);
 }
 
@@ -264,18 +265,26 @@ pub(super) fn model_list(
             .find(|provider| provider.id == provider_instance_id)
             .cloned()
             .ok_or_else(|| "Provider instance not found.".to_string())?;
-        let acp = state.acp.as_ref().map(|runtime| {
-            (
-                runtime.client.clone(),
-                runtime.models.clone(),
-                runtime.version.clone(),
-                runtime.binary.clone(),
-            )
+        let acp = state.runtime.as_ref().and_then(|runtime| {
+            runtime.acp().map(|runtime| {
+                (
+                    runtime.client.clone(),
+                    runtime.models.clone(),
+                    runtime.common.version.clone(),
+                    runtime.common.binary.clone(),
+                )
+            })
         });
         (
-            state.active_provider.as_deref() == Some(provider.id.as_str()),
-            state.acp.is_some() || state.codex.is_some() || state.server.is_some(),
-            state.codex.as_ref().map(|runtime| runtime.client.clone()),
+            state
+                .runtime
+                .as_ref()
+                .is_some_and(|runtime| runtime.provider_id() == provider.id),
+            state.runtime.is_some(),
+            state
+                .runtime
+                .as_ref()
+                .and_then(|runtime| runtime.codex_client()),
             acp,
             provider,
         )
@@ -307,8 +316,12 @@ pub(super) fn model_list(
         }
         if !models.is_empty() {
             let mut state = manager.lock();
-            if state.active_provider.as_deref() == Some(provider.id.as_str()) {
-                if let Some(runtime) = state.acp.as_mut() {
+            if state
+                .runtime
+                .as_ref()
+                .is_some_and(|runtime| runtime.provider_id() == provider.id)
+            {
+                if let Some(runtime) = state.runtime.as_mut().and_then(ProviderRuntime::acp_mut) {
                     runtime.models = models.clone();
                 }
                 cache_models(&mut state, &provider.id, &version, &binary, &models);
@@ -394,7 +407,11 @@ pub(super) fn spawn_model_settle(
             let manager = app.state::<AgentManager>();
             {
                 let mut state = manager.lock();
-                if state.active_provider.as_deref() != Some(provider_id.as_str()) {
+                if !state
+                    .runtime
+                    .as_ref()
+                    .is_some_and(|runtime| runtime.provider_id() == provider_id)
+                {
                     return;
                 }
                 let (version, binary) = running_version(&state);
@@ -411,8 +428,9 @@ pub(super) fn spawn_model_settle(
 pub(super) fn catalog_unavailable(manager: &AgentManager, provider_instance_id: &str) -> bool {
     let state = manager.lock();
     provider_is_terminal(&state, provider_instance_id)
-        || state.codex.is_some()
-        || state.acp.is_some()
+        || state.runtime.as_ref().is_some_and(|runtime| {
+            matches!(runtime, ProviderRuntime::Codex(_) | ProviderRuntime::Acp(_))
+        })
 }
 
 #[tauri::command(async)]
@@ -461,16 +479,12 @@ pub async fn agent_skill_list(
 }
 
 pub(super) fn opencode_api(state: &AgentManager) -> Result<opencode::Api, String> {
-    let state = state.lock();
-    let server = state
-        .server
+    state
+        .lock()
+        .runtime
         .as_ref()
-        .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
-    Ok(opencode::Api::new(
-        server.port,
-        &server.password,
-        &server.version,
-    ))
+        .and_then(|runtime| runtime.opencode_api())
+        .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())
 }
 
 #[cfg(test)]

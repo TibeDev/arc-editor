@@ -2,8 +2,9 @@ use super::*;
 
 pub(super) fn provider_status(state: &AgentState) -> ProviderStatus {
     let active_id = state
-        .active_provider
-        .clone()
+        .runtime
+        .as_ref()
+        .map(|runtime| runtime.provider_id().to_string())
         .or_else(|| state.providers.first().map(|provider| provider.id.clone()))
         .unwrap_or_default();
     let driver = state
@@ -12,29 +13,17 @@ pub(super) fn provider_status(state: &AgentState) -> ProviderStatus {
         .find(|provider| provider.id == active_id)
         .map(|provider| provider.driver.clone())
         .unwrap_or_else(|| "opencode".to_string());
-    let (running, version, binary, started_at) = if let Some(acp) = state.acp.as_ref() {
-        (
-            true,
-            Some(acp.version.clone()),
-            Some(acp.binary.clone()),
-            Some(acp.started_at.clone()),
-        )
-    } else if let Some(codex) = state.codex.as_ref() {
-        (
-            true,
-            Some(codex.version.clone()),
-            Some(codex.binary.clone()),
-            Some(codex.started_at.clone()),
-        )
-    } else if let Some(server) = state.server.as_ref() {
-        (
-            true,
-            Some(server.version.clone()),
-            Some(server.binary.clone()),
-            Some(server.started_at.clone()),
-        )
-    } else {
-        (false, None, None, None)
+    let (running, version, binary, started_at) = match state.runtime.as_ref() {
+        Some(runtime) => {
+            let common = runtime.common();
+            (
+                true,
+                Some(common.version.clone()),
+                Some(common.binary.clone()),
+                Some(common.started_at.clone()),
+            )
+        }
+        None => (false, None, None, None),
     };
     ProviderStatus {
         instance_id: active_id,
@@ -189,18 +178,19 @@ pub(super) fn start_provider(
         let state = manager.lock();
         let provider = resolve_start_provider(&state, requested)?;
         state
-            .server
+            .runtime
             .as_ref()
-            .filter(|server| server.instance_id == provider.id)
-            .map(|server| opencode::Api::new(server.port, &server.password, &server.version))
+            .filter(|runtime| runtime.provider_id() == provider.id)
+            .and_then(|runtime| runtime.opencode_api())
     };
     if let Some(api) = running_api {
         if opencode::health(&api).is_ok() {
             let state = manager.lock();
             if state
-                .server
+                .runtime
                 .as_ref()
-                .is_some_and(|server| server.port == api.port)
+                .and_then(|runtime| runtime.opencode_api())
+                .is_some_and(|current| current.port == api.port)
             {
                 return Ok(provider_status(&state));
             }
@@ -209,19 +199,20 @@ pub(super) fn start_provider(
     let provider = {
         let state = manager.lock();
         let provider = resolve_start_provider(&state, requested)?;
-        if state.codex.is_some() && state.active_provider.as_deref() == Some(provider.id.as_str()) {
-            return Ok(provider_status(&state));
-        }
-        if state.acp.is_some() && state.active_provider.as_deref() == Some(provider.id.as_str()) {
-            return Ok(provider_status(&state));
+        if state
+            .runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.provider_id() == provider.id)
+        {
+            if let Some(ProviderRuntime::Codex(_) | ProviderRuntime::Acp(_)) =
+                state.runtime.as_ref()
+            {
+                return Ok(provider_status(&state));
+            }
         }
         provider
     };
     stop_provider(app, manager, processes);
-    {
-        let mut state = manager.lock();
-        state.active_provider = Some(provider.id.clone());
-    }
     if provider.driver == "codex" {
         return start_codex_provider(app, manager, processes, &provider);
     }
@@ -240,9 +231,16 @@ pub(super) fn is_acp_driver(driver: &str) -> bool {
 
 pub(super) fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: u64) {
     let mut state = inner.lock_or_recover();
-    let Some(mut runtime) =
-        take_current(&mut state.codex, generation, |runtime| runtime.generation)
-    else {
+    let runtime = match state.runtime.take() {
+        Some(runtime) if runtime.generation() == generation => runtime,
+        Some(runtime) => {
+            state.runtime = Some(runtime);
+            return;
+        }
+        None => return,
+    };
+    let ProviderRuntime::Codex(mut runtime) = runtime else {
+        state.runtime = Some(runtime);
         return;
     };
     state.store.flush_streaming(None);
@@ -272,8 +270,16 @@ pub(super) fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, g
 
 pub(super) fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: u64) {
     let mut state = inner.lock_or_recover();
-    let Some(mut runtime) = take_current(&mut state.acp, generation, |runtime| runtime.generation)
-    else {
+    let runtime = match state.runtime.take() {
+        Some(runtime) if runtime.generation() == generation => runtime,
+        Some(runtime) => {
+            state.runtime = Some(runtime);
+            return;
+        }
+        None => return,
+    };
+    let ProviderRuntime::Acp(mut runtime) = runtime else {
+        state.runtime = Some(runtime);
         return;
     };
     state.store.flush_streaming(None);
@@ -313,26 +319,17 @@ pub(super) fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: 
         "idle",
         false,
     );
-    if let Some(server) = state.server.as_ref() {
-        let api = opencode::Api::new(server.port, &server.password, &server.version);
+    if let Some(api) = state
+        .runtime
+        .as_ref()
+        .and_then(|runtime| runtime.opencode_api())
+    {
         if !api.v2() {
             let _ = opencode::request(&api, "POST", "/instance/dispose", None, Some(json!({})));
         }
     }
-    if let Some(mut server) = state.server.take() {
-        server.stop(processes);
-    }
-    if let Some(mut runtime) = state.codex.take() {
-        if let Some(managed) = runtime.managed_id {
-            processes.stop(managed, Duration::from_millis(500));
-        } else {
-            let _ = runtime.child.kill();
-        }
-        let _ = runtime.child.wait();
-    }
-    state.codex_loaded_threads.clear();
-    state.codex_turns.clear();
-    if let Some(runtime) = state.acp.as_ref() {
+    let runtime = state.runtime.take();
+    if let Some(ProviderRuntime::Acp(runtime)) = runtime.as_ref() {
         for stored in state.acp_questions.values() {
             if let Some(raw_id) = acp_custom_question(stored) {
                 let _ = runtime
@@ -343,6 +340,8 @@ pub(super) fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: 
             }
         }
     }
+    state.codex_loaded_threads.clear();
+    state.codex_turns.clear();
     let expired: Vec<String> = state
         .codex_questions
         .keys()
@@ -354,26 +353,27 @@ pub(super) fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: 
     }
     state.codex_requests.clear();
     state.codex_questions.clear();
-    if let Some(mut runtime) = state.acp.take() {
-        runtime.client.fail_pending();
-        if let Some(managed) = runtime.managed_id {
-            processes.stop(managed, Duration::from_millis(500));
-        } else {
-            let _ = runtime.child.kill();
-        }
-        let _ = runtime.child.wait();
-    }
     state.acp_sessions.clear();
     state.acp_requests.clear();
     state.acp_questions.clear();
     mark_children_unknown(app, &mut state, None);
     let status = status_payload(&state, None);
     events::emit(app, events::PROVIDER_STATUS, &status);
+    drop(state);
+    if let Some(runtime) = runtime {
+        runtime.shutdown(processes);
+    }
 }
 
 pub(super) fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, port: u16) {
     let mut state = inner.lock_or_recover();
-    if state.server.as_ref().map(|server| server.port) != Some(port) {
+    if state
+        .runtime
+        .as_ref()
+        .and_then(|runtime| runtime.opencode_api())
+        .map(|api| api.port)
+        != Some(port)
+    {
         return;
     }
     state.store.flush_streaming(None);

@@ -46,15 +46,25 @@ pub(in crate::agent::manager) fn start_opencode_provider(
         spawn_project_stream(&mut state, &api_for_stream, &stop, &sender, directory);
     }
     drop_stale_model_cache(&mut state, &instance_id, &server.version);
-    state.server = Some(server);
+    eprintln!(
+        "[agent] event=provider_started port={} pid={} version={}",
+        server.port, server.pid, server.version
+    );
+    let common = RuntimeCommon {
+        provider_id: instance_id,
+        generation: 0,
+        version: server.version.clone(),
+        binary: server.binary.clone(),
+        managed_id: None,
+        started_at: server.started_at.clone(),
+    };
+    state.runtime = Some(ProviderRuntime::OpenCode(OpenCodeRuntime {
+        common,
+        server,
+        api,
+    }));
     state.consumer_thread = Some(consumer_thread);
     let status = provider_status(&state);
-    if let Some(server) = state.server.as_ref() {
-        eprintln!(
-            "[agent] event=provider_started port={} pid={} version={}",
-            server.port, server.pid, server.version
-        );
-    }
     events::emit(app, events::PROVIDER_STATUS, &status);
     Ok(status)
 }
@@ -114,10 +124,13 @@ pub(in crate::agent::manager) fn backfill_opencode_subagents(
         if !is_opencode {
             return;
         }
-        let Some(server) = state.server.as_ref() else {
+        let Some(api) = state
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.opencode_api())
+        else {
             return;
         };
-        let api = opencode::Api::new(server.port, &server.password, &server.version);
         let Some(project) = thread_working_path(&state, thread) else {
             return;
         };
@@ -687,9 +700,10 @@ pub(in crate::agent::manager) fn apply_event(
                 if let Some(thread) = thread {
                     let session = Some(session.to_string());
                     let project = thread_working_path(&state, &thread);
-                    let api = state.server.as_ref().map(|server| {
-                        opencode::Api::new(server.port, &server.password, &server.version)
-                    });
+                    let api = state
+                        .runtime
+                        .as_ref()
+                        .and_then(|runtime| runtime.opencode_api());
                     if let (Some(session), Some(project), Some(api)) = (session, project, api) {
                         if opencode::reply_permission(
                             &api,

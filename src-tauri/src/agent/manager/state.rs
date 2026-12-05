@@ -257,14 +257,17 @@ pub(super) fn active_run_id(state: &AgentState, thread_id: &str) -> Option<Strin
         .map(|run| run.id.clone())
 }
 
-pub(super) fn active_driver(state: &AgentState) -> Option<String> {
-    state.active_provider.as_ref().and_then(|id| {
-        state
-            .providers
-            .iter()
-            .find(|provider| provider.id == *id)
-            .map(|provider| provider.driver.clone())
-    })
+pub(super) fn driver_for_thread(state: &AgentState, thread_id: &str) -> Option<String> {
+    let provider_id = state
+        .threads
+        .iter()
+        .find(|thread| thread.id == thread_id)
+        .map(|thread| thread.provider_instance_id.as_str())?;
+    state
+        .providers
+        .iter()
+        .find(|provider| provider.id == provider_id)
+        .map(|provider| provider.driver.clone())
 }
 
 #[cfg(test)]

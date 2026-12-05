@@ -45,16 +45,19 @@ pub(in crate::agent::manager) fn start_codex_provider(
     provider_process::log_timing("initialize", "codex", started);
     let _ = client.notify("initialized", json!({}));
     let mut state = manager.lock();
-    state.codex = Some(CodexRuntime {
+    let common = RuntimeCommon {
+        provider_id: provider.id.clone(),
         generation,
-        client,
-        child,
         version: version.clone(),
         binary: binary.clone(),
         managed_id,
         started_at,
-    });
-    state.active_provider = Some(provider.id.clone());
+    };
+    state.runtime = Some(ProviderRuntime::Codex(CodexRuntime {
+        common,
+        client,
+        child,
+    }));
     drop_stale_model_cache(&mut state, &provider.id, &version);
     state.codex_loaded_threads.clear();
     state.codex_turns.clear();
@@ -903,13 +906,17 @@ pub(in crate::agent::manager) fn codex_send(
         if provider.driver != "codex" {
             return Err("This chat does not use Codex.".to_string());
         }
-        if state.active_provider.as_deref() != Some(provider.id.as_str()) {
+        if !state
+            .runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.provider_id() == provider.id)
+        {
             return Err("Start the Codex provider before sending.".to_string());
         }
         let client = state
-            .codex
+            .runtime
             .as_ref()
-            .map(|runtime| runtime.client.clone())
+            .and_then(|runtime| runtime.codex_client())
             .ok_or_else(|| "Codex is not running. Start it first.".to_string())?;
         let project =
             thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
@@ -1025,9 +1032,9 @@ pub(in crate::agent::manager) fn codex_interrupt(
             .find(|thread| thread.id == thread_id)
             .ok_or_else(|| "Chat not found.".to_string())?;
         let client = state
-            .codex
+            .runtime
             .as_ref()
-            .map(|runtime| runtime.client.clone())
+            .and_then(|runtime| runtime.codex_client())
             .ok_or_else(|| "Codex is not running.".to_string())?;
         let native = thread
             .native_session_id

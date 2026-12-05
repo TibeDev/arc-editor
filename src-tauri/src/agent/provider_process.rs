@@ -17,9 +17,7 @@ const MAX_MAJOR: u64 = 3;
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct ServerHandle {
-    pub instance_id: String,
     pub port: u16,
-    pub password: String,
     pub version: String,
     pub binary: String,
     pub pid: u32,
@@ -173,9 +171,7 @@ pub fn spawn(
     log_timing("spawn", "opencode", started);
     let pid = child.id();
     Ok(ServerHandle {
-        instance_id: instance_id.to_string(),
         port,
-        password: password.to_string(),
         version,
         binary: binary.to_string_lossy().into_owned(),
         pid,

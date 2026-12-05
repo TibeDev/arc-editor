@@ -78,14 +78,11 @@ pub(crate) struct AgentState {
     subagent_parent: HashMap<String, String>,
     user_message_ids: HashSet<String>,
     loaded_threads: HashSet<String>,
-    server: Option<ServerHandle>,
-    codex: Option<CodexRuntime>,
-    active_provider: Option<String>,
+    runtime: Option<ProviderRuntime>,
     codex_requests: HashMap<String, Value>,
     codex_questions: HashMap<String, Value>,
     codex_turns: HashMap<String, (String, String)>,
     codex_loaded_threads: HashSet<String>,
-    acp: Option<AcpRuntime>,
     acp_sessions: HashMap<String, String>,
     acp_requests: HashMap<String, AcpApprovalRequest>,
     acp_questions: HashMap<String, Value>,
@@ -104,25 +101,114 @@ pub(crate) struct AgentState {
     model_cache: HashMap<String, ModelCacheEntry>,
 }
 
-struct CodexRuntime {
+pub(super) struct RuntimeCommon {
+    provider_id: String,
     generation: u64,
-    client: CodexClient,
-    child: Child,
     version: String,
     binary: String,
     managed_id: Option<u64>,
     started_at: String,
 }
 
-struct AcpRuntime {
-    generation: u64,
+pub(super) enum ProviderRuntime {
+    OpenCode(OpenCodeRuntime),
+    Codex(CodexRuntime),
+    Acp(AcpRuntime),
+}
+
+pub(super) struct OpenCodeRuntime {
+    common: RuntimeCommon,
+    server: ServerHandle,
+    api: opencode::Api,
+}
+
+pub(super) struct CodexRuntime {
+    common: RuntimeCommon,
+    client: CodexClient,
+    child: Child,
+}
+
+pub(super) struct AcpRuntime {
+    common: RuntimeCommon,
     client: AcpClient,
     child: Child,
-    version: String,
-    binary: String,
-    managed_id: Option<u64>,
-    started_at: String,
     models: Vec<AgentModel>,
+}
+
+impl ProviderRuntime {
+    fn common(&self) -> &RuntimeCommon {
+        match self {
+            Self::OpenCode(runtime) => &runtime.common,
+            Self::Codex(runtime) => &runtime.common,
+            Self::Acp(runtime) => &runtime.common,
+        }
+    }
+
+    pub(super) fn provider_id(&self) -> &str {
+        &self.common().provider_id
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.common().generation
+    }
+
+    pub(super) fn opencode_api(&self) -> Option<opencode::Api> {
+        match self {
+            Self::OpenCode(runtime) => Some(runtime.api.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn codex_client(&self) -> Option<CodexClient> {
+        match self {
+            Self::Codex(runtime) => Some(runtime.client.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn acp_client(&self) -> Option<AcpClient> {
+        match self {
+            Self::Acp(runtime) => Some(runtime.client.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn acp(&self) -> Option<&AcpRuntime> {
+        match self {
+            Self::Acp(runtime) => Some(runtime),
+            _ => None,
+        }
+    }
+
+    pub(super) fn acp_mut(&mut self) -> Option<&mut AcpRuntime> {
+        match self {
+            Self::Acp(runtime) => Some(runtime),
+            _ => None,
+        }
+    }
+
+    fn shutdown(self, processes: &ProcessManager) {
+        match self {
+            Self::OpenCode(mut runtime) => runtime.server.stop(processes),
+            Self::Codex(mut runtime) => {
+                if let Some(managed) = runtime.common.managed_id {
+                    processes.stop(managed, Duration::from_millis(500));
+                } else {
+                    let _ = runtime.child.kill();
+                }
+                let _ = runtime.child.wait();
+            }
+            Self::Acp(mut runtime) => {
+                runtime.client.fail_pending();
+                if let Some(managed) = runtime.common.managed_id {
+                    processes.stop(managed, Duration::from_millis(500));
+                } else {
+                    let _ = runtime.child.kill();
+                }
+                let _ = runtime.child.wait();
+            }
+        }
+    }
 }
 
 struct AcpApprovalRequest {
@@ -165,14 +251,11 @@ impl AgentState {
             subagent_parent: HashMap::new(),
             user_message_ids: HashSet::new(),
             loaded_threads: HashSet::new(),
-            server: None,
-            codex: None,
-            active_provider: None,
+            runtime: None,
             codex_requests: HashMap::new(),
             codex_questions: HashMap::new(),
             codex_turns: HashMap::new(),
             codex_loaded_threads: HashSet::new(),
-            acp: None,
             acp_sessions: HashMap::new(),
             acp_requests: HashMap::new(),
             acp_questions: HashMap::new(),

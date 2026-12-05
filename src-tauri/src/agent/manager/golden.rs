@@ -390,7 +390,7 @@ fn acp_transcript() {
     let (inner, root, sink) = seeded("golden-acp");
     {
         let mut state = inner.lock_or_recover();
-        state.active_provider = Some("grok-default".into());
+        state.threads[0].provider_instance_id = "grok-default".into();
         state
             .acp_sessions
             .insert("thread-1".into(), "sess-1".into());
