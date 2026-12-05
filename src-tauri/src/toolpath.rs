@@ -382,10 +382,7 @@ mod shell_path {
         });
         let value = receiver.recv_timeout(CAPTURE_TIMEOUT).ok().flatten();
         if !matches!(child.try_wait(), Ok(Some(_))) {
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGKILL);
-            }
-            let _ = child.kill();
+            crate::process::kill_tree(&mut child);
         }
         thread::spawn(move || {
             let _ = child.wait();

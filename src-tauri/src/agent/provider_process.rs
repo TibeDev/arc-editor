@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::ids::iso_now;
+use crate::process::{run_with_deadline, RunError};
 use crate::sync::MutexExt;
 
 const MIN_VERSION: (u64, u64, u64) = (1, 19, 5);
@@ -52,49 +53,17 @@ pub fn log_timing(step: &str, driver: &str, started: Instant) {
 }
 
 pub fn read_version(binary: &Path) -> Result<String, String> {
-    let mut child = crate::external_command(&binary.to_string_lossy())
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("Could not run provider binary: {error}"))?;
-    let deadline = Instant::now() + VERSION_TIMEOUT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
-            Ok(None) => {
-                kill_child(&mut child);
-                return Err("Provider version check timed out.".to_string());
-            }
-            Err(error) => {
-                kill_child(&mut child);
-                return Err(format!("Could not run provider binary: {error}"));
-            }
-        }
-    };
-    let mut stdout = String::new();
-    let mut stderr = String::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        let _ = pipe.read_to_string(&mut stdout);
-    }
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = pipe.read_to_string(&mut stderr);
-    }
-    if !status.success() {
+    let mut command = crate::external_command(&binary.to_string_lossy());
+    command.arg("--version");
+    let output = run_with_deadline(command, VERSION_TIMEOUT).map_err(|error| match error {
+        RunError::Io(error) => format!("Could not run provider binary: {error}"),
+        RunError::TimedOut => "Provider version check timed out.".to_string(),
+    })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("Provider version check failed: {}", stderr.trim()));
     }
-    Ok(version_token(&stdout).to_string())
-}
-
-fn kill_child(child: &mut Child) {
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
+    Ok(version_token(&String::from_utf8_lossy(&output.stdout)).to_string())
 }
 
 fn version_token(raw: &str) -> &str {

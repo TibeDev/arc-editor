@@ -2,15 +2,13 @@ use crate::sync::MutexExt;
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 use std::env;
+use std::io::Read;
 #[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard};
-#[cfg(unix)]
 use std::thread;
-use std::time::Duration;
-#[cfg(unix)]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const STOP_GRACE: Duration = Duration::from_millis(1500);
 
@@ -511,6 +509,93 @@ pub(crate) fn external_command(program: &str) -> Command {
     command
 }
 
+/// Why [`run_with_deadline`] returned no output.
+pub(crate) enum RunError {
+    Io(std::io::Error),
+    TimedOut,
+}
+
+/// Runs `command` with stdin closed and reads stdout and stderr while it runs, so
+/// a chatty child cannot fill a pipe and stall. Kills the process tree when
+/// `timeout` passes.
+pub(crate) fn run_with_deadline(
+    mut command: Command,
+    timeout: Duration,
+) -> Result<Output, RunError> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(RunError::Io)?;
+    let stdout = child.stdout.take().map(|mut stdout| {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = stdout.read_to_end(&mut buffer);
+            buffer
+        })
+    });
+    let stderr = child.stderr.take().map(|mut stderr| {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = stderr.read_to_end(&mut buffer);
+            buffer
+        })
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() >= deadline => {
+                kill_tree(&mut child);
+                let _ = child.wait();
+                return Err(RunError::TimedOut);
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(25)),
+            Err(error) => {
+                kill_tree(&mut child);
+                let _ = child.wait();
+                return Err(RunError::Io(error));
+            }
+        }
+    };
+    Ok(Output {
+        status,
+        stdout: stdout
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default(),
+        stderr: stderr
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default(),
+    })
+}
+
+pub(crate) fn run_with_timeout(command: Command, timeout: Duration) -> Result<Output, String> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    run_with_deadline(command, timeout).map_err(|error| match error {
+        RunError::Io(error) => format!("Could not run {program}: {error}"),
+        RunError::TimedOut => {
+            let minutes = timeout.as_secs() / 60;
+            if minutes > 0 {
+                format!("{program} did not finish within {minutes} minutes.")
+            } else {
+                format!(
+                    "{program} did not finish within {} seconds.",
+                    timeout.as_secs()
+                )
+            }
+        }
+    })
+}
+
+/// Kills the child and, on Unix, its process group (see [`prepare_command`]).
+pub(crate) fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -583,5 +668,24 @@ mod tests {
             Some(&Some(OsString::from("/usr/bin")))
         );
         assert!(!edits.contains_key(&OsString::from("HOME")));
+    }
+
+    #[test]
+    fn run_with_timeout_stops_slow_commands() {
+        if crate::toolpath::find_executable("sleep").is_none() {
+            return;
+        }
+        let mut command = external_command("sleep");
+        command.arg("5");
+        let started = Instant::now();
+        let error = run_with_timeout(command, Duration::from_millis(200)).unwrap_err();
+        assert!(error.contains("did not finish"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let mut quick = external_command("sleep");
+        quick.arg("0");
+        assert!(run_with_timeout(quick, Duration::from_secs(5))
+            .unwrap()
+            .status
+            .success());
     }
 }
