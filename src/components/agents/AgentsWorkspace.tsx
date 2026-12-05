@@ -8,7 +8,7 @@ import { MessagesSquare, Plus, X } from "lucide-react";
 import { agentsApi } from "../../lib/agents/api";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
-import type { OpenInEditor } from "../../lib/agents/types";
+import type { IssueChatSeed, OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
 import { errorMessage } from "../../lib/errors";
@@ -46,6 +46,8 @@ export default function AgentsWorkspace({
   onOpenInEditorChange = () => undefined,
   showSidebarToggle = true,
   host = browserAgentsHost,
+  issueChatSeed = null,
+  onIssueChatSeedHandled = () => undefined,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -66,6 +68,8 @@ export default function AgentsWorkspace({
   onOpenInEditorChange?: (editor: OpenInEditor) => void;
   showSidebarToggle?: boolean;
   host?: AgentsHost;
+  issueChatSeed?: IssueChatSeed | null;
+  onIssueChatSeedHandled?: () => void;
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
@@ -78,6 +82,12 @@ export default function AgentsWorkspace({
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
   const [cloneDialogOpen, setCloneDialogOpen] = useState(false);
+  const [conversationSeed, setConversationSeed] = useState<{
+    threadId: string;
+    text: string;
+    autoSend: boolean;
+  } | null>(null);
+  const handledIssueSeed = useRef<IssueChatSeed | null>(null);
   const drag = useRef({
     startX: 0,
     startWidth: 0,
@@ -193,11 +203,6 @@ export default function AgentsWorkspace({
     enabledProviderIds.includes(provider.id),
   );
   const terminalAvailable = Boolean(host.renderTerminalPane);
-  const defaultProviderId =
-    (
-      enabledProviders.find((provider) => provider.kind !== "terminal") ??
-      (terminalAvailable ? enabledProviders[0] : undefined)
-    )?.id || "";
 
   const activeProject = state.projects.find(
     (project) => project.id === state.activeProjectId,
@@ -260,36 +265,72 @@ export default function AgentsWorkspace({
     }
   };
 
-  const createThreadFor = async (projectId: string) => {
-    const project = state.projects.find((entry) => entry.id === projectId);
-    if (project && !(await ensureProjectTrusted(project))) return;
-    const draft = state.threads.find(
+  const createThreadFor = async (projectId: string): Promise<string | null> => {
+    const current = store.getSnapshot();
+    const project = current.projects.find((entry) => entry.id === projectId);
+    if (project && !(await ensureProjectTrusted(project))) return null;
+    const draft = current.threads.find(
       (thread) =>
         thread.projectId === projectId &&
         !thread.archivedAt &&
         !thread.hasMessages,
     );
+    let threadId: string | null = null;
     if (draft) {
+      threadId = draft.id;
       if (
         !(
-          state.activeProjectId === projectId &&
-          state.activeThreadId === draft.id &&
-          state.detail
+          current.activeProjectId === projectId &&
+          current.activeThreadId === draft.id &&
+          current.detail
         )
       ) {
         await store.openThreadForProject(projectId, draft.id);
       }
-    } else if (defaultProviderId) {
-      await store.createThreadFor(projectId, defaultProviderId);
     } else {
-      store.setError(
-        terminalAvailable
-          ? "Enable a provider in Settings before starting a chat."
-          : "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+      const providers = current.providers.filter((provider) =>
+        enabledProviderIds.includes(provider.id),
       );
+      const provider =
+        providers.find((entry) => entry.kind !== "terminal") ??
+        (terminalAvailable ? providers[0] : undefined);
+      if (provider) {
+        threadId = await store.createThreadFor(projectId, provider.id);
+      } else {
+        store.setError(
+          terminalAvailable
+            ? "Enable a provider in Settings before starting a chat."
+            : "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+        );
+      }
     }
     closeNarrowSidebar();
+    return threadId;
   };
+
+  const createThreadForRef = useRef(createThreadFor);
+  // eslint-disable-next-line @nkzw/require-use-effect-arguments
+  useEffect(() => {
+    createThreadForRef.current = createThreadFor;
+  });
+
+  useEffect(() => {
+    if (!issueChatSeed || handledIssueSeed.current === issueChatSeed) return;
+    handledIssueSeed.current = issueChatSeed;
+    const seed = issueChatSeed;
+    void (async () => {
+      await store.ensureLoaded();
+      const threadId = await createThreadForRef.current(seed.projectId);
+      if (threadId) {
+        setConversationSeed({
+          threadId,
+          text: seed.prompt,
+          autoSend: seed.autoSend,
+        });
+      }
+      onIssueChatSeedHandled();
+    })();
+  }, [issueChatSeed, onIssueChatSeedHandled]);
 
   return (
     <AgentsHostProvider value={host}>
@@ -407,6 +448,17 @@ export default function AgentsWorkspace({
             confirmDirtyFiles={confirmDirtyFiles}
             onSaveAllDirty={onSaveAllDirty}
             visible={visible !== false}
+            initialText={
+              conversationSeed?.threadId === state.detail.thread.id
+                ? conversationSeed.text
+                : undefined
+            }
+            autoSend={
+              conversationSeed?.threadId === state.detail.thread.id
+                ? conversationSeed.autoSend
+                : undefined
+            }
+            onSeedApplied={() => setConversationSeed(null)}
           />
         ) : !enabledProviders.length ? (
           <section className="agents-empty-conversation">

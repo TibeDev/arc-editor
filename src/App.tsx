@@ -25,6 +25,7 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  CircleDot,
   File,
   FileImage,
   FilePlus2,
@@ -102,12 +103,14 @@ import { matchesPluginShortcut } from './lib/pluginShortcuts';
 import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
+import type { IssueChatSeed } from './lib/agents/types';
 
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
 const TerminalView = lazy(() => import('./components/TerminalView'));
 const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
 const GithubPanel = lazy(() => import('./components/GithubPanel'));
+const IssuesPanel = lazy(() => import('./components/IssuesPanel'));
 const PluginPanel = lazy(() => import('./components/PluginPanel'));
 const RemotePanel = lazy(() => import('./components/RemotePanel'));
 const ThemeMaker = lazy(() => import('./components/ThemeMaker'));
@@ -152,6 +155,7 @@ type DeletedEntry = {
 };
 type UndoBatch = { workspace: string; entries: DeletedEntry[] };
 const GITHUB_TAB_KEY = 'internal:github';
+const ISSUES_TAB_KEY = 'internal:issues';
 const AGENTS_TAB_KEY = 'internal:agents';
 const PLUGIN_TAB_KEY = 'internal:plugins';
 const REMOTE_TAB_KEY = 'internal:remote';
@@ -490,6 +494,7 @@ function EditorPane({
   diskConflict,
   onConflictReload,
   onConflictKeep,
+  issuesPanel,
   pluginPanel,
   remotePanel,
   builderPanel,
@@ -520,6 +525,7 @@ function EditorPane({
   diskConflict?: boolean;
   onConflictReload?: (path: string) => void;
   onConflictKeep?: (path: string) => void;
+  issuesPanel: ReactNode;
   pluginPanel: ReactNode;
   remotePanel: ReactNode;
   builderPanel: ReactNode;
@@ -867,6 +873,7 @@ function EditorPane({
           file: filesByPath.get(key),
           terminal: terminalsByKey.get(key),
           github: key === GITHUB_TAB_KEY,
+          issues: key === ISSUES_TAB_KEY,
           agents: key === AGENTS_TAB_KEY,
           plugins: key === PLUGIN_TAB_KEY,
           remote: key === REMOTE_TAB_KEY,
@@ -879,6 +886,7 @@ function EditorPane({
             entry.file ||
             entry.terminal ||
             entry.github ||
+            entry.issues ||
             entry.agents ||
             entry.plugins ||
             entry.remote ||
@@ -952,6 +960,7 @@ function EditorPane({
             file: tab,
             terminal,
             github,
+            issues,
             agents,
             plugins,
             remote,
@@ -975,6 +984,8 @@ function EditorPane({
                 <TerminalIcon size={14} className="file-icon" />
               ) : github ? (
                 <Github size={14} className="file-icon" />
+              ) : issues ? (
+                <CircleDot size={14} className="file-icon" />
               ) : agents ? (
                 <MessagesSquare size={14} className="file-icon" />
               ) : builder ? (
@@ -995,7 +1006,9 @@ function EditorPane({
                     : 'Terminal'
                   : github
                     ? 'GitHub'
-                    : agents
+                    : issues
+                      ? 'Issues'
+                      : agents
                       ? 'Agents'
                       : plugins
                         ? 'Plugins'
@@ -1045,6 +1058,7 @@ function EditorPane({
           <GithubPanel workspace={workspace} />
         </Suspense>
       )}
+      {group.activePath === ISSUES_TAB_KEY && issuesPanel}
       {group.activePath === PLUGIN_TAB_KEY && pluginPanel}
       {group.activePath === REMOTE_TAB_KEY && remotePanel}
       {(() => {
@@ -1089,6 +1103,7 @@ function EditorPane({
       {!file &&
         !activeTerminal &&
         group.activePath !== GITHUB_TAB_KEY &&
+        group.activePath !== ISSUES_TAB_KEY &&
         group.activePath !== AGENTS_TAB_KEY &&
         group.activePath !== PLUGIN_TAB_KEY &&
         group.activePath !== REMOTE_TAB_KEY &&
@@ -1386,6 +1401,7 @@ function App() {
     targetId: string;
     after: boolean;
   } | null>(null);
+  const [issueChatSeed, setIssueChatSeed] = useState<IssueChatSeed | null>(null);
   const messageHovered = useRef(false);
   useEffect(() => {
     if (!message || !settings.notificationsEnabled || !settings.notificationAutoDismiss) return;
@@ -2516,6 +2532,26 @@ function App() {
     setMessage('');
   };
 
+  const openIssuesPanel = () => {
+    const targetGroupId = activeGroupId;
+    setGroups((current) =>
+      current.map((group) =>
+        group.id === targetGroupId
+          ? {
+              ...group,
+              activePath: ISSUES_TAB_KEY,
+              tabs: group.tabs.includes(ISSUES_TAB_KEY)
+                ? group.tabs
+                : [...group.tabs, ISSUES_TAB_KEY],
+            }
+          : group,
+      ),
+    );
+    setSettingsOpen(false);
+    setThemeMakerOpen(false);
+    setMessage('');
+  };
+
   const openAgentsPanel = () => {
     const targetGroupId = activeGroupId;
     setGroups((current) =>
@@ -2534,6 +2570,11 @@ function App() {
     setSettingsOpen(false);
     setThemeMakerOpen(false);
     setMessage('');
+  };
+
+  const startIssueChat = (seed: IssueChatSeed) => {
+    setIssueChatSeed(seed);
+    openAgentsPanel();
   };
 
   const openRemotePanel = () => {
@@ -3635,6 +3676,7 @@ function App() {
     if (
       terminal ||
       path === GITHUB_TAB_KEY ||
+      path === ISSUES_TAB_KEY ||
       path === AGENTS_TAB_KEY ||
       path === PLUGIN_TAB_KEY ||
       path === REMOTE_TAB_KEY ||
@@ -5159,6 +5201,7 @@ function App() {
     { id: 'open-plugins', title: 'Open Plugins', run: openPluginPanel },
     { id: 'open-builder', title: 'Create Plugin or Theme', run: openBuilderPanel },
     { id: 'open-github', title: 'Open GitHub', run: openGithubPanel },
+    { id: 'open-issues', title: 'Open Issues', run: openIssuesPanel },
     { id: 'open-remote', title: 'Open Remote Development', run: openRemotePanel },
     {
       id: 'open-preview',
@@ -5289,6 +5332,8 @@ function App() {
         }
         theme={activeTheme}
         terminalSettings={settings}
+        issueChatSeed={issueChatSeed}
+        onIssueChatSeedHandled={() => setIssueChatSeed(null)}
       />
     </Suspense>
   );
@@ -5356,6 +5401,11 @@ function App() {
       remotePanel={
         <Suspense fallback={<div className="editor-empty" />}>
           <RemotePanel />
+        </Suspense>
+      }
+      issuesPanel={
+        <Suspense fallback={<div className="editor-empty" />}>
+          <IssuesPanel workspace={workspace} onStartChat={startIssueChat} />
         </Suspense>
       }
       pluginPanel={
@@ -5494,6 +5544,21 @@ function App() {
         >
           <Github size={15} />
         </button>
+      ),
+    },
+    {
+      id: 'issues',
+      node: (
+        <IconButton
+          className={toolbarButtonClass('issues')}
+          data-toolbar-id="issues"
+          label="Open Issues"
+          title="Open Issues"
+          onClick={openIssuesPanel}
+          {...toolbarDragProps('issues')}
+        >
+          <CircleDot size={15} />
+        </IconButton>
       ),
     },
     {

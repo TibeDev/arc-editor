@@ -256,6 +256,12 @@ export type ProviderAvailability = {
   loginHint?: string;
 };
 
+export type IssueChatSeed = {
+  projectId: string;
+  prompt: string;
+  autoSend: boolean;
+};
+
 export type AgentTerminalLaunch = {
   sessionId: string;
   cwd: string;

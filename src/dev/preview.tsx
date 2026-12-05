@@ -13,12 +13,13 @@ import { PREVIEW_WORKSPACE } from "./fixtures/workspace";
 
 const SettingsPanel = lazy(() => import("../components/SettingsPanel"));
 const GithubPanel = lazy(() => import("../components/GithubPanel"));
+const IssuesPanel = lazy(() => import("../components/IssuesPanel"));
 const PluginPanel = lazy(() => import("../components/PluginPanel"));
 const BuildWizard = lazy(() => import("../components/BuildWizard"));
 const RemotePanel = lazy(() => import("../components/RemotePanel"));
 const DesktopAgentsWorkspace = lazy(() => import("../components/agents/DesktopAgentsWorkspace"));
 
-const PREVIEW_SURFACES = ["settings", "github", "plugins", "agents", "build", "remote-panel", "app"] as const;
+const PREVIEW_SURFACES = ["settings", "github", "issues", "plugins", "agents", "build", "remote-panel", "app"] as const;
 type Surface = (typeof PREVIEW_SURFACES)[number];
 
 const noop = () => undefined;
@@ -61,6 +62,12 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
       return (
         <section className="editor-pane">
           <GithubPanel workspace={PREVIEW_WORKSPACE} />
+        </section>
+      );
+    case "issues":
+      return (
+        <section className="editor-pane">
+          <IssuesPanel workspace={PREVIEW_WORKSPACE} onStartChat={noop} />
         </section>
       );
     case "plugins":

@@ -21,3 +21,8 @@ export const githubStatus: GithubStatus = {
   userName: "Preview User",
   userEmail: "preview@example.com",
 };
+
+export const githubRepos = [
+  { nameWithOwner: "example/arc-demo", description: "Arc preview demo", isPrivate: false, updatedAt: "2026-11-30T09:00:00.000Z" },
+  { nameWithOwner: "example/handbook", description: "Team handbook", isPrivate: true, updatedAt: "2026-11-29T09:00:00.000Z" },
+];
