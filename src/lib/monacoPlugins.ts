@@ -9,7 +9,6 @@ import type {
   PluginFoldingRange,
   PluginLanguageContribution,
   PluginLanguageProviderEntry,
-  PluginLanguageProviderKind,
   PluginLanguageSelector,
   PluginWorkspaceEdit,
 } from "./pluginRuntime";
@@ -204,7 +203,7 @@ export function toMonacoCompletionItem(
     sortText: item.sortText,
     filterText: item.filterText,
     commitCharacters: item.commitCharacters,
-  } as Monaco.languages.CompletionItem;
+  };
   if (item.snippet) converted.insertTextRules = 4;
   Object.defineProperty(converted, "__pluginItem", { value: item, enumerable: false });
   return converted;
@@ -473,7 +472,7 @@ export function registerMonacoPluginLanguages(
     }
     const configuration = language.configuration ?? (language.monarch as { configuration?: unknown } | undefined)?.configuration;
     if (configuration) {
-      disposables.push(monaco.languages.setLanguageConfiguration(language.id, configuration as Monaco.languages.LanguageConfiguration));
+      disposables.push(monaco.languages.setLanguageConfiguration(language.id, configuration));
     }
   }
   return {
@@ -500,7 +499,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
   for (const entry of providers) {
     for (const target of resolveSelectorTargets(entry.selector, languageList, monacoLanguages)) {
       const provider = entry.provider as Record<string, (...args: unknown[]) => unknown>;
-      switch (entry.kind as PluginLanguageProviderKind) {
+      switch (entry.kind) {
         case "completion": {
           disposables.push(monaco.languages.registerCompletionItemProvider(target, {
             async provideCompletionItems(model, position) {
@@ -514,7 +513,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
               const wordRange = offsetRange(model, { from, to });
               const result = await safeCall(options.notify, "completion", () => provider.provideCompletionItems({
                 ...contextFromModel(model, path, position), offset: to, from, to,
-              })) as unknown;
+              }));
               const items = Array.isArray(result) ? result : (result as { items?: unknown[] } | null)?.items ?? [];
               const suggestions = (items as PluginCompletionItem[]).map((item) => {
                 const converted = toMonacoCompletionItem(item, model, wordRange);
@@ -687,7 +686,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
                 }
                 return {
                   title: action.title ?? action.label ?? "Code action",
-                  edit: action.edit ? toMonacoWorkspaceEdit(action.edit as PluginWorkspaceEdit, workspace, monaco) : undefined,
+                  edit: action.edit ? toMonacoWorkspaceEdit(action.edit, workspace, monaco) : undefined,
                   command,
                 };
               });

@@ -673,7 +673,7 @@ export default function AgentComposer({
               event.preventDefault();
               return;
             }
-            const input = event.nativeEvent as InputEvent;
+            const input = event.nativeEvent;
             if (input.inputType !== "deleteContentBackward") return;
             const selection = window.getSelection();
             if (!selection?.rangeCount || !selection.isCollapsed) return;

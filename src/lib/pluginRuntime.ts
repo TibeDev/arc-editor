@@ -869,8 +869,8 @@ function contributionsReducer(state: Contributions, action: ContributionAction):
   }
   return {
     ...state,
-    [action.kind]: action.update(state[action.kind] as ContributionEntry[]),
-  } as Contributions;
+    [action.kind]: action.update(state[action.kind]),
+  };
 }
 
 type PluginModule = {
@@ -2303,7 +2303,7 @@ export function usePluginRuntime(
               url: async (relativePath) => {
                 const resolved = await resolvePluginAsset(relativePath);
                 const bytes = await readFile(resolved);
-                const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mimeForPath(resolved) }));
+                const url = URL.createObjectURL(new Blob([bytes], { type: mimeForPath(resolved) }));
                 track(active, () => URL.revokeObjectURL(url));
                 return url;
               },
@@ -2593,7 +2593,7 @@ export function usePluginRuntime(
                 }
               },
               getActiveSession: () => activeDebugSession ? { id: activeDebugSession.id, configuration: activeDebugSession.configuration, pluginId: activeDebugSession.pluginId } : null,
-              onSessionChanged: (handler) => subscribeRawEvent("debug:session-changed", handler as (payload: unknown) => void, active),
+              onSessionChanged: (handler) => subscribeRawEvent("debug:session-changed", handler, active),
             },
             auth: {
               registerProvider: (id, provider) => {
@@ -3340,7 +3340,7 @@ export async function pluginWorkspaceSymbols(): Promise<void> {
   }
   if (!locations.length) return;
   const picked = await showQuickPickModal(locations.map((location) => ({ label: locationLabel(location), value: location })), { placeHolder: "Go to workspace symbol" });
-  if (picked) await openPluginLocation(picked as PluginLocationLike);
+  if (picked) await openPluginLocation(picked);
 }
 
 function sanitizeSvg(svg: string): string {

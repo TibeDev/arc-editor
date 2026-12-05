@@ -25,7 +25,7 @@ type Handler = (args: Args) => unknown;
 
 const encoder = new TextEncoder();
 const text = (value: string) => Array.from(encoder.encode(value));
-const arg = (args: Args, key: string) => (args && typeof args[key] === "string" ? (args[key] as string) : "");
+const arg = (args: Args, key: string) => (args && typeof args[key] === "string" ? args[key] : "");
 
 const pathDirs = new Map<number, string>([
   [2, `${PREVIEW_HOME}/.cache`],

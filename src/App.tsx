@@ -5048,9 +5048,9 @@ function App() {
         ? invoke('github_status', { root: workspace })
         : Promise.resolve(null),
     getGitBranch: async () => {
-      const status = (await (workspace
-        ? invoke('github_status', { root: workspace })
-        : Promise.resolve(null))) as { branch?: string | null } | null;
+      const status = await (workspace
+        ? invoke<{ branch?: string | null }>('github_status', { root: workspace })
+        : Promise.resolve(null));
       return status?.branch ? { name: status.branch } : null;
     },
     getGitDiff: (path, staged) =>

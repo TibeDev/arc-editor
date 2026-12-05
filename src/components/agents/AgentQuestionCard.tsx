@@ -153,7 +153,7 @@ export default function AgentQuestionCard({
       const value = answers[prompt.id];
       if (empty(value)) continue;
       payload[prompt.id] =
-        promptKind(prompt) === "number" ? Number(value) : (value as AnswerValue);
+        promptKind(prompt) === "number" ? Number(value) : value;
     }
     onRespond(payload);
   };
