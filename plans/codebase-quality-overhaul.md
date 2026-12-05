@@ -213,3 +213,34 @@ Run `/deslop` on the full branch diff against `main`, then `/thermo-nuclear-code
 
 ## Outcome
 
+Landed as local commits on `refactor/quality-overhaul` (nothing pushed). Shipped:
+
+- Phase 1 correctness fixes for thread delete, stale provider readers, Codex/ACP disconnect state, RPC scope, plugin teardown and remote reconcile.
+- Phase 2 Oxlint migration with a warnings ratchet, then Phase 6 one-rule-at-a-time cleanup.
+- Phase 3 Rust mechanical moves: `AgentManager` split, shared mutex/process/fs/MIME/JSON-RPC helpers, and nested agent docs.
+- Phase 4 transcripts and seams: `EventSink`, golden JSONL transcripts for OpenCode 1.x/2.x, Codex and ACP, a transcript ledger, one `ProviderRuntime`, typed `ProviderEvent` adapters for all three providers, one question model, typed status enums, and the RPC scope table.
+- Phase 5 frontend consolidation: shared GitHub auth, path helpers, error messages, remote status hook, settings spec, plugin host listener map, Monaco language actions, one Build wizard target table, settings rows from `SETTINGS_INDEX`, split/plugin/file helper modules, CSS ownership for ThemeMaker, and unused-export cleanup.
+- Phase 7 docs: ADRs 0007-0010, updated agent and library `AGENTS.md` files, and a documented Oxlint exception set.
+- Verification: `npm run verify` passes typecheck, lint, 47 frontend test files / 412 tests, UI and docs ratchets, both Vite builds, bundle check, Rust fmt/clippy and 187 Rust tests. Golden transcript tests stay green.
+
+Changed from the plan:
+
+- Manager non-test code is about 7,963 lines, not 5,000–5,500. Provider request maps still live in `AgentState`, and the three send paths retain provider-specific setup.
+- `pluginRuntime.ts` remains about 4,600 lines. The activation effect is still React-owned and `createPluginApi` is not extracted, so Phase 5 step 7 is partial.
+- `SettingsPanel.tsx` is 1,048 lines, just over the 1,000 target.
+- `quality/no-unknown-returns`, `quality/no-unsafe-dictionary-type`, and `typescript/no-unsafe-type-assertion` stay off. Renderer code parses dynamic Tauri, plugin and provider payloads and validates values at each consumer instead of at every dictionary and return site.
+- `unicorn/prefer-top-level-await` has one inline disable in `src/main.tsx`; the configured browser targets reject top-level await.
+
+Not verified:
+
+- The live agent smoke test (send, approve, answer, interrupt, restart, delete) needs configured OpenCode, Codex and ACP providers and was not run.
+- `npm run test:visual` was not rerun because the six SettingsPanel baselines were already stale before this branch.
+- Arc-mobile parity for the store, thread subagent type and shared settings limits is not confirmed.
+
+Follow-ups:
+
+- Finish the plugin host extraction and shrink `pluginRuntime.ts`.
+- Decide whether to move provider maps into runtime variants and collapse the remaining send-path duplication.
+- Run the live provider smoke test on desktop and the remote SPA.
+- Apply the shared store and settings changes to Arc Mobile, or record that desktop-only behavior is intended.
+
