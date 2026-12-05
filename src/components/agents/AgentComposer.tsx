@@ -453,6 +453,7 @@ export default function AgentComposer({
     try {
       insertFiles(await hostFiles.pickFiles());
     } catch {
+      // A dismissed picker is not an error; keep the draft unchanged.
     } finally {
       pickingFilesRef.current = false;
     }

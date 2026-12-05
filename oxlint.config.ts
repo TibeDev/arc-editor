@@ -67,7 +67,6 @@ export default defineConfig({
     "import/no-namespace": "off", // 7
     "no-console": "off", // 30
     "no-control-regex": "off", // 5
-    "no-empty": "off", // 1
     "no-promise-executor-return": "off", // 2
     "no-unused-expressions": "off", // 1
     "no-useless-assignment": "off", // 3
