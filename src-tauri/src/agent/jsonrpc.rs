@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::ChildStdin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
@@ -21,7 +20,7 @@ pub enum IdStyle {
 /// through [`read_loop`], which resolves the matching pending request.
 #[derive(Clone)]
 pub struct StdioClient {
-    stdin: Arc<Mutex<ChildStdin>>,
+    stdin: Arc<Mutex<Box<dyn Write + Send>>>,
     pending: Arc<Mutex<HashMap<String, Sender<Value>>>>,
     next_id: Arc<AtomicU64>,
     ids: IdStyle,
@@ -32,9 +31,14 @@ pub struct StdioClient {
 }
 
 impl StdioClient {
-    pub fn new(stdin: ChildStdin, ids: IdStyle, name: &'static str, peer: &'static str) -> Self {
+    pub fn new(
+        stdin: impl Write + Send + 'static,
+        ids: IdStyle,
+        name: &'static str,
+        peer: &'static str,
+    ) -> Self {
         Self {
-            stdin: Arc::new(Mutex::new(stdin)),
+            stdin: Arc::new(Mutex::new(Box::new(stdin))),
             pending: Arc::new(Mutex::new(HashMap::new())),
             next_id: Arc::new(AtomicU64::new(1)),
             ids,
@@ -128,6 +132,32 @@ impl StdioClient {
     pub fn fail_pending(&self) {
         fail_all(&self.pending, self.name);
     }
+}
+
+#[cfg(test)]
+struct CapturedWriter(Arc<Mutex<Vec<u8>>>);
+
+#[cfg(test)]
+impl Write for CapturedWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock_or_recover().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_client(
+    ids: IdStyle,
+    name: &'static str,
+    peer: &'static str,
+) -> (StdioClient, Arc<Mutex<Vec<u8>>>) {
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let client = StdioClient::new(CapturedWriter(output.clone()), ids, name, peer);
+    (client, output)
 }
 
 fn fail_all(pending: &Mutex<HashMap<String, Sender<Value>>>, name: &str) {

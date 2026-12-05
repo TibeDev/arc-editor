@@ -22,7 +22,11 @@ pub(super) fn build_pending_handoff(
     handoff::build(items, project, provider_label, log_path.as_deref())
 }
 
-pub(super) fn clear_handoff_pending(app: &AppHandle, state: &mut AgentState, thread_id: &str) {
+pub(super) fn clear_handoff_pending(
+    sink: &dyn events::EventSink,
+    state: &mut AgentState,
+    thread_id: &str,
+) {
     let Some(index) = thread_index(state, thread_id) else {
         return;
     };
@@ -32,11 +36,11 @@ pub(super) fn clear_handoff_pending(app: &AppHandle, state: &mut AgentState, thr
     state.threads[index].handoff_pending = false;
     let _ = save_threads(state);
     let thread = state.threads[index].clone();
-    events::emit(app, events::THREAD_UPDATED, &thread);
+    events::emit(sink, events::THREAD_UPDATED, &thread);
 }
 
 pub(super) fn fail_run(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     thread_id: &str,
     run_id: &str,
@@ -51,14 +55,14 @@ pub(super) fn fail_run(
         let _ = state
             .store
             .append_record(thread_id, &AgentRecord::Run { run: run.clone() });
-        events::emit(app, events::RUN_UPDATED, &run);
+        events::emit(sink, events::RUN_UPDATED, &run);
     }
     if let Some(index) = thread_index(&state, thread_id) {
         state.threads[index].ui_status = "error".to_string();
         state.threads[index].updated_at = iso_now();
         let thread = state.threads[index].clone();
         let _ = save_threads(&state);
-        events::emit(app, events::THREAD_UPDATED, &thread);
+        events::emit(sink, events::THREAD_UPDATED, &thread);
     }
     let item = AgentItem {
         id: new_id("error"),
@@ -82,11 +86,11 @@ pub(super) fn fail_run(
     let _ = state
         .store
         .append_record(thread_id, &AgentRecord::Item { item: item.clone() });
-    events::emit(app, events::ITEM_UPDATED, &item);
+    events::emit(sink, events::ITEM_UPDATED, &item);
 }
 
 pub(super) fn set_thread_context_usage(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
     usage: AgentContextUsage,
@@ -107,7 +111,7 @@ pub(super) fn set_thread_context_usage(
     state.threads[index].context_usage = Some(usage);
     let thread = state.threads[index].clone();
     let _ = save_threads(state);
-    events::emit(app, events::THREAD_UPDATED, &thread);
+    events::emit(sink, events::THREAD_UPDATED, &thread);
 }
 
 pub(super) fn opencode_context_usage(tokens: &Value) -> Option<AgentContextUsage> {
@@ -172,7 +176,7 @@ pub(super) fn set_thread_ui(state: &mut AgentState, thread_id: &str, status: &st
 }
 
 pub(super) fn finish_run(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
     status: &str,
@@ -184,7 +188,7 @@ pub(super) fn finish_run(
         "error"
     };
     end_active_runs(
-        app,
+        sink,
         state,
         Some(thread_id),
         status,
@@ -241,7 +245,7 @@ pub(super) fn end_runs(
 }
 
 pub(super) fn end_active_runs(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: Option<&str>,
     status: &str,
@@ -251,14 +255,17 @@ pub(super) fn end_active_runs(
 ) {
     let ended = end_runs(state, thread_id, status, error, ui_status);
     for run in &ended.runs {
-        events::emit(app, events::RUN_UPDATED, run);
+        events::emit(sink, events::RUN_UPDATED, run);
     }
     for thread in &ended.threads {
-        events::emit(app, events::THREAD_UPDATED, thread);
+        events::emit(sink, events::THREAD_UPDATED, thread);
     }
     if !notify || !(status == "completed" || status == "failed") {
         return;
     }
+    let Some(app) = sink.app() else {
+        return;
+    };
     for thread in &ended.threads {
         if !ended.runs.iter().any(|run| run.thread_id == thread.id) {
             continue;

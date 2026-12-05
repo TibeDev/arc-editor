@@ -132,7 +132,7 @@ pub(super) fn parse_grok_questions(params: &Value) -> Vec<AgentQuestionPrompt> {
 }
 
 pub(super) fn mark_approval_resolved(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     manager: &AgentManager,
     approval_id: &str,
     decision: &str,
@@ -156,14 +156,14 @@ pub(super) fn mark_approval_resolved(
         state.threads[index].ui_status = "working".to_string();
         let thread = state.threads[index].clone();
         let _ = save_threads(&state);
-        events::emit(app, events::THREAD_UPDATED, &thread);
+        events::emit(sink, events::THREAD_UPDATED, &thread);
     }
-    events::emit(app, events::APPROVAL_RESOLVED, &approval);
+    events::emit(sink, events::APPROVAL_RESOLVED, &approval);
     Ok(())
 }
 
 pub(super) fn resolve_question(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     question_id: &str,
     status: &str,
@@ -195,7 +195,7 @@ pub(super) fn resolve_question(
             status: status.to_string(),
         },
     )?;
-    events::emit(app, events::QUESTION_RESOLVED, &stored);
+    events::emit(sink, events::QUESTION_RESOLVED, &stored);
     Ok(())
 }
 
@@ -298,7 +298,11 @@ pub(super) fn parse_questions(props: &Value) -> Vec<AgentQuestionPrompt> {
         .collect()
 }
 
-pub(super) fn expire_question(app: &AppHandle, state: &mut AgentState, question_id: &str) {
+pub(super) fn expire_question(
+    sink: &dyn events::EventSink,
+    state: &mut AgentState,
+    question_id: &str,
+) {
     let Some(question) = state.questions.get_mut(question_id) else {
         return;
     };
@@ -314,7 +318,7 @@ pub(super) fn expire_question(app: &AppHandle, state: &mut AgentState, question_
             status: "expired".to_string(),
         },
     );
-    events::emit(app, events::QUESTION_RESOLVED, &question);
+    events::emit(sink, events::QUESTION_RESOLVED, &question);
 }
 
 pub(super) fn question_has_secret(question: &AgentQuestion) -> bool {

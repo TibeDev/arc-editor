@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn append_subagent_output(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     subagent: &AgentSubagent,
     item_id: &str,
@@ -23,12 +23,12 @@ pub(super) fn append_subagent_output(
     let stored = item.clone();
     trim_items(items);
     if state.store.stream_item(&subagent.thread_id, &stored) {
-        events::emit(app, events::ITEM_UPDATED, &stored);
+        events::emit(sink, events::ITEM_UPDATED, &stored);
     }
 }
 
 pub(super) fn append_subagent_text(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     subagent: &AgentSubagent,
     run_id: &str,
@@ -72,7 +72,7 @@ pub(super) fn append_subagent_text(
     let stored = items[index].clone();
     trim_items(items);
     if state.store.stream_item(&subagent.thread_id, &stored) {
-        events::emit(app, events::ITEM_UPDATED, &stored);
+        events::emit(sink, events::ITEM_UPDATED, &stored);
     }
 }
 
@@ -94,7 +94,11 @@ pub(super) fn subagent_summaries(state: &AgentState, thread_id: &str) -> Vec<Age
     subagents
 }
 
-pub(super) fn upsert_subagent(app: &AppHandle, state: &mut AgentState, subagent: AgentSubagent) {
+pub(super) fn upsert_subagent(
+    sink: &dyn events::EventSink,
+    state: &mut AgentState,
+    subagent: AgentSubagent,
+) {
     let now = iso_now();
     let existing = state.subagents.get(&subagent.id).cloned();
     let next = AgentSubagent {
@@ -154,11 +158,11 @@ pub(super) fn upsert_subagent(app: &AppHandle, state: &mut AgentState, subagent:
             subagent: next.clone(),
         },
     );
-    events::emit(app, events::SUBAGENT_UPDATED, &next);
+    events::emit(sink, events::SUBAGENT_UPDATED, &next);
 }
 
 pub(super) fn set_subagent_status(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     id: &str,
     status: &str,
@@ -176,11 +180,11 @@ pub(super) fn set_subagent_status(
         updated_at: iso_now(),
         ..existing
     };
-    upsert_subagent(app, state, next);
+    upsert_subagent(sink, state, next);
 }
 
 pub(super) fn mark_children_unknown(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: Option<&str>,
 ) {
@@ -192,17 +196,23 @@ pub(super) fn mark_children_unknown(
         .map(|subagent| subagent.id.clone())
         .collect();
     for id in ids {
-        set_subagent_status(app, state, &id, "unknown", Some("Disconnected".to_string()));
+        set_subagent_status(
+            sink,
+            state,
+            &id,
+            "unknown",
+            Some("Disconnected".to_string()),
+        );
     }
 }
 
 pub(super) fn append_subagent_item(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     subagent: &AgentSubagent,
     mut item: AgentItem,
 ) {
     item.subagent_id = Some(subagent.id.clone());
     item.id = format!("{}:{}", subagent.id, item.id);
-    upsert_part_item(app, state, &subagent.thread_id, item);
+    upsert_part_item(sink, state, &subagent.thread_id, item);
 }

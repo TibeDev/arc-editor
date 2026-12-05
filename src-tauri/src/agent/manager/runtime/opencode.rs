@@ -96,7 +96,7 @@ pub(in crate::agent::manager) fn spawn_project_stream(
 }
 
 pub(in crate::agent::manager) fn backfill_opencode_subagents(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     thread: &AgentThread,
 ) {
@@ -155,7 +155,7 @@ pub(in crate::agent::manager) fn backfill_opencode_subagents(
                 started_at: String::new(),
                 updated_at: String::new(),
             };
-            upsert_subagent(app, &mut state, subagent);
+            upsert_subagent(sink, &mut state, subagent);
             queue.push((child.id.clone(), Some(child.id)));
         }
     }
@@ -280,7 +280,7 @@ pub(in crate::agent::manager) fn delta_parts(
 }
 
 pub(in crate::agent::manager) fn flush_pending(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     pending: &mut HashMap<String, PendingDelta>,
 ) {
@@ -318,7 +318,7 @@ pub(in crate::agent::manager) fn flush_pending(
         let item = items[index].clone();
         trim_items(items);
         if state.store.stream_item(&thread_id, &item) {
-            events::emit(app, events::ITEM_UPDATED, &item);
+            events::emit(sink, events::ITEM_UPDATED, &item);
         }
     }
 }
@@ -332,7 +332,7 @@ pub(in crate::agent::manager) fn event_session_info_id(event: &Value) -> Option<
 }
 
 pub(in crate::agent::manager) fn create_subagent_from_session_event(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     event: &Value,
 ) {
@@ -390,11 +390,11 @@ pub(in crate::agent::manager) fn create_subagent_from_session_event(
         started_at: String::new(),
         updated_at: String::new(),
     };
-    upsert_subagent(app, state, subagent);
+    upsert_subagent(sink, state, subagent);
 }
 
 pub(in crate::agent::manager) fn apply_subagent_event(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     event: &Value,
     subagent: &AgentSubagent,
@@ -405,7 +405,7 @@ pub(in crate::agent::manager) fn apply_subagent_event(
     match kind {
         "session.idle" => {
             set_subagent_status(
-                app,
+                sink,
                 state,
                 &subagent.id,
                 "completed",
@@ -414,7 +414,7 @@ pub(in crate::agent::manager) fn apply_subagent_event(
         }
         "session.execution.succeeded" | "session.execution.interrupted" => {
             set_subagent_status(
-                app,
+                sink,
                 state,
                 &subagent.id,
                 "completed",
@@ -423,7 +423,7 @@ pub(in crate::agent::manager) fn apply_subagent_event(
         }
         "session.execution.failed" | "session.error" => {
             set_subagent_status(
-                app,
+                sink,
                 state,
                 &subagent.id,
                 "failed",
@@ -432,7 +432,7 @@ pub(in crate::agent::manager) fn apply_subagent_event(
         }
         "session.execution.started" => {
             set_subagent_status(
-                app,
+                sink,
                 state,
                 &subagent.id,
                 "running",
@@ -447,14 +447,14 @@ pub(in crate::agent::manager) fn apply_subagent_event(
                 .or_else(|| props.get("status").and_then(Value::as_str));
             match status {
                 Some("busy" | "running" | "working") => set_subagent_status(
-                    app,
+                    sink,
                     state,
                     &subagent.id,
                     "running",
                     Some("Running".to_string()),
                 ),
                 Some("idle") => set_subagent_status(
-                    app,
+                    sink,
                     state,
                     &subagent.id,
                     "completed",
@@ -468,12 +468,12 @@ pub(in crate::agent::manager) fn apply_subagent_event(
                 return;
             };
             if let Some(item) = part_item(part, &run_id) {
-                append_subagent_item(app, state, subagent, item);
+                append_subagent_item(sink, state, subagent, item);
             }
         }
         "session.compacted" => {
             append_subagent_item(
-                app,
+                sink,
                 state,
                 subagent,
                 AgentItem {
@@ -499,7 +499,7 @@ pub(in crate::agent::manager) fn apply_subagent_event(
                 .or_else(|| props.get("path").and_then(Value::as_str))
                 .unwrap_or("file");
             append_subagent_item(
-                app,
+                sink,
                 state,
                 subagent,
                 AgentItem {
@@ -523,7 +523,7 @@ pub(in crate::agent::manager) fn apply_subagent_event(
 }
 
 pub(in crate::agent::manager) fn apply_event(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     event: &Value,
 ) {
@@ -548,7 +548,7 @@ pub(in crate::agent::manager) fn apply_event(
                 | "session.compacted"
                 | "file.edited"
         ) {
-            apply_subagent_event(app, &mut state, event, &subagent);
+            apply_subagent_event(sink, &mut state, event, &subagent);
             return;
         }
     }
@@ -556,7 +556,7 @@ pub(in crate::agent::manager) fn apply_event(
         kind,
         "session.created" | "session.updated" | "session.forked"
     ) {
-        create_subagent_from_session_event(app, &mut state, event);
+        create_subagent_from_session_event(sink, &mut state, event);
         return;
     }
     let Some(thread_id) = root_thread_for_provider_session(&state, session) else {
@@ -567,7 +567,7 @@ pub(in crate::agent::manager) fn apply_event(
     let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
     let props = event.get("properties").cloned().unwrap_or(Value::Null);
     match kind {
-        "session.idle" => finish_run(app, &mut state, &thread_id, "completed", None),
+        "session.idle" => finish_run(sink, &mut state, &thread_id, "completed", None),
         "session.error" => {
             let message = props
                 .get("error")
@@ -579,7 +579,7 @@ pub(in crate::agent::manager) fn apply_event(
                         .unwrap_or_else(|| error.to_string())
                 })
                 .unwrap_or_else(|| "The provider reported an error.".to_string());
-            finish_run(app, &mut state, &thread_id, "failed", Some(message));
+            finish_run(sink, &mut state, &thread_id, "failed", Some(message));
         }
         "session.status" => {
             let status = props
@@ -609,7 +609,7 @@ pub(in crate::agent::manager) fn apply_event(
             if role == "assistant" {
                 if let Some(tokens) = info.get("tokens") {
                     if let Some(usage) = opencode_context_usage(tokens) {
-                        set_thread_context_usage(app, &mut state, &thread_id, usage);
+                        set_thread_context_usage(sink, &mut state, &thread_id, usage);
                     }
                 }
             }
@@ -638,7 +638,7 @@ pub(in crate::agent::manager) fn apply_event(
                 return;
             }
             if let Some(item) = part_item(part, &run_id) {
-                upsert_part_item(app, &mut state, &thread_id, item);
+                upsert_part_item(sink, &mut state, &thread_id, item);
             }
         }
         "permission.asked" => {
@@ -734,7 +734,7 @@ pub(in crate::agent::manager) fn apply_event(
             );
             set_thread_ui(&mut state, &thread_id, "needs-input");
             let _ = save_threads(&state);
-            events::emit(app, events::APPROVAL_REQUESTED, &approval);
+            events::emit(sink, events::APPROVAL_REQUESTED, &approval);
         }
         "permission.replied" => {
             let request_id = props
@@ -762,7 +762,7 @@ pub(in crate::agent::manager) fn apply_event(
                         decision,
                     },
                 );
-                events::emit(app, events::APPROVAL_RESOLVED, &approval);
+                events::emit(sink, events::APPROVAL_RESOLVED, &approval);
             }
         }
         "question.asked" => {
@@ -799,7 +799,7 @@ pub(in crate::agent::manager) fn apply_event(
             );
             set_thread_ui(&mut state, &thread_id, "needs-input");
             let _ = save_threads(&state);
-            events::emit(app, events::QUESTION_REQUESTED, &question);
+            events::emit(sink, events::QUESTION_REQUESTED, &question);
         }
         "question.replied" | "question.rejected" => {
             let request_id = props
@@ -826,7 +826,7 @@ pub(in crate::agent::manager) fn apply_event(
                         status: status.to_string(),
                     },
                 );
-                events::emit(app, events::QUESTION_RESOLVED, &question);
+                events::emit(sink, events::QUESTION_RESOLVED, &question);
             }
         }
         "session.compacted" => {
@@ -852,7 +852,7 @@ pub(in crate::agent::manager) fn apply_event(
             let _ = state
                 .store
                 .append_record(&thread_id, &AgentRecord::Item { item: item.clone() });
-            events::emit(app, events::ITEM_UPDATED, &item);
+            events::emit(sink, events::ITEM_UPDATED, &item);
         }
         "file.edited" => {
             let path = props
@@ -882,7 +882,7 @@ pub(in crate::agent::manager) fn apply_event(
             let _ = state
                 .store
                 .append_record(&thread_id, &AgentRecord::Item { item: item.clone() });
-            events::emit(app, events::ITEM_UPDATED, &item);
+            events::emit(sink, events::ITEM_UPDATED, &item);
         }
         _ => {}
     }

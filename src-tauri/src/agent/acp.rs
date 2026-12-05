@@ -76,6 +76,14 @@ pub fn client_capabilities() -> Value {
     })
 }
 
+#[cfg(test)]
+impl AcpClient {
+    pub(crate) fn test_client() -> (Self, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+        let (rpc, output) = super::jsonrpc::test_client(IdStyle::String, "ACP", "the ACP provider");
+        (Self { rpc }, output)
+    }
+}
+
 impl AcpClient {
     pub fn initialize(&self) -> Result<Value, String> {
         self.request_with_timeout(

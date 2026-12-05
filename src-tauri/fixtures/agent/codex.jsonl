@@ -1,0 +1,12 @@
+{"jsonrpc":"2.0","id":1,"method":"item/commandExecution/requestApproval","params":{"threadId":"sess-1","turnId":"turn-1","command":"rm -rf build","cwd":"/tmp"}}
+{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"sess-1","turn":{"id":"turn-1"}}}
+{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"sess-1","turnId":"turn-1","itemId":"msg-1","delta":"Hello"}}
+{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"sess-1","turnId":"turn-1","item":{"id":"tool-1","type":"commandExecution","status":"inProgress","command":"ls","cwd":"/tmp"}}}
+{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"sess-1","turnId":"turn-1","item":{"id":"tool-1","type":"commandExecution","status":"completed","command":"ls","cwd":"/tmp","aggregatedOutput":"ok"}}}
+{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"sess-1","turnId":"turn-1","item":{"id":"collab-1","type":"collabAgentToolCall","status":"inProgress","receiverThreadIds":["child-1"],"title":"Helper","agent":"explore"}}}
+{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"child-1","turn":{"id":"turn-child"}}}
+{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"child-1","turnId":"turn-child","itemId":"cmsg-1","delta":"Helping"}}
+{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"child-1","turn":{"id":"turn-child","status":"completed"}}}
+{"jsonrpc":"2.0","id":2,"method":"item/tool/requestUserInput","params":{"threadId":"sess-1","turnId":"turn-1","questions":[{"id":"q1","header":"Pick","question":"Which?","options":[{"label":"A","value":"a"}]}]}}
+{"jsonrpc":"2.0","method":"thread/tokenUsage/updated","params":{"threadId":"sess-1","tokenUsage":{"last":{"totalTokens":42},"modelContextWindow":1000}}}
+{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"sess-1","turn":{"id":"turn-1","status":"completed"}}}

@@ -49,7 +49,7 @@ pub(super) fn push_text_delta(
 }
 
 pub(super) fn upsert_part_item(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
     item: AgentItem,
@@ -79,7 +79,7 @@ pub(super) fn upsert_part_item(
             item: stored.clone(),
         },
     );
-    events::emit(app, events::ITEM_UPDATED, &stored);
+    events::emit(sink, events::ITEM_UPDATED, &stored);
 }
 
 pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {

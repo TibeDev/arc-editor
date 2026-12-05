@@ -1,5 +1,33 @@
 use super::*;
 
+pub(super) struct RecordingSink {
+    events: Mutex<Vec<(String, Value)>>,
+}
+
+impl RecordingSink {
+    pub(super) fn new() -> Self {
+        Self {
+            events: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub(super) fn names(&self) -> Vec<String> {
+        self.events
+            .lock_or_recover()
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+}
+
+impl events::EventSink for RecordingSink {
+    fn emit(&self, event: &str, payload: Value) {
+        self.events
+            .lock_or_recover()
+            .push((event.to_string(), payload));
+    }
+}
+
 pub(super) fn terminal_test_state(label: &str) -> (AgentState, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("arc-terminal-{label}-{}", random_hex(6)));
     let store = AgentStore::new(root.clone()).unwrap();

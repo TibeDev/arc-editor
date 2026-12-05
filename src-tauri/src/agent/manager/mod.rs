@@ -33,6 +33,8 @@ use super::types::*;
 use crate::sync::MutexExt;
 
 mod commands;
+#[cfg(test)]
+mod golden;
 mod items;
 mod lifecycle;
 mod models;

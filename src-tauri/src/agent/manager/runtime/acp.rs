@@ -190,7 +190,7 @@ pub(in crate::agent::manager) fn acp_custom_question(value: &Value) -> Option<&V
 }
 
 pub(in crate::agent::manager) fn register_acp_question(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: String,
     child: Option<AgentSubagent>,
@@ -230,11 +230,11 @@ pub(in crate::agent::manager) fn register_acp_question(
     );
     set_thread_ui(state, &thread_id, "needs-input");
     let _ = save_threads(state);
-    events::emit(app, events::QUESTION_REQUESTED, &question);
+    events::emit(sink, events::QUESTION_REQUESTED, &question);
 }
 
 pub(in crate::agent::manager) fn handle_acp_custom_question(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     client: &AcpClient,
     raw_id: Value,
@@ -259,11 +259,11 @@ pub(in crate::agent::manager) fn handle_acp_custom_question(
         let _ = client.reply(&raw_id, json!({ "outcome": "skip_interview" }));
         return;
     }
-    register_acp_question(app, &mut state, thread_id, child, raw_id, prompts, true);
+    register_acp_question(sink, &mut state, thread_id, child, raw_id, prompts, true);
 }
 
 pub(in crate::agent::manager) fn handle_acp_elicitation(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     client: &AcpClient,
     raw_id: Value,
@@ -295,11 +295,11 @@ pub(in crate::agent::manager) fn handle_acp_elicitation(
         );
         return;
     }
-    register_acp_question(app, &mut state, thread_id, child, raw_id, prompts, false);
+    register_acp_question(sink, &mut state, thread_id, child, raw_id, prompts, false);
 }
 
 pub(in crate::agent::manager) fn handle_acp_request(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     client: &AcpClient,
     value: &Value,
@@ -310,11 +310,11 @@ pub(in crate::agent::manager) fn handle_acp_request(
     };
     let params = value.get("params").cloned().unwrap_or(Value::Null);
     if method == "elicitation/create" {
-        handle_acp_elicitation(app, inner, client, raw_id, &params);
+        handle_acp_elicitation(sink, inner, client, raw_id, &params);
         return;
     }
     if method == "_x.ai/ask_user_question" {
-        handle_acp_custom_question(app, inner, client, raw_id, &params);
+        handle_acp_custom_question(sink, inner, client, raw_id, &params);
         return;
     }
     if method != "session/request_permission" {
@@ -420,9 +420,9 @@ pub(in crate::agent::manager) fn handle_acp_request(
         state.threads[index].ui_status = "needs-input".to_string();
         let thread = state.threads[index].clone();
         let _ = save_threads(&state);
-        events::emit(app, events::THREAD_UPDATED, &thread);
+        events::emit(sink, events::THREAD_UPDATED, &thread);
     }
-    events::emit(app, events::APPROVAL_REQUESTED, &approval);
+    events::emit(sink, events::APPROVAL_REQUESTED, &approval);
 }
 
 pub(in crate::agent::manager) fn acp_thread_for_session(
@@ -447,7 +447,7 @@ pub(in crate::agent::manager) fn acp_session_thread(
 }
 
 pub(in crate::agent::manager) fn apply_acp_subagent_update(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     update: &Value,
     kind: &str,
@@ -466,9 +466,9 @@ pub(in crate::agent::manager) fn apply_acp_subagent_update(
                     Some(id) => format!("acp-{id}"),
                     None => acp_fallback_item_id(state, &subagent.id, &run_id, false),
                 };
-                append_subagent_text(app, state, subagent, &run_id, &item_id, text, false);
+                append_subagent_text(sink, state, subagent, &run_id, &item_id, text, false);
                 set_subagent_status(
-                    app,
+                    sink,
                     state,
                     &subagent.id,
                     "running",
@@ -487,20 +487,20 @@ pub(in crate::agent::manager) fn apply_acp_subagent_update(
                     Some(id) => format!("acp-{id}-thought"),
                     None => acp_fallback_item_id(state, &subagent.id, &run_id, true),
                 };
-                append_subagent_text(app, state, subagent, &run_id, &item_id, text, true);
+                append_subagent_text(sink, state, subagent, &run_id, &item_id, text, true);
             }
         }
         "tool_call" => {
             end_acp_segment(state, &subagent.id);
             if let Some(item) = acp_tool_item(update, &run_id) {
                 set_subagent_status(
-                    app,
+                    sink,
                     state,
                     &subagent.id,
                     "running",
                     Some("Running tool".to_string()),
                 );
-                append_subagent_item(app, state, subagent, item);
+                append_subagent_item(sink, state, subagent, item);
             }
         }
         "tool_call_update" => {
@@ -545,10 +545,10 @@ pub(in crate::agent::manager) fn apply_acp_subagent_update(
                 item.output = Some(Value::String(text));
             }
             let status = item.status.clone().unwrap_or_else(|| "running".to_string());
-            append_subagent_item(app, state, subagent, item);
+            append_subagent_item(sink, state, subagent, item);
             if status == "running" {
                 set_subagent_status(
-                    app,
+                    sink,
                     state,
                     &subagent.id,
                     "running",
@@ -578,7 +578,7 @@ pub(in crate::agent::manager) fn apply_acp_subagent_update(
                 .unwrap_or_default();
             if !text.is_empty() {
                 append_subagent_item(
-                    app,
+                    sink,
                     state,
                     subagent,
                     AgentItem {
@@ -603,7 +603,7 @@ pub(in crate::agent::manager) fn apply_acp_subagent_update(
 }
 
 pub(in crate::agent::manager) fn handle_acp_notification(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     value: &Value,
 ) {
@@ -687,11 +687,11 @@ pub(in crate::agent::manager) fn handle_acp_notification(
             started_at: String::new(),
             updated_at: String::new(),
         };
-        upsert_subagent(app, &mut state, subagent);
+        upsert_subagent(sink, &mut state, subagent);
         return;
     }
     if let Some(subagent) = state.subagents.get(session_id).cloned() {
-        apply_acp_subagent_update(app, &mut state, update, kind, &subagent);
+        apply_acp_subagent_update(sink, &mut state, update, kind, &subagent);
         return;
     }
     let Some(thread_id) = acp_thread_for_session(&state, session_id) else {
@@ -701,7 +701,7 @@ pub(in crate::agent::manager) fn handle_acp_notification(
     match kind {
         "usage_update" => {
             if let Some(usage) = acp_context_usage(update) {
-                set_thread_context_usage(app, &mut state, &thread_id, usage);
+                set_thread_context_usage(sink, &mut state, &thread_id, usage);
             }
         }
         "agent_message_chunk" => {
@@ -715,7 +715,7 @@ pub(in crate::agent::manager) fn handle_acp_notification(
                     Some(id) => format!("acp-{id}"),
                     None => acp_fallback_item_id(&mut state, &thread_id, &run_id, false),
                 };
-                append_codex_text(app, &mut state, &thread_id, &run_id, &item_id, text, false);
+                append_codex_text(sink, &mut state, &thread_id, &run_id, &item_id, text, false);
             }
         }
         "agent_thought_chunk" => {
@@ -729,13 +729,13 @@ pub(in crate::agent::manager) fn handle_acp_notification(
                     Some(id) => format!("acp-{id}-thought"),
                     None => acp_fallback_item_id(&mut state, &thread_id, &run_id, true),
                 };
-                append_codex_text(app, &mut state, &thread_id, &run_id, &item_id, text, true);
+                append_codex_text(sink, &mut state, &thread_id, &run_id, &item_id, text, true);
             }
         }
         "tool_call" => {
             end_acp_segment(&mut state, &thread_id);
             if let Some(item) = acp_tool_item(update, &run_id) {
-                upsert_part_item(app, &mut state, &thread_id, item);
+                upsert_part_item(sink, &mut state, &thread_id, item);
             }
         }
         "tool_call_update" => {
@@ -779,7 +779,7 @@ pub(in crate::agent::manager) fn handle_acp_notification(
             if let Some(text) = update.get("content").and_then(acp_content_text) {
                 item.output = Some(Value::String(text));
             }
-            upsert_part_item(app, &mut state, &thread_id, item);
+            upsert_part_item(sink, &mut state, &thread_id, item);
         }
         "plan" => {
             let text = update
@@ -803,7 +803,7 @@ pub(in crate::agent::manager) fn handle_acp_notification(
                 .unwrap_or_default();
             if !text.is_empty() {
                 upsert_part_item(
-                    app,
+                    sink,
                     &mut state,
                     &thread_id,
                     AgentItem {

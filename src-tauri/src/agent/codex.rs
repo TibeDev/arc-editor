@@ -73,6 +73,14 @@ pub fn spawn(
     })
 }
 
+#[cfg(test)]
+impl CodexClient {
+    pub(crate) fn test_client() -> (Self, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+        let (rpc, output) = super::jsonrpc::test_client(IdStyle::Number, "Codex", "Codex");
+        (Self { rpc }, output)
+    }
+}
+
 impl CodexClient {
     pub fn request(&self, method: &str, params: Value) -> Result<Value, String> {
         let response = self.rpc.request(method, params, Some(REQUEST_TIMEOUT))?;

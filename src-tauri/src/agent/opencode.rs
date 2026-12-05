@@ -744,7 +744,7 @@ pub fn event_stream_loop(
 
 /// Translates OpenCode 2.x events into the 1.x shapes the manager consumes.
 #[derive(Default)]
-struct V2Bridge {
+pub(crate) struct V2Bridge {
     tools: HashMap<String, Value>,
     reasoning: HashMap<String, String>,
 }
@@ -852,7 +852,7 @@ fn form_questions(data: &Value) -> Value {
 }
 
 impl V2Bridge {
-    fn translate(&mut self, event: &Value) -> Option<Value> {
+    pub(crate) fn translate(&mut self, event: &Value) -> Option<Value> {
         let kind = event.get("type").and_then(Value::as_str)?;
         let data = event.get("data")?;
         let session = data

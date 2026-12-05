@@ -90,7 +90,7 @@ pub(in crate::agent::manager) fn codex_thread_id(
 }
 
 pub(in crate::agent::manager) fn handle_codex_request(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     client: &CodexClient,
     value: &Value,
@@ -173,7 +173,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
             );
             set_thread_ui(&mut state, &thread_id, "needs-input");
             let _ = save_threads(&state);
-            events::emit(app, events::APPROVAL_REQUESTED, &approval);
+            events::emit(sink, events::APPROVAL_REQUESTED, &approval);
         }
         "item/fileChange/requestApproval" | "applyPatchApproval" => {
             let reason = params
@@ -213,7 +213,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
             );
             set_thread_ui(&mut state, &thread_id, "needs-input");
             let _ = save_threads(&state);
-            events::emit(app, events::APPROVAL_REQUESTED, &approval);
+            events::emit(sink, events::APPROVAL_REQUESTED, &approval);
         }
         "item/tool/requestUserInput" => {
             let questions = params
@@ -308,7 +308,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
             );
             set_thread_ui(&mut state, &thread_id, "needs-input");
             let _ = save_threads(&state);
-            events::emit(app, events::QUESTION_REQUESTED, &question);
+            events::emit(sink, events::QUESTION_REQUESTED, &question);
         }
         _ => {
             let _ = client.reply(
@@ -321,7 +321,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::agent::manager) fn upsert_codex_child(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     child_id: &str,
     parent_native: &str,
@@ -359,11 +359,11 @@ pub(in crate::agent::manager) fn upsert_codex_child(
         started_at: String::new(),
         updated_at: String::new(),
     };
-    upsert_subagent(app, state, subagent);
+    upsert_subagent(sink, state, subagent);
 }
 
 pub(in crate::agent::manager) fn codex_item_children(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     params: &Value,
     native: &str,
@@ -407,7 +407,7 @@ pub(in crate::agent::manager) fn codex_item_children(
                 .map(str::to_string)
                 .or_else(|| Some(kind.to_string()).filter(|value| !value.is_empty()));
             upsert_codex_child(
-                app,
+                sink,
                 state,
                 child_id,
                 native,
@@ -441,7 +441,7 @@ pub(in crate::agent::manager) fn codex_item_children(
                     continue;
                 };
                 upsert_codex_child(
-                    app,
+                    sink,
                     state,
                     child_id,
                     native,
@@ -457,7 +457,7 @@ pub(in crate::agent::manager) fn codex_item_children(
 }
 
 pub(in crate::agent::manager) fn codex_thread_started_child(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     params: &Value,
     _native: &str,
@@ -479,7 +479,7 @@ pub(in crate::agent::manager) fn codex_thread_started_child(
         return;
     };
     upsert_codex_child(
-        app,
+        sink,
         state,
         child_id,
         parent_id,
@@ -497,7 +497,7 @@ pub(in crate::agent::manager) fn codex_thread_started_child(
 }
 
 pub(in crate::agent::manager) fn handle_codex_child_notification(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     method: &str,
     params: &Value,
@@ -506,7 +506,7 @@ pub(in crate::agent::manager) fn handle_codex_child_notification(
     let run_id = active_run_id(state, &subagent.thread_id).unwrap_or_default();
     match method {
         "thread/started" => {
-            codex_thread_started_child(app, state, params, &subagent.id);
+            codex_thread_started_child(sink, state, params, &subagent.id);
         }
         "thread/status/changed" => {
             let status = params
@@ -515,21 +515,21 @@ pub(in crate::agent::manager) fn handle_codex_child_notification(
                 .and_then(Value::as_str);
             match status {
                 Some("active") => set_subagent_status(
-                    app,
+                    sink,
                     state,
                     &subagent.id,
                     "running",
                     Some("Running".to_string()),
                 ),
                 Some("idle") => set_subagent_status(
-                    app,
+                    sink,
                     state,
                     &subagent.id,
                     "completed",
                     Some("Done".to_string()),
                 ),
                 Some("systemError") => set_subagent_status(
-                    app,
+                    sink,
                     state,
                     &subagent.id,
                     "failed",
@@ -539,7 +539,7 @@ pub(in crate::agent::manager) fn handle_codex_child_notification(
             }
         }
         "turn/started" => set_subagent_status(
-            app,
+            sink,
             state,
             &subagent.id,
             "running",
@@ -556,7 +556,7 @@ pub(in crate::agent::manager) fn handle_codex_child_notification(
                 "interrupted" => ("idle", "Stopped"),
                 _ => ("failed", "Failed"),
             };
-            set_subagent_status(app, state, &subagent.id, next.0, Some(next.1.to_string()));
+            set_subagent_status(sink, state, &subagent.id, next.0, Some(next.1.to_string()));
         }
         "item/agentMessage/delta" => {
             if let Some(delta) = params.get("delta").and_then(Value::as_str) {
@@ -564,7 +564,7 @@ pub(in crate::agent::manager) fn handle_codex_child_notification(
                     .get("itemId")
                     .and_then(Value::as_str)
                     .unwrap_or("assistant");
-                append_subagent_text(app, state, subagent, &run_id, item_id, delta, false);
+                append_subagent_text(sink, state, subagent, &run_id, item_id, delta, false);
             }
         }
         "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
@@ -573,7 +573,7 @@ pub(in crate::agent::manager) fn handle_codex_child_notification(
                     .get("itemId")
                     .and_then(Value::as_str)
                     .unwrap_or("reasoning");
-                append_subagent_text(app, state, subagent, &run_id, item_id, delta, true);
+                append_subagent_text(sink, state, subagent, &run_id, item_id, delta, true);
             }
         }
         "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
@@ -582,18 +582,18 @@ pub(in crate::agent::manager) fn handle_codex_child_notification(
                     .get("itemId")
                     .and_then(Value::as_str)
                     .unwrap_or("tool");
-                append_subagent_output(app, state, subagent, item_id, delta);
+                append_subagent_output(sink, state, subagent, item_id, delta);
             }
         }
         "item/started" | "item/completed" => {
             if let Some(item) = params.get("item") {
                 if let Some(mapped) = codex_item(item, &run_id) {
-                    append_subagent_item(app, state, subagent, mapped);
+                    append_subagent_item(sink, state, subagent, mapped);
                 }
             }
         }
         "error" => set_subagent_status(
-            app,
+            sink,
             state,
             &subagent.id,
             "failed",
@@ -604,7 +604,7 @@ pub(in crate::agent::manager) fn handle_codex_child_notification(
 }
 
 pub(in crate::agent::manager) fn handle_codex_notification(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
     value: &Value,
 ) {
@@ -625,11 +625,11 @@ pub(in crate::agent::manager) fn handle_codex_notification(
         return;
     };
     if let Some(child) = subagent_for_provider_session(&state, &native) {
-        handle_codex_child_notification(app, &mut state, method, &params, &child);
+        handle_codex_child_notification(sink, &mut state, method, &params, &child);
         return;
     }
     if method == "thread/started" {
-        codex_thread_started_child(app, &mut state, &params, &native);
+        codex_thread_started_child(sink, &mut state, &params, &native);
     }
     let Some(thread_id) = codex_thread_id(&state, &native) else {
         return;
@@ -639,7 +639,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
         return;
     }
     if method == "item/started" || method == "item/completed" {
-        codex_item_children(app, &mut state, &params, &native);
+        codex_item_children(sink, &mut state, &params, &native);
     }
     let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
     let run_id = state
@@ -651,7 +651,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
     match method {
         "thread/tokenUsage/updated" => {
             if let Some(usage) = params.get("tokenUsage").and_then(codex_context_usage) {
-                set_thread_context_usage(app, &mut state, &thread_id, usage);
+                set_thread_context_usage(sink, &mut state, &thread_id, usage);
             }
         }
         "thread/status/changed" => {
@@ -686,7 +686,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                 let _ = state
                     .store
                     .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
-                events::emit(app, events::RUN_UPDATED, &run);
+                events::emit(sink, events::RUN_UPDATED, &run);
             }
             set_thread_ui(&mut state, &thread_id, "working");
         }
@@ -714,14 +714,14 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                 let _ = state
                     .store
                     .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
-                events::emit(app, events::RUN_UPDATED, &run);
+                events::emit(sink, events::RUN_UPDATED, &run);
             }
             set_thread_ui(&mut state, &thread_id, ui);
             state.codex_turns.remove(turn_id);
             let _ = save_threads(&state);
             if let Some(index) = thread_index(&state, &thread_id) {
                 let thread = state.threads[index].clone();
-                events::emit(app, events::THREAD_UPDATED, &thread);
+                events::emit(sink, events::THREAD_UPDATED, &thread);
             }
         }
         "item/agentMessage/delta" => {
@@ -730,7 +730,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                     .get("itemId")
                     .and_then(Value::as_str)
                     .unwrap_or("assistant");
-                append_codex_text(app, &mut state, &thread_id, &run_id, item_id, delta, false);
+                append_codex_text(sink, &mut state, &thread_id, &run_id, item_id, delta, false);
             }
         }
         "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
@@ -739,7 +739,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                     .get("itemId")
                     .and_then(Value::as_str)
                     .unwrap_or("reasoning");
-                append_codex_text(app, &mut state, &thread_id, &run_id, item_id, delta, true);
+                append_codex_text(sink, &mut state, &thread_id, &run_id, item_id, delta, true);
             }
         }
         "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
@@ -748,13 +748,13 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                     .get("itemId")
                     .and_then(Value::as_str)
                     .unwrap_or("tool");
-                append_codex_output(app, &mut state, &thread_id, item_id, delta);
+                append_codex_output(sink, &mut state, &thread_id, item_id, delta);
             }
         }
         "item/started" | "item/completed" => {
             if let Some(item) = params.get("item") {
                 if let Some(mapped) = codex_item(item, &run_id) {
-                    upsert_part_item(app, &mut state, &thread_id, mapped);
+                    upsert_part_item(sink, &mut state, &thread_id, mapped);
                 }
             }
         }
@@ -765,7 +765,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                 .and_then(Value::as_str)
                 .unwrap_or("Codex reported an error.")
                 .to_string();
-            finish_run(app, &mut state, &thread_id, "failed", Some(message));
+            finish_run(sink, &mut state, &thread_id, "failed", Some(message));
         }
         "serverRequest/resolved" => {
             let request_id = params.get("requestId").cloned().unwrap_or(Value::Null);
@@ -787,7 +787,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                         },
                     );
                     state.codex_requests.remove(&approval.id);
-                    events::emit(app, events::APPROVAL_RESOLVED, &approval);
+                    events::emit(sink, events::APPROVAL_RESOLVED, &approval);
                 }
             }
         }
@@ -796,7 +796,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
 }
 
 pub(in crate::agent::manager) fn append_codex_text(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
     run_id: &str,
@@ -805,12 +805,12 @@ pub(in crate::agent::manager) fn append_codex_text(
     reasoning: bool,
 ) {
     if let Some(item) = push_text_delta(state, thread_id, run_id, item_id, delta, reasoning) {
-        events::emit(app, events::ITEM_UPDATED, &item);
+        events::emit(sink, events::ITEM_UPDATED, &item);
     }
 }
 
 pub(in crate::agent::manager) fn append_codex_output(
-    app: &AppHandle,
+    sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
     item_id: &str,
@@ -831,7 +831,7 @@ pub(in crate::agent::manager) fn append_codex_output(
     let stored = item.clone();
     trim_items(items);
     if state.store.stream_item(thread_id, &stored) {
-        events::emit(app, events::ITEM_UPDATED, &stored);
+        events::emit(sink, events::ITEM_UPDATED, &stored);
     }
 }
 
