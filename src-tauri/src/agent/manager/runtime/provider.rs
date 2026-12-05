@@ -370,6 +370,40 @@ pub(in crate::agent::manager) enum ProviderEvent {
         session: String,
         text: String,
     },
+    CodexApproval {
+        session: String,
+        request_id: String,
+        raw_id: Value,
+        title: String,
+        detail: String,
+        action: Option<String>,
+        resources: Option<Vec<String>>,
+        provider_session: String,
+    },
+    AcpApproval {
+        session: String,
+        request_id: String,
+        raw_id: Value,
+        options: Vec<Value>,
+        title: String,
+        detail: String,
+        action: Option<String>,
+        resources: Option<Vec<String>>,
+        provider_session: String,
+    },
+    CodexQuestion {
+        session: String,
+        request_id: String,
+        raw_id: Value,
+        prompts: Vec<AgentQuestionPrompt>,
+    },
+    AcpQuestion {
+        session: String,
+        request_id: String,
+        raw_id: Value,
+        prompts: Vec<AgentQuestionPrompt>,
+        custom: bool,
+    },
 }
 
 pub(in crate::agent::manager) struct ToolUpdate {
@@ -888,6 +922,135 @@ pub(in crate::agent::manager) fn reduce(
             } else if let Some(thread_id) = thread_for(&state, &session) {
                 upsert_item(sink, &mut state, &thread_id, item);
             }
+        }
+        ProviderEvent::CodexApproval {
+            session,
+            request_id,
+            raw_id,
+            title,
+            detail,
+            action,
+            resources,
+            provider_session,
+        } => {
+            let Some(thread_id) = thread_for(&state, &session) else {
+                return;
+            };
+            let child = child_for(&state, &session);
+            let approval = AgentApproval {
+                id: new_id("approval"),
+                thread_id: thread_id.clone(),
+                run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+                provider_request_id: request_id,
+                title,
+                detail,
+                action,
+                resources,
+                decision: None,
+                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                provider_session_id: Some(provider_session),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                created_at: iso_now(),
+                resolved_at: None,
+            };
+            state.codex_requests.insert(approval.id.clone(), raw_id);
+            request_approval(sink, &mut state, approval, false);
+        }
+        ProviderEvent::AcpApproval {
+            session,
+            request_id,
+            raw_id,
+            options,
+            title,
+            detail,
+            action,
+            resources,
+            provider_session,
+        } => {
+            let Some(thread_id) = thread_for(&state, &session) else {
+                return;
+            };
+            let child = child_for(&state, &session);
+            let approval = AgentApproval {
+                id: new_id("approval"),
+                thread_id: thread_id.clone(),
+                run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+                provider_request_id: request_id,
+                title,
+                detail,
+                action,
+                resources,
+                decision: None,
+                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                provider_session_id: Some(provider_session),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                created_at: iso_now(),
+                resolved_at: None,
+            };
+            state
+                .acp_requests
+                .insert(approval.id.clone(), AcpApprovalRequest { raw_id, options });
+            request_approval(sink, &mut state, approval, true);
+        }
+        ProviderEvent::CodexQuestion {
+            session,
+            request_id,
+            raw_id,
+            prompts,
+        } => {
+            let Some(thread_id) = thread_for(&state, &session) else {
+                return;
+            };
+            let child = child_for(&state, &session);
+            let question = AgentQuestion {
+                id: new_id("question"),
+                thread_id: thread_id.clone(),
+                run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+                provider_request_id: request_id,
+                questions: prompts,
+                answers: None,
+                status: "pending".to_string(),
+                source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                driver: Some("codex".to_string()),
+                created_at: iso_now(),
+            };
+            state.codex_questions.insert(question.id.clone(), raw_id);
+            request_question(sink, &mut state, question, false);
+        }
+        ProviderEvent::AcpQuestion {
+            session,
+            request_id,
+            raw_id,
+            prompts,
+            custom,
+        } => {
+            let Some(thread_id) = thread_for(&state, &session) else {
+                return;
+            };
+            let child = child_for(&state, &session);
+            let driver =
+                driver_for_thread(&state, &thread_id).map(|driver| driver.as_str().to_string());
+            let question = AgentQuestion {
+                id: new_id("question"),
+                thread_id: thread_id.clone(),
+                run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
+                provider_request_id: request_id,
+                questions: prompts,
+                answers: None,
+                status: "pending".to_string(),
+                source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
+                source_title: child.as_ref().map(|entry| entry.title.clone()),
+                driver,
+                created_at: iso_now(),
+            };
+            let stored = if custom {
+                json!({ "id": raw_id, "kind": "ask_user_question" })
+            } else {
+                raw_id
+            };
+            state.acp_questions.insert(question.id.clone(), stored);
+            request_question(sink, &mut state, question, false);
         }
     }
 }

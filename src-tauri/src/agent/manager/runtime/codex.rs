@@ -118,13 +118,6 @@ pub(in crate::agent::manager) fn handle_codex_request(
         );
         return;
     };
-    let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
-    let run_id = state
-        .codex_turns
-        .get(turn_id)
-        .map(|(_, run)| run.clone())
-        .or_else(|| active_run_id(&state, &thread_id))
-        .unwrap_or_default();
     let mode = state
         .threads
         .iter()
@@ -144,28 +137,26 @@ pub(in crate::agent::manager) fn handle_codex_request(
                 set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                 return;
             }
-            let approval = AgentApproval {
-                id: new_id("approval"),
-                thread_id: thread_id.clone(),
-                run_id,
-                provider_request_id: raw_id.to_string(),
-                title: "Approve command".to_string(),
-                detail: if cwd.is_empty() {
-                    command.clone()
-                } else {
-                    format!("{command}\n\ncwd: {cwd}")
-                },
-                action: Some("command".to_string()),
-                resources: Some(vec![command]),
-                decision: None,
-                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-                provider_session_id: Some(native.to_string()),
-                source_title: child.as_ref().map(|entry| entry.title.clone()),
-                created_at: iso_now(),
-                resolved_at: None,
+            let detail = if cwd.is_empty() {
+                command.clone()
+            } else {
+                format!("{command}\n\ncwd: {cwd}")
             };
-            state.codex_requests.insert(approval.id.clone(), raw_id);
-            request_approval(sink, &mut state, approval, false);
+            drop(state);
+            reduce(
+                sink,
+                inner,
+                ProviderEvent::CodexApproval {
+                    session: native.to_string(),
+                    request_id: raw_id.to_string(),
+                    raw_id,
+                    title: "Approve command".to_string(),
+                    detail,
+                    action: Some("command".to_string()),
+                    resources: Some(vec![command]),
+                    provider_session: native.to_string(),
+                },
+            );
         }
         "item/fileChange/requestApproval" | "applyPatchApproval" => {
             let reason = params
@@ -177,24 +168,21 @@ pub(in crate::agent::manager) fn handle_codex_request(
                 set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                 return;
             }
-            let approval = AgentApproval {
-                id: new_id("approval"),
-                thread_id: thread_id.clone(),
-                run_id,
-                provider_request_id: raw_id.to_string(),
-                title: "Approve file changes".to_string(),
-                detail: reason.to_string(),
-                action: Some("fileChange".to_string()),
-                resources: None,
-                decision: None,
-                subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-                provider_session_id: Some(native.to_string()),
-                source_title: child.as_ref().map(|entry| entry.title.clone()),
-                created_at: iso_now(),
-                resolved_at: None,
-            };
-            state.codex_requests.insert(approval.id.clone(), raw_id);
-            request_approval(sink, &mut state, approval, false);
+            drop(state);
+            reduce(
+                sink,
+                inner,
+                ProviderEvent::CodexApproval {
+                    session: native.to_string(),
+                    request_id: raw_id.to_string(),
+                    raw_id,
+                    title: "Approve file changes".to_string(),
+                    detail: reason.to_string(),
+                    action: Some("fileChange".to_string()),
+                    resources: None,
+                    provider_session: native.to_string(),
+                },
+            );
         }
         "item/tool/requestUserInput" => {
             let questions = params
@@ -267,21 +255,17 @@ pub(in crate::agent::manager) fn handle_codex_request(
                 let _ = client.reply(&raw_id, json!({ "answers": {} }));
                 return;
             }
-            let question = AgentQuestion {
-                id: new_id("question"),
-                thread_id: thread_id.clone(),
-                run_id,
-                provider_request_id: raw_id.to_string(),
-                questions: prompts,
-                answers: None,
-                status: "pending".to_string(),
-                source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-                source_title: child.as_ref().map(|entry| entry.title.clone()),
-                driver: Some("codex".to_string()),
-                created_at: iso_now(),
-            };
-            state.codex_questions.insert(question.id.clone(), raw_id);
-            request_question(sink, &mut state, question, false);
+            drop(state);
+            reduce(
+                sink,
+                inner,
+                ProviderEvent::CodexQuestion {
+                    session: native.to_string(),
+                    request_id: raw_id.to_string(),
+                    raw_id,
+                    prompts,
+                },
+            );
         }
         _ => {
             let _ = client.reply(

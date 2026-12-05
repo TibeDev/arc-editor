@@ -192,39 +192,6 @@ pub(in crate::agent::manager) fn acp_custom_question(value: &Value) -> Option<&V
     }
 }
 
-pub(in crate::agent::manager) fn register_acp_question(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    thread_id: String,
-    child: Option<AgentSubagent>,
-    raw_id: Value,
-    prompts: Vec<AgentQuestionPrompt>,
-    custom: bool,
-) {
-    let run_id = active_run_id(state, &thread_id).unwrap_or_default();
-    let driver = driver_for_thread(state, &thread_id).map(|driver| driver.as_str().to_string());
-    let question = AgentQuestion {
-        id: new_id("question"),
-        thread_id: thread_id.clone(),
-        run_id,
-        provider_request_id: raw_id.to_string(),
-        questions: prompts,
-        answers: None,
-        status: "pending".to_string(),
-        source_subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-        source_title: child.as_ref().map(|entry| entry.title.clone()),
-        driver,
-        created_at: iso_now(),
-    };
-    let stored = if custom {
-        json!({ "id": raw_id, "kind": "ask_user_question" })
-    } else {
-        raw_id
-    };
-    state.acp_questions.insert(question.id.clone(), stored);
-    request_question(sink, state, question, false);
-}
-
 pub(in crate::agent::manager) fn handle_acp_custom_question(
     sink: &dyn events::EventSink,
     inner: &Arc<Mutex<AgentState>>,
@@ -237,7 +204,7 @@ pub(in crate::agent::manager) fn handle_acp_custom_question(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let prompts = parse_grok_questions(params);
-    let mut state = inner.lock_or_recover();
+    let state = inner.lock_or_recover();
     let child = state.subagents.get(session_id).cloned();
     let Some(thread_id) = child
         .as_ref()
@@ -251,7 +218,19 @@ pub(in crate::agent::manager) fn handle_acp_custom_question(
         let _ = client.reply(&raw_id, json!({ "outcome": "skip_interview" }));
         return;
     }
-    register_acp_question(sink, &mut state, thread_id, child, raw_id, prompts, true);
+    let _ = thread_id;
+    drop(state);
+    reduce(
+        sink,
+        inner,
+        ProviderEvent::AcpQuestion {
+            session: session_id.to_string(),
+            request_id: raw_id.to_string(),
+            raw_id,
+            prompts,
+            custom: true,
+        },
+    );
 }
 
 pub(in crate::agent::manager) fn handle_acp_elicitation(
@@ -270,7 +249,7 @@ pub(in crate::agent::manager) fn handle_acp_elicitation(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let prompts = parse_acp_elicitation(params);
-    let mut state = inner.lock_or_recover();
+    let state = inner.lock_or_recover();
     let child = state.subagents.get(session_id).cloned();
     let Some(thread_id) = child
         .as_ref()
@@ -287,7 +266,19 @@ pub(in crate::agent::manager) fn handle_acp_elicitation(
         );
         return;
     }
-    register_acp_question(sink, &mut state, thread_id, child, raw_id, prompts, false);
+    let _ = thread_id;
+    drop(state);
+    reduce(
+        sink,
+        inner,
+        ProviderEvent::AcpQuestion {
+            session: session_id.to_string(),
+            request_id: raw_id.to_string(),
+            raw_id,
+            prompts,
+            custom: false,
+        },
+    );
 }
 
 pub(in crate::agent::manager) fn handle_acp_request(
@@ -367,39 +358,36 @@ pub(in crate::agent::manager) fn handle_acp_request(
             return;
         }
     }
-    let approval = AgentApproval {
-        id: new_id("approval"),
-        thread_id: thread_id.clone(),
-        run_id: active_run_id(&state, &thread_id).unwrap_or_default(),
-        provider_request_id: raw_id.to_string(),
-        title,
-        detail,
-        action: tool.get("name").and_then(Value::as_str).map(str::to_string),
-        resources: tool
-            .get("locations")
-            .and_then(Value::as_array)
-            .map(|locations| {
-                locations
-                    .iter()
-                    .filter_map(|location| {
-                        location
-                            .get("path")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                    })
-                    .collect()
-            }),
-        decision: None,
-        subagent_id: child.as_ref().map(|entry| entry.id.clone()),
-        provider_session_id: Some(session_id.clone()),
-        source_title: child.as_ref().map(|entry| entry.title.clone()),
-        created_at: iso_now(),
-        resolved_at: None,
-    };
-    state
-        .acp_requests
-        .insert(approval.id.clone(), AcpApprovalRequest { raw_id, options });
-    request_approval(sink, &mut state, approval, true);
+    let _ = (&child, &thread_id);
+    drop(state);
+    reduce(
+        sink,
+        inner,
+        ProviderEvent::AcpApproval {
+            session: session_id.clone(),
+            request_id: raw_id.to_string(),
+            raw_id,
+            options,
+            title,
+            detail,
+            action: tool.get("name").and_then(Value::as_str).map(str::to_string),
+            resources: tool
+                .get("locations")
+                .and_then(Value::as_array)
+                .map(|locations| {
+                    locations
+                        .iter()
+                        .filter_map(|location| {
+                            location
+                                .get("path")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        })
+                        .collect()
+                }),
+            provider_session: session_id,
+        },
+    );
 }
 
 pub(in crate::agent::manager) fn acp_thread_for_session(
