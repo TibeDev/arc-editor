@@ -37,7 +37,9 @@ async function start() {
   const params = new URLSearchParams(window.location.search);
   const gallery = import.meta.env.DEV && params.has("ui");
   const preview = import.meta.env.DEV && params.has("preview");
-  const root = ReactDOM.createRoot(document.getElementById("root")!);
+  const rootElement = document.getElementById("root");
+  if (!rootElement) throw new Error("Missing #root element.");
+  const root = ReactDOM.createRoot(rootElement);
   if (preview) {
     const { renderPreview } = await import("./dev/preview");
     await renderPreview(root, params);

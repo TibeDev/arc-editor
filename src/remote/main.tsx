@@ -6,4 +6,6 @@ import "./RemoteApp.css";
 import "../styles/pluginExtensions.css";
 
 void document.fonts.load('400 13px Allo');
-createRoot(document.getElementById("root")!).render(<RemoteApp />);
+const rootElement = document.getElementById("root");
+if (!rootElement) throw new Error("Missing #root element.");
+createRoot(rootElement).render(<RemoteApp />);

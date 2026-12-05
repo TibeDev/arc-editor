@@ -320,7 +320,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
     <header className="github-header">
       <div className="github-heading"><GitBranch size={17} /><strong title={displayedRepoName}>{displayedRepoName}</strong></div>
       <div className="github-header-actions">
-        {status?.repoUrl && <IconButton label="Open repository in browser" onClick={() => void openLink(status.repoUrl!)}><ExternalLink size={15} /></IconButton>}
+        {status?.repoUrl && <IconButton label="Open repository in browser" onClick={() => status.repoUrl && void openLink(status.repoUrl)}><ExternalLink size={15} /></IconButton>}
         <IconButton label="Fetch and refresh repository" disabled={busy} onClick={() => void checkForUpdates()}>{busy ? <LoaderCircle size={15} className="github-spin" /> : <RefreshCw size={15} />}</IconButton>
       </div>
     </header>

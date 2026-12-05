@@ -984,7 +984,7 @@ function EditorPane({
               ) : preview ? (
                 <Globe size={14} className="file-icon" />
               ) : (
-                <FileIcon name={tab!.name} />
+                <FileIcon name={tab?.name ?? ''} />
               )}
               <span className="tab-name">
                 {terminal
@@ -1005,7 +1005,7 @@ function EditorPane({
                             ? pluginView.title
                             : preview
                               ? preview.title || preview.url || 'Preview'
-                              : tab!.name}
+                              : tab?.name ?? ''}
               </span>
               {tab?.dirty ? (
                 <Circle size={8} className="dirty-dot" fill="currentColor" />
@@ -1045,9 +1045,10 @@ function EditorPane({
       )}
       {group.activePath === PLUGIN_TAB_KEY && pluginPanel}
       {group.activePath === REMOTE_TAB_KEY && remotePanel}
-      {pluginViewsByKey.has(group.activePath) && (
-        <PluginViewHost panel={pluginViewsByKey.get(group.activePath)!} />
-      )}
+      {(() => {
+        const panel = pluginViewsByKey.get(group.activePath);
+        return panel ? <PluginViewHost panel={panel} /> : null;
+      })()}
       {group.tabs.map((key) => {
         const preview = previewsByKey.get(key);
         if (!preview) return null;
@@ -4190,9 +4191,10 @@ function App() {
     }
     if (inFileViewer && key === 'c') {
       const entries = currentSelection();
-      if (entries.length) {
+      const last = entries.at(-1);
+      if (last) {
         event.preventDefault();
-        copyEntry(entries.at(-1)!);
+        copyEntry(last);
         return;
       }
     }
@@ -6104,13 +6106,15 @@ function App() {
               onMouseLeave={() => setContextMenu(null)}
               onClick={(event) => event.stopPropagation()}
             >
-              {contextMenu.target ? (
+              {contextMenu.target ? (() => {
+                const target = contextMenu.target;
+                return (
                 <>
                   {pluginRuntime.contextMenuItems.map((item) => (
                     <button type="button"
                       key={item.id}
                       onClick={() =>
-                        void runPluginContextMenuItem(item, contextMenu.target)
+                        void runPluginContextMenuItem(item, target)
                       }
                     >
                       {item.label}
@@ -6124,7 +6128,6 @@ function App() {
                   )}
                   <button type="button"
                     onClick={() => {
-                      const target = contextMenu.target!;
                       const directory =
                         target.kind === 'directory'
                           ? target.path
@@ -6137,7 +6140,6 @@ function App() {
                   </button>
                   <button type="button"
                     onClick={() => {
-                      const target = contextMenu.target!;
                       const directory =
                         target.kind === 'directory'
                           ? target.path
@@ -6149,29 +6151,29 @@ function App() {
                     Create Folder
                   </button>
                   <div className="menu-divider" />
-                  <button type="button" onClick={() => startRename(contextMenu.target!)}>
+                  <button type="button" onClick={() => startRename(target)}>
                     Rename <kbd>F2</kbd>
                   </button>
                   <button type="button"
-                    onClick={() => void duplicateEntry(contextMenu.target!)}
+                    onClick={() => void duplicateEntry(target)}
                   >
                     Duplicate
                   </button>
-                  <button type="button" onClick={() => copyEntry(contextMenu.target!)}>
+                  <button type="button" onClick={() => copyEntry(target)}>
                     Copy <kbd>Ctrl+C</kbd>
                   </button>
                   <button type="button"
                     disabled={!fileClipboard}
                     onClick={() =>
                       void pasteEntry(
-                        contextMenu.target!.kind === 'directory'
-                          ? contextMenu.target!.path
-                          : parentDirectory(contextMenu.target!.path),
+                        target.kind === 'directory'
+                          ? target.path
+                          : parentDirectory(target.path),
                       )
                     }
                   >
                     Paste{' '}
-                    {contextMenu.target.kind === 'directory'
+                    {target.kind === 'directory'
                       ? 'into Folder'
                       : 'Beside'}{' '}
                     <kbd>Ctrl+V</kbd>
@@ -6186,23 +6188,24 @@ function App() {
                   <div className="menu-divider" />
                   <button type="button"
                     onClick={() =>
-                      void openContainingFolder(contextMenu.target)
+                      void openContainingFolder(target)
                     }
                   >
                     Open Containing Folder
                   </button>
                   <button type="button"
-                    onClick={() => void copyPath(contextMenu.target!, false)}
+                    onClick={() => void copyPath(target, false)}
                   >
                     Copy Path
                   </button>
                   <button type="button"
-                    onClick={() => void copyPath(contextMenu.target!, true)}
+                    onClick={() => void copyPath(target, true)}
                   >
                     Copy Relative Path
                   </button>
                 </>
-              ) : (
+                );
+              })() : (
                 <>
                   {pluginRuntime.contextMenuItems.map((item) => (
                     <button type="button"

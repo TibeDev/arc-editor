@@ -68,7 +68,10 @@ export function forgetTerminalOutput(id: string) {
   if (!closedSessions.has(id)) {
     closedSessions.add(id);
     closedSessionOrder.push(id);
-    if (closedSessionOrder.length > 128) closedSessions.delete(closedSessionOrder.shift()!);
+    if (closedSessionOrder.length > 128) {
+      const oldest = closedSessionOrder.shift();
+      if (oldest !== undefined) closedSessions.delete(oldest);
+    }
   }
   output.forget(id);
   subscribers.delete(id);

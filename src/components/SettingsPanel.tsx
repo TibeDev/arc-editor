@@ -754,8 +754,8 @@ export default function SettingsPanel({
               <p>No settings match &quot;{searchQuery}&quot;.</p>
               <div className="settings-search-suggestions">
                 {(["appearance", "editor", "terminal"] as const).map((id) => {
-                  const category = settingsCategories.find((item) => item.id === id)!;
-                  return <Button key={id} variant="ghost" onClick={() => selectCategory(id)}>{category.label}</Button>;
+                  const category = settingsCategories.find((item) => item.id === id);
+                  return category ? <Button key={id} variant="ghost" onClick={() => selectCategory(id)}>{category.label}</Button> : null;
                 })}
               </div>
             </div>}
@@ -770,8 +770,8 @@ export default function SettingsPanel({
             {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group" key={group.label}>
               <p className="settings-nav-caption">{group.label}</p>
               {group.categories.map((id) => {
-                const category = settingsCategories.find((item) => item.id === id)!;
-                return <button type="button" key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}>{category.label}</button>;
+                const category = settingsCategories.find((item) => item.id === id);
+                return category ? <button type="button" key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}>{category.label}</button> : null;
               })}
             </div>)}
           </div>

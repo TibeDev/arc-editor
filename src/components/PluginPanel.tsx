@@ -155,11 +155,12 @@ export default function PluginPanel({
     if (!pluginDirectory) return;
     let cancelled = false;
     for (const plugin of plugins) {
-      if (!plugin.icon || pluginIcons[plugin.id]) continue;
+      const icon = plugin.icon;
+      if (!icon || pluginIcons[plugin.id]) continue;
       void (async () => {
         try {
-          const bytes = await readFile(await join(pluginDirectory, plugin.id, plugin.icon!));
-          if (!cancelled) setPluginIcons((current) => ({ ...current, [plugin.id]: toDataUrl(bytes, plugin.icon!) }));
+          const bytes = await readFile(await join(pluginDirectory, plugin.id, icon));
+          if (!cancelled) setPluginIcons((current) => ({ ...current, [plugin.id]: toDataUrl(bytes, icon) }));
         } catch {
           // Missing or unreadable icons fall back to the default glyph.
         }
@@ -375,7 +376,7 @@ export default function PluginPanel({
                 </div>
               </div>
               <div className="plugin-card-actions">
-                {entry.repository?.startsWith("https://github.com/") && <IconButton label={`Open ${entry.name} repository`} onClick={() => void openRepository(entry.repository!)}><ExternalLink size={14} /></IconButton>}
+                {entry.repository?.startsWith("https://github.com/") && <IconButton label={`Open ${entry.name} repository`} onClick={() => entry.repository && void openRepository(entry.repository)}><ExternalLink size={14} /></IconButton>}
                 <IconButton label={entryBusy ? `Installing ${entry.name}` : state === "update" ? `Update ${entry.name}` : state === "installed" ? `${entry.name} is installed` : `Install ${entry.name}`} disabled={state === "installed" || entryBusy} onClick={() => void installMarketplace(entry)}>
                   {entryBusy ? <RefreshCw size={14} className="spin" /> : state === "update" ? <RefreshCw size={14} /> : state === "installed" ? <Check size={14} /> : <Download size={14} />}
                 </IconButton>

@@ -387,7 +387,8 @@ export default function AgentSidebar({
                 role="menuitem"
                 onClick={() => {
                   setContextMenu(null);
-                  onOpenProjectInEditor(thread.worktreePath!, openInEditor);
+                  if (!thread.worktreePath) return;
+                  onOpenProjectInEditor(thread.worktreePath, openInEditor);
                 }}
               >
                 <FolderPlus size={15} /> Open worktree

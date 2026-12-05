@@ -3466,7 +3466,7 @@ function resolveNativePath(...parts: string[]): string {
   if (isWindowsHost) {
     const match = /^([a-zA-Z]:)[\\/]?/.exec(combined);
     const drive = match?.[1] ?? "";
-    const rest = drive ? combined.slice(match![0].length) : combined;
+    const rest = drive ? combined.slice(match?.[0]?.length ?? 0) : combined;
     const normalized = normalizePosix(rest);
     return drive ? `${drive}\\${normalized.replaceAll('/', "\\")}` : normalized.replaceAll('/', "\\");
   }
@@ -3632,9 +3632,11 @@ function showQuickPickModal(
         const button = document.createElement("button");
         button.type = "button";
         button.className = "arc-plugin-pick-item";
-        button.innerHTML = `<strong></strong><span></span>`;
-        button.querySelector("strong")!.textContent = item.label;
-        button.querySelector("span")!.textContent = item.description ?? item.detail ?? "";
+        const strong = document.createElement("strong");
+        const span = document.createElement("span");
+        button.append(strong, span);
+        strong.textContent = item.label;
+        span.textContent = item.description ?? item.detail ?? "";
         button.addEventListener("click", () => {
           const value = item.value ?? item.label;
           if (options?.canPickMany) {
@@ -4366,6 +4368,7 @@ async function createMcpStdioClient(definition: PluginMcpServerDefinition, key: 
 
 async function createMcpHttpClient(definition: PluginMcpServerDefinition, key: string, timeoutMs: number): Promise<McpClient> {
   if (!definition.url) throw new Error("MCP HTTP server requires a url.");
+  const url = definition.url;
   let nextId = 0;
   let sessionId: string | null = null;
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -4401,7 +4404,7 @@ async function createMcpHttpClient(definition: PluginMcpServerDefinition, key: s
     accept: "application/json, text/event-stream",
   });
   if (sessionId) headers.set("mcp-session-id", sessionId);
-  const post = async (message: unknown): Promise<Response> => fetch(definition.url!, {
+  const post = async (message: unknown): Promise<Response> => fetch(url, {
     method: "POST",
     headers,
     body: JSON.stringify(message),
@@ -4534,7 +4537,8 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
       const resource = entries.find((entry) => entry.kind === "resource" && mcpExposureDefinition(entry).uri === uri);
       const template = entries.find((entry) => entry.kind === "resourceTemplate" && mcpTemplateMatches(String(mcpExposureDefinition(entry).uriTemplate ?? mcpExposureDefinition(entry).uri ?? ""), uri));
       if (!resource && !template) return fail(-32602, `Unknown resource: ${uri}`);
-      const entry = resource ?? template!;
+      const entry = resource ?? template;
+      if (!entry) return fail(-32602, `Unknown resource: ${uri}`);
       const handler = entry.handler as (uri: string, variables?: Record<string, string>) => unknown;
       const value = await handler(uri, template ? mcpTemplateMatches(String(mcpExposureDefinition(template).uriTemplate ?? mcpExposureDefinition(template).uri ?? ""), uri) ?? undefined : undefined);
       const definition = mcpExposureDefinition(entry);
