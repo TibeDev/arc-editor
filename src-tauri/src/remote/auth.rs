@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::config::write_private_file;
+use crate::fsutil::write_private_file;
 
 // Every session receives all scopes, so a paired device has full access.
 // The scope checks stay in place for a future per-device permission model.

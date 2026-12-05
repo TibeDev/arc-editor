@@ -1,5 +1,4 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -9,6 +8,7 @@ use p256::SecretKey;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::ids::iso_now;
+use crate::fsutil::write_private_file;
 use crate::sync::MutexExt;
 
 pub const STORE_VERSION: u32 = 2;
@@ -147,26 +147,8 @@ impl PushState {
     pub fn save(&self, store: &PushStore) -> Result<(), String> {
         let serialized = serde_json::to_vec_pretty(store)
             .map_err(|error| format!("Could not serialize push settings: {error}"))?;
-        let target = self.path.as_path();
-        let temp = target.with_extension("json.tmp");
-        {
-            let mut options = OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options
-                .open(&temp)
-                .map_err(|error| format!("Could not write push settings: {error}"))?;
-            file.write_all(&serialized)
-                .and_then(|_| file.sync_all())
-                .map_err(|error| format!("Could not write push settings: {error}"))?;
-        }
-        fs::rename(&temp, target)
-            .map_err(|error| format!("Could not replace push settings: {error}"))?;
-        Ok(())
+        write_private_file(&self.path, &serialized)
+            .map_err(|error| format!("Could not write push settings: {error}"))
     }
 
     pub fn vapid_public(&self) -> Result<String, String> {

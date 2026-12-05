@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -12,6 +12,7 @@ use super::types::{
     AgentApproval, AgentItem, AgentModel, AgentProject, AgentProviderInstance, AgentQuestion,
     AgentRun, AgentSubagent, AgentThread,
 };
+use crate::fsutil::{write_private_file, write_private_file_with};
 use crate::sync::MutexExt;
 
 pub const INDEX_VERSION: u32 = 1;
@@ -256,24 +257,8 @@ impl AgentStore {
         let target = self.root.join(name);
         let serialized = serde_json::to_vec_pretty(value)
             .map_err(|error| format!("Could not serialize {name}: {error}"))?;
-        let temp = self.root.join(format!(".{name}.tmp-{}", now_millis()));
-        {
-            let mut options = OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options
-                .open(&temp)
-                .map_err(|error| format!("Could not write {name}: {error}"))?;
-            file.write_all(&serialized)
-                .and_then(|_| file.sync_all())
-                .map_err(|error| format!("Could not write {name}: {error}"))?;
-        }
-        fs::rename(&temp, &target).map_err(|error| format!("Could not replace {name}: {error}"))?;
-        Ok(())
+        write_private_file(&target, &serialized)
+            .map_err(|error| format!("Could not write {name}: {error}"))
     }
 
     pub fn thread_path(&self, thread_id: &str) -> Result<PathBuf, String> {
@@ -358,37 +343,18 @@ impl AgentStore {
             return Ok(false);
         };
         let target = self.thread_path(thread_id)?;
-        let temp = self
-            .threads_dir
-            .join(format!(".{thread_id}.jsonl.tmp-{}", now_millis()));
-        let result = (|| {
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options
-                .open(&temp)
-                .map_err(|error| format!("Could not compact transcript: {error}"))?;
+        write_private_file_with(&target, |file| {
             for record in &compacted {
-                let line = serde_json::to_string(record)
-                    .map_err(|error| format!("Could not serialize transcript record: {error}"))?;
-                file.write_all(line.as_bytes())
-                    .and_then(|_| file.write_all(b"\n"))
-                    .map_err(|error| format!("Could not compact transcript: {error}"))?;
+                let line = serde_json::to_string(record).map_err(|error| {
+                    io::Error::other(format!("Could not serialize transcript record: {error}"))
+                })?;
+                file.write_all(line.as_bytes())?;
+                file.write_all(b"\n")?;
             }
-            file.sync_all()
-                .map_err(|error| format!("Could not compact transcript: {error}"))?;
-            drop(file);
-            fs::rename(&temp, &target)
-                .map_err(|error| format!("Could not replace transcript: {error}"))
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temp);
-        }
-        result.map(|_| true)
+            Ok(())
+        })
+        .map_err(|error| format!("Could not compact transcript: {error}"))?;
+        Ok(true)
     }
 
     pub fn delete_thread_file(&self, thread_id: &str) -> Result<(), String> {
