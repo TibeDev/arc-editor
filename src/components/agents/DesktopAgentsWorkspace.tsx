@@ -12,6 +12,7 @@ import { store } from "../../lib/agents/store";
 import { startGithubDeviceAuth } from "../../lib/githubAuth";
 import type { AppSettings, ThemeDefinition } from "../../lib/settings";
 import AgentTerminalPane from "./AgentTerminalPane";
+import IssuesPanel from "../IssuesPanel";
 import AgentsWorkspace from "./AgentsWorkspace";
 import type { AgentsHost, AgentsHostFiles } from "./host";
 
@@ -65,21 +66,28 @@ async function startGithubAuth(onCode: (code: string) => void) {
   return startGithubDeviceAuth({ cwd: null, onCode });
 }
 
+const desktopAgentsHost: AgentsHost = {
+  openExternalUrl: (url) => {
+    void invoke("open_external_url", { url }).catch(() => copyText(url));
+  },
+  cloneProject: async (slug) => {
+    const parent = await agentsApi.pickProject();
+    if (!parent) return null;
+    const path = await agentsApi.githubCloneRepo(slug, parent);
+    return store.addProject(path);
+  },
+  pickProjectFolder: true,
+  files: desktopFiles,
+  startGithubAuth,
+};
+
 function useDesktopAgentsHost(
   theme: ThemeDefinition,
   terminalSettings: AppSettings,
 ): AgentsHost {
   return useMemo(
     () => ({
-      openExternalUrl: (url) => {
-        void invoke("open_external_url", { url }).catch(() => copyText(url));
-      },
-      cloneProject: async (slug) => {
-        const parent = await agentsApi.pickProject();
-        if (!parent) return null;
-        const path = await agentsApi.githubCloneRepo(slug, parent);
-        return store.addProject(path);
-      },
+      ...desktopAgentsHost,
       renderTerminalPane: (props) => (
         <AgentTerminalPane
           {...props}
@@ -87,11 +95,15 @@ function useDesktopAgentsHost(
           terminalSettings={terminalSettings}
         />
       ),
-      files: desktopFiles,
-      startGithubAuth,
     }),
     [theme, terminalSettings],
   );
+}
+
+export function DesktopIssuesPanel(
+  props: Omit<ComponentProps<typeof IssuesPanel>, "host">,
+) {
+  return <IssuesPanel {...props} host={desktopAgentsHost} />;
 }
 
 export default function DesktopAgentsWorkspace({

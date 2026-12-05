@@ -275,3 +275,30 @@ describe("agents store reducers", () => {
     expect(store.getSnapshot().threads[0]?.hasMessages).toBe(true);
   });
 });
+
+describe("chat seeds", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it("hands a queued chat seed out once", async () => {
+    const { store } = await import("./store");
+    store.queueChatSeed({ projectId: "p1", prompt: "Fix it", autoSend: true });
+
+    expect(store.takeChatSeed()?.prompt).toBe("Fix it");
+    expect(store.takeChatSeed()).toBeNull();
+  });
+
+  it("gives a composer seed only to its thread and numbers each seed", async () => {
+    const { store } = await import("./store");
+    store.setComposerSeed({ threadId: "t1", text: "A", autoSend: false });
+
+    expect(store.takeComposerSeed("t2")).toBeNull();
+    const first = store.takeComposerSeed("t1");
+    expect(first?.text).toBe("A");
+    expect(store.takeComposerSeed("t1")).toBeNull();
+
+    store.setComposerSeed({ threadId: "t1", text: "B", autoSend: false });
+    expect(store.takeComposerSeed("t1")?.id).not.toBe(first?.id);
+  });
+});

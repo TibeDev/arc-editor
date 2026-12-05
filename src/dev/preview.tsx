@@ -71,9 +71,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
           <IssuesPanel
             workspace={PREVIEW_WORKSPACE}
             onStartChat={noop}
-            openExternal={noop}
-            pickFolder={resolvedNull}
-            cloneProject={resolvedNull}
+            host={{ openExternalUrl: noop, cloneProject: resolvedNull, pickProjectFolder: true }}
           />
         </section>
       );

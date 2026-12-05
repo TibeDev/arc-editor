@@ -258,33 +258,6 @@
 .plugin-search input::placeholder {
   color: var(--muted);
 }
-.plugin-view-switch {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--muted);
-  cursor: pointer;
-  flex: 0 0 auto;
-}
-.plugin-view-switch span {
-  width: 26px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-md);
-  color: var(--muted);
-}
-.plugin-view-switch span.active {
-  background: var(--selected);
-  color: var(--text);
-}
-.plugin-view-switch:hover span:not(.active) {
-  color: var(--text);
-}
 .plugin-card-actions {
   display: flex;
   align-items: center;

@@ -276,6 +276,18 @@ Props: `header`, `actions`, `footer`, `children`, `className`, `variant: "flat" 
 
 Do not nest a raised card inside another raised card. Use `flat` for grouped rows inside a panel.
 
+### ViewSwitch
+
+Use for a list or grid layout toggle above a collection. It is one button that flips between the two modes, with the active mode highlighted.
+
+Props: `value: "list" | "grid"`, `onChange`, `className`.
+
+```tsx
+<ViewSwitch value={view} onChange={setView} />
+```
+
+Persist the choice per panel in `localStorage` (`arc.plugins-view`, `arc.issues-view`). Used by Plugins and Issues.
+
 ### Menu pattern, CSS only
 
 `src/ui/ui.css` provides `.ui-menu`, `.ui-menu-item`, `.ui-menu-item.is-danger`, `.ui-menu-shortcut`, `.ui-menu-separator`, and `data-selected="true"`. There is no Menu component in v1 because positioning differs per caller.

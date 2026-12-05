@@ -25,7 +25,6 @@ export default function RemoteApp() {
   const [tab, setTab] = useState<"files" | "agents" | "issues" | "settings">(
     "agents",
   );
-  const [issueChatSeed, setIssueChatSeed] = useState<IssueChatSeed | null>(null);
   const [connection, setConnection] = useState<"open" | "closed">("open");
   const [wide, setWide] = useState(() =>
     window.matchMedia("(min-width: 1000px)").matches,
@@ -247,7 +246,7 @@ export default function RemoteApp() {
   };
 
   const startIssueChat = (seed: IssueChatSeed) => {
-    setIssueChatSeed(seed);
+    store.queueChatSeed(seed);
     showAgents();
   };
 
@@ -415,8 +414,7 @@ export default function RemoteApp() {
           <IssuesPanel
             workspace={session.workspace ?? ""}
             onStartChat={startIssueChat}
-            openExternal={agentsHost.openExternalUrl}
-            cloneProject={agentsHost.cloneProject}
+            host={agentsHost}
           />
         ) : tab === "settings" ? (
           <section className="remote-settings remote-settings-page">
@@ -527,8 +525,6 @@ export default function RemoteApp() {
             showSidebarToggle={wide}
             addProjectMode="path"
             host={agentsHost}
-            issueChatSeed={issueChatSeed}
-            onIssueChatSeedHandled={() => setIssueChatSeed(null)}
           />
         )}
       </main>

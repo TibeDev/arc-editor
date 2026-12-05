@@ -262,6 +262,13 @@ export type IssueChatSeed = {
   autoSend: boolean;
 };
 
+export type ComposerSeed = {
+  id: number;
+  threadId: string;
+  text: string;
+  autoSend: boolean;
+};
+
 export type AgentTerminalLaunch = {
   sessionId: string;
   cwd: string;

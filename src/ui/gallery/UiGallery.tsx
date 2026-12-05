@@ -15,7 +15,9 @@ import {
   IconButton,
   Input,
   Select,
+  ViewSwitch,
 } from "../index";
+import type { ViewMode } from "../ViewSwitch";
 import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME, loadSettings, themeCss } from "../../lib/settings";
 import "./UiGallery.css";
 
@@ -36,6 +38,7 @@ export default function UiGallery() {
   const [settings] = useState(() => loadSettings());
   const [dialog, setDialog] = useState<"sm" | "md" | "lg" | "settings" | null>(null);
   const [select, setSelect] = useState("blue");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
   const theme =
     BUILTIN_THEMES.find((entry) => entry.id === settings.selectedTheme) ?? DEFAULT_THEME;
   const appTheme = APP_THEMES.find((entry) => entry.id === settings.appTheme) ?? APP_THEMES[0];
@@ -144,6 +147,14 @@ export default function UiGallery() {
             <Badge tone="danger" dot>Failed</Badge>
           </div>
           <Example code={`<Badge tone="success" dot>Passing</Badge>`} />
+        </Section>
+
+        <Section title="ViewSwitch">
+          <div className="ui-gallery-row">
+            <ViewSwitch value={viewMode} onChange={setViewMode} />
+            <ViewSwitch value="grid" onChange={() => undefined} />
+          </div>
+          <Example code={`<ViewSwitch value={view} onChange={setView} />`} />
         </Section>
 
         <Section title="EmptyState">
