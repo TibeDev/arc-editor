@@ -1,6 +1,8 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import "./IconButton.css";
 
+/* eslint-disable react/button-has-type -- The component forwards a defaulted type prop. */
+
 export type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
   size?: "sm" | "md";

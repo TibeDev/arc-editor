@@ -1,9 +1,12 @@
 import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
-import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
+import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
+import type { AppSettings, AppThemeDefinition, ThemeDefinition } from '../lib/settings';
 import type { UpdateInfo } from "../lib/updater";
-import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
+import { remoteApi, useRemoteStatus } from "../lib/remote";
+import { errorMessage } from "../lib/errors";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
@@ -111,9 +114,10 @@ function fontNameFromStack(stack: string) {
 }
 
 function fontStackFromName(name: string, fallback: string) {
-  const safeName = name.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
+  // eslint-disable-next-line no-control-regex -- Font names must not carry control characters.
+  const safeName = name.replaceAll(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
   if (!safeName.trim()) return "";
-  return `"${safeName.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}", ${fallback}`;
+  return `"${safeName.replaceAll('\\', "\\\\").replaceAll('"', "\\\"")}", ${fallback}`;
 }
 
 const genericFonts = new Set(["system-ui", "ui-monospace", "sans-serif", "serif", "monospace"]);
@@ -157,11 +161,11 @@ type SettingsIndexEntry = {
 const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "appTheme", label: "App theme", description: "App style is independent of the editor color theme. App themes never change colors.", category: "appearance", section: "Theme", keywords: ["theme", "style", "dark mode", "light mode"] },
   { id: "selectedTheme", label: "Color theme", description: "Editor syntax colors.", category: "appearance", section: "Theme", keywords: ["theme", "colors", "dark mode", "light", "syntax"] },
-  { id: "interfaceFontFamily", label: "Interface font", description: "Font used across the app interface.", category: "appearance", section: "Interface", keywords: ["font", "typeface", "ui"] },
+  { id: "interfaceFontFamily", label: "Interface font", description: "Font used across the app interface. Custom names must be installed on your system. App theme default follows the selected app theme.", category: "appearance", section: "Interface", keywords: ["font", "typeface", "ui"] },
   { id: "zoomLevel", label: "App zoom", description: "Scale the whole interface.", category: "appearance", section: "Interface", keywords: ["zoom", "scale", "size"] },
   { id: "titleBarEnabled", label: "Custom title bar", description: "Use Arc's title bar. Turn off to use the system window frame.", category: "appearance", section: "Interface", keywords: ["title bar", "window", "frame"] },
   { id: "editorGlassEnabled", label: "Transparency", description: "Apply transparency across app surfaces.", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "blur"] },
-  { id: "nativeBackgroundBlurEnabled", label: "Blur desktop background", description: "Use native OS blur when supported.", category: "appearance", section: "Effects", keywords: ["glass", "blur", "background"], when: (settings) => settings.editorGlassEnabled },
+  { id: "nativeBackgroundBlurEnabled", label: "Blur desktop background", description: "Use native OS blur when supported. Linux X11 is unsupported; system controls strength.", category: "appearance", section: "Effects", keywords: ["glass", "blur", "background"], when: (settings) => settings.editorGlassEnabled },
   { id: "glassAppTransparency", label: "Window background", category: "appearance", section: "Effects", keywords: ["glass", "transparency"], when: (settings) => settings.editorGlassEnabled },
   { id: "glassSidebarTransparency", label: "File viewer", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "sidebar"], when: (settings) => settings.editorGlassEnabled },
   { id: "editorGlassTransparency", label: "Editor", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "editor"], when: (settings) => settings.editorGlassEnabled },
@@ -172,7 +176,7 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "editorBackgroundImage", label: "App background", description: "Show an image behind the whole app.", category: "appearance", section: "Background", keywords: ["wallpaper", "background image", "image"] },
   { id: "editorBackgroundTransparency", label: "Background transparency", category: "appearance", section: "Background", keywords: ["transparency", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
   { id: "editorBackgroundBlur", label: "Background blur", category: "appearance", section: "Background", keywords: ["blur", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
-  { id: "fontFamily", label: "Editor font", description: "Font used in the code editor.", category: "editor", section: "Typography", keywords: ["font", "typeface", "code", "monospace"] },
+  { id: "fontFamily", label: "Editor font", description: "Font used in the code editor. Custom names must be installed on your system. App theme default follows the selected app theme.", category: "editor", section: "Typography", keywords: ["font", "typeface", "code", "monospace"] },
   { id: "fontSize", label: "Font size", category: "editor", section: "Typography", keywords: ["font", "size", "text"] },
   { id: "lineHeight", label: "Line height", category: "editor", section: "Typography", keywords: ["line", "spacing", "text"] },
   { id: "lineNumbers", label: "Line numbers", description: "Show line numbers beside code.", category: "editor", section: "Display", keywords: ["numbers", "gutter"] },
@@ -185,23 +189,23 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "autoIndent", label: "Auto indent", description: "Indent new lines based on surrounding code.", category: "editor", section: "Editing", keywords: ["indent", "tab"] },
   { id: "tabSize", label: "Tab size", category: "editor", section: "Editing", keywords: ["tab", "indent", "spaces"] },
   { id: "prettierOnSave", label: "Format on save", description: "Run Prettier when saving supported files.", category: "editor", section: "Formatting", keywords: ["format", "prettier"] },
-  { id: "terminalFontFamily", label: "Terminal font", description: "Font used in terminal sessions.", category: "terminal", section: "Appearance", keywords: ["font", "typeface", "terminal"] },
+  { id: "terminalFontFamily", label: "Terminal font", description: "Font used in terminal sessions. Custom names must be installed on your system. App theme default follows the selected app theme.", category: "terminal", section: "Appearance", keywords: ["font", "typeface", "terminal"] },
   { id: "terminalFontSize", label: "Terminal font size", category: "terminal", section: "Appearance", keywords: ["font", "size", "terminal"] },
   { id: "terminalCursorStyle", label: "Cursor shape", category: "terminal", section: "Appearance", keywords: ["cursor", "caret"] },
   { id: "terminalSelectionColor", label: "Selection color", category: "terminal", section: "Appearance", keywords: ["selection", "color", "terminal"] },
   { id: "terminalShowTitle", label: "Show shell title", description: "Use the title reported by the running shell in its tab.", category: "terminal", section: "Behavior", keywords: ["title", "shell", "tab"] },
   { id: "terminalScrollback", label: "Scrollback lines", category: "terminal", section: "Behavior", keywords: ["scrollback", "history", "lines"] },
   { id: "terminalPadding", label: "Padding", category: "terminal", section: "Behavior", keywords: ["padding", "spacing"] },
-  { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents.", category: "ai", section: "Agents", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
-  { id: "agentCli", label: "Default agent", description: "The Build tab opens this agent in a terminal.", category: "ai", section: "Terminal agent", keywords: ["agent", "cli", "terminal", "build"] },
-  { id: "agentCommand", label: "Command template", category: "ai", section: "Terminal agent", keywords: ["agent", "command", "prompt", "custom"], when: (settings) => settings.agentCli === "custom" },
+  { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents. Arc starts the active provider so models load automatically.", category: "ai", section: "Agents", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
+  { id: "agentCli", label: "Default agent", description: "The Build tab opens this agent in a terminal. The command must be installed and available on PATH.", category: "ai", section: "Terminal agent", keywords: ["agent", "cli", "terminal", "build"] },
+  { id: "agentCommand", label: "Command template", description: "Use {prompt} where the prompt should go. Without it, Arc appends the prompt.", category: "ai", section: "Terminal agent", keywords: ["agent", "command", "prompt", "custom"], when: (settings) => settings.agentCli === "custom" },
   { id: "showHiddenFiles", label: "Show hidden files", description: "Include dotfiles and hidden folders in workspace tree.", category: "files", section: "Explorer", keywords: ["hidden files", "dotfiles", "hidden", "explorer"] },
   { id: "remotePort", label: "Port", description: "Port used by the remote server.", category: "remote", section: "Server", keywords: ["port", "remote server", "server", "network"] },
   { id: "remoteAutoStart", label: "Start automatically", description: "Start the remote server whenever Arc opens.", category: "remote", section: "Server", keywords: ["auto start", "remote server", "startup"] },
   { id: "remoteTailscale", label: "Show Tailscale link", category: "remote", section: "Tailscale", keywords: ["tailscale", "link", "remote", "network"] },
   { id: "notificationsEnabled", label: "Enable notifications", description: "Show status messages and plugin toasts.", category: "notifications", section: "Behavior", keywords: ["notifications", "toasts", "status"] },
-  { id: "agentNotifications", label: "Agent notifications", description: "Show a system notification when a chat finishes.", category: "notifications", section: "Agent notifications", keywords: ["agent", "chat", "notification", "finished", "complete"] },
-  { id: "closeToTray", label: "Keep Arc running in the tray", description: "Closing the window hides Arc while agents and the remote server keep running.", category: "notifications", section: "Background", keywords: ["tray", "background", "close", "quit"] },
+  { id: "agentNotifications", label: "Agent notifications", description: "Show a system notification when a chat finishes while you are not looking at it.", category: "notifications", section: "Agent notifications", keywords: ["agent", "chat", "notification", "finished", "complete"] },
+  { id: "closeToTray", label: "Keep Arc running in the tray", description: "Closing the window hides Arc. Agents and the remote server keep running. Quit from the tray to stop them.", category: "notifications", section: "Background", keywords: ["tray", "background", "close", "quit"] },
   { id: "notificationAutoDismiss", label: "Auto-dismiss notifications", description: "Close status messages and plugin toasts by themselves.", category: "notifications", section: "Behavior", keywords: ["notifications", "dismiss", "timer"], when: (settings) => settings.notificationsEnabled },
   { id: "notificationDuration", label: "Auto-dismiss after", category: "notifications", section: "Behavior", keywords: ["notifications", "duration", "timer"], when: (settings) => settings.notificationsEnabled && settings.notificationAutoDismiss },
   { id: "updateChannel", label: "Channel", description: "Choose between stable and beta releases.", category: "updates", section: "Version and channel", keywords: ["stable", "beta", "release", "channel"] },
@@ -209,6 +213,8 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "autoCheckUpdates", label: "Check for updates", description: "Check GitHub Releases shortly after launch and every 6 hours.", category: "updates", section: "Automatic updates", keywords: ["update", "automatic", "check"] },
   { id: "autoInstallUpdates", label: "Install updates automatically", description: "Install updates found by automatic checks without asking.", category: "updates", section: "Automatic updates", keywords: ["update", "install", "automatic"] },
 ];
+
+const SETTINGS_BY_ID = new Map(SETTINGS_INDEX.map((entry) => [entry.id, entry]));
 
 function SettingsPage({ title, description, hidden, children }: {
   title: string;
@@ -239,15 +245,18 @@ function SettingsSection({ title, description, children }: {
 
 function SettingRow({ id, label, description, wide = false, children }: {
   id: string;
-  label: ReactNode;
+  label?: ReactNode;
   description?: ReactNode;
   wide?: boolean;
   children: ReactNode;
 }) {
+  const meta = SETTINGS_BY_ID.get(id);
+  const title = label ?? meta?.label ?? id;
+  const detail = description ?? meta?.description;
   return <div className={`settings-row${wide ? " settings-row--wide" : ""}`} data-setting-id={id}>
     <div className="settings-row-label">
-      <span className="settings-row-title">{label}</span>
-      {description && <span className="settings-row-description">{description}</span>}
+      <span className="settings-row-title">{title}</span>
+      {detail && <span className="settings-row-description">{detail}</span>}
     </div>
     <div className="settings-row-control">{children}</div>
   </div>;
@@ -255,16 +264,19 @@ function SettingRow({ id, label, description, wide = false, children }: {
 
 function SettingToggleRow({ id, label, description, checked, disabled = false, onChange }: {
   id: string;
-  label: string;
+  label?: string;
   description?: string;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const meta = SETTINGS_BY_ID.get(id);
+  const title = label ?? meta?.label ?? id;
+  const detail = description ?? meta?.description;
   return <label className="settings-row settings-row--toggle" data-setting-id={id}>
     <span className="settings-row-label">
-      <span className="settings-row-title">{label}</span>
-      {description && <span className="settings-row-description">{description}</span>}
+      <span className="settings-row-title">{title}</span>
+      {detail && <span className="settings-row-description">{detail}</span>}
     </span>
     <span className="settings-row-control">
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
@@ -272,9 +284,8 @@ function SettingToggleRow({ id, label, description, checked, disabled = false, o
   </label>;
 }
 
-function SettingSlider({ id, label, value, min, max, step, display, onChange }: {
+function SettingSlider({ id, value, min, max, step, display, onChange }: {
   id: string;
-  label: string;
   value: number;
   min: number;
   max: number;
@@ -282,6 +293,7 @@ function SettingSlider({ id, label, value, min, max, step, display, onChange }: 
   display?: string;
   onChange: (value: number) => void;
 }) {
+  const label = SETTINGS_BY_ID.get(id)?.label ?? id;
   return <SettingRow
     id={id}
     label={<span className="settings-slider-heading"><span>{label}</span><b className="settings-slider-value">{display ?? value}</b></span>}
@@ -290,24 +302,24 @@ function SettingSlider({ id, label, value, min, max, step, display, onChange }: 
   </SettingRow>;
 }
 
-function FontFamilySetting({ id, label, value, options, fallback, themeDefault, onChange }: {
+function FontFamilySetting({ id, value, options, fallback, themeDefault, onChange }: {
   id: string;
-  label: string;
   value: string;
   options: FontOption[];
   fallback: string;
   themeDefault: string;
   onChange: (value: string) => void;
 }) {
+  const label = SETTINGS_BY_ID.get(id)?.label ?? id;
   const allOptions = [{ value: "", label: "App theme default" }, ...options];
   const preset = allOptions.find((option) => option.value === value);
   const customName = preset ? "" : fontNameFromStack(value);
   const [customDraft, setCustomDraft] = useState(customName);
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the custom font draft with saved settings.
   useEffect(() => setCustomDraft(customName), [value]);
   return <SettingRow
     id={id}
     label={label}
-    description="Custom names must be installed on your system. App theme default follows the selected app theme."
     wide
   >
     <div className="settings-font-controls">
@@ -345,6 +357,7 @@ function PluginConfigField({ id, label, property, value, onChange }: {
   const [error, setError] = useState("");
   useEffect(() => {
     if (property.type !== "object" && property.type !== "array") return;
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the plugin JSON draft with saved plugins.
     setDraft(typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : String(value ?? ""));
   }, [property.type, value]);
   if (property.enum?.length) {
@@ -441,9 +454,12 @@ export default function SettingsPanel({
   const [themeSearch, setThemeSearch] = useState("");
   const [appThemeSearch, setAppThemeSearch] = useState("");
   const [agentProviders, setAgentProviders] = useState<AgentProviderInstance[]>([]);
-  const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
-  const [remoteError, setRemoteError] = useState("");
-  const [remoteBusy, setRemoteBusy] = useState(false);
+  const {
+    status: remoteStatus,
+    busy: remoteBusy,
+    error: remoteError,
+    run: runRemote,
+  } = useRemoteStatus();
   const [pushStatus, setPushStatus] = useState<PushStatus | null>(null);
   const [pushError, setPushError] = useState("");
   const [notificationTestError, setNotificationTestError] = useState("");
@@ -463,11 +479,6 @@ export default function SettingsPanel({
   }, []);
   useEffect(() => {
     localStorage.setItem(settingsCategoryStorageKey, activeCategory);
-  }, [activeCategory]);
-  useEffect(() => {
-    if (activeCategory !== "remote") return;
-    setRemoteError("");
-    void remoteApi.status().then(setRemoteStatus).catch((cause: unknown) => setRemoteError(String(cause)));
   }, [activeCategory]);
   useEffect(() => {
     if (activeCategory !== "notifications") return;
@@ -494,6 +505,7 @@ export default function SettingsPanel({
   useEffect(() => {
     if (!pendingJump) return;
     const row = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingJump)}"]`);
+  // eslint-disable-next-line react/set-state-in-effect -- Applies a pending settings jump after render.
     setPendingJump(null);
     if (!row) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -589,22 +601,19 @@ export default function SettingsPanel({
     setNavOpen(false);
     setPendingJump(entry.id);
   };
-  const transparency = (key: "glassAppTransparency" | "glassSidebarTransparency" | "editorGlassTransparency" | "glassTabsTransparency" | "glassTerminalTransparency" | "glassFloatingTransparency" | "glassSettingsTransparency" | "glassControlsTransparency", label: string) => <SettingSlider
+  const transparency = (key: "glassAppTransparency" | "glassSidebarTransparency" | "editorGlassTransparency" | "glassTabsTransparency" | "glassTerminalTransparency" | "glassFloatingTransparency" | "glassSettingsTransparency" | "glassControlsTransparency") => <SettingSlider
     key={key}
     id={key}
-    label={label}
     value={settings[key]}
-    min={0}
-    max={100}
-    step={1}
+    min={SETTINGS_LIMITS.transparency.min}
+    max={SETTINGS_LIMITS.transparency.max}
+    step={SETTINGS_LIMITS.transparency.step}
     display={`${settings[key]}%`}
     onChange={(value) => onChange({ [key]: value })}
   />;
-  const toggle = (key: keyof AppSettings, label: string, description: string) => <SettingToggleRow
+  const toggle = (key: keyof AppSettings) => <SettingToggleRow
     key={key}
     id={key}
-    label={label}
-    description={description}
     checked={Boolean(settings[key])}
     onChange={(checked) => onChange({ [key]: checked })}
   />;
@@ -627,9 +636,9 @@ export default function SettingsPanel({
     setNotificationTestError("");
     try {
       await agentsApi.testNotification();
-    } catch (cause) {
+    } catch (error) {
       setNotificationTestError(
-        cause instanceof Error ? cause.message : String(cause),
+        errorMessage(error),
       );
     }
   };
@@ -638,68 +647,31 @@ export default function SettingsPanel({
     setPushError("");
     try {
       await agentsApi.testPush();
-    } catch (cause) {
-      setPushError(cause instanceof Error ? cause.message : String(cause));
+    } catch (error) {
+      setPushError(errorMessage(error));
     }
   };
 
   const changeRemotePort = async (port: number) => {
     if (!remoteStatus || !Number.isFinite(port) || port === remoteStatus.port) return;
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.configSet({
+    await runRemote(() =>
+      remoteApi.configSet({
         enabled: remoteStatus.enabled,
         port,
         allowedHosts: remoteStatus.allowedHosts,
         publicHost: remoteStatus.publicHost,
-      }));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
+      }),
+    );
   };
 
-  const setRemoteAutoStart = async (enabled: boolean) => {
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.setAutoStart(enabled));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
+  const setRemoteAutoStart = (enabled: boolean) =>
+    runRemote(() => remoteApi.setAutoStart(enabled));
 
-  const setRemoteLan = async (enabled: boolean) => {
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.setLan(enabled));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
+  const setRemoteLan = (enabled: boolean) =>
+    runRemote(() => remoteApi.setLan(enabled));
 
-  const setRemoteTailscale = async (enabled: boolean) => {
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.setTailscale(enabled));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
+  const setRemoteTailscale = (enabled: boolean) =>
+    runRemote(() => remoteApi.setTailscale(enabled));
 
   return <Dialog open title="Settings" size="lg" className="settings-dialog" closeOnBackdrop onClose={onClose} initialFocusRef={searchInputRef}>
     <section className="settings-panel" aria-label="Settings">
@@ -779,11 +751,11 @@ export default function SettingsPanel({
               </Button>;
             })}
             {!searchResults.length && <div className="settings-search-empty">
-              <p>No settings match "{searchQuery}".</p>
+              <p>No settings match &quot;{searchQuery}&quot;.</p>
               <div className="settings-search-suggestions">
                 {(["appearance", "editor", "terminal"] as const).map((id) => {
-                  const category = settingsCategories.find((item) => item.id === id)!;
-                  return <Button key={id} variant="ghost" onClick={() => selectCategory(id)}>{category.label}</Button>;
+                  const category = settingsCategories.find((item) => item.id === id);
+                  return category ? <Button key={id} variant="ghost" onClick={() => selectCategory(id)}>{category.label}</Button> : null;
                 })}
               </div>
             </div>}
@@ -792,14 +764,14 @@ export default function SettingsPanel({
         <IconButton label="Close settings" onClick={onClose}><X size={16} /></IconButton>
       </header>
       <div className="settings-layout">
-        {navOpen && <button className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
+        {navOpen && <button type="button" className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
         <nav className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
           <div className="settings-nav-list">
             {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group" key={group.label}>
               <p className="settings-nav-caption">{group.label}</p>
               {group.categories.map((id) => {
-                const category = settingsCategories.find((item) => item.id === id)!;
-                return <button key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}>{category.label}</button>;
+                const category = settingsCategories.find((item) => item.id === id);
+                return category ? <button type="button" key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}>{category.label}</button> : null;
               })}
             </div>)}
           </div>
@@ -811,7 +783,7 @@ export default function SettingsPanel({
           <div className="settings-scroll" ref={scrollRef}>
             <SettingsPage title="Appearance" description="Theme, colors, and app surfaces." hidden={activeCategory !== "appearance"}>
               <SettingsSection title="Theme">
-                <SettingRow id="appTheme" label="App theme" wide>
+                <SettingRow id="appTheme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={appThemeSearch} onChange={(event) => setAppThemeSearch(event.target.value)} placeholder="Search app themes" aria-label="Search app themes" />
                   <div className="theme-list" role="list" aria-label="App themes">
                     {filteredAppThemes.map((theme) => {
@@ -828,7 +800,7 @@ export default function SettingsPanel({
                     {!filteredAppThemes.length && <div className="theme-list-empty">No matching app themes.</div>}
                   </div>
                 </SettingRow>
-                <SettingRow id="selectedTheme" label="Color theme" wide>
+                <SettingRow id="selectedTheme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" aria-label="Search color themes" />
                   <div className="theme-list" role="list" aria-label="Editor color themes">
                     {filteredThemes.map((theme) => <div className={`theme-choice ${settings.selectedTheme === theme.id ? "active" : ""}`} key={theme.id} role="listitem">
@@ -844,25 +816,25 @@ export default function SettingsPanel({
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Interface">
-                <FontFamilySetting id="interfaceFontFamily" label="Interface font" value={settings.interfaceFontFamily} options={availableFonts.interface} fallback="sans-serif" themeDefault={appThemeDefinition(settings.appTheme).interfaceFont} onChange={(interfaceFontFamily) => onChange({ interfaceFontFamily })} />
-                <SettingSlider id="zoomLevel" label="App zoom" value={settings.zoomLevel} min={0.5} max={2} step={0.05} display={`${Math.round(settings.zoomLevel * 100)}%`} onChange={(zoomLevel) => onChange({ zoomLevel })} />
-                {toggle("titleBarEnabled", "Custom title bar", "Use Arc's title bar. Turn off to use the system window frame.")}
+                <FontFamilySetting id="interfaceFontFamily" value={settings.interfaceFontFamily} options={availableFonts.interface} fallback="sans-serif" themeDefault={appThemeDefinition(settings.appTheme).interfaceFont} onChange={(interfaceFontFamily) => onChange({ interfaceFontFamily })} />
+                <SettingSlider id="zoomLevel" value={settings.zoomLevel} min={SETTINGS_LIMITS.zoomLevel.min} max={SETTINGS_LIMITS.zoomLevel.max} step={SETTINGS_LIMITS.zoomLevel.step} display={`${Math.round(settings.zoomLevel * 100)}%`} onChange={(zoomLevel) => onChange({ zoomLevel })} />
+                {toggle("titleBarEnabled")}
               </SettingsSection>
               <SettingsSection title="Effects">
-                {toggle("editorGlassEnabled", "Transparency", "Apply transparency across app surfaces.")}
+                {toggle("editorGlassEnabled")}
                 {settings.editorGlassEnabled && <>
-                  {toggle("nativeBackgroundBlurEnabled", "Blur desktop background", "Use native OS blur when supported. Linux X11 is unsupported; system controls strength.")}
-                  {transparency("glassAppTransparency", "Window background")}
-                  {transparency("glassSidebarTransparency", "File viewer")}
-                  {transparency("editorGlassTransparency", "Editor")}
-                  {transparency("glassTabsTransparency", "Tabs and toolbars")}
-                  {transparency("glassTerminalTransparency", "Terminal")}
-                  {transparency("glassFloatingTransparency", "Menus and popovers")}
-                  {transparency("glassControlsTransparency", "Inputs and controls")}
+                  {toggle("nativeBackgroundBlurEnabled")}
+                  {transparency("glassAppTransparency")}
+                  {transparency("glassSidebarTransparency")}
+                  {transparency("editorGlassTransparency")}
+                  {transparency("glassTabsTransparency")}
+                  {transparency("glassTerminalTransparency")}
+                  {transparency("glassFloatingTransparency")}
+                  {transparency("glassControlsTransparency")}
                 </>}
               </SettingsSection>
               <SettingsSection title="Background">
-                <SettingRow id="editorBackgroundImage" label="App background" description="Show an image behind the whole app." wide>
+                <SettingRow id="editorBackgroundImage" wide>
                   <div className="settings-inline">
                     <Button size="sm" onClick={() => void chooseEditorBackground()}>Choose image</Button>
                     {settings.editorBackgroundImage && <Button size="sm" variant="ghost" onClick={() => onChange({ editorBackgroundImage: "" })}>Remove</Button>}
@@ -871,46 +843,46 @@ export default function SettingsPanel({
                   {settings.editorBackgroundImage && settings.editorGlassEnabled && <p className="settings-note">Disabled while transparency is enabled. Turn off Transparency above to use it.</p>}
                 </SettingRow>
                 {settings.editorBackgroundImage && !settings.editorGlassEnabled && <>
-                  <SettingSlider id="editorBackgroundTransparency" label="Background transparency" value={settings.editorBackgroundTransparency} min={0} max={100} step={1} display={`${settings.editorBackgroundTransparency}%`} onChange={(editorBackgroundTransparency) => onChange({ editorBackgroundTransparency })} />
-                  <SettingSlider id="editorBackgroundBlur" label="Background blur" value={settings.editorBackgroundBlur} min={0} max={40} step={1} display={`${settings.editorBackgroundBlur}px`} onChange={(editorBackgroundBlur) => onChange({ editorBackgroundBlur })} />
+                  <SettingSlider id="editorBackgroundTransparency" value={settings.editorBackgroundTransparency} min={SETTINGS_LIMITS.transparency.min} max={SETTINGS_LIMITS.transparency.max} step={SETTINGS_LIMITS.transparency.step} display={`${settings.editorBackgroundTransparency}%`} onChange={(editorBackgroundTransparency) => onChange({ editorBackgroundTransparency })} />
+                  <SettingSlider id="editorBackgroundBlur" value={settings.editorBackgroundBlur} min={SETTINGS_LIMITS.editorBackgroundBlur.min} max={SETTINGS_LIMITS.editorBackgroundBlur.max} step={SETTINGS_LIMITS.editorBackgroundBlur.step} display={`${settings.editorBackgroundBlur}px`} onChange={(editorBackgroundBlur) => onChange({ editorBackgroundBlur })} />
                 </>}
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Editor" description="Code display, editing, and formatting." hidden={activeCategory !== "editor"}>
               <SettingsSection title="Typography">
-                <FontFamilySetting id="fontFamily" label="Editor font" value={settings.fontFamily} options={availableFonts.editor} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).editorFont} onChange={(fontFamily) => onChange({ fontFamily })} />
-                <SettingSlider id="fontSize" label="Font size" value={settings.fontSize} min={8} max={32} step={1} display={`${settings.fontSize}px`} onChange={(fontSize) => onChange({ fontSize })} />
-                <SettingSlider id="lineHeight" label="Line height" value={settings.lineHeight} min={1.2} max={2.2} step={0.1} display={settings.lineHeight.toFixed(1)} onChange={(lineHeight) => onChange({ lineHeight })} />
+                <FontFamilySetting id="fontFamily" value={settings.fontFamily} options={availableFonts.editor} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).editorFont} onChange={(fontFamily) => onChange({ fontFamily })} />
+                <SettingSlider id="fontSize" value={settings.fontSize} min={SETTINGS_LIMITS.fontSize.min} max={SETTINGS_LIMITS.fontSize.max} step={SETTINGS_LIMITS.fontSize.step} display={`${settings.fontSize}px`} onChange={(fontSize) => onChange({ fontSize })} />
+                <SettingSlider id="lineHeight" value={settings.lineHeight} min={SETTINGS_LIMITS.lineHeight.min} max={SETTINGS_LIMITS.lineHeight.max} step={SETTINGS_LIMITS.lineHeight.step} display={settings.lineHeight.toFixed(1)} onChange={(lineHeight) => onChange({ lineHeight })} />
               </SettingsSection>
               <SettingsSection title="Display">
-                {toggle("lineNumbers", "Line numbers", "Show line numbers beside code.")}
-                {toggle("indentGuides", "Indent guides", "Show vertical guides for indented code.")}
-                {toggle("activeLine", "Highlight active line", "Highlight line under the caret.")}
-                {toggle("wordWrap", "Word wrap", "Wrap long lines to editor width.")}
+                {toggle("lineNumbers")}
+                {toggle("indentGuides")}
+                {toggle("activeLine")}
+                {toggle("wordWrap")}
               </SettingsSection>
               <SettingsSection title="Editing">
-                {toggle("autocomplete", "Autocomplete", "Show code completion suggestions.")}
-                {toggle("autoCloseBrackets", "Auto-close brackets", "Insert matching brackets and quotes.")}
-                {toggle("bracketMatching", "Bracket matching", "Highlight matching brackets.")}
-                {toggle("autoIndent", "Auto indent", "Indent new lines based on surrounding code.")}
-                <SettingRow id="tabSize" label="Tab size">
-                  <Select value={String(settings.tabSize)} ariaLabel="Tab size" onChange={(next) => onChange({ tabSize: Number(next) })} options={[{ value: "2", label: "2 spaces" }, { value: "4", label: "4 spaces" }, { value: "8", label: "8 spaces" }]} />
+                {toggle("autocomplete")}
+                {toggle("autoCloseBrackets")}
+                {toggle("bracketMatching")}
+                {toggle("autoIndent")}
+                <SettingRow id="tabSize">
+                  <Select value={String(settings.tabSize)} ariaLabel="Tab size" onChange={(next) => onChange({ tabSize: Number(next) })} options={TAB_SIZES.map((size) => ({ value: String(size), label: `${size} spaces` }))} />
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Formatting">
-                {toggle("prettierOnSave", "Format on save", "Run Prettier when saving supported files.")}
+                {toggle("prettierOnSave")}
                 <div className="settings-note">Format current file: <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></div>
               </SettingsSection>
               <p className="settings-note"><kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zooms the app, or changes editor font size when a code editor is focused.</p>
             </SettingsPage>
             <SettingsPage title="Terminal" description="Terminal appearance and behavior." hidden={activeCategory !== "terminal"}>
               <SettingsSection title="Appearance">
-                <FontFamilySetting id="terminalFontFamily" label="Terminal font" value={settings.terminalFontFamily} options={availableFonts.terminal} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).terminalFont} onChange={(terminalFontFamily) => onChange({ terminalFontFamily })} />
-                <SettingSlider id="terminalFontSize" label="Terminal font size" value={settings.terminalFontSize} min={10} max={24} step={1} display={`${settings.terminalFontSize}px`} onChange={(terminalFontSize) => onChange({ terminalFontSize })} />
-                <SettingRow id="terminalCursorStyle" label="Cursor shape">
+                <FontFamilySetting id="terminalFontFamily" value={settings.terminalFontFamily} options={availableFonts.terminal} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).terminalFont} onChange={(terminalFontFamily) => onChange({ terminalFontFamily })} />
+                <SettingSlider id="terminalFontSize" value={settings.terminalFontSize} min={SETTINGS_LIMITS.terminalFontSize.min} max={SETTINGS_LIMITS.terminalFontSize.max} step={SETTINGS_LIMITS.terminalFontSize.step} display={`${settings.terminalFontSize}px`} onChange={(terminalFontSize) => onChange({ terminalFontSize })} />
+                <SettingRow id="terminalCursorStyle">
                   <Select value={settings.terminalCursorStyle} ariaLabel="Cursor shape" onChange={(next) => onChange({ terminalCursorStyle: next as AppSettings["terminalCursorStyle"] })} options={[{ value: "block", label: "Block" }, { value: "underline", label: "Underline" }, { value: "bar", label: "Bar" }]} />
                 </SettingRow>
-                <SettingRow id="terminalSelectionColor" label="Selection color">
+                <SettingRow id="terminalSelectionColor">
                   <div className="settings-inline">
                     <ThemeColorPicker label="Selection color" value={terminalSelectionColor} onChange={(value) => onChange({ terminalSelectionColor: value })} />
                     {settings.terminalSelectionColor && <Button size="sm" variant="ghost" onClick={() => onChange({ terminalSelectionColor: "" })}>Use theme selection color</Button>}
@@ -918,14 +890,14 @@ export default function SettingsPanel({
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Behavior">
-                {toggle("terminalShowTitle", "Show shell title", "Use the title reported by the running shell in its tab.")}
-                <SettingSlider id="terminalScrollback" label="Scrollback lines" value={settings.terminalScrollback} min={500} max={5000} step={500} display={String(settings.terminalScrollback)} onChange={(terminalScrollback) => onChange({ terminalScrollback })} />
-                <SettingSlider id="terminalPadding" label="Padding" value={settings.terminalPadding} min={0} max={24} step={2} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
+                {toggle("terminalShowTitle")}
+                <SettingSlider id="terminalScrollback" value={settings.terminalScrollback} min={SETTINGS_LIMITS.terminalScrollback.min} max={SETTINGS_LIMITS.terminalScrollback.max} step={SETTINGS_LIMITS.terminalScrollback.step} display={String(settings.terminalScrollback)} onChange={(terminalScrollback) => onChange({ terminalScrollback })} />
+                <SettingSlider id="terminalPadding" value={settings.terminalPadding} min={SETTINGS_LIMITS.terminalPadding.min} max={SETTINGS_LIMITS.terminalPadding.max} step={SETTINGS_LIMITS.terminalPadding.step} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="AI" description="Agent providers and the default terminal agent." hidden={activeCategory !== "ai"}>
               <SettingsSection title="Agents">
-                <SettingRow id="agentEnabledProviderIds" label="Agent providers" description="Enabled providers appear in Agents. Arc starts the active provider so models load automatically." wide>
+                <SettingRow id="agentEnabledProviderIds" wide>
                   <div className="settings-provider-grid">
                     {agentProviders.map((provider) => {
                       const enabled = settings.agentEnabledProviderIds.includes(provider.id);
@@ -952,7 +924,7 @@ export default function SettingsPanel({
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Terminal agent">
-                <SettingRow id="agentCli" label="Default agent" description="The Build tab opens this agent in a terminal. The command must be installed and available on PATH.">
+                <SettingRow id="agentCli">
                   <Select value={settings.agentCli} ariaLabel="Default agent" onChange={(next) => onChange({ agentCli: next as AppSettings["agentCli"] })} options={[
                     { value: "opencode", label: "OpenCode" },
                     { value: "claude", label: "Claude Code" },
@@ -960,19 +932,19 @@ export default function SettingsPanel({
                     { value: "custom", label: "Custom command" },
                   ]} />
                 </SettingRow>
-                {settings.agentCli === "custom" && <SettingRow id="agentCommand" label="Command template" description={'Use {prompt} where the prompt should go. Without it, Arc appends the prompt.'}>
+                {settings.agentCli === "custom" && <SettingRow id="agentCommand">
                   <Input type="text" aria-label="Command template" value={settings.agentCommand} placeholder={'my-agent --prompt "{prompt}"'} onChange={(event) => onChange({ agentCommand: event.target.value })} />
                 </SettingRow>}
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Files" description="File viewer behavior." hidden={activeCategory !== "files"}>
               <SettingsSection title="Explorer">
-                {toggle("showHiddenFiles", "Show hidden files", "Include dotfiles and hidden folders in workspace tree.")}
+                {toggle("showHiddenFiles")}
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Remote" description="Remote server and Tailscale access." hidden={activeCategory !== "remote"}>
               <SettingsSection title="Server">
-                <SettingRow id="remotePort" label="Port">
+                <SettingRow id="remotePort">
                   <Input type="number" aria-label="Port" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
                 </SettingRow>
                 <SettingToggleRow id="remoteAutoStart" label="Start automatically" description="Start the remote server whenever Arc opens." checked={remoteStatus?.autoStart ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteAutoStart(enabled)} />
@@ -987,10 +959,10 @@ export default function SettingsPanel({
             </SettingsPage>
             <SettingsPage title="Notifications" description="In-app status messages, chat completion alerts, and background behavior." hidden={activeCategory !== "notifications"}>
               <SettingsSection title="Background">
-                {toggle("closeToTray", "Keep Arc running in the tray", "Closing the window hides Arc. Agents and the remote server keep running. Quit from the tray to stop them.")}
+                {toggle("closeToTray")}
               </SettingsSection>
               <SettingsSection title="Agent notifications">
-                {toggle("agentNotifications", "Notify when a chat finishes", "Show a system notification when a chat finishes while you are not looking at it.")}
+                {toggle("agentNotifications")}
                 <SettingRow id="agentNotificationTest" label="Send test notification" description="Checks that Arc can reach the system notification service.">
                   <Button size="sm" onClick={() => void sendTestNotification()}>Send test</Button>
                 </SettingRow>
@@ -1007,17 +979,17 @@ export default function SettingsPanel({
                 {pushError && <p className="settings-note settings-note-error">{pushError}</p>}
               </SettingsSection>
               <SettingsSection title="Behavior">
-                {toggle("notificationsEnabled", "Enable notifications", "Show status messages and plugin toasts.")}
+                {toggle("notificationsEnabled")}
                 {settings.notificationsEnabled && <>
-                  {toggle("notificationAutoDismiss", "Auto-dismiss notifications", "Close status messages and plugin toasts by themselves.")}
-                  {settings.notificationAutoDismiss && <SettingSlider id="notificationDuration" label="Auto-dismiss after" value={settings.notificationDuration} min={1} max={30} step={1} display={`${settings.notificationDuration}s`} onChange={(notificationDuration) => onChange({ notificationDuration })} />}
+                  {toggle("notificationAutoDismiss")}
+                  {settings.notificationAutoDismiss && <SettingSlider id="notificationDuration" value={settings.notificationDuration} min={SETTINGS_LIMITS.notificationDuration.min} max={SETTINGS_LIMITS.notificationDuration.max} step={SETTINGS_LIMITS.notificationDuration.step} display={`${settings.notificationDuration}s`} onChange={(notificationDuration) => onChange({ notificationDuration })} />}
                 </>}
               </SettingsSection>
               <p className="settings-note">Hover over a notification to pause its timer.</p>
             </SettingsPage>
             <SettingsPage title="Updates" description="Release channel and automatic updates." hidden={activeCategory !== "updates"}>
               <SettingsSection title="Version and channel">
-                <SettingRow id="updateChannel" label="Channel" description="Choose between stable and beta releases.">
+                <SettingRow id="updateChannel">
                   <Select value={settings.updateChannel} ariaLabel="Channel" onChange={(next) => onChange({ updateChannel: next as AppSettings["updateChannel"] })} options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} />
                 </SettingRow>
                 <SettingRow id="remoteVersion" label="Version" description={`Current version: ${appVersion || "unknown"}`}>
@@ -1027,8 +999,8 @@ export default function SettingsPanel({
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Automatic updates">
-                {toggle("autoCheckUpdates", "Check for updates", "Check GitHub Releases shortly after launch and every 6 hours.")}
-                {toggle("autoInstallUpdates", "Install updates automatically", "Install updates found by automatic checks without asking. Unsaved editor state may be lost.")}
+                {toggle("autoCheckUpdates")}
+                {toggle("autoInstallUpdates")}
                 {updateAvailable && <SettingRow id="updateAvailable" label={`Arc ${updateAvailable.version} is available`} description={`You have ${updateAvailable.currentVersion}.`} wide>
                   {updateAvailable.notes && <p className="settings-note settings-update-notes">{updateAvailable.notes}</p>}
                   <div className="settings-inline"><Button size="sm" disabled={updateInstalling || updateChecking} onClick={onInstallUpdate}>Install update</Button></div>

@@ -1,4 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  AgentItem,
+  AgentSubagent,
+  AgentThread,
+  AgentThreadDetail,
+} from "./types";
 
 const api = vi.hoisted(() => ({
   listProjects: vi.fn(),
@@ -11,11 +17,35 @@ const api = vi.hoisted(() => ({
   skills: vi.fn(),
   modelCache: vi.fn(),
   detectProviders: vi.fn(),
+  reconcile: vi.fn(),
+  listThreads: vi.fn(),
+  openThread: vi.fn(),
+}));
+
+const transport = vi.hoisted(() => ({
+  handlers: null as null | {
+    onThread: (thread: unknown) => void;
+    onRun: (run: unknown) => void;
+    onItem: (item: unknown) => void;
+    onApprovalRequested: (approval: unknown) => void;
+    onApprovalResolved: (approval: unknown) => void;
+    onQuestionRequested: (question: unknown) => void;
+    onQuestionResolved: (question: unknown) => void;
+    onSubagent: (subagent: unknown) => void;
+    onProviderStatus: (status: unknown) => void;
+    onNotice: () => void;
+    onModelsUpdated: (payload: { providerInstanceId: string; models: unknown[] }) => void;
+  },
 }));
 
 vi.mock("./api", () => ({
   agentsApi: api,
-  subscribeAgents: vi.fn(async () => () => undefined),
+  subscribeAgents: vi.fn(
+    async (handlers: NonNullable<typeof transport.handlers>) => {
+      transport.handlers = handlers;
+      return () => undefined;
+    },
+  ),
 }));
 
 const provider = {
@@ -28,6 +58,52 @@ const provider = {
 const status = { running: true, instanceId: provider.id };
 const model = { providerId: "anthropic", modelId: "sonnet", name: "Sonnet" };
 
+const thread: AgentThread = {
+  id: "thread-1",
+  projectId: "project-1",
+  providerInstanceId: provider.id,
+  title: "Chat",
+  permissionMode: "smart",
+  handoffPending: false,
+  uiStatus: "idle",
+  createdAt: "1",
+  updatedAt: "1",
+};
+
+function detail(): AgentThreadDetail {
+  return {
+    thread,
+    runs: [],
+    items: [],
+    approvals: [],
+    questions: [],
+    subagents: [],
+  };
+}
+
+function summary() {
+  return {
+    id: thread.id,
+    projectId: thread.projectId,
+    providerInstanceId: thread.providerInstanceId,
+    title: thread.title,
+    uiStatus: thread.uiStatus,
+    updatedAt: thread.updatedAt,
+    hasMessages: false,
+    subagents: [],
+  };
+}
+
+async function openedStore() {
+  vi.resetModules();
+  api.openThread.mockResolvedValue(detail());
+  const { store } = await import("./store");
+  await store.ensureLoaded();
+  transport.handlers?.onThread(summary());
+  await store.openThread(thread.id);
+  return store;
+}
+
 async function startedStore() {
   vi.resetModules();
   const { store } = await import("./store");
@@ -36,9 +112,20 @@ async function startedStore() {
   return store.getSnapshot();
 }
 
+function item(patch: Partial<AgentItem> = {}): AgentItem {
+  return {
+    id: "item-1",
+    runId: "run-1",
+    kind: "user",
+    createdAt: "1",
+    ...patch,
+  };
+}
+
 describe("agents catalog loading", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    transport.handlers = null;
     api.listProjects.mockResolvedValue([]);
     api.listProviders.mockResolvedValue([provider]);
     api.providerStart.mockResolvedValue(status);
@@ -49,6 +136,9 @@ describe("agents catalog loading", () => {
     api.skills.mockResolvedValue([]);
     api.modelCache.mockResolvedValue({});
     api.detectProviders.mockResolvedValue([]);
+    api.reconcile.mockResolvedValue(undefined);
+    api.listThreads.mockResolvedValue([]);
+    api.openThread.mockResolvedValue(detail());
   });
 
   it("keeps models when an optional catalog call fails", async () => {
@@ -61,7 +151,7 @@ describe("agents catalog loading", () => {
   });
 
   it("shows models before slower catalog calls finish", async () => {
-    let finishSkills: (value: unknown[]) => void = () => undefined;
+    let finishSkills!: (value: unknown[]) => void;
     api.skills.mockReturnValue(
       new Promise((resolve) => {
         finishSkills = resolve;
@@ -105,5 +195,83 @@ describe("agents catalog loading", () => {
     const snapshot = await startedStore();
     expect(snapshot.models).toEqual([]);
     expect(snapshot.error).toBe("opencode was not found.");
+  });
+
+  it("reports a failed reconcile on resync", async () => {
+    api.reconcile.mockRejectedValue(new Error("Could not reconcile agents."));
+    vi.resetModules();
+    const { store } = await import("./store");
+    await store.resync();
+    expect(store.getSnapshot().error).toBe("Could not reconcile agents.");
+    expect(api.listThreads).not.toHaveBeenCalled();
+  });
+});
+
+describe("agents store reducers", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    transport.handlers = null;
+    api.listProjects.mockResolvedValue([]);
+    api.listProviders.mockResolvedValue([provider]);
+    api.providerStart.mockResolvedValue(status);
+    api.providerStatus.mockResolvedValue({ running: false, instanceId: provider.id });
+    api.models.mockResolvedValue([]);
+    api.agents.mockResolvedValue([]);
+    api.commands.mockResolvedValue([]);
+    api.skills.mockResolvedValue([]);
+    api.modelCache.mockResolvedValue({});
+    api.detectProviders.mockResolvedValue([]);
+    api.reconcile.mockResolvedValue(undefined);
+    api.listThreads.mockResolvedValue([]);
+    api.openThread.mockResolvedValue(detail());
+  });
+
+  it("updates an item in place and marks the thread in one notification", async () => {
+    const store = await openedStore();
+    const notifications: number[] = [];
+    store.subscribe(() => notifications.push(1));
+
+    transport.handlers?.onItem(item({ text: "hello" }));
+    transport.handlers?.onItem(item({ text: "hello edited" }));
+
+    const snapshot = store.getSnapshot();
+    expect(snapshot.detail?.items).toHaveLength(1);
+    expect(snapshot.detail?.items[0]?.text).toBe("hello edited");
+    expect(snapshot.threads[0]?.hasMessages).toBe(true);
+    expect(notifications).toHaveLength(2);
+  });
+
+  it("keeps one summary per subagent without the detail-only startedAt", async () => {
+    const store = await openedStore();
+    const subagent: AgentSubagent = {
+      id: "sub-1",
+      threadId: thread.id,
+      title: "Explore",
+      status: "running",
+      startedAt: "1",
+      updatedAt: "1",
+    };
+
+    transport.handlers?.onSubagent(subagent);
+    transport.handlers?.onSubagent({ ...subagent, title: "Explore code", status: "completed" });
+
+    const snapshot = store.getSnapshot();
+    expect(snapshot.threads[0]?.subagents).toHaveLength(1);
+    expect(snapshot.threads[0]?.subagents[0]).toMatchObject({
+      id: "sub-1",
+      title: "Explore code",
+      status: "completed",
+    });
+    expect(snapshot.detail?.subagents).toHaveLength(1);
+    expect("startedAt" in (snapshot.detail?.subagents[0] ?? {})).toBe(false);
+  });
+
+  it("keeps the thread message flag when a later thread update omits it", async () => {
+    const store = await openedStore();
+    transport.handlers?.onItem(item());
+
+    transport.handlers?.onThread({ ...summary(), hasMessages: false });
+
+    expect(store.getSnapshot().threads[0]?.hasMessages).toBe(true);
   });
 });

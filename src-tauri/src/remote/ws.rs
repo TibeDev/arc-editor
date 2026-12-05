@@ -1,4 +1,5 @@
 use crate::remote::{generation_changed, rpc, Ctx};
+use crate::sync::MutexExt;
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -18,11 +19,7 @@ async fn handle_text(ctx: &Ctx, token: &str, text: &str) -> String {
         return json!({ "id": id, "error": "Missing method." }).to_string();
     };
     let params = message.get("params").cloned().unwrap_or(Value::Null);
-    let session = ctx
-        .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .find(token);
+    let session = ctx.auth.lock_or_recover().find(token);
     let Some(session) = session else {
         return json!({ "id": id, "error": "Session was revoked." }).to_string();
     };
@@ -54,13 +51,11 @@ pub async fn run(ctx: Arc<Ctx>, socket: WebSocket, token: String) {
             _ = heartbeat.tick() => {
                 let running = ctx
                     .server
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .lock_or_recover()
                     .is_some();
                 let alive = ctx
                     .auth
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .lock_or_recover()
                     .find(&token)
                     .is_some();
                 if !running || !alive || sink.send(Message::Ping(Vec::new().into())).await.is_err() {

@@ -1,0 +1,6 @@
+{"type":"message.part.updated","properties":{"sessionID":"sess-1","part":{"id":"part-1","messageID":"msg-1","type":"text","text":"Hello"}}}
+{"type":"message.part.updated","properties":{"sessionID":"sess-1","part":{"id":"part-2","callID":"call-1","messageID":"msg-1","type":"tool","tool":"shell","state":{"status":"running","input":{"command":"ls"}}}}}
+{"type":"message.part.updated","properties":{"sessionID":"sess-1","part":{"id":"part-2","callID":"call-1","messageID":"msg-1","type":"tool","tool":"shell","state":{"status":"completed","input":{"command":"ls"},"output":"ok"}}}}
+{"type":"permission.asked","properties":{"sessionID":"sess-1","id":"per-1","permission":"shell","patterns":["*"],"title":"Run shell"}}
+{"type":"question.asked","properties":{"sessionID":"sess-1","id":"que-1","questions":[{"id":"q1","header":"Pick","question":"Which?","options":[{"label":"A","value":"a"}],"kind":"select"}]}}
+{"type":"session.error","properties":{"sessionID":"sess-1","error":{"message":"Provider failed."}}}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { Badge, Button, Dialog, Input } from "../../ui";
 import { agentsApi } from "../../lib/agents/api";
+import { errorMessage } from "../../lib/errors";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { GithubCliStatus, GithubRepo } from "../../lib/agents/types";
 import { useAgentsHost } from "./host";
@@ -36,8 +37,8 @@ export default function GithubCloneDialog({
       if (next.ghInstalled && next.authenticated) {
         setRepos(await agentsApi.githubListRepos());
       }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+    } catch (error_) {
+      setError(errorMessage(error_));
     } finally {
       setBusy(false);
       setLoading(false);
@@ -45,6 +46,7 @@ export default function GithubCloneDialog({
   };
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Refreshes clone state when the dialog opens.
     void refresh();
     return endAuth;
   }, []);
@@ -84,9 +86,9 @@ export default function GithubCloneDialog({
         setDeviceCode(code),
       );
       setAuthActive(true);
-    } catch (cause) {
+    } catch (error_) {
       setAuthActive(false);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(error_));
     } finally {
       setBusy(false);
     }
@@ -100,8 +102,8 @@ export default function GithubCloneDialog({
       if (!project) return;
       await ensureProjectTrusted(project);
       onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+    } catch (error_) {
+      setError(errorMessage(error_));
     } finally {
       setBusy(false);
     }

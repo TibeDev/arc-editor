@@ -1,4 +1,5 @@
-import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME, type ThemeColors } from "../settings";
+import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME } from '../settings';
+import type { ThemeColors } from '../settings';
 
 export type BuilderTarget = "plugin" | "theme" | "app-theme";
 
@@ -129,10 +130,10 @@ export function slug(value: string): string {
   const base = value
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, 64)
-    .replace(/-+$/g, "");
+    .replaceAll(/-+$/g, "");
   const safe = base || "item";
   return safe.length >= 2 ? safe : `${safe}x`;
 }

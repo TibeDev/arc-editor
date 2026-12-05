@@ -9,6 +9,7 @@ pub mod ws;
 
 use crate::agent::manager;
 use crate::agent::AgentManager;
+use crate::sync::MutexExt;
 use crate::WorkspaceState;
 use serde::Serialize;
 use serde_json::json;
@@ -92,7 +93,7 @@ impl RemoteState {
             config.save(&data_dir)?;
         }
         if config.access_token_created_at.is_none() {
-            config.access_token_created_at = Some(auth::now_ms());
+            config.access_token_created_at = Some(crate::agent::ids::now_millis());
             config.save(&data_dir)?;
         }
         let auth = auth::AuthStore::load(&data_dir);
@@ -115,13 +116,13 @@ impl RemoteState {
     }
 
     pub fn start_if_auto(&self) {
-        if !lock(&self.ctx.config).auto_start {
+        if !self.ctx.config.lock_or_recover().auto_start {
             return;
         }
         let ctx = self.ctx.clone();
         tauri::async_runtime::spawn(async move {
             {
-                let mut config = lock(&ctx.config);
+                let mut config = ctx.config.lock_or_recover();
                 config.enabled = true;
                 let _ = config.save(&ctx.data_dir);
             }
@@ -130,21 +131,15 @@ impl RemoteState {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 pub(crate) fn sync_push_sessions(ctx: &Ctx) {
-    let live = lock(&ctx.auth).ids();
+    let live = ctx.auth.lock_or_recover().ids();
     if let Some(push) = ctx.app.try_state::<crate::push::PushState>() {
         push.retain_sessions(&live);
     }
 }
 
 pub(crate) fn cached_tailscale(ctx: &Ctx) -> tailscale::TailscaleInfo {
-    lock(&ctx.tailscale).clone()
+    ctx.tailscale.lock_or_recover().clone()
 }
 
 pub(crate) async fn generation_changed(
@@ -408,7 +403,7 @@ fn allow_firewall(_port: u16) -> Result<String, String> {
 }
 
 fn server_port(ctx: &Ctx, config: &config::RemoteConfig) -> (bool, u16) {
-    let server = lock(&ctx.server);
+    let server = ctx.server.lock_or_recover();
     (
         server.is_some(),
         server
@@ -419,7 +414,7 @@ fn server_port(ctx: &Ctx, config: &config::RemoteConfig) -> (bool, u16) {
 }
 
 fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
-    let config = lock(&ctx.config).clone();
+    let config = ctx.config.lock_or_recover().clone();
     let (running, port) = server_port(ctx, &config);
     let info = tailscale::info();
     let mut addresses = if running && config.lan_enabled {
@@ -465,7 +460,7 @@ fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
         lan_enabled: config.lan_enabled,
         access_token_expires_at,
         access_token_ttl_days: config.access_token_ttl_days,
-        sessions: lock(&ctx.auth).list(),
+        sessions: ctx.auth.lock_or_recover().list(),
     }
 }
 
@@ -475,14 +470,14 @@ async fn start_server(ctx: &Arc<Ctx>) -> Result<u16, String> {
 }
 
 async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
-    if let Some(handle) = lock(&ctx.server).as_ref() {
+    if let Some(handle) = ctx.server.lock_or_recover().as_ref() {
         return Ok(handle.port);
     }
-    let config = lock(&ctx.config).clone();
+    let config = ctx.config.lock_or_recover().clone();
     let info = tauri::async_runtime::spawn_blocking(tailscale::info)
         .await
         .unwrap_or_default();
-    *lock(&ctx.tailscale) = info.clone();
+    *ctx.tailscale.lock_or_recover() = info.clone();
     let addresses = bind_addresses(&config, &info);
     let mut listeners = Vec::new();
     let mut port = config.port;
@@ -532,15 +527,15 @@ async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
                 _ = &mut stopped => break,
                 _ = interval.tick() => {
                     if let Ok(info) = tauri::async_runtime::spawn_blocking(tailscale::info).await {
-                        *lock(&refresher.tailscale) = info;
+                        *refresher.tailscale.lock_or_recover() = info;
                     }
-                    lock(&refresher.auth).prune_expired();
+                    refresher.auth.lock_or_recover().prune_expired();
                     sync_push_sessions(&refresher);
                 }
             }
         }
     }));
-    *lock(&ctx.server) = Some(ServerHandle { port, tasks });
+    *ctx.server.lock_or_recover() = Some(ServerHandle { port, tasks });
     Ok(port)
 }
 
@@ -550,7 +545,7 @@ async fn stop_server(ctx: &Arc<Ctx>) {
 }
 
 async fn stop_locked(ctx: &Arc<Ctx>) {
-    let Some(handle) = lock(&ctx.server).take() else {
+    let Some(handle) = ctx.server.lock_or_recover().take() else {
         return;
     };
     next_generation(ctx);
@@ -564,7 +559,7 @@ async fn stop_locked(ctx: &Arc<Ctx>) {
 
 async fn restart_if_running(ctx: &Arc<Ctx>) -> Result<(), String> {
     let _guard = ctx.lifecycle.lock().await;
-    if lock(&ctx.server).is_none() {
+    if ctx.server.lock_or_recover().is_none() {
         return Ok(());
     }
     stop_locked(ctx).await;
@@ -576,15 +571,14 @@ pub fn bootstrap(ctx: &Ctx) -> serde_json::Value {
         .app
         .state::<WorkspaceState>()
         .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .as_ref()
         .map(|path| path.to_string_lossy().into_owned());
     let projects = manager::agent_project_list(ctx.app.state::<AgentManager>());
     let providers = manager::agent_provider_list(ctx.app.state::<AgentManager>());
     let threads = manager::agent_thread_list(ctx.app.state::<AgentManager>(), None);
     let provider_status = manager::agent_provider_status(ctx.app.state::<AgentManager>());
-    let config = lock(&ctx.config).clone();
+    let config = ctx.config.lock_or_recover().clone();
     let (running, port) = server_port(ctx, &config);
     let info = cached_tailscale(ctx);
     let routes = if running {
@@ -617,7 +611,7 @@ pub async fn remote_config_set(
 ) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
     {
-        let mut config = lock(&ctx.config);
+        let mut config = ctx.config.lock_or_recover();
         if config.port != port {
             config.firewall_allowed = false;
         }
@@ -641,7 +635,7 @@ pub async fn remote_config_set(
 pub async fn remote_start(state: State<'_, RemoteState>) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
     {
-        let mut config = lock(&ctx.config);
+        let mut config = ctx.config.lock_or_recover();
         config.enabled = true;
         config.save(&ctx.data_dir)?;
     }
@@ -653,7 +647,7 @@ pub async fn remote_start(state: State<'_, RemoteState>) -> Result<RemoteStatus,
 pub async fn remote_stop(state: State<'_, RemoteState>) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
     {
-        let mut config = lock(&ctx.config);
+        let mut config = ctx.config.lock_or_recover();
         config.enabled = false;
         config.save(&ctx.data_dir)?;
     }
@@ -668,7 +662,7 @@ pub async fn remote_lan_set(
 ) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
     {
-        let mut config = lock(&ctx.config);
+        let mut config = ctx.config.lock_or_recover();
         config.lan_enabled = enabled;
         config.save(&ctx.data_dir)?;
     }
@@ -683,7 +677,7 @@ pub fn remote_auto_start_set(
 ) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
     {
-        let mut config = lock(&ctx.config);
+        let mut config = ctx.config.lock_or_recover();
         config.auto_start = enabled;
         config.save(&ctx.data_dir)?;
     }
@@ -699,12 +693,12 @@ pub fn remote_status(state: State<'_, RemoteState>) -> RemoteStatus {
 pub fn remote_link_reset(state: State<'_, RemoteState>) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
     {
-        let mut config = lock(&ctx.config);
+        let mut config = ctx.config.lock_or_recover();
         config.access_token = Some(auth::random_token());
-        config.access_token_created_at = Some(auth::now_ms());
+        config.access_token_created_at = Some(crate::agent::ids::now_millis());
         config.save(&ctx.data_dir)?;
     }
-    lock(&ctx.auth).revoke_all();
+    ctx.auth.lock_or_recover().revoke_all();
     if let Some(push) = ctx.app.try_state::<crate::push::PushState>() {
         push.clear_web()?;
     }
@@ -716,7 +710,7 @@ pub fn remote_tailscale_enable_https(
     state: State<'_, RemoteState>,
 ) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
-    let config = lock(&ctx.config).clone();
+    let config = ctx.config.lock_or_recover().clone();
     let (running, port) = server_port(&ctx, &config);
     if !running {
         return Err("Start the remote server first.".to_string());
@@ -741,7 +735,7 @@ pub async fn remote_tailscale_set(
 ) -> Result<RemoteStatus, String> {
     let ctx = state.ctx.clone();
     {
-        let mut config = lock(&ctx.config);
+        let mut config = ctx.config.lock_or_recover();
         config.tailscale_enabled = enabled;
         config.save(&ctx.data_dir)?;
     }
@@ -759,7 +753,7 @@ pub async fn remote_firewall_allow(
         .await
         .map_err(|error| error.to_string())??;
     {
-        let mut config = lock(&ctx.config);
+        let mut config = ctx.config.lock_or_recover();
         config.firewall_allowed = true;
         config.save(&ctx.data_dir)?;
     }
@@ -768,14 +762,14 @@ pub async fn remote_firewall_allow(
 
 #[tauri::command]
 pub fn remote_session_revoke(state: State<'_, RemoteState>, id: String) -> bool {
-    let revoked = lock(&state.ctx.auth).revoke(&id);
+    let revoked = state.ctx.auth.lock_or_recover().revoke(&id);
     sync_push_sessions(&state.ctx);
     revoked
 }
 
 #[tauri::command]
 pub fn remote_session_revoke_all(state: State<'_, RemoteState>) {
-    lock(&state.ctx.auth).revoke_all();
+    state.ctx.auth.lock_or_recover().revoke_all();
     sync_push_sessions(&state.ctx);
 }
 

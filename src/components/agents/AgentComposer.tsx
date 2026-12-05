@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
-import { useAgentsHost, type AgentsHostFiles } from "./host";
+import { useAgentsHost } from './host';
+import type { AgentsHostFiles } from './host';
 import { pathsFromUriList } from "../../lib/agents/paths";
+import { basename } from "../../lib/paths";
 import type {
   AgentContextUsage,
   AgentModel,
@@ -21,10 +23,6 @@ function formatCompactTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
   return String(value);
-}
-
-function fileName(path: string): string {
-  return path.split(/[\\/]/).pop() || path;
 }
 
 function pathsFromTransfer(data: DataTransfer): string[] {
@@ -121,6 +119,20 @@ function tokenBeforeCaret(range: Range): HTMLElement | null {
     break;
   }
   return null;
+}
+
+function selectRange(range: Range) {
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function placeCaretAfter(token: HTMLElement) {
+  const range = document.createRange();
+  range.setStartAfter(token);
+  range.collapse(true);
+  selectRange(range);
+  return range;
 }
 
 export default function AgentComposer({
@@ -240,20 +252,6 @@ export default function AgentComposer({
     setAttachments(next);
   };
 
-  const selectRange = (range: Range) => {
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  };
-
-  const placeCaretAfter = (token: HTMLElement) => {
-    const range = document.createRange();
-    range.setStartAfter(token);
-    range.collapse(true);
-    selectRange(range);
-    return range;
-  };
-
   useLayoutEffect(() => {
     const range = pendingSelectionRef.current;
     const editor = editorRef.current;
@@ -270,8 +268,10 @@ export default function AgentComposer({
     const existing = new Set([
       ...attachmentsRef.current.map((entry) => entry.key),
       ...[...editor.querySelectorAll<HTMLElement>("[data-file-key]")]
-        .map((token) => token.dataset.fileKey)
-        .filter((key): key is string => Boolean(key)),
+        .flatMap((token) => {
+          const key = token.dataset.fileKey;
+          return key ? [key] : [];
+        }),
     ]);
     const unique = pending.filter((entry) => {
       if (!entry.key || existing.has(entry.key)) return false;
@@ -397,13 +397,17 @@ export default function AgentComposer({
     insertAttachments(
       [...new Set(paths.filter(Boolean))].map((path) => ({
         key: `path:${path}`,
-        name: fileName(path),
+        name: basename(path) || path,
         path,
       })),
     );
   };
 
-  insertFilesRef.current = insertFiles;
+  // Keep the latest handler in a ref; the handler is updated on every render.
+  // eslint-disable-next-line @nkzw/require-use-effect-arguments
+  useEffect(() => {
+    insertFilesRef.current = insertFiles;
+  });
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -456,6 +460,7 @@ export default function AgentComposer({
     try {
       insertFiles(await hostFiles.pickFiles());
     } catch {
+      // A dismissed picker is not an error; keep the draft unchanged.
     } finally {
       pickingFilesRef.current = false;
     }
@@ -474,8 +479,10 @@ export default function AgentComposer({
     const paths = [
       ...new Set(
         [...editor.querySelectorAll<HTMLElement>("[data-file-path]")]
-          .map((token) => token.dataset.filePath)
-          .filter((path): path is string => Boolean(path)),
+          .flatMap((token) => {
+            const path = token.dataset.filePath;
+            return path ? [path] : [];
+          }),
       ),
     ];
     editor.innerHTML = "";
@@ -604,7 +611,7 @@ export default function AgentComposer({
           hostFiles?.reveal(file.dataset.filePath);
         }}
       >
-        <div
+        <div tabIndex={0}
           ref={editorRef}
           className="agents-composer-input"
           contentEditable
@@ -628,8 +635,10 @@ export default function AgentComposer({
                     "[data-file-key]",
                   ) ?? []),
                 ]
-                  .map((token) => token.dataset.fileKey)
-                  .filter((key): key is string => Boolean(key)),
+                  .flatMap((token) => {
+                    const key = token.dataset.fileKey;
+                    return key ? [key] : [];
+                  }),
               ]);
               const images = imageFiles.filter((file) => {
                 const key = imageKey(file);
@@ -664,7 +673,7 @@ export default function AgentComposer({
               event.preventDefault();
               return;
             }
-            const input = event.nativeEvent as InputEvent;
+            const input = event.nativeEvent;
             if (input.inputType !== "deleteContentBackward") return;
             const selection = window.getSelection();
             if (!selection?.rangeCount || !selection.isCollapsed) return;

@@ -12,7 +12,7 @@ const vite = ["--max-old-space-size=6144", "node_modules/vite/bin/vite.js", "bui
 
 const frontend = [
   ["typecheck", npx, ["tsc", "-b"], root],
-  ["eslint", process.execPath, ["scripts/check-lint.mjs"], root],
+  ["oxlint", process.execPath, ["scripts/check-lint.mjs"], root],
   ["unit tests", npm, ["test"], root],
   ["ui ratchet", process.execPath, ["scripts/check-ui.mjs"], root],
   ["docs drift", process.execPath, ["scripts/check-docs.mjs"], root],

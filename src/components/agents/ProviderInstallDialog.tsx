@@ -168,7 +168,7 @@ export default function ProviderInstallDialog({
               Install Node.js
             </h3>
             <p>
-              {label} installs with npm, and Arc can't find npm. Install Node.js
+              {label} installs with npm, and Arc can&apos;t find npm. Install Node.js
               first, then check again.
             </p>
             {nodeInstall ? (
@@ -207,7 +207,7 @@ export default function ProviderInstallDialog({
             />
             {provider.driver === "cursor" ? (
               <p className="agents-install-note">
-                This downloads and runs Cursor's install script from
+                This downloads and runs Cursor&apos;s install script from
                 cursor.com.
               </p>
             ) : null}
@@ -216,7 +216,7 @@ export default function ProviderInstallDialog({
         ) : null}
         {!install && !installed ? (
           <p className="agents-install-note">
-            Arc can't install {label} for you. Follow its install guide, then
+            Arc can&apos;t install {label} for you. Follow its install guide, then
             check again.
           </p>
         ) : null}

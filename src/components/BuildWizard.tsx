@@ -1,35 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlignLeft,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Copy,
-  Download,
-  FolderOpen,
-  Layers,
-  LayoutPanelTop,
-  ListChecks,
-  LoaderCircle,
-  MessageSquareText,
-  Moon,
-  Network,
-  Palette,
-  PanelRight,
-  PanelsTopLeft,
-  PlugZap,
-  Puzzle,
-  Rocket,
-  Settings2,
-  Sparkles,
-  StickyNote,
-  Sun,
-  SwatchBook,
-  Terminal,
-  Type,
-  WandSparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { AlignLeft, ArrowLeft, ArrowRight, Check, Copy, Download, FolderOpen, Layers, LayoutPanelTop, ListChecks, LoaderCircle, MessageSquareText, Moon, Network, Palette, PanelRight, PanelsTopLeft, PlugZap, Puzzle, Rocket, Settings2, Sparkles, StickyNote, Sun, SwatchBook, Terminal, Type, WandSparkles } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import ThemeColorPicker from "./ThemeColorPicker";
@@ -38,27 +9,8 @@ import {
   freeAiPrompt,
   freeAiPromptFile,
 } from "../lib/agent/kit";
-import {
-  APP_THEME_BASES,
-  APP_THEME_TRAITS,
-  PLUGIN_NEEDS,
-  PLUGIN_SURFACES,
-  THEME_BASES,
-  THEME_SEED_KEYS,
-  appThemeBrief,
-  artifactPath,
-  emptyAppThemeAnswers,
-  emptyPluginAnswers,
-  emptyThemeAnswers,
-  pluginBrief,
-  slug,
-  themeBrief,
-  themeSeed,
-  type AppThemeAnswers,
-  type BuilderTarget,
-  type PluginAnswers,
-  type ThemeAnswers,
-} from "../lib/agent/builders";
+import { APP_THEME_BASES, APP_THEME_TRAITS, PLUGIN_NEEDS, PLUGIN_SURFACES, THEME_BASES, THEME_SEED_KEYS, appThemeBrief, artifactPath, emptyAppThemeAnswers, emptyPluginAnswers, emptyThemeAnswers, pluginBrief, slug, themeBrief, themeSeed } from '../lib/agent/builders';
+import type { AppThemeAnswers, BuilderTarget, PluginAnswers, ThemeAnswers } from '../lib/agent/builders';
 import type { AppSettings, ThemeColors } from "../lib/settings";
 import { Button, IconButton, Input } from "../ui";
 import "./SettingsPanel.css";
@@ -130,11 +82,11 @@ const MODES = [
   { value: "light", label: "Light", icon: Sun },
 ] as const;
 
-const TARGET_META: Record<BuilderTarget, { label: string; icon: LucideIcon }> = {
-  plugin: { label: "Plugin", icon: Puzzle },
-  theme: { label: "Theme", icon: Palette },
-  "app-theme": { label: "App theme", icon: PanelsTopLeft },
-};
+const TARGETS = {
+  plugin: { label: "Plugin", icon: Puzzle, namePlaceholder: "Live CSS Preview", empty: emptyPluginAnswers },
+  theme: { label: "Theme", icon: Palette, namePlaceholder: "Copper Dusk", empty: emptyThemeAnswers },
+  "app-theme": { label: "App theme", icon: PanelsTopLeft, namePlaceholder: "Square Slate", empty: emptyAppThemeAnswers },
+} satisfies Record<BuilderTarget, { label: string; icon: LucideIcon; namePlaceholder: string; empty: () => unknown }>;
 
 export default function BuildWizard({
   settings,
@@ -187,10 +139,6 @@ export default function BuildWizard({
 
   const index = Math.min(step, questions.length - 1);
   const current = questions[index];
-
-  useEffect(() => {
-    setStep((value) => Math.min(value, questions.length - 1));
-  }, [questions.length]);
 
   const updatePlugin = (patch: Partial<PluginAnswers>) => {
     setPlugin((current) => ({ ...current, ...patch }));
@@ -275,8 +223,8 @@ export default function BuildWizard({
     } catch {
       try {
         await navigator.clipboard.writeText(prompt);
-      } catch (cause) {
-        setError(String(cause));
+      } catch (error_) {
+        setError(String(error_));
         return;
       }
     }
@@ -299,8 +247,8 @@ export default function BuildWizard({
         setSavedPrompt(true);
         window.setTimeout(() => setSavedPrompt(false), 1800);
       }
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       savingPromptRef.current = false;
       setSavingPrompt(false);
@@ -319,8 +267,8 @@ export default function BuildWizard({
         output: artifactPath(target, id),
       });
       setLaunched(true);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setLaunching(false);
     }
@@ -331,18 +279,13 @@ export default function BuildWizard({
       case "target":
         return (
           <div className="bw-options bw-options-target">
-            <Button className="bw-option bw-target" onClick={() => chooseTarget("plugin")}>
-              <Puzzle size={20} />
-              <strong>Plugin</strong>
-            </Button>
-            <Button className="bw-option bw-target" onClick={() => chooseTarget("theme")}>
-              <Palette size={20} />
-              <strong>Theme</strong>
-            </Button>
-            <Button className="bw-option bw-target" onClick={() => chooseTarget("app-theme")}>
-              <PanelsTopLeft size={20} />
-              <strong>App theme</strong>
-            </Button>
+            {(Object.keys(TARGETS) as BuilderTarget[]).map((id) => {
+              const { label, icon: Icon } = TARGETS[id];
+              return <Button key={id} className="bw-option bw-target" onClick={() => chooseTarget(id)}>
+                <Icon size={20} />
+                <strong>{label}</strong>
+              </Button>;
+            })}
           </div>
         );
       case "name":
@@ -357,8 +300,8 @@ export default function BuildWizard({
                   ? updateAppTheme({ name: event.target.value })
                   : updateTheme({ name: event.target.value })
             }
-            placeholder={target === "plugin" ? "Live CSS Preview" : target === "app-theme" ? "Square Slate" : "Copper Dusk"}
-            autoFocus
+            placeholder={TARGETS[target ?? "plugin"].namePlaceholder}
+
           />
         );
       case "purpose":
@@ -438,7 +381,7 @@ export default function BuildWizard({
               }}
             >
               <WandSparkles size={14} />
-              I don't know, choose for me
+              I don&apos;t know, choose for me
               {plugin.needsAuto && <Check size={14} />}
             </Button>
           </div>
@@ -670,7 +613,7 @@ export default function BuildWizard({
           />
         );
       case "review": {
-        const targetMeta = TARGET_META[target ?? "plugin"];
+        const targetMeta = TARGETS[target ?? "plugin"];
         const TargetIcon = targetMeta.icon;
         return (
           <div className="bw-review">

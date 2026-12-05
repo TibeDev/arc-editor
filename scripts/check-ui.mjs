@@ -6,13 +6,13 @@ const root = path.resolve(import.meta.dirname, "..");
 const baselinePath = path.join(root, "scripts/ui-baseline.json");
 const update = process.argv.includes("--update");
 
-const structuralAllowlist = [
+const structuralAllowlist = new Set([
   "src/components/ThemeColorPicker.tsx",
   "src/components/ThemeMaker.tsx",
   "src/components/TerminalView.tsx",
   "src/components/TitleBar.tsx",
   "src/remote/files/FileBrowser.tsx",
-];
+]);
 
 const hexScopeAllowlist = new Set(["src/styles/tokens.css"]);
 const tokenFiles = new Set(["src/styles/tokens.css", "src/styles/fonts.css"]);
@@ -70,7 +70,7 @@ function declarations(css, property) {
 }
 
 function stripComments(css) {
-  return css.replace(/\/\*[\s\S]*?\*\//g, "");
+  return css.replaceAll(/\/\*[\s\S]*?\*\//g, "");
 }
 
 function countLiteralSpacing(css) {
@@ -85,7 +85,7 @@ function countLiteralSpacing(css) {
 
 function countLiteralRadius(css) {
   return declarations(css, "border(?:-[a-z]+)*-radius")
-    .filter((value) => /(?<![\w.-])(?:\d*\.?\d*[1-9]\d*px|\d+%)/.test(value.replace(/var\([^)]*\)/g, "")))
+    .filter((value) => /(?<![\w.-])(?:\d*\.?\d*[1-9]\d*px|\d+%)/.test(value.replaceAll(/var\([^)]*\)/g, "")))
     .length;
 }
 
@@ -96,7 +96,7 @@ function countLiteralZIndex(css) {
 function countLiteralDuration(css) {
   let total = 0;
   for (const value of declarations(css, "transition(?:-duration)?|animation(?:-duration)?")) {
-    total += (value.replace(/var\([^)]*\)/g, "").match(/(?<![\w.-])\d*\.?\d+m?s\b/g) ?? []).length;
+    total += (value.replaceAll(/var\([^)]*\)/g, "").match(/(?<![\w.-])\d*\.?\d+m?s\b/g) ?? []).length;
   }
   return total;
 }
@@ -125,7 +125,7 @@ for (const file of files) {
   const text = isCss ? stripComments(raw) : raw;
   const inUi = file.startsWith("src/ui/");
   const inDesktopCss = ["src/styles/", "src/components/", "src/ui/"].some((prefix) => file.startsWith(prefix));
-  if (isTsx && !inUi && !structuralAllowlist.includes(file)) {
+  if (isTsx && !inUi && !structuralAllowlist.has(file)) {
     bump("rawButtons", file, (text.match(/<button\b/g) ?? []).length);
     bump("rawInputs", file, (text.match(/<input\b/g) ?? []).length);
   }
@@ -161,7 +161,7 @@ const componentsHex = Object.entries(counts.hex)
   .filter(([file]) => file.startsWith("src/components/"))
   .reduce((sum, [, value]) => sum + value, 0);
 
-let baseline = null;
+let baseline;
 try {
   baseline = JSON.parse(await readFile(baselinePath, "utf8"));
 } catch {
@@ -174,7 +174,7 @@ if (update) {
   for (const [metric, perFile] of Object.entries(counts)) {
     const previousMetric = baseline?.files?.[metric];
     nextFiles[metric] = {};
-    for (const [file, value] of Object.entries(perFile).sort()) {
+    for (const [file, value] of Object.entries(perFile).sort(([a], [b]) => a.localeCompare(b))) {
       const previous = previousMetric?.[file];
       if (previousMetric && (previous ?? 0) < value) refused.push(`${metric} ${file}: ${previous ?? 0} -> ${value}`);
       nextFiles[metric][file] = value;

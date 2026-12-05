@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactElement } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import type { ReactElement } from 'react';
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, BookOpen, Check, Download, ExternalLink, FolderOpen, LayoutGrid, List, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
@@ -6,7 +7,8 @@ import { readFile } from "@tauri-apps/plugin-fs";
 import pluginApiMarkdown from "../../PLUGIN_API.md?raw";
 import type { InstalledPlugin, PluginManifest, PluginPanelContribution } from "../lib/pluginRuntime";
 import type { ThemeDefinition } from "../lib/settings";
-import { compareVersions, fetchPluginIcon, fetchRegistryIndex, toDataUrl, type MarketplaceEntry, type MarketplaceIndex } from "../lib/marketplace";
+import { compareVersions, fetchPluginIcon, fetchRegistryIndex, toDataUrl } from '../lib/marketplace';
+import type { MarketplaceEntry, MarketplaceIndex } from '../lib/marketplace';
 import { Button, EmptyState, IconButton, Input } from "../ui";
 import "./PluginPanel.css";
 import "./PluginPanel.docs.css";
@@ -25,6 +27,15 @@ const PluginDocs = lazy(async () => {
 
 function PluginIcon({ image, glyph, color, fallback }: { image?: string; glyph?: string; color?: string; fallback: ReactElement }) {
   return <div className="plugin-card-icon">{image ? <img src={image} alt="" /> : glyph ? <span className="plugin-glyph" aria-hidden="true" style={color ? { color } : undefined}>{glyph}</span> : fallback}</div>;
+}
+
+function downloadApiGuide() {
+  const url = URL.createObjectURL(new Blob([pluginApiMarkdown], { type: "text/markdown;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "arc-plugin-api.md";
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 export default function PluginPanel({
@@ -116,14 +127,15 @@ export default function PluginPanel({
       setMarketplace(result.index);
       setMarketplaceStale(result.stale);
       setMarketplaceSavedAt(result.savedAt);
-    } catch (cause) {
-      setMarketplaceError(String(cause));
+    } catch (error_) {
+      setMarketplaceError(String(error_));
     } finally {
       setMarketplaceLoading(false);
     }
   }, []);
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Loads the marketplace when its tab opens.
     if (tab === "marketplace") void loadMarketplace();
   }, [tab, loadMarketplace]);
 
@@ -143,11 +155,12 @@ export default function PluginPanel({
     if (!pluginDirectory) return;
     let cancelled = false;
     for (const plugin of plugins) {
-      if (!plugin.icon || pluginIcons[plugin.id]) continue;
+      const icon = plugin.icon;
+      if (!icon || pluginIcons[plugin.id]) continue;
       void (async () => {
         try {
-          const bytes = await readFile(await join(pluginDirectory, plugin.id, plugin.icon!));
-          if (!cancelled) setPluginIcons((current) => ({ ...current, [plugin.id]: toDataUrl(bytes, plugin.icon!) }));
+          const bytes = await readFile(await join(pluginDirectory, plugin.id, icon));
+          if (!cancelled) setPluginIcons((current) => ({ ...current, [plugin.id]: toDataUrl(bytes, icon) }));
         } catch {
           // Missing or unreadable icons fall back to the default glyph.
         }
@@ -161,8 +174,8 @@ export default function PluginPanel({
     setError("");
     try {
       await onInstallPlugin();
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -174,8 +187,8 @@ export default function PluginPanel({
     setError("");
     try {
       await onUninstallPlugin(plugin.id);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -186,8 +199,8 @@ export default function PluginPanel({
     setError("");
     try {
       await onDeleteTheme(id);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -198,8 +211,8 @@ export default function PluginPanel({
     setError("");
     try {
       await onInstallBuiltin(id);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -211,8 +224,8 @@ export default function PluginPanel({
     try {
       if (entry.type === "theme") await onInstallTheme(entry);
       else await onInstallMarketplace(entry);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setMarketplaceBusy((current) => current.filter((id) => id !== entry.id));
     }
@@ -221,37 +234,28 @@ export default function PluginPanel({
   const openRepository = async (url: string) => {
     try {
       await openUrl(url);
-    } catch (cause) {
-      setError(`Could not open repository: ${String(cause)}`);
+    } catch (error_) {
+      setError(`Could not open repository: ${String(error_)}`);
     }
   };
 
   const openPluginFolder = async () => {
     try {
       if (pluginDirectory) await openPath(pluginDirectory);
-    } catch (cause) {
-      setError(`Could not open plugin folder: ${String(cause)}`);
+    } catch (error_) {
+      setError(`Could not open plugin folder: ${String(error_)}`);
     }
   };
 
   const openPluginFiles = async (pluginId: string) => {
     try {
       if (pluginDirectory) await openPath(await join(pluginDirectory, pluginId));
-    } catch (cause) {
-      setError(`Could not open plugin files: ${String(cause)}`);
+    } catch (error_) {
+      setError(`Could not open plugin files: ${String(error_)}`);
     }
   };
 
-  const downloadApiGuide = () => {
-    const url = URL.createObjectURL(new Blob([pluginApiMarkdown], { type: "text/markdown;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "arc-plugin-api.md";
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const viewSwitch = <button className="plugin-view-switch" title={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-label={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-pressed={view === "grid"} onClick={() => changeView(view === "list" ? "grid" : "list")}>
+  const viewSwitch = <button type="button" className="plugin-view-switch" title={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-label={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-pressed={view === "grid"} onClick={() => changeView(view === "list" ? "grid" : "list")}>
     <span className={view === "list" ? "active" : ""}><List size={14} /></span>
     <span className={view === "grid" ? "active" : ""}><LayoutGrid size={14} /></span>
   </button>;
@@ -279,8 +283,8 @@ export default function PluginPanel({
       <article className="plugin-docs-markdown"><Suspense fallback={null}><PluginDocs /></Suspense></article>
     </main> : <section className={`plugin-content plugin-view-${view}`}>
       <div className="plugin-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "installed"} className={`plugin-tab${tab === "installed" ? " active" : ""}`} onClick={() => { setTab("installed"); setTypeFilter("all"); setTagFilter([]); }}>Installed</button>
-        <button role="tab" aria-selected={tab === "marketplace"} className={`plugin-tab${tab === "marketplace" ? " active" : ""}`} onClick={() => { setTab("marketplace"); setTypeFilter("all"); setTagFilter([]); }}>Marketplace</button>
+        <button type="button" role="tab" aria-selected={tab === "installed"} className={`plugin-tab${tab === "installed" ? " active" : ""}`} onClick={() => { setTab("installed"); setTypeFilter("all"); setTagFilter([]); }}>Installed</button>
+        <button type="button" role="tab" aria-selected={tab === "marketplace"} className={`plugin-tab${tab === "marketplace" ? " active" : ""}`} onClick={() => { setTab("marketplace"); setTypeFilter("all"); setTagFilter([]); }}>Marketplace</button>
       </div>
       {tab === "installed" ? <>
         <div className="plugin-section-heading">
@@ -372,7 +376,7 @@ export default function PluginPanel({
                 </div>
               </div>
               <div className="plugin-card-actions">
-                {entry.repository?.startsWith("https://github.com/") && <IconButton label={`Open ${entry.name} repository`} onClick={() => void openRepository(entry.repository!)}><ExternalLink size={14} /></IconButton>}
+                {entry.repository?.startsWith("https://github.com/") && <IconButton label={`Open ${entry.name} repository`} onClick={() => entry.repository && void openRepository(entry.repository)}><ExternalLink size={14} /></IconButton>}
                 <IconButton label={entryBusy ? `Installing ${entry.name}` : state === "update" ? `Update ${entry.name}` : state === "installed" ? `${entry.name} is installed` : `Install ${entry.name}`} disabled={state === "installed" || entryBusy} onClick={() => void installMarketplace(entry)}>
                   {entryBusy ? <RefreshCw size={14} className="spin" /> : state === "update" ? <RefreshCw size={14} /> : state === "installed" ? <Check size={14} /> : <Download size={14} />}
                 </IconButton>

@@ -1,0 +1,135 @@
+import cloudflare from "@cloudflare/oxlint-config";
+import { defineConfig } from "oxlint";
+
+// jsx-a11y recommended (eslint-plugin-jsx-a11y 6.x) as warnings, ratcheted by scripts/lint-baseline.json.
+// alt-text stays an error because the preset makes it one.
+const a11yWarnings = Object.fromEntries(
+  [
+    "anchor-has-content",
+    "anchor-is-valid",
+    "aria-activedescendant-has-tabindex",
+    "aria-props",
+    "aria-proptypes",
+    "aria-role",
+    "aria-unsupported-elements",
+    "autocomplete-valid",
+    "click-events-have-key-events",
+    "heading-has-content",
+    "html-has-lang",
+    "iframe-has-title",
+    "img-redundant-alt",
+    "interactive-supports-focus",
+    "label-has-associated-control",
+    "media-has-caption",
+    "mouse-events-have-key-events",
+    "no-access-key",
+    "no-autofocus",
+    "no-distracting-elements",
+    "no-interactive-element-to-noninteractive-role",
+    "no-noninteractive-element-interactions",
+    "no-noninteractive-element-to-interactive-role",
+    "no-noninteractive-tabindex",
+    "no-redundant-roles",
+    "no-static-element-interactions",
+    "role-has-required-aria-props",
+    "role-supports-aria-props",
+    "scope",
+    "tabindex-no-positive",
+  ].map((rule) => [`jsx-a11y/${rule}`, "warn" as const]),
+);
+
+export default defineConfig({
+  extends: [cloudflare],
+  env: cloudflare.env,
+  ignorePatterns: [
+    ...cloudflare.ignorePatterns,
+    "dist/**",
+    "src-tauri/**",
+    "test-results/**",
+    "playwright-report/**",
+    "src/remote/public/**",
+    ".claude/worktrees/**",
+  ],
+  jsPlugins: [{ name: "arc", specifier: "./scripts/lint/arc-plugin.mjs" }],
+  rules: {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    ...a11yWarnings,
+    "arc/icon-button-name": "error",
+
+    // Preset rules kept off after Phase 6. Style rules stay off by project choice; the boundary
+    // rules stay off because renderer code parses Tauri, plugin and provider payloads dynamically
+    // and validates each value where it is consumed.
+    "@nkzw/no-instanceof": "off", // 5
+    "curly": "off", // 1328
+    "eqeqeq": ["error", "smart"],
+    "import/no-namespace": "off", // 7
+    "no-console": ["error", { allow: ["warn", "error", "info"] }],
+    "quality/no-unknown-returns": "off", // 72
+    "quality/no-unsafe-dictionary-type": "off", // 40
+    "typescript/array-type": "off", // 437
+    "typescript/no-unsafe-type-assertion": "off", // 155
+    "unicorn/numeric-separators-style": "off", // 28
+    "unicorn/prefer-string-raw": "off", // 27
+  },
+  overrides: [
+    {
+      // These scripts are CLIs; console output is their interface.
+      files: ["scripts/**/*.mjs"],
+      rules: { "no-console": "off" },
+    },
+    {
+      // Oxlint matches `@tauri-apps/*` against one path segment only, so the groups use `**` to also
+      // cover deep imports such as `@tauri-apps/api/core` (ESLint's gitignore-style `*` matched those).
+      files: ["src/components/agents/**/*.{ts,tsx}"],
+      excludeFiles: ["src/components/agents/DesktopAgentsWorkspace.tsx", "src/components/agents/host.tsx"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                group: ["@tauri-apps/**"],
+                message:
+                  "src/components/agents/ is shared with the remote SPA. Put Tauri calls in DesktopAgentsWorkspace.tsx behind the AgentsHost adapter.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["src/remote/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                group: ["@tauri-apps/**"],
+                message: "The remote SPA runs in a browser and must not import Tauri modules.",
+              },
+              {
+                group: [
+                  "**/pluginRuntime",
+                  "**/pluginInvoke",
+                  "**/TerminalView",
+                  "**/terminalOutput",
+                  "**/terminalBuffer",
+                  "**/updater",
+                  "**/tauriTransport",
+                  "rioterm",
+                ],
+                message: "The remote SPA must not import the plugin runtime, terminal, updater, or Tauri-only modules.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // The preset re-enables this for TypeScript files; keep it off with the baseline above.
+      files: ["**/*.{ts,tsx,mts,cts}"],
+    },
+  ],
+});

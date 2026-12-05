@@ -1,14 +1,10 @@
-use std::collections::HashMap;
-use std::io::Write;
-use std::process::{Child, ChildStdin, ChildStdout, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, ChildStdout, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::ids::iso_now;
+use super::jsonrpc::{IdStyle, StdioClient};
 use super::provider_process::{log_timing, strip_foreign_credentials, StderrTail};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -16,9 +12,7 @@ const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Clone)]
 pub struct AcpClient {
-    stdin: Arc<Mutex<ChildStdin>>,
-    pending: Arc<Mutex<HashMap<String, Sender<Value>>>>,
-    next_id: Arc<AtomicU64>,
+    rpc: StdioClient,
 }
 
 pub struct SpawnedAcp {
@@ -62,9 +56,7 @@ pub fn spawn(
     log_timing("spawn", driver, started);
     Ok(SpawnedAcp {
         client: AcpClient {
-            stdin: Arc::new(Mutex::new(stdin)),
-            pending: Arc::new(Mutex::new(HashMap::new())),
-            next_id: Arc::new(AtomicU64::new(1)),
+            rpc: StdioClient::new(stdin, IdStyle::String, "ACP", "the ACP provider"),
         },
         child,
         stdout,
@@ -82,6 +74,14 @@ pub fn client_capabilities() -> Value {
         "elicitation": { "form": {} },
         "subagents": {}
     })
+}
+
+#[cfg(test)]
+impl AcpClient {
+    pub(crate) fn test_client() -> (Self, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+        let (rpc, output) = super::jsonrpc::test_client(IdStyle::String, "ACP", "the ACP provider");
+        (Self { rpc }, output)
+    }
 }
 
 impl AcpClient {
@@ -102,22 +102,8 @@ impl AcpClient {
     }
 
     pub fn request_wait(&self, method: &str, params: Value) -> Result<Value, String> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed).to_string();
-        let (sender, receiver) = channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id.clone(), sender);
-        self.write(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))?;
-        match receiver.recv() {
-            Ok(response) => response_result(method, response),
-            Err(_) => Err(format!("ACP {method} connection closed.")),
-        }
+        let response = self.rpc.request(method, params, None)?;
+        response_result(method, response)
     }
 
     fn request_with_timeout(
@@ -126,92 +112,28 @@ impl AcpClient {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, String> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed).to_string();
-        let (sender, receiver) = channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id.clone(), sender);
-        self.write(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))?;
-        match receiver.recv_timeout(timeout) {
-            Ok(response) => response_result(method, response),
-            Err(_) => {
-                self.pending
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .remove(&id);
-                Err(format!("ACP {method} timed out."))
-            }
-        }
+        let response = self.rpc.request(method, params, Some(timeout))?;
+        response_result(method, response)
     }
 
     pub fn notify(&self, method: &str, params: Value) -> Result<(), String> {
-        self.write(json!({ "jsonrpc": "2.0", "method": method, "params": params }))
+        self.rpc.notify(method, params)
     }
 
     pub fn reply(&self, request_id: &Value, result: Value) -> Result<(), String> {
-        self.write(json!({ "jsonrpc": "2.0", "id": request_id, "result": result }))
+        self.rpc.reply(request_id, result)
     }
 
     pub fn reply_error(&self, request_id: &Value, code: i64, message: &str) -> Result<(), String> {
-        self.write(json!({
-            "jsonrpc": "2.0",
-            "id": request_id,
-            "error": { "code": code, "message": message }
-        }))
-    }
-
-    fn write(&self, value: Value) -> Result<(), String> {
-        let line = serde_json::to_string(&value)
-            .map_err(|error| format!("Could not encode ACP message: {error}"))?;
-        let mut stdin = self
-            .stdin
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        stdin
-            .write_all(line.as_bytes())
-            .and_then(|_| stdin.write_all(b"\n"))
-            .and_then(|_| stdin.flush())
-            .map_err(|error| format!("Could not write to the ACP provider: {error}"))
-    }
-
-    pub fn dispatch_response(&self, value: &Value) -> bool {
-        let Some(id) = value.get("id") else {
-            return false;
-        };
-        let key = match id {
-            Value::String(text) => text.clone(),
-            Value::Number(number) => number.to_string(),
-            _ => return false,
-        };
-        let sender = self
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&key);
-        if let Some(sender) = sender {
-            let _ = sender.send(value.clone());
-            true
-        } else {
-            false
-        }
+        self.rpc.reply_error(request_id, code, message)
     }
 
     pub fn fail_pending(&self) {
-        let pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for sender in pending.values() {
-            let _ = sender.send(json!({
-                "error": { "code": -32000, "message": "ACP provider disconnected." }
-            }));
-        }
+        self.rpc.fail_pending();
+    }
+
+    pub fn rpc(&self) -> &StdioClient {
+        &self.rpc
     }
 }
 

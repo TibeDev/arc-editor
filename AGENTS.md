@@ -36,8 +36,9 @@ plans/, research/        Plans and research notes with status frontmatter (see t
 ## Commands
 
 ```sh
-npm run verify          # everything: tsc, eslint, vitest, check-ui, check-docs, both builds, bundle check, cargo fmt/clippy/test
-npm run verify:fast     # frontend checks only (tsc, eslint, vitest, check-ui, check-docs), no builds
+npm run verify          # everything: tsc, oxlint, vitest, check-ui, check-docs, both builds, bundle check, cargo fmt/clippy/test
+npm run verify:fast     # frontend checks only (tsc, oxlint, vitest, check-ui, check-docs), no builds
+npm run lint            # oxlint (oxlint.config.ts on @cloudflare/oxlint-config, type-aware) + warnings ratchet; needs Node 22.18+
 npm run tauri dev       # dev app (Vite on 127.0.0.1:1420)
 npm run dev             # Vite only; /?ui is the primitive gallery, /?preview=<surface> the preview harness
 npm run screenshots     # PNGs of every preview surface into test-results/screens/; compare with docs/design/screens/
@@ -63,7 +64,7 @@ Run `npm run verify` before saying a change is done. CI runs the same script (`n
 
 ## App.tsx regions
 
-Types and constants, Plugin view host and shortcuts, Split layout helpers, File and format helpers, File icons and image viewer, EditorPane, SplitContainer, then inside `App`: App state, Themes and updates, Plugin toolbar and status actions, Settings, viewer resize, and theme files, Editor groups and splits, Workspace watcher events, Terminals, panels, and previews, Workspace refresh, File copy and move, Open, save, and close files, File tree create, rename, and delete, Tabs and keybindings, File tree drag and drop, Search and file tree rendering, Plugin host, Command palette, Editor layout rendering, Toolbar, Render.
+Types and constants, Plugin view host, File and format helpers, File icons and image viewer, EditorPane, SplitContainer, then inside `App`: App state, Themes and updates, Plugin toolbar and status actions, Settings, viewer resize, and theme files, Editor groups and splits, Workspace watcher events, Terminals, panels, and previews, Workspace refresh, File copy and move, Open, save, and close files, File tree create, rename, and delete, Tabs and keybindings, File tree drag and drop, Search and file tree rendering, Plugin host, Command palette, Editor layout rendering, Toolbar, Render.
 
 ## Before you change X, load Y
 

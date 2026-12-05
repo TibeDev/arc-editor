@@ -82,73 +82,6 @@ pub(crate) fn git_command() -> Command {
 
 pub(crate) const NETWORK_COMMAND_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
-pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Output, String> {
-    let program = command.get_program().to_string_lossy().into_owned();
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("Could not run {program}: {error}"))?;
-    let stdout = child.stdout.take().map(|mut stdout| {
-        thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let _ = stdout.read_to_end(&mut buffer);
-            buffer
-        })
-    });
-    let stderr = child.stderr.take().map(|mut stderr| {
-        thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let _ = stderr.read_to_end(&mut buffer);
-            buffer
-        })
-    });
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() >= deadline => {
-                kill_command_tree(&mut child);
-                let _ = child.wait();
-                let minutes = timeout.as_secs() / 60;
-                return Err(if minutes > 0 {
-                    format!("{program} did not finish within {minutes} minutes.")
-                } else {
-                    format!(
-                        "{program} did not finish within {} seconds.",
-                        timeout.as_secs()
-                    )
-                });
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(25)),
-            Err(error) => {
-                kill_command_tree(&mut child);
-                let _ = child.wait();
-                return Err(format!("Could not run {program}: {error}"));
-            }
-        }
-    };
-    Ok(Output {
-        status,
-        stdout: stdout
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default(),
-        stderr: stderr
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default(),
-    })
-}
-
-pub(crate) fn kill_command_tree(child: &mut Child) {
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
-    let _ = child.kill();
-}
-
 pub(crate) fn git_output(root: &Path, args: &[&str]) -> Result<Output, String> {
     git_command()
         .args(args)
@@ -309,7 +242,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     let git_installed = {
         let cache = GIT_INSTALLED.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(15) => value,
             _ => {
@@ -325,7 +258,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
     };
     let gh_installed = {
         let cache = GH_INSTALLED.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(15) => value,
             _ => {
@@ -341,7 +274,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
     };
     let authenticated = if gh_installed {
         let cache = GH_AUTH_CACHE.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(3) => value,
             _ => {
@@ -908,25 +841,6 @@ mod tests {
             assert!(validate_branch_name(&root, "bad..name").is_err());
         }
         let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn run_with_timeout_stops_slow_commands() {
-        if find_executable("sleep").is_none() {
-            return;
-        }
-        let mut command = external_command("sleep");
-        command.arg("5");
-        let started = Instant::now();
-        let error = run_with_timeout(command, Duration::from_millis(200)).unwrap_err();
-        assert!(error.contains("did not finish"), "{error}");
-        assert!(started.elapsed() < Duration::from_secs(3));
-        let mut quick = external_command("sleep");
-        quick.arg("0");
-        assert!(run_with_timeout(quick, Duration::from_secs(5))
-            .unwrap()
-            .status
-            .success());
     }
 
     #[test]

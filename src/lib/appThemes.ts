@@ -1,15 +1,12 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, readDir, readTextFile, remove } from "@tauri-apps/plugin-fs";
-import {
-  APP_THEME_ID_PATTERN,
-  setAppThemeRegistry,
-  type AppThemeDefinition,
-} from "./settings";
+import { APP_THEME_ID_PATTERN, setAppThemeRegistry } from './settings';
+import type { AppThemeDefinition } from './settings';
 
 export { APP_THEME_ID_PATTERN, setAppThemeRegistry };
 
-export const COLOR_TOKEN_PATTERN =
+const COLOR_TOKEN_PATTERN =
   /^--(?:app-[\w-]+|bg|panel|line|text|muted|subtle|selected|hover|secondary-text|accent[\w-]*|warning|error|string|ai-[\w-]+|editor-[\w-]+|glass-[\w-]+)$/;
 
 const STORAGE_PREFIX = "arc.app-theme.";
@@ -91,7 +88,7 @@ export function normalizeAppThemeDefinition(
   const defaultColorTheme =
     typeof value.defaultColorTheme === "string" ? value.defaultColorTheme.trim() : "";
   const cssText = typeof css === "string" ? css : "";
-  return {
+  const definition: AppThemeDefinition = {
     id,
     name,
     description,
@@ -101,8 +98,9 @@ export function normalizeAppThemeDefinition(
     terminalFont,
     defaultColorTheme,
     source: "custom",
-    ...(cssText.trim() ? { css: cssText } : {}),
   };
+  if (cssText.trim()) definition.css = cssText;
+  return definition;
 }
 
 function stripComments(css: string): string {
@@ -140,7 +138,7 @@ function stripComments(css: string): string {
 }
 
 function stripStrings(value: string): string {
-  return value.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+  return value.replaceAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
 }
 
 function hasUnquotedBackslash(value: string): boolean {
@@ -171,7 +169,7 @@ function namedColor(value: string): string | null {
 }
 
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function declarationError(declaration: string): string | null {

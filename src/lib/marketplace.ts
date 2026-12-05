@@ -1,6 +1,6 @@
 const REGISTRY_REPO = "https://raw.githubusercontent.com/TibeDev/arc-plugins/main";
 
-export const PLUGIN_REGISTRY_URL = `${REGISTRY_REPO}/registry.json`;
+const PLUGIN_REGISTRY_URL = `${REGISTRY_REPO}/registry.json`;
 const PLUGIN_RAW_BASE = REGISTRY_REPO;
 const CACHE_KEY = "arc.marketplace.index";
 
@@ -128,7 +128,10 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
   }
 
   const iconGlyph = optionalString(entry.iconGlyph, `${label}.iconGlyph`)?.trim();
-  if (iconGlyph !== undefined && (!iconGlyph || [...iconGlyph].length > 8 || /\s/.test(iconGlyph))) {
+  if (
+    iconGlyph !== undefined &&
+    (!iconGlyph || Array.from(iconGlyph).length > 8 || /\s/.test(iconGlyph))
+  ) {
     throw new Error(`${label}.iconGlyph must be 1–8 non-whitespace characters.`);
   }
   const iconColor = optionalString(entry.iconColor, `${label}.iconColor`)?.trim();
@@ -147,7 +150,7 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
       ? entry.tags.filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0)
       : (() => { throw new Error(`${label}.tags must be an array of strings.`); })();
 
-  return {
+  const marketplaceEntry: MarketplaceEntry = {
     id,
     type,
     name,
@@ -155,13 +158,14 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
     description,
     path,
     files,
-    ...(author === undefined ? {} : { author }),
-    ...(repository === undefined ? {} : { repository }),
-    ...(icon === undefined ? {} : { icon }),
-    ...(iconGlyph === undefined ? {} : { iconGlyph }),
-    ...(iconColor === undefined ? {} : { iconColor }),
-    ...(tags === undefined ? {} : { tags }),
   };
+  if (author !== undefined) marketplaceEntry.author = author;
+  if (repository !== undefined) marketplaceEntry.repository = repository;
+  if (icon !== undefined) marketplaceEntry.icon = icon;
+  if (iconGlyph !== undefined) marketplaceEntry.iconGlyph = iconGlyph;
+  if (iconColor !== undefined) marketplaceEntry.iconColor = iconColor;
+  if (tags !== undefined) marketplaceEntry.tags = tags;
+  return marketplaceEntry;
 }
 
 function parseIndex(value: unknown): MarketplaceIndex {
@@ -175,7 +179,9 @@ function parseIndex(value: unknown): MarketplaceIndex {
     seen.add(plugin.id);
   }
   const generatedAt = typeof root.generatedAt === "string" ? root.generatedAt : undefined;
-  return { schemaVersion: 1, ...(generatedAt === undefined ? {} : { generatedAt }), plugins };
+  const index: MarketplaceIndex = { schemaVersion: 1, plugins };
+  if (generatedAt !== undefined) index.generatedAt = generatedAt;
+  return index;
 }
 
 function readCache(): { index: MarketplaceIndex; savedAt: number } | null {
@@ -259,7 +265,7 @@ export async function fetchPluginIcon(entry: MarketplaceEntry): Promise<string |
   return dataUrl;
 }
 
-function parseVersion(value: string): { numbers: number[]; prerelease: string } {
+function parseVersion(value: string) {
   const trimmed = value.trim().replace(/^[v=]+/, "");
   const separator = trimmed.indexOf("-");
   const core = separator < 0 ? trimmed : trimmed.slice(0, separator);

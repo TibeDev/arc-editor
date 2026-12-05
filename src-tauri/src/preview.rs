@@ -602,33 +602,6 @@ pub(crate) fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-pub(crate) fn mime_type(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "html" | "htm" => "text/html; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "json" | "map" => "application/json; charset=utf-8",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "ico" => "image/x-icon",
-        "txt" => "text/plain; charset=utf-8",
-        "md" => "text/markdown; charset=utf-8",
-        "wasm" => "application/wasm",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        _ => "application/octet-stream",
-    }
-}
-
 pub(crate) fn inject_live_reload(body: Vec<u8>) -> Vec<u8> {
     let mut html = String::from_utf8_lossy(&body).into_owned();
     let script = "<script>(()=>{let last='';const poll=async()=>{try{const response=await fetch('/__arc_live_reload',{cache:'no-store'});const next=await response.text();if(last&&next!==last)location.reload();last=next}catch{}setTimeout(poll,1000)};poll()})()</script>";
@@ -705,11 +678,9 @@ pub(crate) fn build_local_server_filter(root: &Path) -> ignore::gitignore::Gitig
     for name in LOCAL_SERVER_IGNORED_NAMES {
         let _ = builder.add_line(None, name);
     }
-    builder.build().unwrap_or_else(|_| {
-        ignore::gitignore::GitignoreBuilder::new(Path::new(""))
-            .build()
-            .expect("empty gitignore builder cannot fail")
-    })
+    builder
+        .build()
+        .unwrap_or_else(|_| ignore::gitignore::Gitignore::empty())
 }
 
 pub(crate) fn local_file_signature(root: &Path) -> u64 {

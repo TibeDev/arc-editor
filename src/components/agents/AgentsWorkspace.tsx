@@ -11,17 +11,20 @@ import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
+import { errorMessage } from "../../lib/errors";
+import { SETTINGS_LIMITS } from "../../lib/settings";
 import { Button, IconButton } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
 import GithubCloneDialog from "./GithubCloneDialog";
 import ProviderInstallDialog from "./ProviderInstallDialog";
-import { AgentsHostProvider, browserAgentsHost, type AgentsHost } from "./host";
+import { AgentsHostProvider, browserAgentsHost } from './host';
+import type { AgentsHost } from './host';
 import "./AgentsWorkspace.css";
 
-const MIN_SIDEBAR_WIDTH = 200;
-const MAX_SIDEBAR_WIDTH = 520;
+const MIN_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.min;
+const MAX_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.max;
 
 export default function AgentsWorkspace({
   editorWorkspace,
@@ -67,7 +70,9 @@ export default function AgentsWorkspace({
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
   const activeThreadRef = useRef(state.activeThreadId);
-  activeThreadRef.current = state.activeThreadId;
+  useEffect(() => {
+    activeThreadRef.current = state.activeThreadId;
+  }, [state.activeThreadId]);
   const [narrow, setNarrow] = useState(false);
   const [narrowSidebarOpen, setNarrowSidebarOpen] = useState(false);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -176,17 +181,7 @@ export default function AgentsWorkspace({
   useEffect(() => {
     if (visible === undefined) return;
     const resync = () => {
-      if (!visible) return;
-      void store.detectProviders();
-      void (async () => {
-        try {
-          await agentsApi.reconcile();
-          await store.refreshStatus();
-          await store.refreshThreads();
-          const active = store.getSnapshot().activeThreadId;
-          if (active) await store.openThread(active);
-        } catch {}
-      })();
+      if (visible) void store.resync();
     };
     window.addEventListener("focus", resync);
     return () => window.removeEventListener("focus", resync);
@@ -260,8 +255,8 @@ export default function AgentsWorkspace({
     }
     try {
       await agentsApi.openProjectInEditor(path, editor);
-    } catch (cause) {
-      store.setError(cause instanceof Error ? cause.message : String(cause));
+    } catch (error) {
+      store.setError(errorMessage(error));
     }
   };
 

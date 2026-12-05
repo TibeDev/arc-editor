@@ -3,20 +3,20 @@ import { FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-
 import AgentsWorkspace from "../components/agents/AgentsWorkspace";
 import { browserAgentsHost } from "../components/agents/host";
 import { showArcDialog } from "../lib/dialog";
+import { errorMessage } from "../lib/errors";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
 import type { OpenInEditor } from "../lib/agents/types";
 import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
-import { establishSession, type Bootstrap } from "./session";
+import { establishSession } from './session';
+import type { Bootstrap } from './session';
 import FileBrowser from "./files/FileBrowser";
-import {
-  disablePush,
-  enablePush,
-  pushAvailability,
-  type PushAvailability,
-} from "./notifications";
+import { disablePush, enablePush, pushAvailability } from './notifications';
+import type { PushAvailability } from './notifications';
 import { Button, IconButton, Input } from "../ui";
+
+const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
 export default function RemoteApp() {
   const [session, setSession] = useState<Bootstrap | null>(null);
@@ -49,14 +49,14 @@ export default function RemoteApp() {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const body = await establishSession();
         setTransport(createWebSocketTransport(setConnection));
         if (!cancelled) setSession(body);
-      } catch (cause) {
+      } catch (error_) {
         if (!cancelled)
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(errorMessage(error_));
       }
     })();
     return () => {
@@ -127,6 +127,7 @@ export default function RemoteApp() {
     const params = new URLSearchParams(window.location.search);
     const threadId = params.get("thread");
     if (!threadId) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Opens the thread named in the URL.
     setTab("agents");
     void store.openThread(threadId);
     params.delete("thread");
@@ -152,8 +153,8 @@ export default function RemoteApp() {
       if (enable) await enablePush();
       else await disablePush();
       setPushState(await pushAvailability());
-    } catch (cause) {
-      setPushError(cause instanceof Error ? cause.message : String(cause));
+    } catch (error_) {
+      setPushError(errorMessage(error_));
       setPushState(await pushAvailability().catch(() => "unsupported"));
     } finally {
       setPushBusy(false);
@@ -258,9 +259,9 @@ export default function RemoteApp() {
       });
       if (!response.ok) throw new Error(`Arc returned ${response.status}.`);
       location.assign("/");
-    } catch (cause) {
+    } catch (error_) {
       setDisconnectError(
-        cause instanceof Error ? cause.message : String(cause),
+        errorMessage(error_),
       );
     } finally {
       setDisconnecting(false);
@@ -311,6 +312,7 @@ export default function RemoteApp() {
   };
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets rename state when the active thread changes.
     setRenaming(false);
     renameCancelRef.current = false;
   }, [activeThread?.id]);
@@ -343,8 +345,9 @@ export default function RemoteApp() {
         <div className="remote-topbar-text">
           {renaming && activeThread ? (
             <Input
+              ref={focusOnMount}
               className="remote-topbar-rename"
-              autoFocus
+
               value={renameValue}
               aria-label="Chat name"
               enterKeyHint="done"

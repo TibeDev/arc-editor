@@ -10,21 +10,10 @@ import {
   X,
 } from "lucide-react";
 import { AGENT_LABELS } from "../lib/agent/kit";
-import {
-  DEFAULT_GENERATE_OPTIONS,
-  generateThemeColors,
-  type ThemeBackgroundStyle,
-  type ThemeColorfulness,
-  type ThemeContrast,
-  type ThemeGenerateOptions,
-  type ThemeSyntaxIntensity,
-} from "../lib/themeGenerator";
-import {
-  THEME_COLOR_GROUPS,
-  type AppSettings,
-  type ThemeColors,
-  type ThemeDefinition,
-} from "../lib/settings";
+import { DEFAULT_GENERATE_OPTIONS, generateThemeColors } from '../lib/themeGenerator';
+import type { ThemeBackgroundStyle, ThemeColorfulness, ThemeContrast, ThemeGenerateOptions, ThemeSyntaxIntensity } from '../lib/themeGenerator';
+import { THEME_COLOR_GROUPS } from '../lib/settings';
+import type { AppSettings, ThemeColors, ThemeDefinition } from '../lib/settings';
 import ThemeColorPicker from "./ThemeColorPicker";
 import { Button, Field, IconButton, Input, Select } from "../ui";
 import "./ThemeMaker.css";
@@ -32,7 +21,7 @@ import "./ThemeMaker.css";
 const COLOR_LABELS = (key: keyof ThemeColors) =>
   key === "invalidBackground"
     ? "Invalid background"
-    : key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+    : key.replaceAll(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 
 const cloneTheme = (theme: ThemeDefinition): ThemeDefinition => ({
   ...theme,

@@ -11,7 +11,7 @@ function walk(directory, keep) {
   const out = [];
   if (!existsSync(directory)) return out;
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (["node_modules", "target", "gen", "dist", "remote-dist", ".git"].includes(entry.name)) continue;
+    if (["node_modules", "target", "gen", "dist", "remote-dist", ".git", "worktrees"].includes(entry.name)) continue;
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) out.push(...walk(full, keep));
     else if (keep(entry.name)) out.push(full);
@@ -77,7 +77,7 @@ function looksLikePath(token) {
 }
 
 for (const doc of docs) {
-  const text = read(doc).replace(/```[\s\S]*?```/g, "");
+  const text = read(doc).replaceAll(/```[\s\S]*?```/g, "");
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
     const token = match[1].trim();
     if (looksLikePath(token) && !pathExists(token, doc)) failures.push(`${doc}: path \`${token}\` does not exist`);

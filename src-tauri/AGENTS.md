@@ -11,7 +11,7 @@ Subsystem detail: `src/agent/AGENTS.md` (Agents) and `src/remote/AGENTS.md` (Rem
 - Saving: `workspace_save_file(path, content)` writes through a temp file in the target folder and renames it over the resolved target, keeping the Unix mode, symlinks, and hard links (hard-linked files are written in place). `saveFile` in `App.tsx` keeps the tab dirty when the user typed during the save.
 - Plugin files: `plugin_trash_path` moves items to `plugin-trash` under the app cache as `{millis}-{counter}-{name}` and prunes by that prefix after 7 days, never by mtime.
 - Watcher (`watcher.rs`): `watch_project`, `unwatch_project`. notify-debouncer-full; emits `fs-changed` delta events.
-- GitHub (`github.rs`): `github_status`, `github_diff`, `github_configure_identity`, `github_auth_status`, `github_stage`, `github_stage_all`, `github_unstage_all`, `github_commit`, `github_fetch`, `github_pull`, `github_push`, `github_switch_branch`, `github_create_branch`, `github_create_repo`, `github_cli_status`, `github_list_repos`, `github_clone_repo`. Shell out to `git` and `gh` through `run_with_timeout`; the panel shows setup instructions when they are missing.
+- GitHub (`github.rs`): `github_status`, `github_diff`, `github_configure_identity`, `github_auth_status`, `github_stage`, `github_stage_all`, `github_unstage_all`, `github_commit`, `github_fetch`, `github_pull`, `github_push`, `github_switch_branch`, `github_create_branch`, `github_create_repo`, `github_cli_status`, `github_list_repos`, `github_clone_repo`. Shell out to `git` and `gh` through `process::run_with_timeout`; the panel shows setup instructions when they are missing.
 - Editors (`lib.rs`): `open_project_in_editor(path, editor)` opens VS Code, Cursor, or Zed as a detached child and reports a missing binary by editor name.
 - Plugin processes (`plugin/process.rs`, registry in `process.rs`): `plugin_process_is_running`, `plugin_process_spawn`, `plugin_process_write`, `plugin_process_close_stdin`, `plugin_process_stop`, `plugin_process_exec`, `plugin_process_which`. Managed children use process groups on Unix and job objects on Windows.
 - Plugin network and secrets (`plugin/net.rs`): `plugin_socket_connect`, `plugin_socket_write`, `plugin_socket_close`, `plugin_http_server_start`, `plugin_http_respond`, `plugin_http_server_stop`, `plugin_secret_set`, `plugin_secret_get`, `plugin_secret_delete` (keyring).
@@ -19,6 +19,15 @@ Subsystem detail: `src/agent/AGENTS.md` (Agents) and `src/remote/AGENTS.md` (Rem
 - Updates (`updater.rs`): `updater_check`, `updater_install`. Signed GitHub releases, Stable and Beta channels. Do not change endpoints without updating `tauri.conf.json` and `.github/workflows/release.yml`.
 - Window and tray: `set_native_background_blur` (window-vibrancy; the Linux build pins a git rev in `Cargo.toml`), `app_hide_to_tray`, `app_quit` (`tray.rs`).
 - Agents and remote: see the nested files.
+
+## Shared helpers
+
+- `toolpath.rs`: executable lookup and the tool `PATH` (see `src/agent/AGENTS.md`, Binary resolution).
+- `process.rs`: the managed-process registry, `external_command` (AppImage-clean env plus tool `PATH`), `run_with_timeout`/`run_with_deadline` (reads both pipes while waiting), and `kill_tree`.
+- `fsutil.rs`: `write_private_file` and the streaming `write_private_file_with` (temp file in the target folder, `0600` on Unix, sync, rename, temp removed on error). Use them for app data files.
+- `sync.rs`: `MutexExt::lock_or_recover`. Locks recover from poisoning instead of panicking.
+- `http.rs`: `mime_type` for the preview and remote static servers.
+- `linux_webview.rs`: WebKit compositing tweak and pinch-zoom events, installed from `setup`.
 
 ## Invariants
 

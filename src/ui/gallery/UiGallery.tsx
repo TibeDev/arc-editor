@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Inbox, Plus, Search, Trash2, Upload } from "lucide-react";
 import "../../styles/tokens.css";
 import "../../styles/styles.css";
@@ -174,11 +175,11 @@ export default function UiGallery() {
 
         <Section title="Menu pattern (CSS only)">
           <div className="ui-menu ui-gallery-menu" role="menu">
-            <button className="ui-menu-item" role="menuitem">New file<span className="ui-menu-shortcut">Ctrl+N</span></button>
-            <button className="ui-menu-item" data-selected="true" role="menuitem">Open</button>
-            <button className="ui-menu-item" role="menuitem" disabled>Disabled</button>
+            <button type="button" className="ui-menu-item" role="menuitem">New file<span className="ui-menu-shortcut">Ctrl+N</span></button>
+            <button type="button" className="ui-menu-item" data-selected="true" role="menuitem">Open</button>
+            <button type="button" className="ui-menu-item" role="menuitem" disabled>Disabled</button>
             <div className="ui-menu-separator" role="separator" />
-            <button className="ui-menu-item is-danger" role="menuitem">Delete<span className="ui-menu-shortcut">Del</span></button>
+            <button type="button" className="ui-menu-item is-danger" role="menuitem">Delete<span className="ui-menu-shortcut">Del</span></button>
           </div>
           <Example code={`<div className="ui-menu" role="menu">\n  <button className="ui-menu-item" role="menuitem">Open</button>\n  <div className="ui-menu-separator" role="separator" />\n  <button className="ui-menu-item is-danger" role="menuitem">Delete</button>\n</div>`} />
         </Section>

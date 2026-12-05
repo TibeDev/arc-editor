@@ -1,5 +1,6 @@
 import type * as Monaco from "monaco-editor";
 import { getModel, modelUri, pathForModel } from "./monaco";
+import { matchGlob, uriToPath } from "./paths";
 import type {
   PluginCompletionItem,
   PluginDisposable,
@@ -8,12 +9,11 @@ import type {
   PluginFoldingRange,
   PluginLanguageContribution,
   PluginLanguageProviderEntry,
-  PluginLanguageProviderKind,
   PluginLanguageSelector,
   PluginWorkspaceEdit,
 } from "./pluginRuntime";
 
-const completionKinds: Record<string, number> = {
+const completionKinds: Record<string, number> = { // eslint-disable-line quality/no-known-value-widening -- kinds come from plugin manifests.
   text: 18,
   method: 0,
   function: 1,
@@ -41,7 +41,7 @@ const completionKinds: Record<string, number> = {
   typeParameter: 24,
 };
 
-const symbolKinds: Record<string, number> = {
+const symbolKinds: Record<string, number> = { // eslint-disable-line quality/no-known-value-widening -- kinds come from plugin manifests.
   file: 0,
   module: 1,
   namespace: 2,
@@ -70,9 +70,13 @@ const symbolKinds: Record<string, number> = {
   typeParameter: 25,
 };
 
-const severityValues: Record<string, number> = { hint: 1, info: 2, warning: 4, error: 8 };
+const severityValues: Record<string, number> = { hint: 1, info: 2, warning: 4, error: 8 }; // eslint-disable-line quality/no-known-value-widening -- severity comes from plugin manifests.
 
-const foldingKinds: Record<string, string> = { comment: "comment", imports: "imports", region: "region" };
+const foldingKinds: Record<string, Monaco.languages.FoldingRangeKind> = { // eslint-disable-line quality/no-known-value-widening -- kinds come from plugin manifests.
+  comment: { value: "comment" },
+  imports: { value: "imports" },
+  region: { value: "region" },
+};
 const monacoRegisteredLanguages = new Set<string>();
 
 type LanguageLike = {
@@ -114,17 +118,15 @@ const resolveStringTarget = (
   monacoLanguages: MonacoLanguageLike[],
 ): string[] => {
   if (selector === "*") return allLanguageIds(languages, monacoLanguages);
-  const pluginMatches = languages.filter((language) => languageMatches(language, selector)).map((language) => language.id);
+  const pluginMatches = languages.flatMap((language) => languageMatches(language, selector) ? [language.id] : []);
   if (pluginMatches.length) return [...new Set(pluginMatches)];
   const value = selector.replace(/^\./, "").toLowerCase();
   const monacoMatches = monacoLanguages
-    .filter(
-      (language) =>
+    .flatMap((language) => (
         language.id === selector ||
         (language.aliases ?? []).some((alias) => alias.toLowerCase() === value) ||
-        (language.extensions ?? []).some((extension) => normalizeExtension(extension) === value),
-    )
-    .map((language) => language.id);
+        (language.extensions ?? []).some((extension) => normalizeExtension(extension) === value)
+    ) ? [language.id] : []);
   return [...new Set(monacoMatches)];
 };
 
@@ -149,36 +151,9 @@ export function resolveSelectorTargets(
   return [...targets];
 }
 
-const globCache = new Map<string, RegExp | null>();
-
-const matchGlob = (path: string, pattern: string): boolean => {
-  let matcher = globCache.get(pattern);
-  if (matcher === undefined) {
-    const escaped = pattern
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "\u0000")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\?/g, "[^/]")
-      .replace(/\u0000/g, ".*");
-    try {
-      matcher = new RegExp(`^${escaped}$`);
-    } catch {
-      matcher = null;
-    }
-    if (globCache.size > 500) globCache.clear();
-    globCache.set(pattern, matcher);
-  }
-  return matcher ? matcher.test(path.replace(/\\/g, "/")) : path.includes(pattern);
-};
-
 const schemeOfPath = (path: string) => {
   const match = /^([a-z][a-z0-9+.-]*):/i.exec(path);
   return match ? match[1].toLowerCase() : "file";
-};
-
-const pathFromUri = (uri: string): string => {
-  if (!uri.startsWith("file://")) return decodeURIComponent(uri);
-  return decodeURIComponent(uri.slice("file://".length));
 };
 
 export function selectorMatchesPath(
@@ -228,7 +203,7 @@ export function toMonacoCompletionItem(
     sortText: item.sortText,
     filterText: item.filterText,
     commitCharacters: item.commitCharacters,
-  } as Monaco.languages.CompletionItem;
+  };
   if (item.snippet) converted.insertTextRules = 4;
   Object.defineProperty(converted, "__pluginItem", { value: item, enumerable: false });
   return converted;
@@ -261,7 +236,7 @@ type LocationLike = {
 
 const locationPath = (location: LocationLike): string | null => {
   if (typeof location.path === "string" && location.path) return location.path;
-  if (typeof location.uri === "string" && location.uri) return pathFromUri(location.uri);
+  if (typeof location.uri === "string" && location.uri) return uriToPath(location.uri);
   return null;
 };
 
@@ -300,8 +275,8 @@ export function toMonacoLocations(result: unknown, workspace: string, monaco: ty
 
 const workspaceEntries = (edit: PluginWorkspaceEdit): { path: string; edits: PluginEdit[]; version?: number }[] => {
   const entries: { path: string; edits: PluginEdit[]; version?: number }[] = [];
-  if (edit.changes) for (const [path, edits] of Object.entries(edit.changes)) entries.push({ path: pathFromUri(path), edits });
-  if (edit.documentChanges) for (const change of edit.documentChanges) entries.push({ path: pathFromUri(change.uri), edits: change.edits, version: change.version });
+  if (edit.changes) for (const [path, edits] of Object.entries(edit.changes)) entries.push({ path: uriToPath(path), edits });
+  if (edit.documentChanges) for (const change of edit.documentChanges) entries.push({ path: uriToPath(change.uri), edits: change.edits, version: change.version });
   return entries;
 };
 
@@ -362,7 +337,7 @@ export function toMonacoFoldingRanges(result: unknown, model: Monaco.editor.ITex
     if (seen.has(key)) continue;
     seen.add(key);
     const kind = entry.kind ? foldingKinds[entry.kind] : undefined;
-    ranges.push({ start, end, kind: kind as unknown as Monaco.languages.FoldingRangeKind | undefined });
+    ranges.push({ start, end, kind });
   }
   return ranges;
 }
@@ -497,7 +472,7 @@ export function registerMonacoPluginLanguages(
     }
     const configuration = language.configuration ?? (language.monarch as { configuration?: unknown } | undefined)?.configuration;
     if (configuration) {
-      disposables.push(monaco.languages.setLanguageConfiguration(language.id, configuration as Monaco.languages.LanguageConfiguration));
+      disposables.push(monaco.languages.setLanguageConfiguration(language.id, configuration));
     }
   }
   return {
@@ -505,6 +480,10 @@ export function registerMonacoPluginLanguages(
       for (const disposable of disposables) disposable.dispose();
     },
   };
+}
+
+function pathFor(model: Monaco.editor.ITextModel) {
+  return pathForModel(model) ?? uriToPath(model.uri.toString());
 }
 
 export function registerMonacoPluginProviders(options: BridgeOptions): PluginDisposable {
@@ -515,14 +494,12 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
   const languageList = languageOptions(options);
   const applies = (entry: PluginLanguageProviderEntry, path: string, language: string) =>
     selectorMatchesPath(entry.selector, { path, language, languages: languageList });
-  const pathFor = (model: Monaco.editor.ITextModel) => pathForModel(model) ?? pathFromUri(model.uri.toString());
   const completionModels = new WeakMap<object, Monaco.editor.ITextModel>();
 
   for (const entry of providers) {
-    if (entry.kind === "workspaceSymbol") continue;
     for (const target of resolveSelectorTargets(entry.selector, languageList, monacoLanguages)) {
-      const provider = entry.provider as Record<string, (...args: any[]) => any>;
-      switch (entry.kind as PluginLanguageProviderKind) {
+      const provider = entry.provider as Record<string, (...args: unknown[]) => unknown>;
+      switch (entry.kind) {
         case "completion": {
           disposables.push(monaco.languages.registerCompletionItemProvider(target, {
             async provideCompletionItems(model, position) {
@@ -536,7 +513,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
               const wordRange = offsetRange(model, { from, to });
               const result = await safeCall(options.notify, "completion", () => provider.provideCompletionItems({
                 ...contextFromModel(model, path, position), offset: to, from, to,
-              })) as unknown;
+              }));
               const items = Array.isArray(result) ? result : (result as { items?: unknown[] } | null)?.items ?? [];
               const suggestions = (items as PluginCompletionItem[]).map((item) => {
                 const converted = toMonacoCompletionItem(item, model, wordRange);
@@ -709,7 +686,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
                 }
                 return {
                   title: action.title ?? action.label ?? "Code action",
-                  edit: action.edit ? toMonacoWorkspaceEdit(action.edit as PluginWorkspaceEdit, workspace, monaco) : undefined,
+                  edit: action.edit ? toMonacoWorkspaceEdit(action.edit, workspace, monaco) : undefined,
                   command,
                 };
               });
@@ -804,12 +781,14 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
           }));
           break;
         }
+        case "workspaceSymbol":
+          break;
       }
     }
   }
 
   const workspaceProviders = providers.filter((entry) => entry.kind === "workspaceSymbol");
-  const workspaceApi = monaco.languages as unknown as {
+  const workspaceApi = monaco.languages as {
     registerWorkspaceSymbolProvider?: (provider: unknown) => Monaco.IDisposable;
   };
   if (workspaceProviders.length && workspaceApi.registerWorkspaceSymbolProvider) {
@@ -847,13 +826,13 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
 }
 
 export function pluginDecorationClass(typeId: string): string {
-  return `arc-plugin-decoration-${typeId.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
+  return `arc-plugin-decoration-${typeId.replaceAll(/[^a-zA-Z0-9_-]+/g, "-")}`;
 }
 
 export function registerPluginDecorationStyle(
   typeId: string,
   options: { className?: string; style?: string; gutter?: boolean },
-): { inlineClassName?: string; linesDecorationsClassName?: string; dispose: () => void } {
+) {
   if (typeof document === "undefined") return { inlineClassName: options.className, dispose: () => undefined };
   const styleClass = pluginDecorationClass(typeId);
   const gutterClass = `${styleClass}-gutter`;
@@ -862,7 +841,7 @@ export function registerPluginDecorationStyle(
   if (!element) {
     element = document.createElement("style");
     element.id = styleId;
-    document.head.appendChild(element);
+    document.head.append(element);
   }
   element.textContent = options.style
     ? `.${styleClass} { ${options.style} }\n.${gutterClass} { ${options.style} }`

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { isLive, subscribeHostHandler, track } from "./plugin/api";
 import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
@@ -12,8 +13,18 @@ import JSZip from "jszip";
 import type * as Monaco from "monaco-editor";
 import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
-import { compareVersions, fetchPluginFiles, type MarketplaceEntry } from "./marketplace";
+import { compareVersions, fetchPluginFiles } from './marketplace';
+import type { MarketplaceEntry } from './marketplace';
 import { showArcDialog } from "./dialog";
+import {
+  basename,
+  extensionOf,
+  isWindowsHost,
+  matchGlob,
+  parentPath,
+  pathToUri,
+  uriToPath,
+} from "./paths";
 import { assertPluginCommandAllowed } from "./pluginInvoke";
 import { getModel, getMonaco } from "./monaco";
 import {
@@ -423,7 +434,7 @@ export type PluginApi = {
     clearInterval: (id: number) => void;
   };
   workers: { create: (scriptPath: string) => Worker };
-  monaco: { load: () => Promise<typeof import("monaco-editor")> };
+  monaco: { load: () => Promise<typeof Monaco> };
   app: {
     getState: () => PluginAppSnapshot;
     openWorkspace: () => Promise<void>;
@@ -693,7 +704,7 @@ export type PluginApi = {
   };
   tests: { createController: (id: string, label: string) => { id: string; label: string; setItems: (items: unknown[]) => void; reportResult: (item: unknown) => void; dispose: () => void } };
   debug: {
-    registerAdapter: (type: string, factory: unknown) => () => void;
+    registerAdapter: (type: string, factory: DebugAdapterFactory) => () => void;
     start: (configuration: unknown) => Promise<{ id: string; stop: () => Promise<void> }>;
     stop: (sessionId: string) => Promise<void>;
     getActiveSession: () => unknown;
@@ -789,7 +800,7 @@ type PluginHostActions = {
   closeTerminal: (id: string) => Promise<void>;
 };
 
-type ActivePlugin = {
+export type ActivePlugin = {
   source: string;
   url: string;
   active: boolean;
@@ -801,6 +812,66 @@ type ActivePlugin = {
   workers: Set<Worker>;
   contexts: Map<string, unknown>;
 };
+
+/** Stops everything a plugin started. Plugin errors are swallowed so one plugin cannot block the others. */
+export function teardownActivePlugin(active: ActivePlugin, { shutdown }: { shutdown: boolean }) {
+  active.active = false;
+  active.timers.forEach((timer) => { window.clearTimeout(timer); window.clearInterval(timer); });
+  active.timers.clear();
+  active.workers.forEach((worker) => worker.terminate());
+  active.workers.clear();
+  const handlers = shutdown ? [...active.shutdownHandlers, ...active.deactivateHandlers] : active.deactivateHandlers;
+  for (const handler of handlers) {
+    try { void handler(); } catch { /* ignore */ }
+  }
+  active.disposables.forEach((dispose) => { try { dispose(); } catch { /* ignore */ } });
+  try { active.cleanup?.(); } catch { /* ignore */ }
+  URL.revokeObjectURL(active.url);
+}
+
+type Contributions = {
+  actions: PluginToolbarAction[];
+  contextMenuItems: PluginContextMenuItem[];
+  commands: PluginCommand[];
+  statusItems: PluginStatusItem[];
+  panels: PluginPanelContribution[];
+  languages: PluginLanguageContribution[];
+  configurations: PluginConfigurationContribution[];
+  keybindings: PluginKeybinding[];
+};
+
+type ContributionKind = keyof Contributions;
+type ContributionEntry = Contributions[ContributionKind][number];
+
+const EMPTY_CONTRIBUTIONS: Contributions = {
+  actions: [],
+  contextMenuItems: [],
+  commands: [],
+  statusItems: [],
+  panels: [],
+  languages: [],
+  configurations: [],
+  keybindings: [],
+};
+
+type ContributionAction =
+  | { type: "set"; kind: ContributionKind; update: (current: ContributionEntry[]) => ContributionEntry[] }
+  | { type: "removePlugin"; pluginId: string };
+
+function contributionsReducer(state: Contributions, action: ContributionAction): Contributions {
+  if (action.type === "removePlugin") {
+    const next = { ...state };
+    for (const kind of Object.keys(state) as ContributionKind[]) {
+      const entries = state[kind] as ContributionEntry[];
+      (next as Record<ContributionKind, ContributionEntry[]>)[kind] = entries.filter((entry) => entry.pluginId !== action.pluginId);
+    }
+    return next;
+  }
+  return {
+    ...state,
+    [action.kind]: action.update(state[action.kind]),
+  };
+}
 
 type PluginModule = {
   activate: (api: PluginApi) => void | (() => void) | Promise<void | (() => void)>;
@@ -835,7 +906,7 @@ function parseManifest(value: unknown, allowBuiltin = false): PluginManifest {
   }
   const iconGlyph = typeof manifest.iconGlyph === "string" ? manifest.iconGlyph.trim() : undefined;
   if (iconGlyph !== undefined) {
-    if (!iconGlyph || [...iconGlyph].length > 8 || /\s/.test(iconGlyph)) {
+    if (!iconGlyph || Array.from(iconGlyph).length > 8 || /\s/.test(iconGlyph)) {
       throw new Error("Plugin iconGlyph must be 1–8 non-whitespace characters.");
     }
   }
@@ -853,17 +924,18 @@ function parseManifest(value: unknown, allowBuiltin = false): PluginManifest {
           .filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0)
           .map((tag) => tag.trim())
       : (() => { throw new Error("Plugin tags must be an array of strings."); })();
-  return {
+  const manifestEntry: PluginManifest = {
     id: manifest.id,
     name: manifest.name.trim(),
     version: manifest.version.trim(),
     description: manifest.description.trim(),
     main: "main.js",
-    ...(icon === undefined ? {} : { icon }),
-    ...(iconGlyph === undefined ? {} : { iconGlyph }),
-    ...(iconColor === undefined ? {} : { iconColor }),
-    ...(tags === undefined ? {} : { tags }),
   };
+  if (icon !== undefined) manifestEntry.icon = icon;
+  if (iconGlyph !== undefined) manifestEntry.iconGlyph = iconGlyph;
+  if (iconColor !== undefined) manifestEntry.iconColor = iconColor;
+  if (tags !== undefined) manifestEntry.tags = tags;
+  return manifestEntry;
 }
 
 const builtinPackages = Object.entries(builtinManifestSources).map(([manifestPath, manifestJson]) => {
@@ -921,47 +993,72 @@ export function usePluginRuntime(
   hostActions: PluginHostActions,
 ) {
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
-  const [actions, setActions] = useState<PluginToolbarAction[]>([]);
-  const [contextMenuItems, setContextMenuItems] = useState<PluginContextMenuItem[]>([]);
-  const [commands, setCommands] = useState<PluginCommand[]>([]);
-  const [statusItems, setStatusItems] = useState<PluginStatusItem[]>([]);
-  const [panels, setPanels] = useState<PluginPanelContribution[]>([]);
-  const [languages, setLanguages] = useState<PluginLanguageContribution[]>([]);
-  const [configurations, setConfigurations] = useState<PluginConfigurationContribution[]>([]);
+  const [contributions, dispatchContribution] = useReducer(contributionsReducer, EMPTY_CONTRIBUTIONS);
+  const { actions, contextMenuItems, commands, statusItems, panels, languages, configurations, keybindings } = contributions;
+  const setContribution = <K extends ContributionKind>(kind: K, update: (current: Contributions[K]) => Contributions[K]) => {
+    dispatchContribution({ type: "set", kind, update: update as (current: ContributionEntry[]) => ContributionEntry[] });
+  };
   const [providerVersion, setProviderVersion] = useState(0);
-  const [keybindings, setKeybindings] = useState<PluginKeybinding[]>([]);
   const [iconRegistry, setIconRegistry] = useState<Record<string, string>>({});
   const [pluginDirectory, setPluginDirectory] = useState("");
   const pluginDirectoryRef = useRef("");
   const hostActionsRef = useRef(hostActions);
-  hostActionsRef.current = hostActions;
-  pluginHostActions = hostActions;
-  pluginNotifier = notify;
   const workspaceRef = useRef(workspace);
-  workspaceRef.current = workspace;
-  activeWorkspace = workspace;
+  useLayoutEffect(() => {
+    pluginHost.configure({ hostActions, notify, workspace });
+  }, [hostActions, notify, workspace]);
   const pluginsRef = useRef<InstalledPlugin[]>([]);
-  pluginsRef.current = plugins;
   const languagesRef = useRef<PluginLanguageContribution[]>([]);
-  languagesRef.current = languages;
   const providerDisposables = useRef<PluginDisposable | null>(null);
   const activeModules = useRef(new Map<string, ActivePlugin>());
-  const listeners = useRef(new Map<string, Set<(payload: unknown) => void>>());
   const commandRef = useRef(new Map<string, PluginCommand>());
-  commandRef.current = new Map(commands.map((command) => [command.id, command]));
+  useLayoutEffect(() => {
+    hostActionsRef.current = hostActions;
+    workspaceRef.current = workspace;
+    pluginsRef.current = plugins;
+    languagesRef.current = languages;
+    commandRef.current = new Map(commands.map((command) => [command.id, command]));
+  }, [hostActions, workspace, plugins, languages, commands]);
   const pluginsChangedListeners = useRef(new Set<() => void>());
   const toggleTokens = useRef(new Map<string, number>());
   const configurationListeners = useRef(new Map<string, Set<(event: { key: string; value: unknown }) => void>>());
 
-  const emitEvent = useCallback((event: string, payload?: unknown) => {
-    listeners.current.get(event)?.forEach((listener) => {
-      try { listener(payload); } catch (error) { notify(`Plugin event listener failed: ${String(error)}`); }
+  useEffect(() => {
+    let disposed = false;
+    let opener: Monaco.IDisposable | null = null;
+    void getMonaco().then((monaco) => {
+      if (disposed) return;
+      opener = monaco.editor.registerEditorOpener({
+        openCodeEditor: async (_source, resource, selectionOrPosition) => {
+          const path = uriToPath(resource.toString());
+          if (!path) return false;
+          await hostActionsRef.current.openFile(path);
+          const editor = pluginHost.hostActions?.getEditor(path);
+          const model = editor?.getModel();
+          if (editor && model && selectionOrPosition) {
+            const position = "startLineNumber" in selectionOrPosition
+              ? { lineNumber: selectionOrPosition.startLineNumber, column: selectionOrPosition.startColumn }
+              : selectionOrPosition;
+            editor.setPosition(position);
+            editor.revealPositionInCenter(position);
+            editor.focus();
+          }
+          return true;
+        },
+      });
     });
+    return () => {
+      disposed = true;
+      opener?.dispose();
+    };
+  }, []);
+
+  const emitEvent = useCallback((event: string, payload?: unknown) => {
     pluginEventListeners.get(event)?.forEach((listener) => {
-      try { listener(payload); } catch (error) { notify(`Plugin event listener failed: ${String(error)}`); }
+      try { listener(payload); } catch (error) { pluginHost.notify(`Plugin event listener failed: ${String(error)}`); }
     });
     window.dispatchEvent(new CustomEvent(`arc:${event}`, { detail: payload }));
-  }, [notify]);
+  }, []);
 
   const refreshTimer = useRef<number | null>(null);
   const refreshWaiters = useRef<(() => void)[]>([]);
@@ -970,6 +1067,8 @@ export function usePluginRuntime(
     if (refreshTimer.current !== null) return;
     refreshTimer.current = window.setTimeout(() => {
       refreshTimer.current = null;
+      // The closure drains waiters owned by this hook instance.
+      // eslint-disable-next-line unicorn/consistent-function-scoping
       const finish = () => {
         const waiters = refreshWaiters.current;
         refreshWaiters.current = [];
@@ -999,7 +1098,7 @@ export function usePluginRuntime(
           let needsWrite = seedBuiltins;
           if (!needsWrite) {
             try {
-              const installed = JSON.parse(
+              const installed: unknown = JSON.parse(
                 await readTextFile(await join(folder, "plugin.json")),
               );
               needsWrite =
@@ -1024,14 +1123,16 @@ export function usePluginRuntime(
             const folder = await join(root, entry.name);
             const manifestPath = await join(folder, "plugin.json");
             const sourcePath = await join(folder, "main.js");
-            const parsed = JSON.parse(await readTextFile(manifestPath));
+            const parsed: unknown = JSON.parse(await readTextFile(manifestPath));
             const id = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).id : undefined;
             const isBuiltin = builtinPackages.some((builtin) => builtin.manifest.id === id);
             const manifest = parseManifest(parsed, isBuiltin);
             if (!(await exists(sourcePath))) throw new Error("Plugin is missing main.js.");
             const enabled = !disabled.has(manifest.id);
             const source = enabled ? await readTextFile(sourcePath) : undefined;
-            loaded.push({ ...manifest, enabled, builtin: isBuiltin, ...(source === undefined ? {} : { source }) });
+            const plugin: InstalledPlugin = { ...manifest, enabled, builtin: isBuiltin };
+            if (source !== undefined) plugin.source = source;
+            loaded.push(plugin);
           } catch (error) {
             notify(`Could not load plugin in ${entry.name}: ${String(error)}`);
           }
@@ -1053,27 +1154,10 @@ export function usePluginRuntime(
     for (const [id, active] of activeModules.current) {
       const plugin = desired.get(id);
       if (plugin && plugin.source === active.source) continue;
-      active.active = false;
-      active.timers.forEach((timer) => { window.clearTimeout(timer); window.clearInterval(timer); });
-      active.timers.clear();
-      active.workers.forEach((worker) => worker.terminate());
-      active.workers.clear();
-      for (const handler of active.deactivateHandlers) {
-        try { void handler(); } catch { /* Plugin cleanup must not interrupt other plugins. */ }
-      }
-      active.disposables.forEach((dispose) => { try { dispose(); } catch { /* Plugin cleanup must not interrupt other plugins. */ } });
-      try { active.cleanup?.(); } catch { /* Plugin cleanup must not interrupt other plugins. */ }
-      URL.revokeObjectURL(active.url);
+      teardownActivePlugin(active, { shutdown: false });
       activeModules.current.delete(id);
-      setActions((current) => current.filter((action) => action.pluginId !== id));
-      setContextMenuItems((current) => current.filter((item) => item.pluginId !== id));
-      setCommands((current) => current.filter((command) => command.pluginId !== id));
-      setStatusItems((current) => current.filter((item) => item.pluginId !== id));
-      setPanels((current) => current.filter((panel) => panel.pluginId !== id));
-      setLanguages((current) => current.filter((language) => language.pluginId !== id));
-      setConfigurations((current) => current.filter((configuration) => configuration.pluginId !== id));
+      dispatchContribution({ type: "removePlugin", pluginId: id });
       pluginContextValues.delete(id);
-      setKeybindings((current) => current.filter((binding) => binding.pluginId !== id));
       removePluginLanguageProvidersForPlugin(id);
       setProviderVersion((version) => version + 1);
     }
@@ -1101,58 +1185,58 @@ export function usePluginRuntime(
       void (async () => {
         try {
           const pluginModule = await import(/* @vite-ignore */ url) as PluginModule;
-          if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+          if (!isLive(active, activeModules.current.get(plugin.id))) return;
           if (typeof pluginModule.activate !== "function") throw new Error("main.js must export activate(api).");
           const validateId = (id: string) => {
             if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id)) throw new Error(`Plugin ${plugin.name} registered an invalid contribution ID.`);
           };
           const registerAction = (definition: PluginActionDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.label.trim() || typeof definition.onClick !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid toolbar action.`);
             const action = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
-            setActions((current) => [...current.filter((entry) => entry.id !== action.id), action]);
+            setContribution("actions", (current) => [...current.filter((entry) => entry.id !== action.id), action]);
           };
           const registerContextMenuItem = (definition: PluginContextMenuDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.label.trim() || typeof definition.onClick !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid context menu item.`);
             const item = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
-            setContextMenuItems((current) => [...current.filter((entry) => entry.id !== item.id), item]);
+            setContribution("contextMenuItems", (current) => [...current.filter((entry) => entry.id !== item.id), item]);
           };
           const registerCommand = (definition: PluginCommandDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.title.trim() || typeof definition.run !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid command.`);
             const command = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
             commandRef.current.set(command.id, command);
-            setCommands((current) => [...current.filter((entry) => entry.id !== command.id), command]);
+            setContribution("commands", (current) => [...current.filter((entry) => entry.id !== command.id), command]);
           };
           const registerStatusItem = (definition: PluginStatusItemDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.text.trim()) throw new Error(`Plugin ${plugin.name} registered an invalid status item.`);
             const item = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
-            setStatusItems((current) => [...current.filter((entry) => entry.id !== item.id), item]);
+            setContribution("statusItems", (current) => [...current.filter((entry) => entry.id !== item.id), item]);
           };
           const registerPanel = (definition: PluginPanelDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
             validateId(definition.id);
             if (!definition.title.trim() || typeof definition.mount !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid panel.`);
             const panel = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
-            setPanels((current) => [...current.filter((entry) => entry.id !== panel.id), panel]);
+            setContribution("panels", (current) => [...current.filter((entry) => entry.id !== panel.id), panel]);
           };
           const registerView = (method: "sidebar" | "bottom" | "customTab") => (definition: PluginPanelDefinition & { icon?: string; order?: number }) => {
             const fullId = `${plugin.id}:${definition.id}`;
             const panelDefinition: PluginPanelDefinition = { id: definition.id, title: definition.title, mount: definition.mount };
             registerPanel(panelDefinition);
             active.contexts.set(`view:${method}:${fullId}`, definition);
-            const dispose = () => setPanels((current) => current.filter((entry) => entry.id !== fullId));
-            active.disposables.push(dispose);
+            const dispose = () => setContribution("panels", (current) => current.filter((entry) => entry.id !== fullId));
+            track(active, dispose);
             return dispose;
           };
           const registerLanguage = (definition: PluginLanguageDefinition) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return () => undefined;
             if (typeof (definition as { load?: unknown }).load === "function") {
               throw new Error("api.languages.register no longer accepts load(); provide monarch and configuration instead.");
             }
@@ -1164,13 +1248,13 @@ export function usePluginRuntime(
               pluginId: plugin.id,
               pluginName: plugin.name,
             };
-            setLanguages((current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
-            const dispose = () => setLanguages((current) => current.filter((entry) => entry.id !== contribution.id));
-            active.disposables.push(dispose);
+            setContribution("languages", (current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
+            const dispose = () => setContribution("languages", (current) => current.filter((entry) => entry.id !== contribution.id));
+            track(active, dispose);
             return dispose;
           };
           const registerProvider = (kind: PluginLanguageProviderKind) => (selector: PluginLanguageSelector, provider: unknown, options?: unknown) => {
-            if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
+            if (!isLive(active, activeModules.current.get(plugin.id))) return () => undefined;
             const entry: PluginLanguageProviderEntry = { kind, selector, provider, options, pluginId: plugin.id };
             addPluginLanguageProvider(entry);
             setProviderVersion((version) => version + 1);
@@ -1178,22 +1262,16 @@ export function usePluginRuntime(
               removePluginLanguageProvider(entry);
               setProviderVersion((version) => version + 1);
             };
-            active.disposables.push(dispose);
+            track(active, dispose);
             return dispose;
           };
           const createCollection = (name: string): PluginDiagnosticsCollection => {
             const diagnostics = new Map<string, PluginDiagnostic[]>();
             const owner = `${plugin.id}:${name}`;
-            const modelFor = (monaco: typeof import("monaco-editor"), uri: string) => {
-              const direct = getModel(uri);
-              if (direct) return direct;
-              const path = uriToPath(uri);
-              return getModel(path) ?? monaco.editor.getModel(monaco.Uri.parse(uri));
-            };
             const apply = async (uri: string) => {
               const monaco = await getMonaco();
-              if (!active.active || activeModules.current.get(plugin.id) !== active) return;
-              const model = modelFor(monaco, uri);
+              if (!isLive(active, activeModules.current.get(plugin.id))) return;
+              const model = pluginDiagnosticModel(monaco, uri);
               if (!model) return;
               monaco.editor.setModelMarkers(model, owner, (diagnostics.get(uri) ?? []).map((item) => diagnosticToMarker(item, model)));
             };
@@ -1203,7 +1281,7 @@ export function usePluginRuntime(
               for (const uri of uris) void apply(uri);
               emitEvent("diagnostics:changed", { name, uri: null, items: [] });
             };
-            active.disposables.push(clearCollection);
+            track(active, clearCollection);
             const documentSubscription = subscribeRawEvent("document:opened", (payload) => {
               const path = (payload as { path?: string } | null)?.path;
               if (!path) return;
@@ -1263,7 +1341,7 @@ export function usePluginRuntime(
             }
           };
           pluginCommandRunner = runCommand;
-          let cachedTextDoc: unknown = null;
+          let cachedTextDoc: Monaco.editor.ITextModel | null = null;
           let cachedText = "";
           activeLanguageContext = () => {
             const context = hostActionsRef.current.getEditorContext();
@@ -1294,7 +1372,7 @@ export function usePluginRuntime(
             const panelId = `${plugin.id}:output-${slugify(name)}`;
             const displayBuffer = () =>
               truncated ? `… earlier output truncated …\n${chunks.join("")}` : chunks.join("");
-            const publish = () => setPanels((current) => [
+            const publish = () => setContribution("panels", (current) => [
               ...current.filter((entry) => entry.id !== panelId),
               {
                 id: panelId,
@@ -1352,13 +1430,13 @@ export function usePluginRuntime(
                   window.clearTimeout(publishTimer);
                   publishTimer = null;
                 }
-                setPanels((current) => current.filter((entry) => entry.id !== panelId));
+                setContribution("panels", (current) => current.filter((entry) => entry.id !== panelId));
               },
             };
             outputChannels.set(name, channel);
             publish();
             const dispose = () => channel.dispose();
-            active.disposables.push(dispose);
+            track(active, dispose);
             return channel;
           };
           const api: PluginApi = {
@@ -1377,7 +1455,7 @@ export function usePluginRuntime(
             disposables: {
               add: <T,>(resource: T) => {
                 const dispose = toDisposer(resource);
-                if (dispose) active.disposables.push(dispose);
+                if (dispose) track(active, dispose);
                 return dispose ?? (() => undefined);
               },
             },
@@ -1388,7 +1466,7 @@ export function usePluginRuntime(
                   const index = active.deactivateHandlers.indexOf(handler);
                   if (index >= 0) active.deactivateHandlers.splice(index, 1);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               onShutdown: (handler) => {
@@ -1397,7 +1475,7 @@ export function usePluginRuntime(
                   const index = active.shutdownHandlers.indexOf(handler);
                   if (index >= 0) active.shutdownHandlers.splice(index, 1);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -1457,11 +1535,11 @@ export function usePluginRuntime(
                   const entries = await provider.list(path);
                   return entries.map((entry) => ({ name: entry.name, path: `${path.replace(/\/$/, "")}/${entry.name}`, kind: entry.kind }));
                 }
-                const directory = await resolveFilePath(path, true);
+                const directory = resolveFilePath(path, true);
                 const entries = await readDir(directory);
                 return entries.map((entry) => ({
                   name: entry.name,
-                  path: path ? `${path.replace(/\\/g, "/").replace(/\/$/, "")}/${entry.name}` : entry.name,
+                  path: path ? `${path.replaceAll('\\', "/").replace(/\/$/, "")}/${entry.name}` : entry.name,
                   kind: entry.isDirectory ? "directory" as const : "file" as const,
                 }));
               },
@@ -1474,7 +1552,7 @@ export function usePluginRuntime(
                   const root = hostActionsRef.current.getAppState().workspace;
                   for (const change of event.payload) {
                     for (const absolute of change.paths) {
-                      const relative = absolute.startsWith(root) ? absolute.slice(root.length).replace(/^[\\/]+/, "").replace(/\\/g, "/") : absolute.replace(/\\/g, "/");
+                      const relative = absolute.startsWith(root) ? absolute.slice(root.length).replace(/^[\\/]+/, "").replaceAll('\\', "/") : absolute.replaceAll('\\', "/");
                       if (!matchGlob(relative, pattern) || (options?.ignore ?? []).some((ignore) => matchGlob(relative, ignore))) continue;
                       handler({ kind: change.kind, path: relative });
                     }
@@ -1487,7 +1565,7 @@ export function usePluginRuntime(
                   disposed = true;
                   unlisten?.();
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               find: async (pattern, options) => {
@@ -1506,8 +1584,8 @@ export function usePluginRuntime(
               write: async (path, content) => {
                 const provider = providerFor(path);
                 if (provider?.write) { await provider.write(path, new TextEncoder().encode(content)); return; }
-                const destination = await resolveFilePath(path);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                const destination = resolveFilePath(path);
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 if (hostActionsRef.current.getEditorSnapshot(path)) {
                   hostActionsRef.current.setEditorText(path, content);
                   if (!await hostActionsRef.current.saveFile(path)) throw new Error(`Could not save ${path}.`);
@@ -1520,14 +1598,14 @@ export function usePluginRuntime(
               writeBytes: async (path, bytes) => {
                 const provider = providerFor(path);
                 if (provider?.write) { await provider.write(path, bytes); return; }
-                const destination = await resolveFilePath(path);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                const destination = resolveFilePath(path);
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 await writeFile(destination, bytes);
                 await scheduleRefresh();
               },
               writeAtomic: async (path, content) => {
-                const destination = await resolveFilePath(path);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                const destination = resolveFilePath(path);
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 const temporary = `${destination}.${Date.now()}.arc-tmp`;
                 await writeTextFile(temporary, content);
                 try {
@@ -1557,8 +1635,8 @@ export function usePluginRuntime(
                 };
               },
               openWriteStream: async (path) => {
-                const destination = await resolveFilePath(path);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                const destination = resolveFilePath(path);
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 const file = await openFsFile(destination, { write: true, create: true, truncate: true });
                 let closed = false;
                 return {
@@ -1589,61 +1667,61 @@ export function usePluginRuntime(
               },
               exists: async (path) => {
                 if (providerFor(path)) return true;
-                return exists(await resolveFilePath(path));
+                return exists(resolveFilePath(path));
               },
               create: async (path, content = "") => {
-                const destination = await resolveFilePath(path);
+                const destination = resolveFilePath(path);
                 if (await exists(destination)) throw new Error(`File already exists: ${path}`);
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 await writeTextFile(destination, content);
                 await scheduleRefresh();
               },
               createDirectory: async (path) => {
-                await mkdir(await resolveFilePath(path), { recursive: true });
+                await mkdir(resolveFilePath(path), { recursive: true });
                 await scheduleRefresh();
               },
               delete: async (path) => {
-                await resolveFilePath(path);
+                resolveFilePath(path);
                 await hostActionsRef.current.deleteFile(path);
               },
               rename: async (path, nextPath) => {
-                await resolveFilePath(path);
-                await resolveFilePath(nextPath);
-                const oldParts = path.replace(/\\/g, "/").split("/");
-                const nextParts = nextPath.replace(/\\/g, "/").split("/");
+                resolveFilePath(path);
+                resolveFilePath(nextPath);
+                const oldParts = path.replaceAll('\\', "/").split("/");
+                const nextParts = nextPath.replaceAll('\\', "/").split("/");
                 if (oldParts.slice(0, -1).join("/") !== nextParts.slice(0, -1).join("/")) throw new Error("Rename cannot move files to another directory. Use move().");
                 await hostActionsRef.current.renameFile(path, nextParts.at(-1) ?? "");
               },
               copy: async (path, destination) => {
-                const source = await resolveFilePath(path);
-                const target = await resolveFilePath(destination);
-                await mkdir(await parentDirectoryPath(target), { recursive: true });
+                const source = resolveFilePath(path);
+                const target = resolveFilePath(destination);
+                await mkdir(parentDirectoryPath(target), { recursive: true });
                 await copyFile(source, target);
                 await scheduleRefresh();
               },
               move: async (sourcePath, destinationPath, options) => {
-                const source = await resolveFilePath(sourcePath);
-                const destination = await resolveFilePath(destinationPath);
+                const source = resolveFilePath(sourcePath);
+                const destination = resolveFilePath(destinationPath);
                 if (!options?.overwrite && await exists(destination)) throw new Error(`Destination already exists: ${destinationPath}`);
                 if (options?.overwrite && await exists(destination)) await remove(destination, { recursive: true });
-                await mkdir(await parentDirectoryPath(destination), { recursive: true });
+                await mkdir(parentDirectoryPath(destination), { recursive: true });
                 await renameFile(source, destination);
                 await scheduleRefresh();
               },
               trash: async (path) => {
-                const absolute = await resolveFilePath(path);
+                const absolute = resolveFilePath(path);
                 await invoke("plugin_trash_path", { path: absolute });
                 await scheduleRefresh();
               },
               open: async (path) => {
-                await resolveFilePath(path);
+                resolveFilePath(path);
                 await hostActionsRef.current.openFile(path);
               },
               refresh: () => hostActionsRef.current.refreshWorkspace(),
               registerProvider: (scheme, provider) => {
                 fileProviders.set(scheme, provider);
                 const dispose = () => fileProviders.delete(scheme);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -1653,14 +1731,14 @@ export function usePluginRuntime(
               relative: (from, to) => relativeNativePath(from, to),
               toUri: (path) => pathToUri(path),
               fromUri: (uri) => uriToPath(uri),
-              basename: (path) => path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "",
+              basename: (path) => basename(path),
               dirname: (path) => parentDirectoryPath(path),
               extname: (path) => {
                 const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
                 const index = name.lastIndexOf(".");
                 return index <= 0 ? "" : name.slice(index);
               },
-              normalize: (path) => path.replace(/\\/g, "/").replace(/\/+/g, "/"),
+              normalize: (path) => path.replaceAll('\\', "/").replaceAll(/\/+/g, "/"),
             },
             editor: {
               getActive: () => hostActionsRef.current.getEditorSnapshot(),
@@ -1748,9 +1826,11 @@ export function usePluginRuntime(
                 editor.focus();
               },
               openAt: async (path, line, column = 1) => {
-                await resolveFilePath(path);
+                resolveFilePath(path);
                 await hostActionsRef.current.openFile(path);
-                await new Promise((resolve) => window.setTimeout(resolve, 40));
+                await new Promise((resolve) => {
+                  window.setTimeout(resolve, 40);
+                });
                 const editor = getEditor(path) ?? getEditor(hostActionsRef.current.getEditorContext(path)?.path);
                 const model = editor?.getModel();
                 if (!editor || !model) return;
@@ -1771,11 +1851,11 @@ export function usePluginRuntime(
                 const dispose = () => {
                   decorationTypes.delete(typeId);
                   style.dispose();
-                  for (const key of [...pluginDecorationIds.keys()]) {
+                  for (const key of pluginDecorationIds.keys()) {
                     if (key.endsWith(`\0${typeId}`)) pluginDecorationIds.delete(key);
                   }
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return typeId;
               },
               setDecorations: (type, ranges, path) => {
@@ -1807,20 +1887,20 @@ export function usePluginRuntime(
               registerContentProvider: (scheme, provider) => {
                 contentProviders.set(scheme, provider);
                 const dispose = () => contentProviders.delete(scheme);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               registerCustomEditor: (filePattern, provider) => {
                 customEditors.set(filePattern, provider);
                 const dispose = () => customEditors.delete(filePattern);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               onWillSave: (handler) => {
                 willSaveHandlers.set(`${plugin.id}:${++willSaveCounter}`, { pluginId: plugin.id, handler });
                 const key = `${plugin.id}:${willSaveCounter}`;
                 const dispose = () => willSaveHandlers.delete(key);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               onActiveChanged: (handler) => subscribeContextEvent("editor:active-changed", handler, active),
@@ -1832,7 +1912,7 @@ export function usePluginRuntime(
               onDocumentSaved: (handler) => subscribeRawEvent("file:saved", handler as (payload: unknown) => void, active),
               focus: (path) => getEditor(path)?.focus(),
               open: async (path) => {
-                await resolveFilePath(path);
+                resolveFilePath(path);
                 await hostActionsRef.current.openFile(path);
               },
               save: async (path) => {
@@ -1863,7 +1943,7 @@ export function usePluginRuntime(
               registerSelectionRangeProvider: registerProvider("selectionRange"),
               startServer: async (options) => {
                 const server = await startPluginLanguageServer(invoke, plugin.id, options);
-                active.disposables.push(() => { void server.shutdown().catch(() => undefined); });
+                track(active, () => { void server.shutdown().catch(() => undefined); });
                 return server;
               },
             },
@@ -1915,13 +1995,13 @@ export function usePluginRuntime(
               isFocused: () => getCurrentWindow().isFocused(),
               onFocusChanged: (handler) => {
                 const stop = subscribeWindowFocus(handler);
-                active.disposables.push(stop);
+                track(active, stop);
                 return stop;
               },
               getVisibility: () => currentVisibility(),
               onVisibilityChanged: (handler) => {
                 const stop = subscribeVisibility(handler);
-                active.disposables.push(stop);
+                track(active, stop);
                 return stop;
               },
               getIdleTime: () => pluginIdleTime(),
@@ -1933,21 +2013,21 @@ export function usePluginRuntime(
               registerAction,
               updateAction: (id, changes) => {
                 const fullId = id.includes(":") ? id : `${plugin.id}:${id}`;
-                setActions((current) => current.map((action) => action.id === fullId ? { ...action, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : action));
+                setContribution("actions", (current) => current.map((action) => action.id === fullId ? { ...action, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : action));
               },
               registerContextMenuItem,
               registerMenuItem: (menu, item) => {
                 const id = `${slugify(menu)}-${item.id}`;
                 registerContextMenuItem({ ...item, id });
                 const fullId = `${plugin.id}:${id}`;
-                const dispose = () => setContextMenuItems((current) => current.filter((entry) => entry.id !== fullId));
-                active.disposables.push(dispose);
+                const dispose = () => setContribution("contextMenuItems", (current) => current.filter((entry) => entry.id !== fullId));
+                track(active, dispose);
                 return dispose;
               },
               registerStatusItem,
               updateStatusItem: (id, changes) => {
                 const fullId = id.includes(":") ? id : `${plugin.id}:${id}`;
-                setStatusItems((current) => current.map((item) => item.id === fullId ? { ...item, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : item));
+                setContribution("statusItems", (current) => current.map((item) => item.id === fullId ? { ...item, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : item));
               },
               registerCommand,
               registerPanel,
@@ -2015,14 +2095,14 @@ export function usePluginRuntime(
                   },
                 });
                 active.contexts.set(`tree:${id}`, options);
-                const dispose = () => setPanels((current) => current.filter((panel) => panel.id !== id));
-                active.disposables.push(dispose);
+                const dispose = () => setContribution("panels", (current) => current.filter((panel) => panel.id !== id));
+                track(active, dispose);
                 return dispose;
               },
               registerCustomTab: (options) => registerView("customTab")(options),
               setViewBadge: (viewId, badge) => {
                 const id = viewId.includes(":") ? viewId : `${plugin.id}:${viewId}`;
-                setStatusItems((current) => {
+                setContribution("statusItems", (current) => {
                   const existing = current.find((item) => item.id === id);
                   if (!badge && existing) return current.filter((item) => item.id !== id);
                   const next = { id, text: String(badge ?? ""), pluginId: plugin.id, pluginName: plugin.name };
@@ -2058,7 +2138,7 @@ export function usePluginRuntime(
                 style.textContent = css;
                 document.head.append(style);
                 const dispose = () => style.remove();
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2076,28 +2156,18 @@ export function usePluginRuntime(
                   pluginId: plugin.id,
                   pluginName: plugin.name,
                 };
-                setKeybindings((current) => [...current.filter((entry) => !(entry.commandId === binding.commandId && entry.shortcut === binding.shortcut)), binding]);
-                const dispose = () => setKeybindings((current) => current.filter((entry) => entry !== binding));
-                active.disposables.push(dispose);
+                setContribution("keybindings", (current) => [...current.filter((entry) => !(entry.commandId === binding.commandId && entry.shortcut === binding.shortcut)), binding]);
+                const dispose = () => setContribution("keybindings", (current) => current.filter((entry) => entry !== binding));
+                track(active, dispose);
                 return dispose;
               },
               unregister: (commandId, shortcut) => {
                 const fullId = commandId.includes(":") ? commandId : `${plugin.id}:${commandId}`;
-                setKeybindings((current) => current.filter((entry) => !(entry.pluginId === plugin.id && entry.commandId === fullId && entry.shortcut === shortcut)));
+                setContribution("keybindings", (current) => current.filter((entry) => !(entry.pluginId === plugin.id && entry.commandId === fullId && entry.shortcut === shortcut)));
               },
             },
             events: {
-              on: (event, listener) => {
-                const callbacks = listeners.current.get(event) ?? new Set<(payload: unknown) => void>();
-                callbacks.add(listener);
-                listeners.current.set(event, callbacks);
-                const dispose = () => {
-                  callbacks.delete(listener);
-                  if (!callbacks.size) listeners.current.delete(event);
-                };
-                active.disposables.push(dispose);
-                return dispose;
-              },
+              on: (event, listener) => subscribeRawEvent(event, listener, active),
               emit: (event, payload) => emitEvent(`plugin:${plugin.id}:${event}`, payload),
             },
             storage: {
@@ -2114,7 +2184,7 @@ export function usePluginRuntime(
             },
             configuration: {
               register: (schema) => {
-                if (!active.active || activeModules.current.get(plugin.id) !== active) return () => undefined;
+                if (!isLive(active, activeModules.current.get(plugin.id))) return () => undefined;
                 validateId(schema.id);
                 if (!schema.properties || typeof schema.properties !== "object") throw new Error(`Plugin ${plugin.name} registered an invalid configuration schema.`);
                 const contribution: PluginConfigurationContribution = {
@@ -2125,13 +2195,13 @@ export function usePluginRuntime(
                   pluginId: plugin.id,
                   pluginName: plugin.name,
                 };
-                configurationStore.set(contribution.id, { schema: schema as unknown as Record<string, unknown>, properties: schema.properties });
-                setConfigurations((current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
+                configurationStore.set(contribution.id, { schema, properties: schema.properties });
+                setContribution("configurations", (current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
                 const dispose = () => {
                   configurationStore.delete(contribution.id);
-                  setConfigurations((current) => current.filter((entry) => entry.id !== contribution.id));
+                  setContribution("configurations", (current) => current.filter((entry) => entry.id !== contribution.id));
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               get: <T,>(key: string, fallback?: T) => {
@@ -2151,7 +2221,7 @@ export function usePluginRuntime(
                   pluginListeners.delete(handler);
                   if (!pluginListeners.size) configurationListeners.current.delete(plugin.id);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2215,7 +2285,7 @@ export function usePluginRuntime(
                     return next;
                   });
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               unregister: (name) => {
@@ -2233,8 +2303,8 @@ export function usePluginRuntime(
               url: async (relativePath) => {
                 const resolved = await resolvePluginAsset(relativePath);
                 const bytes = await readFile(resolved);
-                const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mimeForPath(resolved) }));
-                active.disposables.push(() => URL.revokeObjectURL(url));
+                const url = URL.createObjectURL(new Blob([bytes], { type: mimeForPath(resolved) }));
+                track(active, () => URL.revokeObjectURL(url));
                 return url;
               },
               readText: async (relativePath) => readTextFile(await resolvePluginAsset(relativePath)),
@@ -2251,7 +2321,7 @@ export function usePluginRuntime(
               onChanged: (handler) => {
                 pluginsChangedListeners.current.add(handler);
                 const dispose = () => pluginsChangedListeners.current.delete(handler);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2263,7 +2333,7 @@ export function usePluginRuntime(
                   pluginServices.delete(name);
                   serviceListeners.forEach((listener) => listener());
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               get: (name) => pluginServices.get(name)?.implementation ?? null,
@@ -2276,7 +2346,7 @@ export function usePluginRuntime(
               isRunning: (names) => invoke<boolean>("plugin_process_is_running", { names }),
               spawn: async (executable, args = [], options) => {
                 const handle = await spawnPluginProcess(invoke, plugin.id, executable, args, options);
-                active.disposables.push(() => { void handle.stop().catch(() => undefined); });
+                track(active, () => { void handle.stop().catch(() => undefined); });
                 return handle;
               },
               which: (executable) => invoke<string | null>("plugin_process_which", { executable }),
@@ -2285,7 +2355,7 @@ export function usePluginRuntime(
             pty: {
               spawn: async (executable, args = [], options) => {
                 const handle = await spawnPluginPty(invoke, plugin.id, executable, args, options);
-                active.disposables.push(() => { void handle.stop().catch(() => undefined); });
+                track(active, () => { void handle.stop().catch(() => undefined); });
                 return handle;
               },
             },
@@ -2333,7 +2403,7 @@ export function usePluginRuntime(
                   onError: (listener) => { errorListeners.add(listener); return () => errorListeners.delete(listener); },
                   onClose: (listener) => { closeListeners.add(listener); return () => closeListeners.delete(listener); },
                 };
-                active.disposables.push(() => socket.close());
+                track(active, () => socket.close());
                 return handle;
               },
               connectEventSource: (url, options) => {
@@ -2341,7 +2411,7 @@ export function usePluginRuntime(
                 const messageListeners = new Set<(event: { data: string; event: string; id: string }) => void>();
                 const errorListeners = new Set<(error: string) => void>();
                 const attach = (instance: EventSource) => {
-                  instance.addEventListener("message", (event) => messageListeners.forEach((listener) => listener({ data: event.data, event: event.type, id: event.lastEventId })));
+                  instance.addEventListener("message", (event: MessageEvent<string>) => messageListeners.forEach((listener) => listener({ data: event.data, event: event.type, id: event.lastEventId })));
                   instance.addEventListener("error", () => {
                     if (options?.reconnect === false) {
                       errorListeners.forEach((listener) => listener("EventSource error"));
@@ -2353,7 +2423,7 @@ export function usePluginRuntime(
                 };
                 attach(source);
                 const close = () => source.close();
-                active.disposables.push(close);
+                track(active, close);
                 return {
                   onMessage: (listener) => { messageListeners.add(listener); return () => messageListeners.delete(listener); },
                   onError: (listener) => { errorListeners.add(listener); return () => errorListeners.delete(listener); },
@@ -2381,8 +2451,8 @@ export function usePluginRuntime(
                 const merged = new Uint8Array(received);
                 let offset = 0;
                 for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.length; }
-                const path = await resolveFilePath(destination);
-                await mkdir(await parentDirectoryPath(path), { recursive: true });
+                const path = resolveFilePath(destination);
+                await mkdir(parentDirectoryPath(path), { recursive: true });
                 await writeFile(path, merged);
                 await scheduleRefresh();
                 return { path: destination, bytes: received };
@@ -2397,7 +2467,7 @@ export function usePluginRuntime(
                   window.removeEventListener("online", online);
                   window.removeEventListener("offline", offline);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2416,7 +2486,7 @@ export function usePluginRuntime(
               onChanged: (_repository, handler) => {
                 const timer = window.setInterval(() => handler(), 2500);
                 const dispose = () => window.clearInterval(timer);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
             },
@@ -2424,14 +2494,14 @@ export function usePluginRuntime(
               registerProvider: (type, provider) => {
                 taskProviders.set(`${plugin.id}:${type}`, { pluginId: plugin.id, provider });
                 const dispose = () => taskProviders.delete(`${plugin.id}:${type}`);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               run: async (task) => {
                 const definition = task as { command?: string; executable?: string; args?: string[]; cwd?: string; env?: Record<string, string> };
                 const id = `task-${Date.now()}-${++taskCounter}`;
                 const process = await spawnPluginProcess(invoke, plugin.id, definition.executable ?? definition.command ?? "", definition.args ?? [], { cwd: definition.cwd ?? workspaceRef.current, env: definition.env });
-                active.disposables.push(() => { void process.stop().catch(() => undefined); });
+                track(active, () => { void process.stop().catch(() => undefined); });
                 emitEvent("task:started", { id, task });
                 const exitListeners = new Set<(event: { code: number | null }) => void>();
                 process.onExit((event) => {
@@ -2452,7 +2522,7 @@ export function usePluginRuntime(
                 const fullId = `${plugin.id}:${id}`;
                 let items: unknown[] = [];
                 const dispose = () => emitEvent("tests:changed", { id: fullId, items: [], label });
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return {
                   id: fullId,
                   label,
@@ -2467,7 +2537,7 @@ export function usePluginRuntime(
                 if (!type.trim()) throw new Error("A debug adapter type is required.");
                 debugAdapters.set(`${plugin.id}:${type}`, factory);
                 const dispose = () => debugAdapters.delete(`${plugin.id}:${type}`);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               start: async (configuration) => {
@@ -2476,8 +2546,10 @@ export function usePluginRuntime(
                 const factory = debugAdapters.get(`${plugin.id}:${config.type}`);
                 if (!factory) throw new Error(`No debug adapter registered for type: ${config.type}`);
                 const id = `debug-${Date.now()}-${++debugCounter}`;
-                const adapter = typeof factory === "function" ? await factory(configuration) : factory;
+                const adapter = await factory(configuration);
                 const candidate = (adapter ?? {}) as { start?: (configuration: unknown) => unknown; stop?: () => unknown; command?: string; executable?: string; args?: string[]; cwd?: string; env?: Record<string, string> };
+                // The stop closure captures this session's process and id.
+                // eslint-disable-next-line unicorn/consistent-function-scoping
                 let stop: () => Promise<void> = async () => undefined;
                 if (typeof candidate.start === "function") {
                   await candidate.start(configuration);
@@ -2521,13 +2593,13 @@ export function usePluginRuntime(
                 }
               },
               getActiveSession: () => activeDebugSession ? { id: activeDebugSession.id, configuration: activeDebugSession.configuration, pluginId: activeDebugSession.pluginId } : null,
-              onSessionChanged: (handler) => subscribeRawEvent("debug:session-changed", handler as (payload: unknown) => void, active),
+              onSessionChanged: (handler) => subscribeRawEvent("debug:session-changed", handler, active),
             },
             auth: {
               registerProvider: (id, provider) => {
                 authProviders.set(`${plugin.id}:${id}`, provider);
                 const dispose = () => authProviders.delete(`${plugin.id}:${id}`);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               getSession: async (providerId, scopes, options) => {
@@ -2544,7 +2616,7 @@ export function usePluginRuntime(
                 linkHandlers.set(`${plugin.id}:${++linkCounter}`, { pluginId: plugin.id, handler });
                 const key = `${plugin.id}:${linkCounter}`;
                 const dispose = () => linkHandlers.delete(key);
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               createCallbackUrl: (path) => `arc://plugin/${plugin.id}/${path.replace(/^\/+/, "")}`,
@@ -2557,7 +2629,7 @@ export function usePluginRuntime(
                   void disconnectMcp(key);
                   mcpServers.delete(key);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               unregisterServer: (id) => {
@@ -2565,7 +2637,7 @@ export function usePluginRuntime(
                 void disconnectMcp(key);
                 mcpServers.delete(key);
               },
-              listServers: () => [...mcpServers.entries()].filter(([, entry]) => entry.pluginId === plugin.id).map(([id, entry]) => ({ id, state: entry.state, definition: { ...entry.definition, env: undefined } })),
+              listServers: () => [...mcpServers.entries()].flatMap(([id, entry]) => entry.pluginId === plugin.id ? [{ id, state: entry.state, definition: { ...entry.definition, env: undefined } }] : []),
               getServer: (id) => {
                 const entry = mcpServers.get(resolveKey(plugin.id, id));
                 return entry ? { id: resolveKey(plugin.id, id), state: entry.state, definition: { ...entry.definition, env: undefined } } : null;
@@ -2573,7 +2645,7 @@ export function usePluginRuntime(
               connect: async (id, options) => {
                 const key = resolveKey(plugin.id, id);
                 const handle = await connectMcp(key, options?.timeoutMs);
-                active.disposables.push(() => { void disconnectMcp(key).catch(() => undefined); });
+                track(active, () => { void disconnectMcp(key).catch(() => undefined); });
                 return handle;
               },
               disconnect: (id) => disconnectMcp(resolveKey(plugin.id, id)),
@@ -2614,7 +2686,7 @@ export function usePluginRuntime(
                   set.delete(uri);
                   void mcpRequest(key, "resources/unsubscribe", { uri }).catch(() => undefined);
                 };
-                active.disposables.push(dispose);
+                track(active, dispose);
                 return dispose;
               },
               onResourcesChanged: (serverId, handler) => {
@@ -2635,27 +2707,9 @@ export function usePluginRuntime(
                 mcpRoots.set(key, roots);
                 await entry.client.notify("notifications/roots/list_changed");
               },
-              onSamplingRequest: (handler) => {
-                const listener = handler as (payload: unknown) => unknown;
-                mcpHostHandlers.sampling.add(listener);
-                const dispose = () => { mcpHostHandlers.sampling.delete(listener); };
-                active.disposables.push(dispose);
-                return dispose;
-              },
-              onElicitationRequest: (handler) => {
-                const listener = handler as (payload: unknown) => unknown;
-                mcpHostHandlers.elicitation.add(listener);
-                const dispose = () => { mcpHostHandlers.elicitation.delete(listener); };
-                active.disposables.push(dispose);
-                return dispose;
-              },
-              onAuthorizationRequired: (handler) => {
-                const listener = handler as (payload: unknown) => unknown;
-                mcpHostHandlers.authorization.add(listener);
-                const dispose = () => { mcpHostHandlers.authorization.delete(listener); };
-                active.disposables.push(dispose);
-                return dispose;
-              },
+              onSamplingRequest: (handler) => subscribeHostHandler(mcpHostHandlers.sampling, handler, active),
+              onElicitationRequest: (handler) => subscribeHostHandler(mcpHostHandlers.elicitation, handler, active),
+              onAuthorizationRequired: (handler) => subscribeHostHandler(mcpHostHandlers.authorization, handler, active),
               exposeTool: (definition, handler) => exposeMcp("tool", definition, handler, plugin.id, active),
               exposeResource: (definition, handler) => exposeMcp("resource", definition, handler, plugin.id, active),
               exposeResourceTemplate: (definition, handler) => exposeMcp("resourceTemplate", definition, handler, plugin.id, active),
@@ -2668,10 +2722,10 @@ export function usePluginRuntime(
                 void ensureArcMcpServer();
                 const own = [...mcpExposures.values()].filter((entry) => entry.pluginId === plugin.id);
                 return {
-                  tools: own.filter((entry) => entry.kind === "tool").map(({ definition }) => definition),
-                  resources: own.filter((entry) => entry.kind === "resource").map(({ definition }) => definition),
-                  resourceTemplates: own.filter((entry) => entry.kind === "resourceTemplate").map(({ definition }) => definition),
-                  prompts: own.filter((entry) => entry.kind === "prompt").map(({ definition }) => definition),
+                  tools: own.flatMap((entry) => entry.kind === "tool" ? [entry.definition] : []),
+                  resources: own.flatMap((entry) => entry.kind === "resource" ? [entry.definition] : []),
+                  resourceTemplates: own.flatMap((entry) => entry.kind === "resourceTemplate" ? [entry.definition] : []),
+                  prompts: own.flatMap((entry) => entry.kind === "prompt" ? [entry.definition] : []),
                   serverUrl: arcMcpServerUrl,
                   authorization: arcMcpServerUrl ? `Bearer ${arcMcpToken}` : null,
                 };
@@ -2689,36 +2743,20 @@ export function usePluginRuntime(
           };
           const cleanup = await pluginModule.activate(api);
           if (typeof cleanup === "function") {
-            if (active.active) active.cleanup = cleanup;
+            if (isLive(active)) active.cleanup = cleanup;
             else cleanup();
           }
         } catch (error) {
-          if (active.active) notify(`Could not activate plugin ${plugin.name}: ${String(error)}`);
-          active.active = false;
-          active.timers.forEach((timer) => { window.clearTimeout(timer); window.clearInterval(timer); });
-          active.workers.forEach((worker) => worker.terminate());
-          active.disposables.forEach((dispose) => { try { dispose(); } catch { /* Plugin failure cleanup must not throw. */ } });
+          if (isLive(active)) notify(`Could not activate plugin ${plugin.name}: ${String(error)}`);
+          teardownActivePlugin(active, { shutdown: false });
           if (activeModules.current.get(plugin.id) === active) activeModules.current.delete(plugin.id);
-          URL.revokeObjectURL(url);
         }
       })();
     }
   }, [notify, plugins]);
 
   useEffect(() => () => {
-    for (const active of activeModules.current.values()) {
-      active.active = false;
-      active.timers.forEach((timer) => { window.clearTimeout(timer); window.clearInterval(timer); });
-      active.timers.clear();
-      active.workers.forEach((worker) => worker.terminate());
-      active.workers.clear();
-      for (const handler of [...active.shutdownHandlers, ...active.deactivateHandlers]) {
-        try { void handler(); } catch { /* Plugin cleanup must not interrupt app shutdown. */ }
-      }
-      active.disposables.forEach((dispose) => { try { dispose(); } catch { /* Plugin cleanup must not interrupt app shutdown. */ } });
-      try { active.cleanup?.(); } catch { /* Plugin cleanup must not interrupt app shutdown. */ }
-      URL.revokeObjectURL(active.url);
-    }
+    for (const active of activeModules.current.values()) teardownActivePlugin(active, { shutdown: true });
     activeModules.current.clear();
   }, []);
 
@@ -2826,9 +2864,11 @@ export function usePluginRuntime(
     if (enabled) disabled.delete(manifest.id);
     else disabled.add(manifest.id);
     localStorage.setItem(disabledStorageKey, JSON.stringify([...disabled]));
+    const nextPlugin: InstalledPlugin = { ...manifest, enabled, builtin: false };
+    if (enabled) nextPlugin.source = source;
     setPlugins((current) => [
       ...current.filter((plugin) => plugin.id !== manifest.id),
-      { ...manifest, enabled, builtin: false, ...(enabled ? { source } : {}) },
+      nextPlugin,
     ]);
     return manifest;
   }, []);
@@ -2993,13 +3033,7 @@ export function usePluginRuntime(
     updateConfiguration,
     conditionMatches: pluginConditionMatches,
     languageCommands: {
-      goToDefinition: pluginGoToDefinition,
-      findReferences: pluginFindReferences,
-      renameSymbol: pluginRenameSymbol,
-      documentSymbols: pluginDocumentSymbols,
       workspaceSymbols: pluginWorkspaceSymbols,
-      codeActions: pluginCodeActions,
-      signatureHelp: pluginSignatureHelp,
     },
     keybindings,
     icons: iconRegistry,
@@ -3018,7 +3052,7 @@ export function usePluginRuntime(
 
 function pluginWorkspacePath(root: string, path: string, allowRoot = false): string {
   if (!root) throw new Error("Open a workspace first.");
-  const normalized = path.replace(/\\/g, "/");
+  const normalized = path.replaceAll('\\', "/");
   const parts = normalized.split("/").filter(Boolean);
   if (!allowRoot && !parts.length) throw new Error("Workspace path is required.");
   if (normalized.startsWith("/") || /^[a-z]:/i.test(normalized) || parts.some((part) => part === "." || part === "..")) {
@@ -3029,8 +3063,7 @@ function pluginWorkspacePath(root: string, path: string, allowRoot = false): str
 }
 
 function parentDirectoryPath(path: string): string {
-  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return index < 0 ? path : path.slice(0, index);
+  return parentPath(path) || ".";
 }
 
 async function writePluginFiles(folder: string, manifest: PluginManifest, source: string, iconSource?: string) {
@@ -3144,10 +3177,10 @@ function pluginConditionMatches(pluginId: string, condition?: string): boolean {
     const negated = trimmed.startsWith("!");
     const body = negated ? trimmed.slice(1).trim() : trimmed;
     let result: boolean;
-    const comparison = /^([\w.\-]+)\s*(==|!=)\s*(.+)$/.exec(body);
+    const comparison = /^([\w.-]+)\s*(==|!=)\s*(.+)$/.exec(body);
     if (comparison) {
       const actual = values?.get(comparison[1]);
-      const expected = comparison[3].replace(/^['"]|['"]$/g, "");
+      const expected = comparison[3].replaceAll(/^['"]|['"]$/g, "");
       result = comparison[2] === "==" ? String(actual ?? "") === expected : String(actual ?? "") !== expected;
     } else {
       result = Boolean(values?.get(body));
@@ -3163,7 +3196,8 @@ let debugCounter = 0;
 let linkCounter = 0;
 let activeDebugSession: { id: string; configuration: unknown; pluginId: string; stop?: () => Promise<void> } | null = null;
 const taskProviders = new Map<string, { pluginId: string; provider: { provideTasks: () => unknown[] | Promise<unknown[]>; resolveTask?: (task: unknown) => unknown } }>();
-const debugAdapters = new Map<string, unknown>();
+type DebugAdapterFactory = (configuration: unknown) => unknown | Promise<unknown>;
+const debugAdapters = new Map<string, DebugAdapterFactory>();
 const authProviders = new Map<string, { getSessions?: (scopes: string[]) => unknown; createSession?: (scopes: string[]) => unknown; removeSession?: (sessionId: string) => unknown }>();
 const linkHandlers = new Map<string, { pluginId: string; handler: (uri: string) => void }>();
 
@@ -3189,9 +3223,24 @@ function pluginProviders(kind: PluginLanguageProviderKind, context: PluginLangua
 }
 
 
-let pluginHostActions: PluginHostActions | null = null;
-let pluginNotifier: ((message: string) => void) | null = null;
-function pluginNotify(message: string) { pluginNotifier?.(message); }
+/** Latest host bridge. Written once per layout effect, never during render. */
+const pluginHost = {
+  hostActions: null as PluginHostActions | null,
+  notifier: null as ((message: string) => void) | null,
+  workspace: "",
+  configure({ hostActions, notify, workspace }: {
+    hostActions: PluginHostActions;
+    notify: (message: string) => void;
+    workspace: string;
+  }) {
+    this.hostActions = hostActions;
+    this.notifier = notify;
+    this.workspace = workspace;
+  },
+  notify(message: string) {
+    this.notifier?.(message);
+  },
+};
 let pluginCommandRunner: ((id: string) => Promise<void>) | null = null;
 
 type PluginLocationLike = {
@@ -3232,18 +3281,20 @@ function normalizeLocationList(value: unknown): PluginLocationLike[] {
 
 async function waitForPluginEditor(path: string, attempts = 30): Promise<Monaco.editor.IStandaloneCodeEditor | null> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const editor = pluginHostActions?.getEditor(path);
+    const editor = pluginHost.hostActions?.getEditor(path);
     if (editor) return editor;
-    await new Promise((resolve) => window.setTimeout(resolve, 25));
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 25);
+    });
   }
   return null;
 }
 
 async function openPluginLocation(location: PluginLocationLike): Promise<boolean> {
-  if (!pluginHostActions) return false;
+  if (!pluginHost.hostActions) return false;
   const path = pluginPathFromLocation(location);
   if (!path) return false;
-  await pluginHostActions.openFile(path);
+  await pluginHost.hostActions.openFile(path);
   const editor = await waitForPluginEditor(path);
   const model = editor?.getModel();
   if (!editor || !model) return false;
@@ -3275,140 +3326,7 @@ function locationLabel(location: PluginLocationLike): string {
   return name;
 }
 
-async function pluginLanguageLocations(kind: "definition" | "reference"): Promise<PluginLocationLike[]> {
-  const context = pluginProviderContext();
-  if (!context) return [];
-  const locations: PluginLocationLike[] = [];
-  for (const provider of pluginProviders(kind, context) as PluginLocationProvider[]) {
-    try {
-      const result = await provider.provideLocations({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word });
-      locations.push(...normalizeLocationList(result));
-    } catch (error) {
-      pluginNotify(`Plugin ${kind} provider failed: ${String(error)}`);
-    }
-  }
-  return locations;
-}
-
-export async function pluginGoToDefinition(): Promise<void> {
-  const locations = await pluginLanguageLocations("definition");
-  if (!locations.length) return;
-  await openPluginLocation(locations[0]);
-}
-
-export async function pluginFindReferences(): Promise<void> {
-  const locations = await pluginLanguageLocations("reference");
-  if (!locations.length) return;
-  const picked = await showQuickPickModal(
-    locations.map((location) => ({ label: locationLabel(location), value: location })),
-    { placeHolder: `${locations.length} reference${locations.length === 1 ? "" : "s"}` },
-  );
-  if (picked) await openPluginLocation(picked as PluginLocationLike);
-}
-
-function normalizeWorkspaceEdit(value: unknown): { path: string; edits: { from: number; to?: number; text: string }[] }[] {
-  if (!value || typeof value !== "object") return [];
-  const edit = value as { changes?: Record<string, unknown[]>; documentChanges?: { uri?: string; path?: string; textDocument?: { uri?: string }; edits?: unknown[] }[] };
-  const entries: { path: string; edits: { from: number; to?: number; text: string }[] }[] = [];
-  const parseEdits = (items: unknown[]) => items.map((item) => {
-    const entry = item as { range?: { from?: number; to?: number }; from?: number; to?: number; text?: string; newText?: string; insert?: string };
-    return { from: entry.range?.from ?? entry.from ?? 0, to: entry.range?.to ?? entry.to, text: entry.text ?? entry.newText ?? entry.insert ?? "" };
-  }).filter((entry) => Number.isFinite(entry.from));
-  if (edit.changes) for (const [path, edits] of Object.entries(edit.changes)) entries.push({ path, edits: parseEdits(edits) });
-  if (edit.documentChanges) for (const change of edit.documentChanges) {
-    const path = change.path ?? change.textDocument?.uri ?? change.uri;
-    if (path) entries.push({ path: uriToPath(path), edits: parseEdits(change.edits ?? []) });
-  }
-  return entries;
-}
-
-async function applyPluginWorkspaceEdit(value: unknown): Promise<boolean> {
-  const entries = normalizeWorkspaceEdit(value);
-  if (!entries.length || !pluginHostActions) return false;
-  for (const entry of entries) {
-    let editor = pluginHostActions.getEditor(entry.path);
-    if (!editor) {
-      await pluginHostActions.openFile(entry.path);
-      editor = await waitForPluginEditor(entry.path);
-    }
-    if (!editor) continue;
-    const changes = entry.edits.map((edit) => ({ from: edit.from, to: edit.to ?? edit.from, text: edit.text }));
-    applyMonacoEdits(editor, changes);
-  }
-  return true;
-}
-
-export async function pluginRenameSymbol(): Promise<void> {
-  const context = pluginProviderContext();
-  if (!context) return;
-  const providers = pluginProviders("rename", context) as PluginLocationProvider[];
-  if (!providers.length) return;
-  const nextName = await showInputBoxModal({ prompt: "New name", value: context.word, placeHolder: "Enter the new symbol name" });
-  if (!nextName || nextName === context.word) return;
-  for (const provider of providers) {
-    try {
-      const result = provider.provideRename
-        ? await provider.provideRename({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word, newName: nextName })
-        : await provider.provideLocations({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word, newName: nextName });
-      if (await applyPluginWorkspaceEdit(result)) return;
-      const locations = normalizeLocationList(result);
-      if (locations.length && pluginHostActions) {
-        for (const location of locations) {
-          const path = pluginPathFromLocation(location);
-          if (!path) continue;
-          let editor = pluginHostActions.getEditor(path);
-          if (!editor) {
-            await pluginHostActions.openFile(path);
-            editor = await waitForPluginEditor(path);
-          }
-          if (!editor) continue;
-          const model = editor.getModel();
-          if (!model) continue;
-          let from = location.from;
-          let to = location.to;
-          if (from === undefined && location.line !== undefined) {
-            const line = Math.max(1, Math.min(location.line, model.getLineCount()));
-            from = model.getOffsetAt({ lineNumber: line, column: Math.max(1, location.column ?? 1) });
-            to = from + context.word.length;
-          }
-          if (from === undefined) continue;
-          applyMonacoEdits(editor, [{ from, to: to ?? from, text: nextName }]);
-        }
-        return;
-      }
-    } catch (error) {
-      pluginNotify(`Plugin rename provider failed: ${String(error)}`);
-    }
-  }
-}
-
-export async function pluginDocumentSymbols(): Promise<void> {
-  const context = pluginProviderContext();
-  if (!context) return;
-  const symbols: PluginLocationLike[] = [];
-  for (const provider of pluginProviders("documentSymbol", context) as PluginRangeProvider[]) {
-    try {
-      const result = await provider.provideRanges({ path: context.path, language: context.language, text: context.text, offset: context.offset });
-      const values = Array.isArray(result) ? result : result == null ? [] : [result];
-      for (const value of values) {
-        const entry = value as PluginLocationLike & { children?: unknown[] };
-        const location = normalizeLocation({ ...entry, path: context.path });
-        if (location) symbols.push(location);
-        if (Array.isArray(entry.children)) for (const child of entry.children) {
-          const childLocation = normalizeLocation({ ...(child as PluginLocationLike), path: context.path });
-          if (childLocation) symbols.push(childLocation);
-        }
-      }
-    } catch (error) {
-      pluginNotify(`Plugin symbol provider failed: ${String(error)}`);
-    }
-  }
-  if (!symbols.length) return;
-  const picked = await showQuickPickModal(symbols.map((symbol) => ({ label: locationLabel(symbol), value: symbol })), { placeHolder: "Go to symbol" });
-  if (picked) await openPluginLocation(picked as PluginLocationLike);
-}
-
-export async function pluginWorkspaceSymbols(): Promise<void> {
+async function pluginWorkspaceSymbols(): Promise<void> {
   const context = pluginProviderContext();
   if (!context) return;
   const locations: PluginLocationLike[] = [];
@@ -3417,54 +3335,12 @@ export async function pluginWorkspaceSymbols(): Promise<void> {
       const result = await provider.provideLocations({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word });
       locations.push(...normalizeLocationList(result));
     } catch (error) {
-      pluginNotify(`Plugin workspace symbol provider failed: ${String(error)}`);
+      pluginHost.notify(`Plugin workspace symbol provider failed: ${String(error)}`);
     }
   }
   if (!locations.length) return;
   const picked = await showQuickPickModal(locations.map((location) => ({ label: locationLabel(location), value: location })), { placeHolder: "Go to workspace symbol" });
-  if (picked) await openPluginLocation(picked as PluginLocationLike);
-}
-
-export async function pluginCodeActions(): Promise<void> {
-  const context = pluginProviderContext();
-  if (!context) return;
-  const actions: { label: string; action: unknown }[] = [];
-  for (const provider of pluginProviders("codeAction", context) as PluginRangeProvider[]) {
-    try {
-      const result = await provider.provideRanges({ path: context.path, language: context.language, text: context.text, offset: context.offset });
-      for (const value of Array.isArray(result) ? result : result == null ? [] : [result]) {
-        const action = value as { title?: string; label?: string };
-        actions.push({ label: action.title ?? action.label ?? String(value), action: value });
-      }
-    } catch (error) {
-      pluginNotify(`Plugin code action provider failed: ${String(error)}`);
-    }
-  }
-  if (!actions.length) return;
-  const picked = await showQuickPickModal(actions.map((action) => ({ label: action.label, value: action.action })), { placeHolder: "Code actions" });
-  if (!picked) return;
-  const action = picked as { edit?: unknown; command?: { id?: string; arguments?: unknown[] }; run?: () => unknown };
-  if (action.edit !== undefined) await applyPluginWorkspaceEdit(action.edit);
-  else if (action.command?.id && pluginCommandRunner) await pluginCommandRunner(action.command.id);
-  else if (typeof action.run === "function") await action.run();
-}
-
-export async function pluginSignatureHelp(): Promise<void> {
-  const context = pluginProviderContext();
-  if (!context) return;
-  const labels: string[] = [];
-  for (const provider of pluginProviders("signatureHelp", context) as PluginRangeProvider[]) {
-    try {
-      const result = await provider.provideRanges({ path: context.path, language: context.language, text: context.text, offset: context.offset });
-      for (const value of Array.isArray(result) ? result : result == null ? [] : [result]) {
-        const item = value as { label?: string; signature?: string; documentation?: string };
-        labels.push(item.label ?? item.signature ?? item.documentation ?? String(value));
-      }
-    } catch (error) {
-      pluginNotify(`Plugin signature provider failed: ${String(error)}`);
-    }
-  }
-  if (labels.length) await showQuickPickModal(labels.map((label) => ({ label })), { placeHolder: "Signatures" });
+  if (picked) await openPluginLocation(picked);
 }
 
 function sanitizeSvg(svg: string): string {
@@ -3473,7 +3349,7 @@ function sanitizeSvg(svg: string): string {
   if (documentValue.querySelector("parsererror")) throw new Error("Plugin icon is not valid SVG.");
   documentValue.querySelectorAll("script, foreignObject").forEach((node) => node.remove());
   documentValue.querySelectorAll("*").forEach((node) => {
-    for (const attribute of [...node.attributes]) {
+    for (const attribute of node.attributes) {
       if (/^on/i.test(attribute.name) || /javascript:/i.test(attribute.value)) node.removeAttribute(attribute.name);
     }
   });
@@ -3499,10 +3375,9 @@ function readJsonStorage<T>(key: string, fallback?: T): T {
   }
 }
 
-let activeWorkspace = "";
 
 function configurationStorageKey(pluginId: string, key: string, scope?: "global" | "workspace"): string {
-  return `arc.plugin.${pluginId}.config.${scope === "workspace" ? `workspace.${encodeURIComponent(activeWorkspace)}.` : ""}${key}`;
+  return `arc.plugin.${pluginId}.config.${scope === "workspace" ? `workspace.${encodeURIComponent(pluginHost.workspace)}.` : ""}${key}`;
 }
 
 function getConfigurationValue(pluginId: string, key: string): unknown {
@@ -3522,19 +3397,14 @@ function configurationEntries(pluginId: string): [string, { properties: Record<s
   return [...configurationStore.entries()].filter(([id]) => id.startsWith(`${pluginId}:`));
 }
 
-const configurationStore = new Map<string, { schema: Record<string, unknown>; properties: Record<string, { default?: unknown }> }>();
-
-function extensionOf(name: string): string {
-  const index = name.lastIndexOf(".");
-  return index < 0 ? "" : name.slice(index + 1).toLowerCase();
-}
+const configurationStore = new Map<string, { schema: PluginConfigurationSchema; properties: Record<string, { default?: unknown }> }>();
 
 function slugify(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "output";
+  return value.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "") || "output";
 }
 
 function pluginAssetPath(root: string, relativePath: string): string {
-  const normalized = relativePath.replace(/\\/g, "/");
+  const normalized = relativePath.replaceAll('\\', "/");
   const parts = normalized.split("/").filter(Boolean);
   if (normalized.startsWith("/") || /^[a-z]:/i.test(normalized) || parts.some((part) => part === "." || part === "..")) {
     throw new Error("Plugin asset paths must stay inside the plugin folder.");
@@ -3554,9 +3424,9 @@ function mimeForPath(path: string): string {
   return "application/octet-stream";
 }
 
-function parseSnippet(snippet: string): { text: string; cursor: number } {
+function parseSnippet(snippet: string) {
   let cursor = -1;
-  let stripped = snippet.replace(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_match, first, placeholder, second) => {
+  let stripped = snippet.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_match: string, first: string | undefined, placeholder: string | undefined, second: string | undefined) => {
     const index = Number(first ?? second);
     const text = placeholder ?? "";
     if (cursor < 0 && index !== 0) cursor = -1;
@@ -3566,18 +3436,18 @@ function parseSnippet(snippet: string): { text: string; cursor: number } {
   cursor = 0;
   if (firstMatch) {
     const offset = firstMatch.index;
-    const before = snippet.slice(0, offset).replace(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m, _a, b) => b ?? "").length;
+    const before = snippet.slice(0, offset).replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m: string, _a: string | undefined, b: string | undefined) => b ?? "").length;
     const index = Number(firstMatch[1] ?? firstMatch[3]);
     cursor = index === 0 ? stripped.length : before + (firstMatch[2] ?? "").length;
   }
-  stripped = stripped.replace(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m, _a, b) => b ?? "");
+  stripped = stripped.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m: string, _a: string | undefined, b: string | undefined) => b ?? "");
   return { text: stripped, cursor: Math.max(0, Math.min(cursor, stripped.length)) };
 }
 
 function normalizePosix(path: string): string {
   const absolute = path.startsWith("/");
   const stack: string[] = [];
-  for (const part of path.replace(/\\/g, "/").split("/")) {
+  for (const part of path.replaceAll('\\', "/").split("/")) {
     if (!part || part === ".") continue;
     if (part === "..") stack.pop();
     else stack.push(part);
@@ -3585,11 +3455,10 @@ function normalizePosix(path: string): string {
   return `${absolute ? "/" : ""}${stack.join("/")}` || (absolute ? "/" : ".");
 }
 
-const isWindowsHost = /win/i.test(navigator.platform);
 const hostSeparator = isWindowsHost ? "\\" : "/";
 
 function joinNativePath(...parts: string[]): string {
-  return parts.filter(Boolean).join(hostSeparator).replace(/[\\/]+/g, hostSeparator);
+  return parts.filter(Boolean).join(hostSeparator).replaceAll(/[\\/]+/g, hostSeparator);
 }
 
 function resolveNativePath(...parts: string[]): string {
@@ -3597,57 +3466,21 @@ function resolveNativePath(...parts: string[]): string {
   if (isWindowsHost) {
     const match = /^([a-zA-Z]:)[\\/]?/.exec(combined);
     const drive = match?.[1] ?? "";
-    const rest = drive ? combined.slice(match![0].length) : combined;
+    const rest = drive ? combined.slice(match?.[0]?.length ?? 0) : combined;
     const normalized = normalizePosix(rest);
-    return drive ? `${drive}\\${normalized.replace(/\//g, "\\")}` : normalized.replace(/\//g, "\\");
+    return drive ? `${drive}\\${normalized.replaceAll('/', "\\")}` : normalized.replaceAll('/', "\\");
   }
   return normalizePosix(combined);
 }
 
 function relativeNativePath(from: string, to: string): string {
-  const normalizedFrom = from.replace(/\\/g, "/").replace(/\/$/, "").split("/").filter(Boolean);
-  const normalizedTo = to.replace(/\\/g, "/").replace(/\/$/, "").split("/").filter(Boolean);
+  const normalizedFrom = from.replaceAll('\\', "/").replace(/\/$/, "").split("/").filter(Boolean);
+  const normalizedTo = to.replaceAll('\\', "/").replace(/\/$/, "").split("/").filter(Boolean);
   let index = 0;
   while (index < normalizedFrom.length && index < normalizedTo.length && normalizedFrom[index] === normalizedTo[index]) index += 1;
-  const up = new Array(normalizedFrom.length - index).fill("..");
+  const up = Array.from({ length: normalizedFrom.length - index }, () => "..");
   const down = normalizedTo.slice(index);
   return [...up, ...down].join("/") || ".";
-}
-
-function pathToUri(path: string): string {
-  const normalized = path.replace(/\\/g, "/");
-  const prefixed = normalized.startsWith("/") ? normalized : `/${normalized}`;
-  return `file://${prefixed.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
-}
-
-function uriToPath(uri: string): string {
-  if (!uri.startsWith("file://")) return decodeURIComponent(uri);
-  const raw = decodeURIComponent(uri.slice("file://".length));
-  return isWindowsHost ? raw.replace(/^\//, "").replace(/\//g, "\\") : raw;
-}
-
-const globPatternCache = new Map<string, RegExp | null>();
-
-function matchGlob(path: string, pattern: string): boolean {
-  let matcher = globPatternCache.get(pattern);
-  if (matcher === undefined) {
-    const escaped = pattern
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "\u0000")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\?/g, "[^/]")
-      .replace(/\u0000/g, ".*");
-    try {
-      matcher = new RegExp(`^${escaped}$`);
-    } catch {
-      matcher = null;
-    }
-    if (globPatternCache.size > 500) globPatternCache.clear();
-    globPatternCache.set(pattern, matcher);
-  }
-  return matcher
-    ? matcher.test(path.replace(/\\/g, "/"))
-    : path.includes(pattern);
 }
 
 async function listWorkspaceFiles(
@@ -3690,7 +3523,7 @@ async function searchWorkspaceText(
   const results: { path: string; line: number; column: number; preview: string }[] = [];
   const maxResults = options?.maxResults ?? 500;
   const files = await listWorkspaceFiles(root, "", { exclude: options?.exclude, maxResults: 5000 });
-  const regex = typeof query === "string" ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : query;
+  const regex = typeof query === "string" ? new RegExp(query.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : query;
   for (const file of files) {
     if (results.length >= maxResults) break;
     if (file.kind !== "file") continue;
@@ -3736,7 +3569,7 @@ function subscribeRawEvent(event: string, handler: (payload: unknown) => void, a
     callbacks.delete(handler);
     if (!callbacks.size) pluginEventListeners.delete(event);
   };
-  active.disposables.push(dispose);
+  track(active, dispose);
   return dispose;
 }
 
@@ -3799,9 +3632,11 @@ function showQuickPickModal(
         const button = document.createElement("button");
         button.type = "button";
         button.className = "arc-plugin-pick-item";
-        button.innerHTML = `<strong></strong><span></span>`;
-        button.querySelector("strong")!.textContent = item.label;
-        button.querySelector("span")!.textContent = item.description ?? item.detail ?? "";
+        const strong = document.createElement("strong");
+        const span = document.createElement("span");
+        button.append(strong, span);
+        strong.textContent = item.label;
+        span.textContent = item.description ?? item.detail ?? "";
         button.addEventListener("click", () => {
           const value = item.value ?? item.label;
           if (options?.canPickMany) {
@@ -3900,6 +3735,22 @@ function showNotificationToast(message: string, options?: { severity?: "info" | 
   return id;
 }
 
+function pluginDiagnosticModel(monaco: typeof Monaco, uri: string) {
+  const direct = getModel(uri);
+  if (direct) return direct;
+  const path = uriToPath(uri);
+  return getModel(path) ?? monaco.editor.getModel(monaco.Uri.parse(uri));
+}
+
+function diffColumn(uri: string) {
+  const pre = document.createElement("pre");
+  pre.textContent = uri;
+  if (uri.startsWith("file://")) {
+    void readTextFile(uriToPath(uri)).then((text) => { pre.textContent = text; }).catch(() => undefined);
+  }
+  return pre;
+}
+
 function showDiffOverlay(leftUri: string, rightUri: string, title?: string): Promise<void> {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
@@ -3910,15 +3761,7 @@ function showDiffOverlay(leftUri: string, rightUri: string, title?: string): Pro
     heading.textContent = title ?? "Diff";
     const columns = document.createElement("div");
     columns.className = "arc-plugin-diff-columns";
-    const make = (uri: string) => {
-      const pre = document.createElement("pre");
-      pre.textContent = uri;
-      if (uri.startsWith("file://")) {
-        void readTextFile(uriToPath(uri)).then((text) => { pre.textContent = text; }).catch(() => undefined);
-      }
-      return pre;
-    };
-    columns.append(make(leftUri), make(rightUri));
+    columns.append(diffColumn(leftUri), diffColumn(rightUri));
     const close = document.createElement("button");
     close.textContent = "Close";
     close.addEventListener("click", () => { overlay.remove(); resolve(); });
@@ -3948,12 +3791,12 @@ function resolveKey(pluginId: string, id: string): string {
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = window.setTimeout(() => reject(new Error("Operation timed out.")), timeoutMs);
-    promise.then((value) => { window.clearTimeout(timer); resolve(value); }, (error) => { window.clearTimeout(timer); reject(error); });
+    promise.then((value) => { window.clearTimeout(timer); resolve(value); }, (error: unknown) => { window.clearTimeout(timer); reject(error); });
   });
 }
 
 function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
+  return `'${value.replaceAll('\'', "'\\''")}'`;
 }
 
 async function startPluginLanguageServer(
@@ -3989,7 +3832,7 @@ async function startPluginLanguageServer(
     if (message.id !== undefined) {
       void (async () => {
         try {
-          let result: unknown = null;
+          let result: unknown = null; // eslint-disable-line quality/no-known-value-widening -- listeners return arbitrary JSON-RPC values.
           for (const listener of requestListeners) result = await listener(method, message.params) ?? result;
           respond(message.id as number | string, result);
         } catch (error) {
@@ -4026,7 +3869,7 @@ async function startPluginLanguageServer(
         reject(new Error(`Language server request timed out: ${method}`));
       }, timeoutMs);
       pending.set(id, { resolve, reject, timer });
-      void send({ jsonrpc: "2.0", id, method, params: params ?? {} }).catch((error) => {
+      void send({ jsonrpc: "2.0", id, method, params: params ?? {} }).catch((error: unknown) => {
         window.clearTimeout(timer);
         pending.delete(id);
         reject(error);
@@ -4050,7 +3893,7 @@ async function startPluginLanguageServer(
   const initialized = await server.request("initialize", {
     processId: null,
     rootUri: options.cwd ? pathToUri(options.cwd) : null,
-    workspaceFolders: options.cwd ? [{ uri: pathToUri(options.cwd), name: options.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? "workspace" }] : null,
+    workspaceFolders: options.cwd ? [{ uri: pathToUri(options.cwd), name: basename(options.cwd) || "workspace" }] : null,
     capabilities: { textDocument: { synchronization: { dynamicRegistration: true } }, workspace: { workspaceFolders: true } },
     initializationOptions: options.initializationOptions ?? null,
   }) as { capabilities?: unknown };
@@ -4399,7 +4242,7 @@ function subscribeMcp(channel: string, handler: (payload: unknown) => void, acti
   const listener = (event: Event) => handler((event as CustomEvent).detail);
   window.addEventListener(`arc:mcp:${channel}`, listener);
   const dispose = () => window.removeEventListener(`arc:mcp:${channel}`, listener);
-  active.disposables.push(dispose);
+  track(active, dispose);
   return dispose;
 }
 
@@ -4488,7 +4331,7 @@ async function createMcpStdioClient(definition: PluginMcpServerDefinition, key: 
       if (message.id !== undefined) {
         void handleMcpHostRequest(key, method, message.params).then(
           (result) => send({ jsonrpc: "2.0", id: message.id, result }),
-          (error) => send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: String(error) } }),
+          (error: unknown) => send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: String(error) } }),
         );
       }
     }
@@ -4515,7 +4358,7 @@ async function createMcpStdioClient(definition: PluginMcpServerDefinition, key: 
         resolve: (value) => { window.clearTimeout(timer); resolve(value); },
         reject: (error) => { window.clearTimeout(timer); reject(error); },
       });
-      void send({ jsonrpc: "2.0", id, method, params: params ?? {} }).catch((error) => { window.clearTimeout(timer); pending.delete(id); reject(error); });
+      void send({ jsonrpc: "2.0", id, method, params: params ?? {} }).catch((error: unknown) => { window.clearTimeout(timer); pending.delete(id); reject(error); });
     }),
     notify: (method, params) => send({ jsonrpc: "2.0", method, params: params ?? {} }),
     close: () => process.stop(),
@@ -4525,6 +4368,7 @@ async function createMcpStdioClient(definition: PluginMcpServerDefinition, key: 
 
 async function createMcpHttpClient(definition: PluginMcpServerDefinition, key: string, timeoutMs: number): Promise<McpClient> {
   if (!definition.url) throw new Error("MCP HTTP server requires a url.");
+  const url = definition.url;
   let nextId = 0;
   let sessionId: string | null = null;
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -4555,13 +4399,14 @@ async function createMcpHttpClient(definition: PluginMcpServerDefinition, key: s
       }
     }
   };
-  const post = async (message: unknown): Promise<Response> => fetch(definition.url!, {
+  const headers = new Headers({
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+  });
+  if (sessionId) headers.set("mcp-session-id", sessionId);
+  const post = async (message: unknown): Promise<Response> => fetch(url, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      ...(sessionId ? { "mcp-session-id": sessionId } : {}),
-    },
+    headers,
     body: JSON.stringify(message),
   });
   const client: McpClient = {
@@ -4621,14 +4466,14 @@ function mcpExposureName(entry: { pluginId: string; kind: string; definition: un
 }
 
 function mcpTemplateMatches(template: string, uri: string): Record<string, string> | null {
-  const escaped = template.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{[^}]+\\\}/g, "([^/]+)");
+  const escaped = template.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll(/\\\{[^}]+\\\}/g, "([^/]+)");
   const match = new RegExp(`^${escaped}$`).exec(uri);
   if (!match) return null;
   const names = [...template.matchAll(/\{([^}]+)\}/g)].map((item) => item[1]);
   return Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(match[index + 1] ?? "")]));
 }
 
-function mcpContentResult(value: unknown): { content: { type: string; text: string }[]; isError: boolean; structuredContent?: unknown } {
+function mcpContentResult(value: unknown) {
   if (value && typeof value === "object" && Array.isArray((value as { content?: unknown }).content)) return value as never;
   const text = typeof value === "string" ? value : JSON.stringify(value ?? null, null, 2);
   return { content: [{ type: "text", text }], isError: Boolean((value as { isError?: boolean })?.isError), structuredContent: value };
@@ -4646,7 +4491,10 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
   if (authorization !== `Bearer ${arcMcpToken}`) return { status: 401, headers: { ...cors, "content-type": "text/plain" }, body: "Unauthorized" };
   if (request.method !== "POST") return { status: 405, headers: { ...cors, "content-type": "text/plain", allow: "POST" }, body: "Method not allowed" };
   let message: { id?: number | string; method?: string; params?: Record<string, unknown> };
-  try { message = JSON.parse(new TextDecoder().decode(request.body)); }
+  try {
+    // eslint-disable-next-line typescript/no-unsafe-assignment -- JSON shape is checked below.
+    message = JSON.parse(new TextDecoder().decode(request.body));
+  }
   catch { return { status: 400, headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }) }; }
   const respond = (result: unknown) => ({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, result }) });
   const fail = (code: number, text: string) => ({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, error: { code, message: text } }) });
@@ -4665,9 +4513,10 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
       serverInfo: { name: "Arc", version: "0.1.2" },
     });
     if (method === "ping") return respond({});
-    if (method === "tools/list") return respond({ tools: entries.filter((entry) => entry.kind === "tool").map((entry) => {
+    if (method === "tools/list") return respond({ tools: entries.flatMap((entry) => {
+      if (entry.kind !== "tool") return [];
       const definition = mcpExposureDefinition(entry);
-      return { name: mcpExposureName(entry), title: definition.title, description: definition.description, inputSchema: definition.inputSchema ?? { type: "object" }, outputSchema: definition.outputSchema, annotations: definition.annotations };
+      return [{ name: mcpExposureName(entry), title: definition.title, description: definition.description, inputSchema: definition.inputSchema ?? { type: "object" }, outputSchema: definition.outputSchema, annotations: definition.annotations }];
     }) });
     if (method === "tools/call") {
       const name = String(message.params?.name ?? "");
@@ -4676,29 +4525,33 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
       const handler = entry.handler as (args: unknown) => unknown;
       return respond(mcpContentResult(await handler(message.params?.arguments ?? {})));
     }
-    if (method === "resources/list") return respond({ resources: entries.filter((entry) => entry.kind === "resource").map((entry) => {
+    if (method === "resources/list") return respond({ resources: entries.flatMap((entry) => {
+      if (entry.kind !== "resource") return [];
       const definition = mcpExposureDefinition(entry);
-      return { uri: definition.uri, name: definition.name ?? definition.uri, description: definition.description, mimeType: definition.mimeType };
+      return [{ uri: definition.uri, name: definition.name ?? definition.uri, description: definition.description, mimeType: definition.mimeType }];
     }) });
-    if (method === "resources/templates/list") return respond({ resourceTemplates: entries.filter((entry) => entry.kind === "resourceTemplate").map((entry) => {
+    if (method === "resources/templates/list") return respond({ resourceTemplates: entries.flatMap((entry) => {
+      if (entry.kind !== "resourceTemplate") return [];
       const definition = mcpExposureDefinition(entry);
-      return { uriTemplate: definition.uriTemplate ?? definition.uri, name: definition.name ?? definition.uriTemplate, description: definition.description, mimeType: definition.mimeType };
+      return [{ uriTemplate: definition.uriTemplate ?? definition.uri, name: definition.name ?? definition.uriTemplate, description: definition.description, mimeType: definition.mimeType }];
     }) });
     if (method === "resources/read") {
       const uri = String(message.params?.uri ?? "");
       const resource = entries.find((entry) => entry.kind === "resource" && mcpExposureDefinition(entry).uri === uri);
       const template = entries.find((entry) => entry.kind === "resourceTemplate" && mcpTemplateMatches(String(mcpExposureDefinition(entry).uriTemplate ?? mcpExposureDefinition(entry).uri ?? ""), uri));
       if (!resource && !template) return fail(-32602, `Unknown resource: ${uri}`);
-      const entry = resource ?? template!;
+      const entry = resource ?? template;
+      if (!entry) return fail(-32602, `Unknown resource: ${uri}`);
       const handler = entry.handler as (uri: string, variables?: Record<string, string>) => unknown;
       const value = await handler(uri, template ? mcpTemplateMatches(String(mcpExposureDefinition(template).uriTemplate ?? mcpExposureDefinition(template).uri ?? ""), uri) ?? undefined : undefined);
       const definition = mcpExposureDefinition(entry);
       const content = typeof value === "string" ? { uri, mimeType: definition.mimeType, text: value } : value && typeof value === "object" && "bytes" in (value as Record<string, unknown>) ? { uri, mimeType: definition.mimeType, blob: (value as { bytes: unknown }).bytes } : { uri, mimeType: definition.mimeType, text: JSON.stringify(value ?? null, null, 2) };
       return respond({ contents: [content] });
     }
-    if (method === "prompts/list") return respond({ prompts: entries.filter((entry) => entry.kind === "prompt").map((entry) => {
+    if (method === "prompts/list") return respond({ prompts: entries.flatMap((entry) => {
+      if (entry.kind !== "prompt") return [];
       const definition = mcpExposureDefinition(entry);
-      return { name: mcpExposureName(entry), description: definition.description, arguments: definition.arguments };
+      return [{ name: mcpExposureName(entry), description: definition.description, arguments: definition.arguments }];
     }) });
     if (method === "prompts/get") {
       const name = String(message.params?.name ?? "");
@@ -4725,7 +4578,7 @@ async function ensureArcMcpServer(): Promise<void> {
       arcMcpServerUrl = `${arcMcpServerHandle.url.replace(/\/$/, "")}/mcp`;
       emitMcpEvent("server", { id: "arc", state: "connected", url: arcMcpServerUrl });
     } catch (error) {
-      pluginNotify(`Could not start Arc MCP server: ${String(error)}`);
+      pluginHost.notify(`Could not start Arc MCP server: ${String(error)}`);
     } finally {
       arcMcpServerStarting = null;
     }
@@ -4742,6 +4595,6 @@ function exposeMcp(kind: string, definition: unknown, handler: unknown, pluginId
     mcpExposures.delete(id);
     emitMcpEvent("exposure-changed", { pluginId });
   };
-  active.disposables.push(dispose);
+  track(active, dispose);
   return dispose;
 }

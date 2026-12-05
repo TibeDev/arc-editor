@@ -4,7 +4,7 @@ export const PREVIEW_HOME = "/home/preview";
 export const PREVIEW_WORKSPACE = `${PREVIEW_HOME}/projects/arc-demo`;
 export const PREVIEW_APP_DATA = `${PREVIEW_HOME}/.local/share/dev.arc.ide`;
 
-const workspaceFiles: Record<string, string> = {
+const workspaceFiles = {
   "README.md": "# arc-demo\n\nA small fixture project for the Arc preview harness.\n",
   "package.json": '{\n  "name": "arc-demo",\n  "private": true,\n  "scripts": { "dev": "vite" }\n}\n',
   "index.html": "<!doctype html>\n<title>arc-demo</title>\n<div id=\"app\"></div>\n<script type=\"module\" src=\"/src/main.ts\"></script>\n",
@@ -14,7 +14,7 @@ const workspaceFiles: Record<string, string> = {
   "public/favicon.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>\n",
 };
 
-const files: Record<string, string> = {
+const files = {
   ...Object.fromEntries(
     Object.entries(workspaceFiles).map(([name, content]) => [`${PREVIEW_WORKSPACE}/${name}`, content]),
   ),
@@ -24,7 +24,7 @@ const files: Record<string, string> = {
 export type FixtureEntry = { name: string; isDirectory: boolean; isFile: boolean; isSymlink: boolean };
 
 function normalize(path: string): string {
-  return path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/$/, "");
+  return path.replaceAll('\\', "/").replaceAll(/\/+/g, "/").replace(/\/$/, "");
 }
 
 export function readFixtureDir(path: string): FixtureEntry[] {

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeThemeDefinition, type ThemeColors } from "./settings";
+import { normalizeThemeDefinition } from './settings';
+import type { ThemeColors } from './settings';
 import { monacoThemeBase } from "./monacoTheme";
-import {
-  DEFAULT_GENERATE_OPTIONS,
-  generateThemeColors,
-  type ThemeGenerateOptions,
-} from "./themeGenerator";
+import { DEFAULT_GENERATE_OPTIONS, generateThemeColors } from './themeGenerator';
+import type { ThemeGenerateOptions } from './themeGenerator';
 
 const THEME_KEYS: (keyof ThemeColors)[] = [
   "background",
@@ -64,13 +62,14 @@ function isGrey(hex: string) {
   return r === g && g === b;
 }
 
+function luminanceChannel(channel: number) {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
 function luminance(hex: string) {
-  const linear = (channel: number) => {
-    const value = channel / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
   const [r, g, b] = channels(hex);
-  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return 0.2126 * luminanceChannel(r) + 0.7152 * luminanceChannel(g) + 0.0722 * luminanceChannel(b);
 }
 
 function contrast(a: string, b: string) {

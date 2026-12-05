@@ -1,19 +1,5 @@
-import {
-  Fragment,
-  lazy,
-  Suspense,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent as ReactDragEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, CSSProperties, ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor';
 import { invoke, isTauri, Channel } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
@@ -35,7 +21,6 @@ import {
 } from '@tauri-apps/plugin-fs';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
-import type { Plugin } from 'prettier';
 import {
   ChevronDown,
   ChevronRight,
@@ -95,43 +80,30 @@ import {
   languageIdForPath,
 } from './lib/monaco';
 import { applyMonacoTheme } from './lib/monacoTheme';
+import { basename } from './lib/paths';
 import { showArcDialog } from './lib/dialog';
-import {
-  usePluginRuntime,
-  type PluginAppSnapshot,
-  type PluginCommandDefinition,
-  type PluginContextMenuItem,
-  type PluginEditorContext,
-  type PluginPanelContribution,
-  type PluginStatusItem,
-  type PluginToolbarAction,
-} from './lib/pluginRuntime';
-import {
-  APP_SETTINGS_VERSION,
-  APP_THEMES,
-  BUILTIN_THEMES,
-  DEFAULT_SETTINGS,
-  DEFAULT_THEME,
-  normalizeThemeDefinition,
-  resolveEditorFont,
-  resolveInterfaceFont,
-  loadSettings,
-  themeCss,
-  type AppSettings,
-  type AppThemeDefinition,
-  type ThemeDefinition,
-  type UpdateChannel,
-} from './lib/settings';
+import { usePluginRuntime } from './lib/pluginRuntime';
+import type { PluginAppSnapshot, PluginCommandDefinition, PluginContextMenuItem, PluginEditorContext, PluginPanelContribution, PluginStatusItem, PluginToolbarAction } from './lib/pluginRuntime';
+import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, DEFAULT_SETTINGS, DEFAULT_THEME, normalizeThemeDefinition, resolveEditorFont, resolveInterfaceFont, loadSettings, SETTINGS_LIMITS, themeCss } from './lib/settings';
+import type { AppSettings, AppThemeDefinition, ThemeDefinition, UpdateChannel } from './lib/settings';
 import {
   deleteAppTheme as deleteAppThemeFiles,
   loadAppThemes,
   setAppThemeRegistry,
 } from './lib/appThemes';
 import type { UpdateDownloadEvent, UpdateInfo } from './lib/updater';
-import { fetchPluginFiles, type MarketplaceEntry } from './lib/marketplace';
+import { fetchPluginFiles } from './lib/marketplace';
+import type { MarketplaceEntry } from './lib/marketplace';
+import { contentFingerprint, extensionOf, makeTree, prettierFormat, removeNestedEntries } from './lib/files';
+import type { DiskFile, TreeNode } from './lib/files';
+import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor, EDITOR_TAB_DRAG_TYPE, FILE_DRAG_TYPE, TREE_DIR_DRAG_TYPE, soleTabDragType } from './lib/splitLayout';
+import type { GroupId, LayoutNode, SplitDirection, SplitPlacement } from './lib/splitLayout';
+import { matchesPluginShortcut } from './lib/pluginShortcuts';
 import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
+
+const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
 const TerminalView = lazy(() => import('./components/TerminalView'));
 const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
@@ -144,7 +116,6 @@ const AgentsWorkspace = lazy(() => import('./components/agents/DesktopAgentsWork
 const WebPreview = lazy(() => import('./components/WebPreview'));
 
 // #region Types and constants
-type DiskFile = { name: string; path: string; kind: 'file' | 'directory' };
 type ImportResult = {
   name: string;
   path: string | null;
@@ -170,21 +141,7 @@ type TerminalSession = {
   title: string;
   command?: string;
 };
-type TreeNode = DiskFile & { children?: TreeNode[] };
-type GroupId = string;
 type EditorGroup = { id: GroupId; activePath: string; tabs: string[] };
-type SplitDirection = 'vertical' | 'horizontal';
-type SplitPlacement = { direction: SplitDirection; after: boolean };
-type LayoutNode =
-  | { type: 'group'; groupId: GroupId }
-  | {
-      type: 'split';
-      id: string;
-      direction: SplitDirection;
-      ratio: number;
-      first: LayoutNode;
-      second: LayoutNode;
-    };
 type NewItemKind = 'file' | 'folder';
 type ContextMenuState = { x: number; y: number; target?: DiskFile };
 type FileClipboard = { entries: DiskFile[]; workspace: string };
@@ -205,7 +162,7 @@ const MIN_VIEWER_WIDTH = 140;
 
 // #endregion
 
-// #region Plugin view host and shortcuts
+// #region Plugin view host
 function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
   const container = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
@@ -214,8 +171,9 @@ function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
     try {
       const cleanup = panel.mount(container.current);
       return () => cleanup?.();
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+  // eslint-disable-next-line react/set-state-in-effect -- Shows the plugin host error when mounting fails.
+      setError(String(error_));
     }
   }, [panel]);
   return (
@@ -235,156 +193,10 @@ async function requestWorkspaceAccess(root: string): Promise<boolean> {
   return invoke<boolean>('workspace_grant_access', { root });
 }
 
-const parsedShortcuts = new Map<
-  string,
-  { key: string; control: boolean; shift: boolean; alt: boolean }
->();
-
-function parsePluginShortcut(shortcut: string) {
-  const cached = parsedShortcuts.get(shortcut);
-  if (cached) return cached;
-  const parts = shortcut
-    .toLowerCase()
-    .split('+')
-    .map((part) => part.trim());
-  const key = parts.find(
-    (part) => !['ctrl', 'cmd', 'meta', 'shift', 'alt', 'option'].includes(part),
-  );
-  const parsed = key
-    ? {
-        key,
-        control: parts.some((part) => ['ctrl', 'cmd', 'meta'].includes(part)),
-        shift: parts.includes('shift'),
-        alt: parts.some((part) => ['alt', 'option'].includes(part)),
-      }
-    : null;
-  if (parsed) parsedShortcuts.set(shortcut, parsed);
-  return parsed;
-}
-
-function matchesPluginShortcut(
-  event: KeyboardEvent,
-  shortcut: string,
-): boolean {
-  const parsed = parsePluginShortcut(shortcut);
-  if (!parsed) return false;
-  return (
-    (event.ctrlKey || event.metaKey) === parsed.control &&
-    event.shiftKey === parsed.shift &&
-    event.altKey === parsed.alt &&
-    event.key.toLowerCase() === parsed.key
-  );
-}
-
-// #endregion
-
-// #region Split layout helpers
-function insertSplit(
-  layout: LayoutNode,
-  targetId: GroupId,
-  newGroupId: GroupId,
-  placement: SplitPlacement,
-  splitId: string,
-): LayoutNode {
-  if (layout.type === 'group') {
-    if (layout.groupId !== targetId) return layout;
-    const newGroup: LayoutNode = { type: 'group', groupId: newGroupId };
-    return {
-      type: 'split',
-      id: splitId,
-      direction: placement.direction,
-      ratio: 0.5,
-      first: placement.after ? layout : newGroup,
-      second: placement.after ? newGroup : layout,
-    };
-  }
-  const first = insertSplit(
-    layout.first,
-    targetId,
-    newGroupId,
-    placement,
-    splitId,
-  );
-  if (first !== layout.first) return { ...layout, first };
-  const second = insertSplit(
-    layout.second,
-    targetId,
-    newGroupId,
-    placement,
-    splitId,
-  );
-  return second !== layout.second ? { ...layout, second } : layout;
-}
-
-function pruneLayout(
-  layout: LayoutNode,
-  groupIds: Set<GroupId>,
-): LayoutNode | null {
-  if (layout.type === 'group')
-    return groupIds.has(layout.groupId) ? layout : null;
-  const first = pruneLayout(layout.first, groupIds);
-  const second = pruneLayout(layout.second, groupIds);
-  if (!first) return second;
-  if (!second) return first;
-  return { ...layout, first, second };
-}
-
-function collectGroupIds(layout: LayoutNode): GroupId[] {
-  return layout.type === 'group'
-    ? [layout.groupId]
-    : [...collectGroupIds(layout.first), ...collectGroupIds(layout.second)];
-}
-
-const EDITOR_TAB_DRAG_TYPE = 'application/x-arc-editor-tab';
-const FILE_DRAG_TYPE = 'application/x-arc-file';
-const TREE_DIR_DRAG_TYPE = 'application/x-arc-tree-dir';
-// Marks a drag of a group's only tab. Data is unreadable during dragover,
-// so the source group id lives in the type name itself.
-const soleTabDragType = (groupId: GroupId) =>
-  `application/x-arc-sole-tab-${groupId}`;
-
-function splitPlacementFor(
-  bounds: DOMRect,
-  clientX: number,
-  clientY: number,
-  canSplit: boolean,
-  isEditorTab: boolean,
-): SplitPlacement | null {
-  const x = (clientX - bounds.left) / bounds.width;
-  const y = (clientY - bounds.top) / bounds.height;
-  const nearSide =
-    canSplit && (isEditorTab || x < 0.22 || x > 0.78 || y < 0.22 || y > 0.78);
-  if (!nearSide) return null;
-  const direction: SplitDirection =
-    Math.min(x, 1 - x) < Math.min(y, 1 - y) ? 'vertical' : 'horizontal';
-  return {
-    direction,
-    after: direction === 'vertical' ? x > 0.5 : y > 0.5,
-  };
-}
-
-function resizeLayout(
-  layout: LayoutNode,
-  splitId: string,
-  ratio: number,
-): LayoutNode {
-  if (layout.type === 'group') return layout;
-  if (layout.id === splitId) return { ...layout, ratio };
-  return {
-    ...layout,
-    first: resizeLayout(layout.first, splitId, ratio),
-    second: resizeLayout(layout.second, splitId, ratio),
-  };
-}
-
-
 // #endregion
 
 // #region File and format helpers
-const extensionOf = (name: string) =>
-  name.split('.').pop()?.toLowerCase() ?? '';
-
-const IMAGE_MIME: Record<string, string> = {
+const IMAGE_MIME: Record<string, string> = { // eslint-disable-line quality/no-known-value-widening -- extensions come from arbitrary file names.
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -396,17 +208,6 @@ const IMAGE_MIME: Record<string, string> = {
 };
 
 const isImageName = (name: string) => extensionOf(name) in IMAGE_MIME;
-
-function contentFingerprint(value: string): string {
-  let hashA = 0x811c9dc5;
-  let hashB = 0x9e3779b9;
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    hashA = Math.imul(hashA ^ code, 0x01000193);
-    hashB = Math.imul(hashB ^ code, 0x85ebca6b);
-  }
-  return `${value.length}:${(hashA >>> 0).toString(36)}:${(hashB >>> 0).toString(36)}`;
-}
 
 async function askDirtyChoice(label: string): Promise<'save' | 'discard' | 'cancel'> {
   if (!isTauri()) {
@@ -440,96 +241,6 @@ async function confirmDialog(question: string): Promise<boolean> {
     ],
   });
   return answer === 'ok';
-}
-
-async function prettierFormat(
-  name: string,
-  content: string,
-): Promise<string | null> {
-  const ext = extensionOf(name);
-  let parser: string;
-  let plugins: Plugin[];
-  if (['html', 'htm', 'svg', 'vue'].includes(ext)) {
-    parser = 'html';
-    plugins = [await import('prettier/plugins/html')];
-  } else if (['css', 'scss'].includes(ext)) {
-    parser = ext === 'scss' ? 'scss' : 'css';
-    plugins = [await import('prettier/plugins/postcss')];
-  } else if (['js', 'mjs', 'cjs', 'jsx'].includes(ext)) {
-    parser = 'babel';
-    plugins = await Promise.all([
-      import('prettier/plugins/babel'),
-      import('prettier/plugins/estree'),
-    ]);
-  } else if (['ts', 'mts', 'cts', 'tsx'].includes(ext)) {
-    parser = 'typescript';
-    plugins = await Promise.all([
-      import('prettier/plugins/typescript'),
-      import('prettier/plugins/estree'),
-    ]);
-  } else if (['json', 'jsonc'].includes(ext)) {
-    parser = 'json';
-    plugins = await Promise.all([
-      import('prettier/plugins/babel'),
-      import('prettier/plugins/estree'),
-    ]);
-  } else if (['md', 'mdx'].includes(ext)) {
-    parser = ext === 'mdx' ? 'mdx' : 'markdown';
-    plugins = [await import('prettier/plugins/markdown')];
-  } else if (['yaml', 'yml'].includes(ext)) {
-    parser = 'yaml';
-    plugins = [await import('prettier/plugins/yaml')];
-  } else {
-    return null;
-  }
-  const prettier = await import('prettier/standalone');
-  return prettier.format(content, {
-    parser,
-    plugins,
-    tabWidth: 2,
-    useTabs: false,
-    singleQuote: true,
-  });
-}
-
-function makeTree(files: DiskFile[]): TreeNode[] {
-  const root: TreeNode[] = [];
-  const directories = new Map<string, TreeNode>();
-  const depths = new Map<string, number>();
-  for (const file of files) depths.set(file.path, file.path.split('/').length);
-  const depthOf = (path: string) => depths.get(path) ?? path.split('/').length;
-  for (const file of [...files].sort((a, b) => {
-    const depth = depthOf(a.path) - depthOf(b.path);
-    if (depth !== 0) return depth;
-    if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  })) {
-    const parentPath = file.path.split('/').slice(0, -1).join('/');
-    const parent = directories.get(parentPath);
-    const node: TreeNode = {
-      ...file,
-      ...(file.kind === 'directory' ? { children: [] } : {}),
-    };
-    (parent?.children ?? root).push(node);
-    if (file.kind === 'directory') directories.set(file.path, node);
-  }
-  return root;
-}
-
-function removeNestedEntries(entries: DiskFile[]): DiskFile[] {
-  const directories = new Set(
-    entries
-      .filter((entry) => entry.kind === 'directory')
-      .map((entry) => entry.path),
-  );
-  return entries.filter((entry) => {
-    let parent = entry.path.split('/').slice(0, -1).join('/');
-    while (parent) {
-      if (directories.has(parent)) return false;
-      parent = parent.split('/').slice(0, -1).join('/');
-    }
-    return true;
-  });
 }
 
 // #endregion
@@ -588,7 +299,9 @@ function ImageView({
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const stage = useRef<HTMLDivElement>(null);
   const scaleRef = useRef(1);
-  scaleRef.current = scale;
+  useLayoutEffect(() => {
+    scaleRef.current = scale;
+  }, [scale]);
   const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null);
 
   useEffect(() => {
@@ -600,8 +313,8 @@ function ImageView({
         const mime = IMAGE_MIME[extensionOf(name)] ?? 'application/octet-stream';
         objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
         if (!cancelled) setSrc(objectUrl);
-      } catch (cause) {
-        if (!cancelled) setError(String(cause));
+      } catch (error_) {
+        if (!cancelled) setError(String(error_));
       }
     })();
     return () => {
@@ -717,14 +430,14 @@ function ImageView({
   return (
     <div className="image-view">
       <div className="image-toolbar">
-        <button onClick={() => zoomBy(1 / 1.25)} title="Zoom out">
+        <button type="button" onClick={() => zoomBy(1 / 1.25)} title="Zoom out">
           <ZoomOut size={15} />
         </button>
         <span className="image-zoom-level">{Math.round(scale * 100)}%</span>
-        <button onClick={() => zoomBy(1.25)} title="Zoom in">
+        <button type="button" onClick={() => zoomBy(1.25)} title="Zoom in">
           <ZoomIn size={15} />
         </button>
-        <button onClick={reset} title="Reset zoom and position">
+        <button type="button" onClick={reset} title="Reset zoom and position">
           Reset
         </button>
       </div>
@@ -790,7 +503,6 @@ function EditorPane({
   settings,
   theme,
   languageId,
-  languageCommands,
 }: {
   group: EditorGroup;
   file?: EditorFile;
@@ -826,22 +538,15 @@ function EditorPane({
   settings: AppSettings;
   theme: ThemeDefinition;
   languageId?: string;
-  languageCommands: {
-    goToDefinition: () => Promise<void>;
-    findReferences: () => Promise<void>;
-    renameSymbol: () => Promise<void>;
-    codeActions: () => Promise<void>;
-    signatureHelp: () => Promise<void>;
-  };
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const onSelectionChangeRef = useRef(onSelectionChange);
-  onSelectionChangeRef.current = onSelectionChange;
-  const languageCommandsRef = useRef(languageCommands);
-  languageCommandsRef.current = languageCommands;
   const languageIdRef = useRef(languageId);
-  languageIdRef.current = languageId;
+  useLayoutEffect(() => {
+    onSelectionChangeRef.current = onSelectionChange;
+    languageIdRef.current = languageId;
+  }, [onSelectionChange, languageId]);
   const snapshot = useRef<{
     path: string;
     viewState: Monaco.editor.ICodeEditorViewState | null;
@@ -958,15 +663,14 @@ function EditorPane({
         insertSpaces: true,
       });
       editorRef.current = editor;
-      const commands = () => languageCommandsRef.current;
-      editor.addCommand(monaco.KeyCode.F12, () => { void commands().goToDefinition(); });
-      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => { void commands().findReferences(); });
-      editor.addCommand(monaco.KeyCode.F2, () => { void commands().renameSymbol(); });
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => { void commands().codeActions(); });
+      editor.addCommand(monaco.KeyCode.F12, () => { void editor?.getAction("editor.action.revealDefinition")?.run(); });
+      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => { void editor?.getAction("editor.action.referenceSearch.trigger")?.run(); });
+      editor.addCommand(monaco.KeyCode.F2, () => { void editor?.getAction("editor.action.rename")?.run(); });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => { void editor?.getAction("editor.action.quickFix")?.run(); });
       editor.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.RightArrow, () => {
         void editor?.getAction("editor.action.smartSelect.expand")?.run();
       });
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space, () => { void commands().signatureHelp(); });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space, () => { void editor?.getAction("editor.action.triggerParameterHints")?.run(); });
       const views =
         editorViews.current.get(file.path) ??
         new Map<GroupId, Monaco.editor.IStandaloneCodeEditor>();
@@ -1255,7 +959,7 @@ function EditorPane({
             pluginView,
             preview,
           }) => (
-            <button
+            <button type="button"
               key={key}
               className={`editor-tab ${key === group.activePath ? 'active' : ''}`}
               draggable={!pluginView}
@@ -1282,7 +986,7 @@ function EditorPane({
               ) : preview ? (
                 <Globe size={14} className="file-icon" />
               ) : (
-                <FileIcon name={tab!.name} />
+                <FileIcon name={tab?.name ?? ''} />
               )}
               <span className="tab-name">
                 {terminal
@@ -1303,7 +1007,7 @@ function EditorPane({
                             ? pluginView.title
                             : preview
                               ? preview.title || preview.url || 'Preview'
-                              : tab!.name}
+                              : tab?.name ?? ''}
               </span>
               {tab?.dirty ? (
                 <Circle size={8} className="dirty-dot" fill="currentColor" />
@@ -1326,8 +1030,8 @@ function EditorPane({
       {file && diskConflict && (
         <div className="disk-conflict">
           <span>{file.name} changed on disk.</span>
-          <button onClick={() => onConflictReload?.(file.path)}>Reload</button>
-          <button onClick={() => onConflictKeep?.(file.path)}>Keep mine</button>
+          <button type="button" onClick={() => onConflictReload?.(file.path)}>Reload</button>
+          <button type="button" onClick={() => onConflictKeep?.(file.path)}>Keep mine</button>
         </div>
       )}
       {file &&
@@ -1343,9 +1047,10 @@ function EditorPane({
       )}
       {group.activePath === PLUGIN_TAB_KEY && pluginPanel}
       {group.activePath === REMOTE_TAB_KEY && remotePanel}
-      {pluginViewsByKey.has(group.activePath) && (
-        <PluginViewHost panel={pluginViewsByKey.get(group.activePath)!} />
-      )}
+      {(() => {
+        const panel = pluginViewsByKey.get(group.activePath);
+        return panel ? <PluginViewHost panel={panel} /> : null;
+      })()}
       {group.tabs.map((key) => {
         const preview = previewsByKey.get(key);
         if (!preview) return null;
@@ -1540,7 +1245,7 @@ function SplitContainer({
       }
     >
       <div className="split-child">{first}</div>
-      <div
+      <div tabIndex={0}
         className={`split-divider ${node.direction}`}
         role="separator"
         aria-orientation={
@@ -1558,6 +1263,24 @@ function SplitContainer({
 
 // #endregion
 
+function parentDirectory(path: string) {
+  return path.split('/').slice(0, -1).join('/');
+}
+
+function toolbarDropTarget(footer: HTMLDivElement, clientX: number) {
+  let targetId = '';
+  let after = false;
+  for (const button of footer.querySelectorAll<HTMLElement>('[data-toolbar-id]')) {
+    const rect = button.getBoundingClientRect();
+    if (clientX < rect.left + rect.width / 2) {
+      return { targetId: button.dataset.toolbarId ?? '', after: false };
+    }
+    targetId = button.dataset.toolbarId ?? '';
+    after = true;
+  }
+  return { targetId, after };
+}
+
 function App() {
   // #region App state
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
@@ -1573,7 +1296,7 @@ function App() {
     'plugin' | 'theme' | 'app-theme' | undefined
   >(undefined);
   const [builderIntentKey, setBuilderIntentKey] = useState(0);
-  const [appVersion, setAppVersion] = useState('');
+  const [appVersion, setAppVersion] = useState(() => (isTauri() ? '' : 'dev'));
   const [availableUpdate, setAvailableUpdate] = useState<
     (UpdateInfo & { channel: UpdateChannel; manual: boolean }) | null
   >(null);
@@ -1751,6 +1474,7 @@ function App() {
     [],
   );
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Clears the theme preview when the editor closes.
     if (!themeMakerOpen) setThemePreview(null);
   }, [themeMakerOpen]);
   const activeAppTheme =
@@ -1813,6 +1537,7 @@ function App() {
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
+  // eslint-disable-next-line react/set-state-in-effect -- Clears the previous editor background before loading a new one.
     setEditorBackgroundUrl("");
     if (!settings.editorBackgroundImage || settings.editorGlassEnabled) return;
     void (async () => {
@@ -1834,10 +1559,7 @@ function App() {
   }, [settings.editorBackgroundImage, settings.editorGlassEnabled]);
 
   useEffect(() => {
-    if (!isTauri()) {
-      setAppVersion('dev');
-      return;
-    }
+    if (!isTauri()) return;
     void getVersion()
       .then(setAppVersion)
       .catch(() => setAppVersion(''));
@@ -1946,6 +1668,7 @@ function App() {
     if (!availableUpdate || !settings.autoInstallUpdates) return;
     if (availableUpdate.channel !== settings.updateChannel) return;
     if (availableUpdate.manual) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Auto-installs a downloaded update.
     void installUpdate(true);
   }, [
     availableUpdate,
@@ -1970,7 +1693,7 @@ function App() {
   useEffect(() => {
     if (!isTauri()) return;
     const enabled = settings.editorGlassEnabled && settings.nativeBackgroundBlurEnabled;
-    void invoke('set_native_background_blur', { enabled }).catch((error) => {
+    void invoke('set_native_background_blur', { enabled }).catch((error: unknown) => {
       if (enabled) {
         setSettings((current) => ({ ...current, nativeBackgroundBlurEnabled: false }));
       }
@@ -1982,7 +1705,7 @@ function App() {
     if (!isTauri()) return;
     void getCurrentWindow()
       .setDecorations(!settings.titleBarEnabled)
-      .catch((error) =>
+      .catch((error: unknown) =>
         setMessage(`Could not update window decorations: ${String(error)}`),
       );
   }, [settings.titleBarEnabled]);
@@ -2023,6 +1746,7 @@ function App() {
         });
       const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
       saved.forEach((theme) => merged.set(theme.id, theme));
+  // eslint-disable-next-line react/set-state-in-effect -- Loads saved themes on mount.
       setThemes([...merged.values()]);
       setCustomThemeIds(
         new Set(
@@ -2092,7 +1816,7 @@ function App() {
     if (isTauri()) {
       void getCurrentWebview()
         .setZoom(settings.zoomLevel)
-        .catch((error) => setMessage(`Could not set zoom: ${String(error)}`));
+        .catch((error: unknown) => setMessage(`Could not set zoom: ${String(error)}`));
     } else {
       document.documentElement.style.zoom = String(settings.zoomLevel);
     }
@@ -2236,8 +1960,8 @@ function App() {
     const baseId =
       name
         .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'custom-theme';
+        .replaceAll(/[^a-z0-9]+/g, '-')
+        .replaceAll(/^-|-$/g, '') || 'custom-theme';
     let id = baseId;
     let suffix = 2;
     while (
@@ -2633,6 +2357,8 @@ function App() {
       }
     }
   };
+  // Keep the latest handler in a ref; the handler is updated on every render.
+  // eslint-disable-next-line @nkzw/require-use-effect-arguments
   useEffect(() => {
     processFsEventsRef.current = processFsEvents;
   });
@@ -2641,7 +2367,7 @@ function App() {
     settingsRef.current = settings;
     openFilesRef.current = openFiles;
     groupsRef.current = groups;
-  });
+  }, [settings, openFiles, groups]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -2734,6 +2460,7 @@ function App() {
       setMessage('Terminal sessions are available in Arc desktop.');
       return null;
     }
+    // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const id = `terminal-${Date.now()}-${++terminalCounter.current}`;
     const targetGroupId = activeGroupId;
     const session = {
@@ -2759,6 +2486,8 @@ function App() {
     setSettingsOpen(false);
     setThemeMakerOpen(false);
     setMessage('');
+    // This callback runs after render, so the runtime const is initialized.
+    // eslint-disable-next-line react/immutability
     pluginRuntime.emitEvent('terminal:opened', { id });
     return id;
   };
@@ -2875,6 +2604,7 @@ function App() {
   };
 
   const openPreview = (url = '') => {
+    // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter.current}`;
     const targetGroupId = activeGroupId;
     setPreviews((current) => [...current, { key, url, title: '' }]);
@@ -3073,9 +2803,6 @@ function App() {
   // #endregion
 
   // #region File copy and move
-  const parentDirectory = (path: string) =>
-    path.split('/').slice(0, -1).join('/');
-
   const copyTreeEntry = async (
     source: string,
     destination: string,
@@ -3786,7 +3513,7 @@ function App() {
           current.filter((entry) => entry.id !== terminal.id),
         );
         forgetTerminalOutput(terminal.id);
-        void invoke('terminal_close', { id: terminal.id }).catch((error) =>
+        void invoke('terminal_close', { id: terminal.id }).catch((error: unknown) =>
           setMessage(`Could not close terminal: ${String(error)}`),
         );
         pluginRuntime.emitEvent('terminal:closed', { id: terminal.id });
@@ -4135,6 +3862,7 @@ function App() {
       for (const entry of entries) {
         const trashedPath = await join(
           trashRoot,
+          // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
           `${Date.now()}-${++trashCounter.current}-${entry.name}`,
         );
         try {
@@ -4380,6 +4108,7 @@ function App() {
     if (event.key === 'Delete' && selectedPath) {
       event.preventDefault();
       setContextMenu(null);
+      // eslint-disable-next-line react/immutability -- The keyboard handler runs after render.
       void deleteEntries(currentSelection());
       return;
     }
@@ -4417,6 +4146,7 @@ function App() {
       );
       if (command) {
         event.preventDefault();
+        // eslint-disable-next-line react/immutability -- The keyboard handler runs after render.
         void runPaletteCommand(command);
         return;
       }
@@ -4463,9 +4193,10 @@ function App() {
     }
     if (inFileViewer && key === 'c') {
       const entries = currentSelection();
-      if (entries.length) {
+      const last = entries.at(-1);
+      if (last) {
         event.preventDefault();
-        copyEntry(entries.at(-1)!);
+        copyEntry(last);
         return;
       }
     }
@@ -4501,12 +4232,12 @@ function App() {
       event.preventDefault();
       if (inCodeEditor)
         updateSettings({
-          fontSize: Math.min(32, settings.fontSize + 1),
+          fontSize: Math.min(SETTINGS_LIMITS.fontSize.max, settings.fontSize + 1),
         });
       else
         updateSettings({
           zoomLevel: Math.min(
-            2,
+            SETTINGS_LIMITS.zoomLevel.max,
             Math.round((settings.zoomLevel + 0.1) * 10) / 10,
           ),
         });
@@ -4516,12 +4247,12 @@ function App() {
       event.preventDefault();
       if (inCodeEditor)
         updateSettings({
-          fontSize: Math.max(8, settings.fontSize - 1),
+          fontSize: Math.max(SETTINGS_LIMITS.fontSize.min, settings.fontSize - 1),
         });
       else
         updateSettings({
           zoomLevel: Math.max(
-            0.5,
+            SETTINGS_LIMITS.zoomLevel.min,
             Math.round((settings.zoomLevel - 0.1) * 10) / 10,
           ),
         });
@@ -4576,7 +4307,10 @@ function App() {
     }
   };
   const keyHandlerRef = useRef(handleKey);
-  keyHandlerRef.current = handleKey;
+  // Keep the latest handler in a ref; the handler is updated on every render.
+  useLayoutEffect(() => {
+    keyHandlerRef.current = handleKey;
+  });
   useEffect(() => {
     const dispatchKey = (event: KeyboardEvent) => keyHandlerRef.current(event);
     window.addEventListener('keydown', dispatchKey);
@@ -4866,7 +4600,7 @@ function App() {
           renamingPath === file.path ? (
             <div key={file.path}>{renderRenameInput(file)}</div>
           ) : (
-            <button
+            <button type="button"
               key={file.path}
               className={`tree-row search-result ${selectedPaths.has(file.path) || selectedPath === file.path ? 'selected' : ''}`}
               data-tree-path={file.path}
@@ -4919,7 +4653,7 @@ function App() {
         <FileIcon name={entry.name} />
       )}
       <input
-        autoFocus
+        ref={focusOnMount}
         value={renameName}
         onChange={(event) => setRenameName(event.target.value)}
         onBlur={() => {
@@ -4952,7 +4686,7 @@ function App() {
         <FolderPlus size={14} />
       )}
       <input
-        autoFocus
+        ref={focusOnMount}
         aria-label={`New ${kind} name`}
         placeholder={kind === 'file' ? 'filename.ext' : 'folder name'}
         value={newItemName}
@@ -5009,7 +4743,7 @@ function App() {
           const row = renamingPath === node.path ? (
             <div key={node.path}>{renderRenameInput(node, depth)}</div>
           ) : (
-            <button
+            <button type="button"
               key={node.path}
               className={`tree-row ${isActive ? 'selected' : ''} ${isDropTarget ? 'drop-target-row' : ''}`}
               style={{ paddingLeft: `${10 + depth * 13}px` }}
@@ -5052,9 +4786,8 @@ function App() {
                   setSelectedDirectory(node.path);
                   setExpanded((current) => {
                     const next = new Set(current);
-                    next.has(node.path)
-                      ? next.delete(node.path)
-                      : next.add(node.path);
+                    if (next.has(node.path)) next.delete(node.path);
+                    else next.add(node.path);
                     return next;
                   });
                 } else {
@@ -5133,6 +4866,10 @@ function App() {
 
   const getPluginEditor = (path?: string) =>
     editorViewForPath(path ?? activeEditorPath() ?? '');
+
+  const runMonacoAction = (actionId: string) => {
+    void getPluginEditor()?.getAction(actionId)?.run();
+  };
 
   const getPluginEditorSnapshot = (path?: string) => {
     const activePath = path ?? activeEditorPath();
@@ -5217,7 +4954,7 @@ function App() {
   const normalizePluginPath = (path: string) =>
     path.startsWith(workspace)
       ? path.slice(workspace.length).replace(/^[\\/]+/, '')
-      : path.replace(/\\/g, '/').replace(/^\.\//, '');
+      : path.replaceAll('\\', '/').replace(/^\.\//, '');
 
   const pluginRuntime = usePluginRuntime(workspace, setMessage, {
     getAppState: (): PluginAppSnapshot => ({
@@ -5302,7 +5039,7 @@ function App() {
         ? [
             {
               path: workspace,
-              name: workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? workspace,
+              name: basename(workspace) || workspace,
               index: 0,
             },
           ]
@@ -5313,9 +5050,9 @@ function App() {
         ? invoke('github_status', { root: workspace })
         : Promise.resolve(null),
     getGitBranch: async () => {
-      const status = (await (workspace
-        ? invoke('github_status', { root: workspace })
-        : Promise.resolve(null))) as { branch?: string | null } | null;
+      const status = await (workspace
+        ? invoke<{ branch?: string | null }>('github_status', { root: workspace })
+        : Promise.resolve(null));
       return status?.branch ? { name: status.branch } : null;
     },
     getGitDiff: (path, staged) =>
@@ -5453,22 +5190,22 @@ function App() {
     {
       id: 'plugin-go-to-definition',
       title: 'Go to Definition',
-      run: () => pluginRuntime.languageCommands.goToDefinition(),
+      run: () => runMonacoAction("editor.action.revealDefinition"),
     },
     {
       id: 'plugin-find-references',
       title: 'Find References',
-      run: () => pluginRuntime.languageCommands.findReferences(),
+      run: () => runMonacoAction("editor.action.referenceSearch.trigger"),
     },
     {
       id: 'plugin-rename-symbol',
       title: 'Rename Symbol',
-      run: () => pluginRuntime.languageCommands.renameSymbol(),
+      run: () => runMonacoAction("editor.action.rename"),
     },
     {
       id: 'plugin-document-symbols',
       title: 'Go to Document Symbol',
-      run: () => pluginRuntime.languageCommands.documentSymbols(),
+      run: () => runMonacoAction("editor.action.quickOutline"),
     },
     {
       id: 'plugin-workspace-symbols',
@@ -5478,12 +5215,12 @@ function App() {
     {
       id: 'plugin-code-actions',
       title: 'Show Code Actions',
-      run: () => pluginRuntime.languageCommands.codeActions(),
+      run: () => runMonacoAction("editor.action.quickFix"),
     },
     {
       id: 'plugin-signature-help',
       title: 'Show Signature Help',
-      run: () => pluginRuntime.languageCommands.signatureHelp(),
+      run: () => runMonacoAction("editor.action.triggerParameterHints"),
     },
   ] : [];
   const normalizedCommandQuery = commandQuery.toLowerCase();
@@ -5491,6 +5228,7 @@ function App() {
     pluginId: string;
     pluginName: string;
   })[] = commandPaletteOpen ? [
+    // eslint-disable-next-line react/refs -- Command closures access editor refs only when run.
     ...appCommands.map((command) => ({
       ...command,
       pluginId: 'arc',
@@ -5563,9 +5301,8 @@ function App() {
         const file = openFiles.find(
           (entry) => entry.path === group.activePath,
         );
-        return file
-          ? { ...file, content: fileContents.current.get(file.path) ?? '' }
-          : undefined;
+        const content = fileContents.current.get(group.activePath) ?? '';
+        return file ? { ...file, content } : undefined;
       })()}
       languageId={(() => {
         const file = openFiles.find(
@@ -5573,7 +5310,6 @@ function App() {
         );
         return file ? editorLanguageForPath(file.path, file.name) : undefined;
       })()}
-      languageCommands={pluginRuntime.languageCommands}
       activeTerminal={terminals.find(
         (terminal) => terminal.key === group.activePath,
       )}
@@ -5581,14 +5317,14 @@ function App() {
       files={openFiles}
       onActivate={setActiveGroupId}
       onChange={updateFile}
-      onClose={closeTab}
+      onClose={(id, path) => void closeTab(id, path)}
       onDropFile={openDroppedFile}
       canCreateSplit={group.tabs.length > 0}
       onSelect={setActiveTab}
       onTerminalTitleChange={updateTerminalTitle}
       workspace={workspace}
       diskConflict={diskConflicts.has(group.activePath)}
-      onConflictReload={reloadFromDisk}
+      onConflictReload={(path) => void reloadFromDisk(path)}
       onConflictKeep={keepBuffer}
       pluginViews={pluginRuntime.panels}
       previews={previews}
@@ -5639,7 +5375,7 @@ function App() {
             selectedThemeId={settings.selectedTheme}
             onSelectTheme={(id) => updateSettings({ selectedTheme: id })}
             onDeleteTheme={deleteTheme}
-            onTogglePlugin={pluginRuntime.setEnabled}
+            onTogglePlugin={(id, enabled) => void pluginRuntime.setEnabled(id, enabled)}
             onUninstallPlugin={pluginRuntime.uninstall}
             onOpenPanel={openPluginView}
           />
@@ -5715,20 +5451,6 @@ function App() {
     return `settings-launch ${toolbarDrag.after ? 'toolbar-drop-after' : 'toolbar-drop-before'}`;
   };
 
-  const toolbarDropTarget = (footer: HTMLDivElement, clientX: number) => {
-    let targetId = '';
-    let after = false;
-    for (const button of footer.querySelectorAll<HTMLElement>('[data-toolbar-id]')) {
-      const rect = button.getBoundingClientRect();
-      if (clientX < rect.left + rect.width / 2) {
-        return { targetId: button.dataset.toolbarId ?? '', after: false };
-      }
-      targetId = button.dataset.toolbarId ?? '';
-      after = true;
-    }
-    return { targetId, after };
-  };
-
   const reorderToolbar = (sourceId: string, targetId: string, after: boolean) => {
     if (sourceId === targetId) return;
     const ids = orderedToolbarItems.map((item) => item.id);
@@ -5747,7 +5469,7 @@ function App() {
     {
       id: 'plugins',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('plugins')}
           data-toolbar-id="plugins"
           aria-label="Open plugins"
@@ -5762,7 +5484,7 @@ function App() {
     {
       id: 'github',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('github')}
           data-toolbar-id="github"
           aria-label="Open GitHub"
@@ -5777,7 +5499,7 @@ function App() {
     {
       id: 'remote',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('remote')}
           data-toolbar-id="remote"
           aria-label="Open Remote Development"
@@ -5792,7 +5514,7 @@ function App() {
     {
       id: 'agents',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('agents')}
           data-toolbar-id="agents"
           aria-label="Open Agents"
@@ -5807,7 +5529,7 @@ function App() {
     {
       id: 'builder',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('builder')}
           data-toolbar-id="builder"
           aria-label="Create plugin or theme"
@@ -5822,7 +5544,7 @@ function App() {
     {
       id: 'terminal',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('terminal')}
           data-toolbar-id="terminal"
           aria-label="New terminal (Ctrl+T)"
@@ -5837,7 +5559,7 @@ function App() {
     ...pluginRuntime.actions.map((action) => ({
       id: action.id,
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass(action.id)}
           data-toolbar-id={action.id}
           aria-label={action.label}
@@ -5907,8 +5629,8 @@ function App() {
             </div>
           ) : (
             <div className="update-banner-actions">
-              <button disabled={updateChecking} onClick={() => void installUpdate()}>Install</button>
-              <button
+              <button type="button" disabled={updateChecking} onClick={() => void installUpdate()}>Install</button>
+              <button type="button"
                 className="secondary"
                 onClick={() =>
                   setDismissedUpdateVersion(availableUpdate.version)
@@ -5959,7 +5681,7 @@ function App() {
           </div>
           <div className="welcome-content">
             <div className="welcome-name">Arc</div>
-            <button
+            <button type="button"
               className="welcome-open"
               onClick={() => void openWorkspace()}
             >
@@ -6111,7 +5833,7 @@ function App() {
                 <label className="search-row">
                   <Search size={15} />
                   <Input
-                    autoFocus
+
                     value={filter}
                     onChange={(event) => setFilter(event.target.value)}
                     placeholder="Find file"
@@ -6221,7 +5943,7 @@ function App() {
             </div>
           )}
           {workspace && !viewerOpen && (
-            <button
+            <button type="button"
               className="show-file-explorer"
               title="Show file viewer (Ctrl+B)"
               onClick={() => setViewerOpen(true)}
@@ -6266,13 +5988,14 @@ function App() {
             </div>
           )}
           <section className="editor-root">
+            {/* eslint-disable-next-line react/refs -- Layout reads editor refs only to build props. */}
             <div className="editor-content">{renderLayout(layout)}</div>
             {pluginRuntime.statusItems.length > 0 && (
               <div className="plugin-status-bar">
                 {pluginRuntime.statusItems
                   .filter((item) => item.position !== 'right')
                   .map((item) => (
-                    <button
+                    <button type="button"
                       key={item.id}
                       title={item.tooltip ?? item.pluginName}
                       onClick={() => void runPluginStatusItem(item)}
@@ -6284,7 +6007,7 @@ function App() {
                 {pluginRuntime.statusItems
                   .filter((item) => item.position === 'right')
                   .map((item) => (
-                    <button
+                    <button type="button"
                       key={item.id}
                       title={item.tooltip ?? item.pluginName}
                       onClick={() => void runPluginStatusItem(item)}
@@ -6385,13 +6108,15 @@ function App() {
               onMouseLeave={() => setContextMenu(null)}
               onClick={(event) => event.stopPropagation()}
             >
-              {contextMenu.target ? (
+              {contextMenu.target ? (() => {
+                const target = contextMenu.target;
+                return (
                 <>
                   {pluginRuntime.contextMenuItems.map((item) => (
-                    <button
+                    <button type="button"
                       key={item.id}
                       onClick={() =>
-                        void runPluginContextMenuItem(item, contextMenu.target)
+                        void runPluginContextMenuItem(item, target)
                       }
                     >
                       {item.label}
@@ -6403,9 +6128,8 @@ function App() {
                   {pluginRuntime.contextMenuItems.length === 0 && (
                     <div className="menu-divider" />
                   )}
-                  <button
+                  <button type="button"
                     onClick={() => {
-                      const target = contextMenu.target!;
                       const directory =
                         target.kind === 'directory'
                           ? target.path
@@ -6416,9 +6140,8 @@ function App() {
                   >
                     Create File
                   </button>
-                  <button
+                  <button type="button"
                     onClick={() => {
-                      const target = contextMenu.target!;
                       const directory =
                         target.kind === 'directory'
                           ? target.path
@@ -6430,63 +6153,64 @@ function App() {
                     Create Folder
                   </button>
                   <div className="menu-divider" />
-                  <button onClick={() => startRename(contextMenu.target!)}>
+                  <button type="button" onClick={() => startRename(target)}>
                     Rename <kbd>F2</kbd>
                   </button>
-                  <button
-                    onClick={() => void duplicateEntry(contextMenu.target!)}
+                  <button type="button"
+                    onClick={() => void duplicateEntry(target)}
                   >
                     Duplicate
                   </button>
-                  <button onClick={() => copyEntry(contextMenu.target!)}>
+                  <button type="button" onClick={() => copyEntry(target)}>
                     Copy <kbd>Ctrl+C</kbd>
                   </button>
-                  <button
+                  <button type="button"
                     disabled={!fileClipboard}
                     onClick={() =>
                       void pasteEntry(
-                        contextMenu.target!.kind === 'directory'
-                          ? contextMenu.target!.path
-                          : parentDirectory(contextMenu.target!.path),
+                        target.kind === 'directory'
+                          ? target.path
+                          : parentDirectory(target.path),
                       )
                     }
                   >
                     Paste{' '}
-                    {contextMenu.target.kind === 'directory'
+                    {target.kind === 'directory'
                       ? 'into Folder'
                       : 'Beside'}{' '}
                     <kbd>Ctrl+V</kbd>
                   </button>
                   <div className="menu-divider" />
-                  <button
+                  <button type="button"
                     className="danger-item"
                     onClick={() => void deleteEntries(currentSelection())}
                   >
                     Delete <kbd>Del</kbd>
                   </button>
                   <div className="menu-divider" />
-                  <button
+                  <button type="button"
                     onClick={() =>
-                      void openContainingFolder(contextMenu.target)
+                      void openContainingFolder(target)
                     }
                   >
                     Open Containing Folder
                   </button>
-                  <button
-                    onClick={() => void copyPath(contextMenu.target!, false)}
+                  <button type="button"
+                    onClick={() => void copyPath(target, false)}
                   >
                     Copy Path
                   </button>
-                  <button
-                    onClick={() => void copyPath(contextMenu.target!, true)}
+                  <button type="button"
+                    onClick={() => void copyPath(target, true)}
                   >
                     Copy Relative Path
                   </button>
                 </>
-              ) : (
+                );
+              })() : (
                 <>
                   {pluginRuntime.contextMenuItems.map((item) => (
-                    <button
+                    <button type="button"
                       key={item.id}
                       onClick={() => void runPluginContextMenuItem(item)}
                     >
@@ -6499,21 +6223,21 @@ function App() {
                   {pluginRuntime.contextMenuItems.length === 0 && (
                     <div className="menu-divider" />
                   )}
-                  <button
+                  <button type="button"
                     disabled={!fileClipboard}
                     onClick={() => void pasteEntry('')}
                   >
                     Paste here <kbd>Ctrl+V</kbd>
                   </button>
                   <div className="menu-divider" />
-                  <button onClick={() => void openContainingFolder()}>
+                  <button type="button" onClick={() => void openContainingFolder()}>
                     Open Containing Folder
                   </button>
                   <div className="menu-divider" />
-                  <button onClick={() => startCreating('file')}>
+                  <button type="button" onClick={() => startCreating('file')}>
                     Create File
                   </button>
-                  <button onClick={() => startCreating('folder')}>
+                  <button type="button" onClick={() => startCreating('folder')}>
                     Create Folder
                   </button>
                 </>
@@ -6547,7 +6271,7 @@ function App() {
             />
             <div>
               {commandItems.map((command) => (
-                <button
+                <button type="button"
                   key={command.id}
                   onClick={() => void runPaletteCommand(command)}
                 >

@@ -1,0 +1,8 @@
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","messageId":"msg-1","content":{"type":"text","text":"Hello"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"tool-1","title":"Run tests","kind":"execute","status":"pending"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tool-1","status":"completed","rawOutput":"ok"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"usage_update","used":42,"size":1000}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"subagent_update","sessionId":"child-1","title":"Helper","agent":"explore","state":{"state":"running"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"child-1","update":{"sessionUpdate":"agent_message_chunk","messageId":"cmsg-1","content":{"type":"text","text":"Helping"}}}}
+{"jsonrpc":"2.0","id":"req-1","method":"session/request_permission","params":{"sessionId":"sess-1","toolCall":{"title":"Run tests","name":"shell","kind":"execute","locations":[{"path":"/tmp"}]},"options":[{"optionId":"allow-once","kind":"allow_once","name":"Allow"}]}}
+{"jsonrpc":"2.0","id":"req-2","method":"_x.ai/ask_user_question","params":{"sessionId":"sess-1","questions":[{"question":"Which?","options":[{"label":"A"}]}]}}

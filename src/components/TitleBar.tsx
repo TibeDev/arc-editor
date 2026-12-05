@@ -59,7 +59,7 @@ export default function TitleBar() {
       <header className="titlebar" data-tauri-drag-region>
         <div className="titlebar-drag" data-tauri-drag-region />
         <div className="titlebar-controls">
-          <button
+          <button type="button"
             className="titlebar-button"
             aria-label="Minimize window"
             title="Minimize"
@@ -67,7 +67,7 @@ export default function TitleBar() {
           >
             <Minus size={14} />
           </button>
-          <button
+          <button type="button"
             className="titlebar-button"
             aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
@@ -78,7 +78,7 @@ export default function TitleBar() {
           >
             {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
-          <button
+          <button type="button"
             className="titlebar-button titlebar-close"
             aria-label="Close window"
             title="Close"

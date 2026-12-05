@@ -24,7 +24,7 @@ function ensureListener() {
           // One terminal view must not stop output for the others.
         }
       }
-    }).then(() => undefined).catch((error) => {
+    }).then(() => undefined).catch((error: unknown) => {
       listener = undefined;
       throw error;
     });
@@ -51,7 +51,7 @@ export function subscribeTerminalOutput(id: string, callback: (data: string, rep
     });
     if (batch) callback(batch, true);
     if (sessionSubscribers.has(subscriber)) subscriber.active = true;
-  }).catch((error) => callback(`\r\nTerminal output listener failed: ${String(error)}\r\n`, false));
+  }).catch((error: unknown) => callback(`\r\nTerminal output listener failed: ${String(error)}\r\n`, false));
 
   return () => {
     subscriber.active = false;
@@ -68,7 +68,10 @@ export function forgetTerminalOutput(id: string) {
   if (!closedSessions.has(id)) {
     closedSessions.add(id);
     closedSessionOrder.push(id);
-    if (closedSessionOrder.length > 128) closedSessions.delete(closedSessionOrder.shift()!);
+    if (closedSessionOrder.length > 128) {
+      const oldest = closedSessionOrder.shift();
+      if (oldest !== undefined) closedSessions.delete(oldest);
+    }
   }
   output.forget(id);
   subscribers.delete(id);

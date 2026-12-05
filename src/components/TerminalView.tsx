@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ColorResolver, defaultTheme, open, type RioTermHandle, type Theme } from "rioterm";
+import { ColorResolver, defaultTheme, open } from 'rioterm';
+import type { RioTermHandle, Theme } from 'rioterm';
 import { subscribeTerminalOutput, terminalOutputReady } from "../lib/terminalOutput";
-import { resolveTerminalFont, themeColorWithOpacity, type AppSettings, type ThemeDefinition } from "../lib/settings";
+import { resolveTerminalFont, themeColorWithOpacity } from '../lib/settings';
+import type { AppSettings, ThemeDefinition } from '../lib/settings';
 
 type TerminalSession = { id: string; cwd: string; command?: string };
 type TerminalSettings = Pick<AppSettings,
@@ -36,6 +38,8 @@ function isDark(color: string): boolean {
   return channels !== undefined && Math.max(...channels) < 96;
 }
 
+// The prototype method is intentionally rebound for the patched resolver below.
+// eslint-disable-next-line typescript/unbound-method
 const resolveCellColor = ColorResolver.prototype.resolve;
 ColorResolver.prototype.resolve = function (this: ColorResolver, packed: number, isForeground: boolean) {
   const color = resolveCellColor.call(this, packed, isForeground);
@@ -112,7 +116,7 @@ export default function TerminalView({ session, active, theme, settings, onTitle
           if (!inputBuffer) return;
           const pending = inputBuffer;
           inputBuffer = "";
-          void invoke("terminal_write", { id: session.id, data: pending }).catch((error) => {
+          void invoke("terminal_write", { id: session.id, data: pending }).catch((error: unknown) => {
             if (!disposed) term.write(`\r\nTerminal input failed: ${String(error)}\r\n`);
           });
         };
@@ -140,7 +144,7 @@ export default function TerminalView({ session, active, theme, settings, onTitle
           const cols = Math.max(2, Math.floor(width / baseCellWidth));
           const rows = Math.max(2, Math.floor(height / baseCellHeight));
           const cellWidth = width / cols;
-          (renderer as unknown as { cellWidth: number }).cellWidth = cellWidth;
+          Reflect.set(renderer, "cellWidth", cellWidth);
           term.setCellSize(cellWidth, baseCellHeight);
           if (cols !== term.options.cols || rows !== term.options.rows) term.resize(cols, rows);
           if (renderer.element instanceof HTMLCanvasElement) {
