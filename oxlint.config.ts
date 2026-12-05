@@ -62,7 +62,7 @@ export default defineConfig({
     "@nkzw/no-instanceof": "off", // 5
     "@nkzw/require-use-effect-arguments": "off", // 2
     "curly": "off", // 1328
-    "eqeqeq": "off", // 14
+    "eqeqeq": ["error", "smart"],
     "import/consistent-type-specifier-style": "off", // 68
     "import/no-namespace": "off", // 7
     "no-console": "off", // 30
