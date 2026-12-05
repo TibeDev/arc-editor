@@ -11,7 +11,7 @@ import type {
   ProviderAvailability,
   ProviderStatus,
 } from "../../lib/agents/types";
-import { FIXED_NOW, minutesAgo } from "./time";
+import { minutesAgo } from "./time";
 import { PREVIEW_HOME, PREVIEW_WORKSPACE } from "./workspace";
 
 export const agentProjects: AgentProject[] = [
@@ -113,7 +113,7 @@ const docsThread: AgentThread = {
   lastVisitedAt: minutesAgo(240),
 };
 
-export const agentThreads: AgentThread[] = [mainThread, secondThread, docsThread];
+const agentThreads: AgentThread[] = [mainThread, secondThread, docsThread];
 
 export const agentThreadSummaries: AgentThreadSummary[] = agentThreads.map((thread) => ({
   id: thread.id,
@@ -219,5 +219,3 @@ export function threadDetail(threadId: string): AgentThreadDetail {
 }
 
 export const githubCliStatus: GithubCliStatus = { gitInstalled: true, ghInstalled: true, authenticated: true };
-
-export const fixtureNow = FIXED_NOW;

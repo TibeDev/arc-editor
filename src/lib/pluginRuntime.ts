@@ -3280,13 +3280,13 @@ async function pluginLanguageLocations(kind: "definition" | "reference"): Promis
   return locations;
 }
 
-export async function pluginGoToDefinition(): Promise<void> {
+async function pluginGoToDefinition(): Promise<void> {
   const locations = await pluginLanguageLocations("definition");
   if (!locations.length) return;
   await openPluginLocation(locations[0]);
 }
 
-export async function pluginFindReferences(): Promise<void> {
+async function pluginFindReferences(): Promise<void> {
   const locations = await pluginLanguageLocations("reference");
   if (!locations.length) return;
   const picked = await showQuickPickModal(
@@ -3328,7 +3328,7 @@ async function applyPluginWorkspaceEdit(value: unknown): Promise<boolean> {
   return true;
 }
 
-export async function pluginRenameSymbol(): Promise<void> {
+async function pluginRenameSymbol(): Promise<void> {
   const context = pluginProviderContext();
   if (!context) return;
   const providers = pluginProviders("rename", context) as PluginLocationProvider[];
@@ -3372,7 +3372,7 @@ export async function pluginRenameSymbol(): Promise<void> {
   }
 }
 
-export async function pluginDocumentSymbols(): Promise<void> {
+async function pluginDocumentSymbols(): Promise<void> {
   const context = pluginProviderContext();
   if (!context) return;
   const symbols: PluginLocationLike[] = [];
@@ -3398,7 +3398,7 @@ export async function pluginDocumentSymbols(): Promise<void> {
   if (picked) await openPluginLocation(picked as PluginLocationLike);
 }
 
-export async function pluginWorkspaceSymbols(): Promise<void> {
+async function pluginWorkspaceSymbols(): Promise<void> {
   const context = pluginProviderContext();
   if (!context) return;
   const locations: PluginLocationLike[] = [];
@@ -3415,7 +3415,7 @@ export async function pluginWorkspaceSymbols(): Promise<void> {
   if (picked) await openPluginLocation(picked as PluginLocationLike);
 }
 
-export async function pluginCodeActions(): Promise<void> {
+async function pluginCodeActions(): Promise<void> {
   const context = pluginProviderContext();
   if (!context) return;
   const actions: { label: string; action: unknown }[] = [];
@@ -3439,7 +3439,7 @@ export async function pluginCodeActions(): Promise<void> {
   else if (typeof action.run === "function") await action.run();
 }
 
-export async function pluginSignatureHelp(): Promise<void> {
+async function pluginSignatureHelp(): Promise<void> {
   const context = pluginProviderContext();
   if (!context) return;
   const labels: string[] = [];

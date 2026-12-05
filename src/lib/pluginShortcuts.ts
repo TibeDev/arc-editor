@@ -3,7 +3,7 @@ const parsedShortcuts = new Map<
   { key: string; control: boolean; shift: boolean; alt: boolean }
 >();
 
-export function parsePluginShortcut(shortcut: string) {
+function parsePluginShortcut(shortcut: string) {
   const cached = parsedShortcuts.get(shortcut);
   if (cached) return cached;
   const parts = shortcut

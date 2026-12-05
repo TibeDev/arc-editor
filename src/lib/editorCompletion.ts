@@ -246,7 +246,7 @@ export function phpOpenTagCompletionItem(range: { from: number; to: number }): A
   };
 }
 
-export function phpCloseTagCompletionItem(range: { from: number; to: number }): ArcCompletionItem {
+function phpCloseTagCompletionItem(range: { from: number; to: number }): ArcCompletionItem {
   return { label: '?>', kind: 'keyword', detail: 'Close PHP block', insertText: '?>', range };
 }
 

@@ -1,6 +1,6 @@
 const REGISTRY_REPO = "https://raw.githubusercontent.com/TibeDev/arc-plugins/main";
 
-export const PLUGIN_REGISTRY_URL = `${REGISTRY_REPO}/registry.json`;
+const PLUGIN_REGISTRY_URL = `${REGISTRY_REPO}/registry.json`;
 const PLUGIN_RAW_BASE = REGISTRY_REPO;
 const CACHE_KEY = "arc.marketplace.index";
 
