@@ -20,7 +20,8 @@ import {
   writeTextFile,
 } from '@tauri-apps/plugin-fs';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
+import { openUrl, openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import {
   ChevronDown,
   ChevronRight,
@@ -104,8 +105,27 @@ import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
 import type { IssueChatSeed } from './lib/agents/types';
+import { agentsApi } from './lib/agents/api';
+import { store } from './lib/agents/store';
 
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
+
+const pickIssueFolder = async () => {
+  const selected = (await openDialog({
+    title: 'Choose project folder',
+    directory: true,
+    multiple: false,
+  })) as string | string[] | null;
+  const path = Array.isArray(selected) ? selected[0] : selected;
+  return path ?? null;
+};
+
+const cloneIssueProject = async (repo: string) => {
+  const parent = await agentsApi.pickProject();
+  if (!parent) return null;
+  const path = await agentsApi.githubCloneRepo(repo, parent);
+  return store.addProject(path);
+};
 
 const TerminalView = lazy(() => import('./components/TerminalView'));
 const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
@@ -5405,7 +5425,13 @@ function App() {
       }
       issuesPanel={
         <Suspense fallback={<div className="editor-empty" />}>
-          <IssuesPanel workspace={workspace} onStartChat={startIssueChat} />
+          <IssuesPanel
+            workspace={workspace}
+            onStartChat={startIssueChat}
+            openExternal={(url) => openUrl(url)}
+            pickFolder={pickIssueFolder}
+            cloneProject={cloneIssueProject}
+          />
         </Suspense>
       }
       pluginPanel={

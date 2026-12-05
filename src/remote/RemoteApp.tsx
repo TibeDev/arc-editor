@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
+import { CircleDot, FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
 import AgentsWorkspace from "../components/agents/AgentsWorkspace";
 import { browserAgentsHost } from "../components/agents/host";
+import IssuesPanel from "../components/IssuesPanel";
 import { showArcDialog } from "../lib/dialog";
 import { errorMessage } from "../lib/errors";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
-import type { OpenInEditor } from "../lib/agents/types";
+import type { IssueChatSeed, OpenInEditor } from "../lib/agents/types";
 import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
 import { establishSession } from './session';
@@ -21,7 +22,10 @@ const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 export default function RemoteApp() {
   const [session, setSession] = useState<Bootstrap | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"files" | "agents" | "settings">("agents");
+  const [tab, setTab] = useState<"files" | "agents" | "issues" | "settings">(
+    "agents",
+  );
+  const [issueChatSeed, setIssueChatSeed] = useState<IssueChatSeed | null>(null);
   const [connection, setConnection] = useState<"open" | "closed">("open");
   const [wide, setWide] = useState(() =>
     window.matchMedia("(min-width: 1000px)").matches,
@@ -211,17 +215,21 @@ export default function RemoteApp() {
   const title =
     tab === "settings"
       ? "Settings"
-      : tab === "files"
-        ? workspaceName || "Files"
-        : activeThread?.title || activeProject?.name || "Arc";
+      : tab === "issues"
+        ? "Issues"
+        : tab === "files"
+          ? workspaceName || "Files"
+          : activeThread?.title || activeProject?.name || "Arc";
   const subtitle =
     tab === "settings"
       ? "Settings"
-      : tab === "files"
-        ? "Files"
-        : activeThread
-          ? activeProject?.name || "Chat"
-          : "Chat";
+      : tab === "issues"
+        ? "Issues"
+        : tab === "files"
+          ? "Files"
+          : activeThread
+            ? activeProject?.name || "Chat"
+            : "Chat";
 
   const showAgents = () => {
     setTab("agents");
@@ -231,6 +239,16 @@ export default function RemoteApp() {
   const showFiles = () => {
     setTab("files");
     setSidebarHidden(true);
+  };
+
+  const showIssues = () => {
+    setTab("issues");
+    setSidebarHidden(true);
+  };
+
+  const startIssueChat = (seed: IssueChatSeed) => {
+    setIssueChatSeed(seed);
+    showAgents();
   };
 
   const showSettings = () => {
@@ -393,6 +411,13 @@ export default function RemoteApp() {
       <main className="remote-main">
         {tab === "files" ? (
           <FileBrowser workspace={session.workspace} />
+        ) : tab === "issues" ? (
+          <IssuesPanel
+            workspace={session.workspace ?? ""}
+            onStartChat={startIssueChat}
+            openExternal={agentsHost.openExternalUrl}
+            cloneProject={agentsHost.cloneProject}
+          />
         ) : tab === "settings" ? (
           <section className="remote-settings remote-settings-page">
             <div className="remote-settings-section">
@@ -502,6 +527,8 @@ export default function RemoteApp() {
             showSidebarToggle={wide}
             addProjectMode="path"
             host={agentsHost}
+            issueChatSeed={issueChatSeed}
+            onIssueChatSeedHandled={() => setIssueChatSeed(null)}
           />
         )}
       </main>
@@ -534,6 +561,15 @@ export default function RemoteApp() {
             </span>
           )}
         </button>
+        <IconButton
+          label="Issues"
+          className={`remote-nav-item ${tab === "issues" ? "active" : ""}`}
+          onClick={showIssues}
+          aria-current={tab === "issues" ? "page" : undefined}
+        >
+          <CircleDot size={20} />
+          <span>Issues</span>
+        </IconButton>
         <button
           type="button"
           className={`remote-nav-item ${tab === "files" ? "active" : ""}`}

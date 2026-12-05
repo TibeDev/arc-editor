@@ -180,6 +180,22 @@ struct SlugArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ListIssuesArgs {
+    #[serde(default)]
+    repo: Option<String>,
+    page: u32,
+    per_page: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IssueDetailArgs {
+    repo: String,
+    number: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TrustArgs {
     project_id: String,
     trusted: bool,
@@ -666,6 +682,23 @@ rpc!(rpc_github_list_repos, NoArgs, |ctx, session, app, args| {
     value(blocking(crate::github_list_repos).await?)
 });
 rpc!(
+    rpc_github_list_issues,
+    ListIssuesArgs,
+    |ctx, session, app, args| {
+        value(
+            blocking(move || crate::github_list_issues(args.repo, args.page, args.per_page))
+                .await?,
+        )
+    }
+);
+rpc!(
+    rpc_github_issue_detail,
+    IssueDetailArgs,
+    |ctx, session, app, args| {
+        value(blocking(move || crate::github_issue_detail(args.repo, args.number)).await?)
+    }
+);
+rpc!(
     rpc_github_clone_repo,
     SlugArgs,
     |ctx, session, app, args| clone_repo(ctx, args.slug).await
@@ -881,6 +914,16 @@ const METHODS: &[Rpc] = &[
         call: rpc_github_clone_repo,
     },
     Rpc {
+        name: "github_list_issues",
+        scope: READ,
+        call: rpc_github_list_issues,
+    },
+    Rpc {
+        name: "github_issue_detail",
+        scope: READ,
+        call: rpc_github_issue_detail,
+    },
+    Rpc {
         name: "open_project_in_editor",
         scope: OPERATE,
         call: rpc_open_project_in_editor,
@@ -974,6 +1017,12 @@ mod tests {
         }))
         .is_ok());
         assert!(decode::<NoArgs>(Value::Null).is_ok());
+    }
+
+    #[test]
+    fn github_issue_methods_are_read_only() {
+        assert_eq!(find_method("github_list_issues").unwrap().scope, READ);
+        assert_eq!(find_method("github_issue_detail").unwrap().scope, READ);
     }
 
     #[test]

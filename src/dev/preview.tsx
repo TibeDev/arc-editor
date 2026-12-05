@@ -24,6 +24,7 @@ type Surface = (typeof PREVIEW_SURFACES)[number];
 
 const noop = () => undefined;
 const resolved = async () => undefined;
+const resolvedNull = async () => null;
 
 function isSurface(value: string): value is Surface {
   return (PREVIEW_SURFACES as readonly string[]).includes(value);
@@ -67,7 +68,13 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
     case "issues":
       return (
         <section className="editor-pane">
-          <IssuesPanel workspace={PREVIEW_WORKSPACE} onStartChat={noop} />
+          <IssuesPanel
+            workspace={PREVIEW_WORKSPACE}
+            onStartChat={noop}
+            openExternal={noop}
+            pickFolder={resolvedNull}
+            cloneProject={resolvedNull}
+          />
         </section>
       );
     case "plugins":

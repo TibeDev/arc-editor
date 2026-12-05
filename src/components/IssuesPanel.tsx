@@ -1,7 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   CircleDot,
   ExternalLink,
@@ -12,12 +9,12 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { agentsApi } from "../lib/agents/api";
 import { store } from "../lib/agents/store";
 import { ensureProjectTrusted } from "../lib/agents/trust";
 import type { AgentProject, GithubRepo, IssueChatSeed } from "../lib/agents/types";
 import { showArcDialog } from "../lib/dialog";
 import { errorMessage } from "../lib/errors";
+import { invoke } from "../lib/transport";
 import {
   buildIssueContext,
   buildQuickActionPrompt,
@@ -60,9 +57,15 @@ function needsGithubSetup(message: string) {
 export default function IssuesPanel({
   workspace,
   onStartChat,
+  openExternal,
+  pickFolder,
+  cloneProject,
 }: {
   workspace: string;
   onStartChat: (seed: IssueChatSeed) => void;
+  openExternal: (url: string) => void | Promise<void>;
+  pickFolder?: () => Promise<string | null>;
+  cloneProject?: (repo: string) => Promise<AgentProject | null>;
 }) {
   const [repos, setRepos] = useState<GithubRepo[]>(() => reposCache ?? []);
   const [repoFilter, setRepoFilter] = useState("");
@@ -177,7 +180,7 @@ export default function IssuesPanel({
 
   const openLink = async (url: string) => {
     try {
-      await openUrl(url);
+      await openExternal(url);
     } catch (error_) {
       setError(`Could not open browser: ${errorMessage(error_)}`);
     }
@@ -194,28 +197,22 @@ export default function IssuesPanel({
     if (workspace) {
       buttons.push({ label: "Use current workspace", value: "workspace" });
     }
-    buttons.push(
-      { label: "Use existing folder", value: "folder" },
-      { label: "Clone repository", value: "clone", primary: true },
-    );
+    if (pickFolder) {
+      buttons.push({ label: "Use existing folder", value: "folder" });
+    }
+    if (cloneProject) {
+      buttons.push({ label: "Clone repository", value: "clone", primary: true });
+    }
     const choice = await showArcDialog({
       title: `Open ${repo}`,
       message: `No Agents project matches ${repo}. Choose where the chat should run.`,
       buttons,
     });
-    if (choice === "clone") {
-      const parent = await agentsApi.pickProject();
-      if (!parent) return null;
-      const path = await agentsApi.githubCloneRepo(repo, parent);
-      return store.addProject(path);
+    if (choice === "clone" && cloneProject) {
+      return cloneProject(repo);
     }
-    if (choice === "folder") {
-      const selected = (await openDialog({
-        title: "Choose project folder",
-        directory: true,
-        multiple: false,
-      })) as string | string[] | null;
-      const path = Array.isArray(selected) ? selected[0] : selected;
+    if (choice === "folder" && pickFolder) {
+      const path = await pickFolder();
       if (!path) return null;
       return store.addProject(path);
     }
