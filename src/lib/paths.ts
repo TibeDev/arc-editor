@@ -31,6 +31,7 @@ export function matchGlob(path: string, pattern: string): boolean {
       .replace(/\*\*/g, "\u0000")
       .replace(/\*/g, "[^/]*")
       .replace(/\?/g, "[^/]")
+      // eslint-disable-next-line no-control-regex -- NUL is the globstar sentinel.
       .replace(/\u0000/g, ".*");
     try {
       matcher = new RegExp(`^${escaped}$`);

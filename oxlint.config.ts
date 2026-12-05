@@ -66,7 +66,6 @@ export default defineConfig({
     "import/consistent-type-specifier-style": "off", // 68
     "import/no-namespace": "off", // 7
     "no-console": ["error", { allow: ["warn", "error", "info"] }],
-    "no-control-regex": "off", // 5
     "quality/no-array-filter-map": "off", // 17
     "quality/no-chained-type-assertions": "off", // 11
     "quality/no-conditional-empty-object-spread": "off", // 17

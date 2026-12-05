@@ -112,6 +112,7 @@ function fontNameFromStack(stack: string) {
 }
 
 function fontStackFromName(name: string, fallback: string) {
+  // eslint-disable-next-line no-control-regex -- Font names must not carry control characters.
   const safeName = name.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
   if (!safeName.trim()) return "";
   return `"${safeName.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}", ${fallback}`;
