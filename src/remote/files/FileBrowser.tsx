@@ -30,25 +30,25 @@ type OpenedFile = {
   error: string;
 };
 
-const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"];
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"]);
 
 function isImagePath(path: string) {
-  return IMAGE_EXTENSIONS.includes(extensionOf(path));
+  return IMAGE_EXTENSIONS.has(extensionOf(path));
 }
 
-const CODE_EXTENSIONS = [
+const CODE_EXTENSIONS = new Set([
   "ts", "tsx", "js", "jsx", "json", "css", "html", "md", "py", "rs", "go",
   "java", "c", "cpp", "h", "sh", "toml", "yml", "yaml", "xml", "sql",
-];
-const TEXT_EXTENSIONS = ["txt", "log", "csv", "env", "ini", "conf"];
-const ARCHIVE_EXTENSIONS = ["zip", "tar", "gz", "bz2", "xz", "7z", "rar"];
+]);
+const TEXT_EXTENSIONS = new Set(["txt", "log", "csv", "env", "ini", "conf"]);
+const ARCHIVE_EXTENSIONS = new Set(["zip", "tar", "gz", "bz2", "xz", "7z", "rar"]);
 
 function FileIcon({ path }: { path: string }) {
   const extension = extensionOf(path);
   if (isImagePath(path)) return <FileImage size={17} />;
-  if (CODE_EXTENSIONS.includes(extension)) return <FileCode size={17} />;
-  if (TEXT_EXTENSIONS.includes(extension)) return <FileText size={17} />;
-  if (ARCHIVE_EXTENSIONS.includes(extension)) return <FileArchive size={17} />;
+  if (CODE_EXTENSIONS.has(extension)) return <FileCode size={17} />;
+  if (TEXT_EXTENSIONS.has(extension)) return <FileText size={17} />;
+  if (ARCHIVE_EXTENSIONS.has(extension)) return <FileArchive size={17} />;
   return <File size={17} />;
 }
 
@@ -92,7 +92,7 @@ type HighlightSegment = { text: string; className?: string };
 function highlightSegments(path: string, text: string): HighlightSegment[] {
   const extension = extensionOf(path);
   if (SKIP_HIGHLIGHT_EXTENSIONS.has(extension)) return [{ text }];
-  if (!CODE_EXTENSIONS.includes(extension) && !HASH_COMMENT_EXTENSIONS.has(extension)) {
+  if (!CODE_EXTENSIONS.has(extension) && !HASH_COMMENT_EXTENSIONS.has(extension)) {
     return [{ text }];
   }
   if (text.length > 200_000) return [{ text }];

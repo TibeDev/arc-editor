@@ -6,13 +6,13 @@ const root = path.resolve(import.meta.dirname, "..");
 const baselinePath = path.join(root, "scripts/ui-baseline.json");
 const update = process.argv.includes("--update");
 
-const structuralAllowlist = [
+const structuralAllowlist = new Set([
   "src/components/ThemeColorPicker.tsx",
   "src/components/ThemeMaker.tsx",
   "src/components/TerminalView.tsx",
   "src/components/TitleBar.tsx",
   "src/remote/files/FileBrowser.tsx",
-];
+]);
 
 const hexScopeAllowlist = new Set(["src/styles/tokens.css"]);
 const tokenFiles = new Set(["src/styles/tokens.css", "src/styles/fonts.css"]);
@@ -125,7 +125,7 @@ for (const file of files) {
   const text = isCss ? stripComments(raw) : raw;
   const inUi = file.startsWith("src/ui/");
   const inDesktopCss = ["src/styles/", "src/components/", "src/ui/"].some((prefix) => file.startsWith(prefix));
-  if (isTsx && !inUi && !structuralAllowlist.includes(file)) {
+  if (isTsx && !inUi && !structuralAllowlist.has(file)) {
     bump("rawButtons", file, (text.match(/<button\b/g) ?? []).length);
     bump("rawInputs", file, (text.match(/<input\b/g) ?? []).length);
   }

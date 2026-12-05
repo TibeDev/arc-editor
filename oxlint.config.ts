@@ -84,7 +84,6 @@ export default defineConfig({
     "unicorn/catch-error-name": "off", // 51
     "unicorn/consistent-function-scoping": "off", // 15
     "unicorn/numeric-separators-style": "off", // 28
-    "unicorn/prefer-set-has": "off", // 5
     "unicorn/prefer-string-raw": "off", // 27
     "unicorn/prefer-string-replace-all": "off", // 71
   },
