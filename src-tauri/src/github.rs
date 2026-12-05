@@ -309,7 +309,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     let git_installed = {
         let cache = GIT_INSTALLED.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(15) => value,
             _ => {
@@ -325,7 +325,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
     };
     let gh_installed = {
         let cache = GH_INSTALLED.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(15) => value,
             _ => {
@@ -341,7 +341,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
     };
     let authenticated = if gh_installed {
         let cache = GH_AUTH_CACHE.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(3) => value,
             _ => {

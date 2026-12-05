@@ -241,6 +241,7 @@ fn shell_path_script(shell: &Path) -> String {
 #[cfg(not(windows))]
 mod shell_path {
     use super::{apply_host_env, parse_marked_path, shell_path_script};
+    use crate::sync::MutexExt;
     use std::env;
     use std::ffi::OsString;
     use std::io::Read;
@@ -267,7 +268,7 @@ mod shell_path {
 
     pub fn start() {
         let (lock, _) = slot();
-        let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = lock.lock_or_recover();
         if !matches!(*state, Capture::Idle) {
             return;
         }
@@ -283,7 +284,7 @@ mod shell_path {
 
     fn finish(value: Option<OsString>) {
         let (lock, ready) = slot();
-        *lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Capture::Done(value);
+        *lock.lock_or_recover() = Capture::Done(value);
         ready.notify_all();
     }
 
@@ -293,7 +294,7 @@ mod shell_path {
         }
         start();
         let (lock, ready) = slot();
-        let state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let state = lock.lock_or_recover();
         let (state, _) = ready
             .wait_timeout_while(state, CAPTURE_TIMEOUT * 2, |state| {
                 matches!(*state, Capture::Running)
@@ -307,7 +308,7 @@ mod shell_path {
 
     pub fn peek() -> Option<OsString> {
         let (lock, _) = slot();
-        match &*lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
+        match &*lock.lock_or_recover() {
             Capture::Done(value) => value.clone(),
             _ => None,
         }
@@ -319,7 +320,7 @@ mod shell_path {
         }
         let value = capture();
         let (lock, ready) = slot();
-        let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = lock.lock_or_recover();
         if value.is_some() || !matches!(*state, Capture::Done(Some(_))) {
             *state = Capture::Done(value);
         }

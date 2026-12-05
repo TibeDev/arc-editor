@@ -21,8 +21,7 @@ pub(crate) async fn workspace_pick(app: tauri::AppHandle) -> Result<Option<Strin
     if let Ok(canonical) = dunce::canonicalize(&path) {
         app.state::<PickedWorkspaces>()
             .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .lock_or_recover()
             .insert(canonical);
     }
     Ok(Some(path.to_string_lossy().into_owned()))
@@ -91,8 +90,7 @@ pub(crate) fn workspace_grant_access(app: tauri::AppHandle, root: String) -> Res
     let picked = app
         .state::<PickedWorkspaces>()
         .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .contains(&root);
     if !picked && !confirm_workspace_access(&app, &root) {
         return Ok(false);
@@ -174,10 +172,7 @@ pub(crate) fn workspace_set_current(
         return Err("Workspace path is not a folder.".to_string());
     }
     let value = path.to_string_lossy().into_owned();
-    *state
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(path);
+    *state.0.lock_or_recover() = Some(path);
     let _ = app.emit(
         "workspace://changed",
         serde_json::json!({ "workspace": value }),
@@ -483,12 +478,7 @@ pub(crate) fn plugin_trash_path(app: tauri::AppHandle, path: String) -> Result<(
     if !source.exists() {
         return Err(format!("Path does not exist: {path}"));
     }
-    let workspace = app
-        .state::<WorkspaceState>()
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
+    let workspace = app.state::<WorkspaceState>().0.lock_or_recover().clone();
     let source = workspace_trash_source(workspace.as_deref(), &source)?;
     let cache = app
         .path()

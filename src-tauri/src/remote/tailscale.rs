@@ -4,6 +4,8 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::sync::MutexExt;
+
 const CACHE_TTL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Default, Serialize)]
@@ -25,11 +27,11 @@ fn cache() -> &'static Mutex<Option<(Instant, TailscaleInfo)>> {
 }
 
 pub fn invalidate() {
-    *cache().lock().unwrap_or_else(|error| error.into_inner()) = None;
+    *cache().lock_or_recover() = None;
 }
 
 pub fn info() -> TailscaleInfo {
-    let mut guard = cache().lock().unwrap_or_else(|error| error.into_inner());
+    let mut guard = cache().lock_or_recover();
     if let Some((at, value)) = guard.as_ref() {
         if at.elapsed() < CACHE_TTL {
             return value.clone();

@@ -133,10 +133,7 @@ pub async fn agent_provider_start(
     blocking(move || {
         let state = app.state::<AgentManager>();
         let processes = app.state::<ProcessManager>();
-        let _guard = state
-            .provider_lock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = state.provider_lock.lock_or_recover();
         start_provider(&app, &state, &processes, provider_instance_id.as_deref())
     })
     .await
@@ -148,10 +145,7 @@ pub async fn agent_provider_stop(
     state: State<'_, AgentManager>,
     processes: State<'_, ProcessManager>,
 ) -> Result<ProviderStatus, String> {
-    let _guard = state
-        .provider_lock
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = state.provider_lock.lock_or_recover();
     stop_provider(&app, &state, &processes);
     Ok(status_payload(&state.lock(), None))
 }
@@ -164,10 +158,7 @@ pub async fn agent_provider_restart(
     blocking(move || {
         let state = app.state::<AgentManager>();
         let processes = app.state::<ProcessManager>();
-        let _guard = state
-            .provider_lock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = state.provider_lock.lock_or_recover();
         {
             let mut state = state.lock();
             let now = crate::agent::ids::now_millis();
@@ -248,9 +239,7 @@ pub(super) fn is_acp_driver(driver: &str) -> bool {
 }
 
 pub(super) fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: u64) {
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     let Some(mut runtime) =
         take_current(&mut state.codex, generation, |runtime| runtime.generation)
     else {
@@ -282,9 +271,7 @@ pub(super) fn mark_codex_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, g
 }
 
 pub(super) fn mark_acp_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, generation: u64) {
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     let Some(mut runtime) = take_current(&mut state.acp, generation, |runtime| runtime.generation)
     else {
         return;
@@ -385,9 +372,7 @@ pub(super) fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: 
 }
 
 pub(super) fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, port: u16) {
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     if state.server.as_ref().map(|server| server.port) != Some(port) {
         return;
     }

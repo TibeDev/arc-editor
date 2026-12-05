@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::ids::iso_now;
+use crate::sync::MutexExt;
 
 const MIN_VERSION: (u64, u64, u64) = (1, 19, 5);
 const MAX_MAJOR: u64 = 3;
@@ -278,7 +279,7 @@ impl StderrTail {
 
     fn push(&self, chunk: &[u8]) {
         let (lock, _) = &*self.0;
-        let mut buffer = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut buffer = lock.lock_or_recover();
         buffer.bytes.extend(chunk);
         let excess = buffer.bytes.len().saturating_sub(STDERR_TAIL_BYTES);
         buffer.bytes.drain(..excess);
@@ -286,15 +287,13 @@ impl StderrTail {
 
     fn finish(&self) {
         let (lock, signal) = &*self.0;
-        lock.lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .done = true;
+        lock.lock_or_recover().done = true;
         signal.notify_all();
     }
 
     pub(crate) fn last_line(&self) -> Option<String> {
         let (lock, signal) = &*self.0;
-        let buffer = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let buffer = lock.lock_or_recover();
         let (buffer, _) = signal
             .wait_timeout_while(buffer, STDERR_WAIT, |buffer| !buffer.done)
             .unwrap_or_else(|poisoned| poisoned.into_inner());

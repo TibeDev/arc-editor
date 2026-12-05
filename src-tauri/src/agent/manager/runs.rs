@@ -42,9 +42,7 @@ pub(super) fn fail_run(
     run_id: &str,
     error: &str,
 ) {
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     if let Some(run) = state.runs.get_mut(run_id) {
         run.status = "failed".to_string();
         run.ended_at = Some(iso_now());

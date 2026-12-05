@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use super::ids::iso_now;
 use super::provider_process::{log_timing, strip_foreign_credentials, StderrTail};
+use crate::sync::MutexExt;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -85,10 +86,7 @@ impl CodexClient {
     pub fn request(&self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, sender);
+        self.pending.lock_or_recover().insert(id, sender);
         self.write(json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -104,10 +102,7 @@ impl CodexClient {
                 }
             }
             Err(_) => {
-                self.pending
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .remove(&id);
+                self.pending.lock_or_recover().remove(&id);
                 Err(format!("Codex {method} timed out."))
             }
         }
@@ -124,10 +119,7 @@ impl CodexClient {
     fn write(&self, value: Value) -> Result<(), String> {
         let line = serde_json::to_string(&value)
             .map_err(|error| format!("Could not encode Codex message: {error}"))?;
-        let mut stdin = self
-            .stdin
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut stdin = self.stdin.lock_or_recover();
         stdin
             .write_all(line.as_bytes())
             .and_then(|_| stdin.write_all(b"\n"))
@@ -139,11 +131,7 @@ impl CodexClient {
         let Some(id) = value.get("id").and_then(Value::as_u64) else {
             return false;
         };
-        let sender = self
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id);
+        let sender = self.pending.lock_or_recover().remove(&id);
         if let Some(sender) = sender {
             let _ = sender.send(value.clone());
             true
@@ -158,9 +146,7 @@ impl CodexClient {
 }
 
 fn fail_all(pending: &Mutex<HashMap<u64, Sender<Value>>>) {
-    let mut pending = pending
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut pending = pending.lock_or_recover();
     for (_, sender) in pending.drain() {
         let _ = sender.send(json!({
             "error": { "code": -32000, "message": "Codex provider disconnected." }

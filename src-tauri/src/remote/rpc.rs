@@ -5,6 +5,7 @@ use crate::process::ProcessManager;
 use crate::push::PushState;
 use crate::remote::auth;
 use crate::remote::Ctx;
+use crate::sync::MutexExt;
 use crate::WorkspaceState;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -142,8 +143,7 @@ fn project_path_allowed(ctx: &Ctx, canonical: &Path) -> bool {
         .app
         .state::<WorkspaceState>()
         .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .clone();
     let projects: Vec<String> = manager::agent_project_list(ctx.app.state::<AgentManager>())
         .into_iter()
@@ -209,8 +209,7 @@ pub async fn dispatch(
                 .app
                 .state::<WorkspaceState>()
                 .0
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .lock_or_recover()
                 .clone()
                 .ok_or_else(|| "No workspace is open in Arc.".to_string())?;
             let slug = arg_str(&params, "slug")?;

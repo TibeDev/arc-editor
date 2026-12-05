@@ -107,9 +107,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
     let method = value.get("method").and_then(Value::as_str).unwrap_or("");
     let params = value.get("params").cloned().unwrap_or(Value::Null);
     let raw_id = value.get("id").cloned().unwrap_or(Value::Null);
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     let native = params
         .get("threadId")
         .and_then(Value::as_str)
@@ -621,9 +619,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
 ) {
     let method = value.get("method").and_then(Value::as_str).unwrap_or("");
     let params = value.get("params").cloned().unwrap_or(Value::Null);
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     let Some(native) = params
         .get("threadId")
         .and_then(Value::as_str)

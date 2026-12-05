@@ -104,9 +104,7 @@ pub(in crate::agent::manager) fn backfill_opencode_subagents(
         return;
     };
     let (api, project) = {
-        let state = inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let state = inner.lock_or_recover();
         let is_opencode = state
             .providers
             .iter()
@@ -140,9 +138,7 @@ pub(in crate::agent::manager) fn backfill_opencode_subagents(
                 .clone()
                 .or_else(|| child.agent.clone())
                 .unwrap_or_else(|| "Subagent".to_string());
-            let mut state = inner
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = inner.lock_or_recover();
             let status = state
                 .subagents
                 .get(&child.id)
@@ -271,9 +267,7 @@ pub(in crate::agent::manager) fn delta_parts(
         .and_then(Value::as_str)
         .or_else(|| props.get("partId").and_then(Value::as_str))?
         .to_string();
-    let state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = inner.lock_or_recover();
     let subagent = subagent_for_provider_session(&state, session);
     let thread_id = root_thread_for_provider_session(&state, session)?;
     let subagent_id = subagent.as_ref().map(|entry| entry.id.clone());
@@ -294,9 +288,7 @@ pub(in crate::agent::manager) fn flush_pending(
         return;
     }
     let entries: Vec<PendingDelta> = pending.drain().map(|(_, entry)| entry).collect();
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     for (thread_id, subagent_id, item_id, delta) in entries {
         ensure_thread_loaded(&mut state, &thread_id);
         let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
@@ -540,9 +532,7 @@ pub(in crate::agent::manager) fn apply_event(
     let Some(session) = session else {
         return;
     };
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     if let Some(subagent) = subagent_for_provider_session(&state, session) {
         if matches!(
             kind,

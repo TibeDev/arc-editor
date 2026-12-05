@@ -12,6 +12,7 @@ use super::types::{
     AgentApproval, AgentItem, AgentModel, AgentProject, AgentProviderInstance, AgentQuestion,
     AgentRun, AgentSubagent, AgentThread,
 };
+use crate::sync::MutexExt;
 
 pub const INDEX_VERSION: u32 = 1;
 
@@ -124,9 +125,7 @@ impl AgentStore {
     }
 
     fn streaming(&self) -> MutexGuard<'_, HashMap<StreamKey, StreamingItem>> {
-        self.streaming
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.streaming.lock_or_recover()
     }
 
     pub fn stream_item(&self, thread_id: &str, item: &AgentItem) -> bool {

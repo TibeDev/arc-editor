@@ -31,6 +31,7 @@ use super::store::{
     ProvidersIndex, ThreadsIndex, INDEX_VERSION, MODEL_CACHE_FILE, STREAM_EMIT_INTERVAL,
 };
 use super::types::*;
+use crate::sync::MutexExt;
 
 mod commands;
 mod items;
@@ -128,15 +129,12 @@ struct AcpApprovalRequest {
 
 impl AgentManager {
     fn lock(&self) -> MutexGuard<'_, AgentState> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.inner.lock_or_recover()
     }
 
     fn model_probe(&self, provider_id: &str) -> Arc<Mutex<()>> {
         self.model_probes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .lock_or_recover()
             .entry(provider_id.to_string())
             .or_default()
             .clone()
@@ -295,9 +293,7 @@ fn spawn_stream_ticker(app: AppHandle, inner: std::sync::Weak<Mutex<AgentState>>
             let Some(inner) = inner.upgrade() else {
                 return;
             };
-            let state = inner
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let state = inner.lock_or_recover();
             for item in state.store.stream_tick() {
                 events::emit(&app, events::ITEM_UPDATED, &item);
             }

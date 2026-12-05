@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use super::ids::iso_now;
 use super::provider_process::{log_timing, strip_foreign_credentials, StderrTail};
+use crate::sync::MutexExt;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(180);
@@ -104,10 +105,7 @@ impl AcpClient {
     pub fn request_wait(&self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed).to_string();
         let (sender, receiver) = channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id.clone(), sender);
+        self.pending.lock_or_recover().insert(id.clone(), sender);
         self.write(json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -128,10 +126,7 @@ impl AcpClient {
     ) -> Result<Value, String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed).to_string();
         let (sender, receiver) = channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id.clone(), sender);
+        self.pending.lock_or_recover().insert(id.clone(), sender);
         self.write(json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -141,10 +136,7 @@ impl AcpClient {
         match receiver.recv_timeout(timeout) {
             Ok(response) => response_result(method, response),
             Err(_) => {
-                self.pending
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .remove(&id);
+                self.pending.lock_or_recover().remove(&id);
                 Err(format!("ACP {method} timed out."))
             }
         }
@@ -169,10 +161,7 @@ impl AcpClient {
     fn write(&self, value: Value) -> Result<(), String> {
         let line = serde_json::to_string(&value)
             .map_err(|error| format!("Could not encode ACP message: {error}"))?;
-        let mut stdin = self
-            .stdin
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut stdin = self.stdin.lock_or_recover();
         stdin
             .write_all(line.as_bytes())
             .and_then(|_| stdin.write_all(b"\n"))
@@ -189,11 +178,7 @@ impl AcpClient {
             Value::Number(number) => number.to_string(),
             _ => return false,
         };
-        let sender = self
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&key);
+        let sender = self.pending.lock_or_recover().remove(&key);
         if let Some(sender) = sender {
             let _ = sender.send(value.clone());
             true
@@ -203,10 +188,7 @@ impl AcpClient {
     }
 
     pub fn fail_pending(&self) {
-        let pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let pending = self.pending.lock_or_recover();
         for sender in pending.values() {
             let _ = sender.send(json!({
                 "error": { "code": -32000, "message": "ACP provider disconnected." }

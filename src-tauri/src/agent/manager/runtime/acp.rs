@@ -254,9 +254,7 @@ pub(in crate::agent::manager) fn handle_acp_custom_question(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let prompts = parse_grok_questions(params);
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     let child = state.subagents.get(session_id).cloned();
     let Some(thread_id) = child
         .as_ref()
@@ -289,9 +287,7 @@ pub(in crate::agent::manager) fn handle_acp_elicitation(
         .and_then(Value::as_str)
         .unwrap_or_default();
     let prompts = parse_acp_elicitation(params);
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     let child = state.subagents.get(session_id).cloned();
     let Some(thread_id) = child
         .as_ref()
@@ -339,9 +335,7 @@ pub(in crate::agent::manager) fn handle_acp_request(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     let child = state.subagents.get(&session_id).cloned();
     let Some(thread_id) = acp_thread_for_session(&state, &session_id) else {
         let _ = client.reply(&raw_id, json!({ "outcome": { "outcome": "cancelled" } }));
@@ -637,9 +631,7 @@ pub(in crate::agent::manager) fn handle_acp_notification(
         .get("sessionUpdate")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let mut state = inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut state = inner.lock_or_recover();
     if kind == "subagent_update" {
         let Some(child_id) = update.get("sessionId").and_then(Value::as_str) else {
             return;
@@ -1070,9 +1062,7 @@ pub(in crate::agent::manager) fn acp_send(
             Ok(response) => {
                 let stopped =
                     response.get("stopReason").and_then(Value::as_str) == Some("cancelled");
-                let mut state = inner
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut state = inner.lock_or_recover();
                 clear_handoff_pending(&prompt_app, &mut state, &prompt_thread);
                 if stopped {
                     finish_run(&prompt_app, &mut state, &prompt_thread, "stopped", None);

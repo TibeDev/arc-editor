@@ -1,3 +1,4 @@
+use crate::sync::MutexExt;
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 use std::env;
@@ -140,9 +141,7 @@ impl ProcessManager {
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.inner.lock_or_recover()
     }
 }
 

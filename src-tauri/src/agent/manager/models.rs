@@ -354,9 +354,7 @@ pub(super) fn probe_models(
         return Ok(models);
     }
     let probe = manager.model_probe(&provider.id);
-    let _guard = probe
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = probe.lock_or_recover();
     if let Some(models) = cached_models(&manager.lock(), &provider.id) {
         return Ok(models);
     }
