@@ -193,7 +193,7 @@ async function requestWorkspaceAccess(root: string): Promise<boolean> {
 // #endregion
 
 // #region File and format helpers
-const IMAGE_MIME: Record<string, string> = {
+const IMAGE_MIME: Record<string, string> = { // eslint-disable-line quality/no-known-value-widening -- extensions come from arbitrary file names.
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',

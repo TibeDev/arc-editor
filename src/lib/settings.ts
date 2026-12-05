@@ -455,12 +455,8 @@ export function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
   delete saved.frameRateMode;
   delete saved.frameRateLimit;
   delete saved.panelZoom;
-  const legacyAppTheme = ({
-    classic: "arc-classic",
-    modern: "arc-modern",
-    t3: "arc-modern",
-  } as Record<string, AppTheme>)[saved.appTheme as string];
-  if (legacyAppTheme) saved.appTheme = legacyAppTheme;
+  if (saved.appTheme === "classic") saved.appTheme = "arc-classic";
+  else if (saved.appTheme === "modern" || saved.appTheme === "t3") saved.appTheme = "arc-modern";
   if (saved.selectedTheme === "t3-code") saved.selectedTheme = "modern";
   return saved;
 }
@@ -491,11 +487,13 @@ export function loadSettings(): AppSettings {
     const saved = migrateSettings(stored);
     const settings = { ...DEFAULT_SETTINGS };
     for (const key of Object.keys(SETTING_RULES) as (keyof AppSettings)[]) {
-      (settings as Record<string, unknown>)[key] = coerceSetting(
-        SETTING_RULES[key],
-        saved[key],
-        DEFAULT_SETTINGS[key],
-      );
+      Object.assign(settings, {
+        [key]: coerceSetting(
+          SETTING_RULES[key],
+          saved[key],
+          DEFAULT_SETTINGS[key],
+        ),
+      });
     }
     // App theme was not user-selectable before version 3; adopt the new default.
     if ((stored.version ?? 0) < 3) {

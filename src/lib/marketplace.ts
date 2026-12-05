@@ -265,7 +265,7 @@ export async function fetchPluginIcon(entry: MarketplaceEntry): Promise<string |
   return dataUrl;
 }
 
-function parseVersion(value: string): { numbers: number[]; prerelease: string } {
+function parseVersion(value: string) {
   const trimmed = value.trim().replace(/^[v=]+/, "");
   const separator = trimmed.indexOf("-");
   const core = separator < 0 ? trimmed : trimmed.slice(0, separator);

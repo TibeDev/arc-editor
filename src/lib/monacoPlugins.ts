@@ -14,7 +14,7 @@ import type {
   PluginWorkspaceEdit,
 } from "./pluginRuntime";
 
-const completionKinds: Record<string, number> = {
+const completionKinds: Record<string, number> = { // eslint-disable-line quality/no-known-value-widening -- kinds come from plugin manifests.
   text: 18,
   method: 0,
   function: 1,
@@ -42,7 +42,7 @@ const completionKinds: Record<string, number> = {
   typeParameter: 24,
 };
 
-const symbolKinds: Record<string, number> = {
+const symbolKinds: Record<string, number> = { // eslint-disable-line quality/no-known-value-widening -- kinds come from plugin manifests.
   file: 0,
   module: 1,
   namespace: 2,
@@ -71,9 +71,9 @@ const symbolKinds: Record<string, number> = {
   typeParameter: 25,
 };
 
-const severityValues: Record<string, number> = { hint: 1, info: 2, warning: 4, error: 8 };
+const severityValues: Record<string, number> = { hint: 1, info: 2, warning: 4, error: 8 }; // eslint-disable-line quality/no-known-value-widening -- severity comes from plugin manifests.
 
-const foldingKinds: Record<string, Monaco.languages.FoldingRangeKind> = {
+const foldingKinds: Record<string, Monaco.languages.FoldingRangeKind> = { // eslint-disable-line quality/no-known-value-widening -- kinds come from plugin manifests.
   comment: { value: "comment" },
   imports: { value: "imports" },
   region: { value: "region" },
@@ -833,7 +833,7 @@ export function pluginDecorationClass(typeId: string): string {
 export function registerPluginDecorationStyle(
   typeId: string,
   options: { className?: string; style?: string; gutter?: boolean },
-): { inlineClassName?: string; linesDecorationsClassName?: string; dispose: () => void } {
+) {
   if (typeof document === "undefined") return { inlineClassName: options.className, dispose: () => undefined };
   const styleClass = pluginDecorationClass(typeId);
   const gutterClass = `${styleClass}-gutter`;

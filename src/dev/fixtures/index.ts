@@ -27,24 +27,24 @@ const encoder = new TextEncoder();
 const text = (value: string) => Array.from(encoder.encode(value));
 const arg = (args: Args, key: string) => (args && typeof args[key] === "string" ? (args[key] as string) : "");
 
-const pathDirs: Record<number, string> = {
-  2: `${PREVIEW_HOME}/.cache`,
-  3: `${PREVIEW_HOME}/.config`,
-  4: `${PREVIEW_HOME}/.local/share`,
-  5: `${PREVIEW_HOME}/.local/share`,
-  6: `${PREVIEW_HOME}/Documents`,
-  7: `${PREVIEW_HOME}/Downloads`,
-  12: "/tmp",
-  13: `${PREVIEW_HOME}/.config/dev.arc.ide`,
-  14: PREVIEW_APP_DATA,
-  15: PREVIEW_APP_DATA,
-  16: `${PREVIEW_HOME}/.cache/dev.arc.ide`,
-  17: `${PREVIEW_APP_DATA}/logs`,
-  18: `${PREVIEW_HOME}/Desktop`,
-  21: PREVIEW_HOME,
-};
+const pathDirs = new Map<number, string>([
+  [2, `${PREVIEW_HOME}/.cache`],
+  [3, `${PREVIEW_HOME}/.config`],
+  [4, `${PREVIEW_HOME}/.local/share`],
+  [5, `${PREVIEW_HOME}/.local/share`],
+  [6, `${PREVIEW_HOME}/Documents`],
+  [7, `${PREVIEW_HOME}/Downloads`],
+  [12, "/tmp"],
+  [13, `${PREVIEW_HOME}/.config/dev.arc.ide`],
+  [14, PREVIEW_APP_DATA],
+  [15, PREVIEW_APP_DATA],
+  [16, `${PREVIEW_HOME}/.cache/dev.arc.ide`],
+  [17, `${PREVIEW_APP_DATA}/logs`],
+  [18, `${PREVIEW_HOME}/Desktop`],
+  [21, PREVIEW_HOME],
+]);
 
-export const fixtureHandlers: Record<string, Handler> = {
+export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line quality/no-known-value-widening -- commands are looked up by their string id.
   workspace_access_allowed: () => true,
   workspace_grant_access: () => true,
   workspace_set_current: () => null,
@@ -80,7 +80,7 @@ export const fixtureHandlers: Record<string, Handler> = {
   agent_notification_prefs_set: () => null,
   "plugin:app|version": () => "0.0.0-preview",
   "plugin:app|name": () => "Arc",
-  "plugin:path|resolve_directory": (args) => pathDirs[Number(args?.directory)] ?? PREVIEW_HOME,
+  "plugin:path|resolve_directory": (args) => pathDirs.get(Number(args?.directory)) ?? PREVIEW_HOME,
   "plugin:path|resolve": (args) => (Array.isArray(args?.paths) ? (args.paths as string[]).join("/") : ""),
   "plugin:path|join": (args) => (Array.isArray(args?.paths) ? (args.paths as string[]).join("/").replaceAll(/\/+/g, "/") : ""),
   "plugin:path|dirname": (args) => arg(args, "path").replace(/\/[^/]*$/, "") || "/",

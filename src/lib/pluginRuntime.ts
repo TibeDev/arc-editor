@@ -1339,7 +1339,7 @@ export function usePluginRuntime(
             }
           };
           pluginCommandRunner = runCommand;
-          let cachedTextDoc: unknown = null;
+          let cachedTextDoc: Monaco.editor.ITextModel | null = null;
           let cachedText = "";
           activeLanguageContext = () => {
             const context = hostActionsRef.current.getEditorContext();
@@ -3422,7 +3422,7 @@ function mimeForPath(path: string): string {
   return "application/octet-stream";
 }
 
-function parseSnippet(snippet: string): { text: string; cursor: number } {
+function parseSnippet(snippet: string) {
   let cursor = -1;
   let stripped = snippet.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_match, first, placeholder, second) => {
     const index = Number(first ?? second);
@@ -3828,7 +3828,7 @@ async function startPluginLanguageServer(
     if (message.id !== undefined) {
       void (async () => {
         try {
-          let result: unknown = null;
+          let result: unknown = null; // eslint-disable-line quality/no-known-value-widening -- listeners return arbitrary JSON-RPC values.
           for (const listener of requestListeners) result = await listener(method, message.params) ?? result;
           respond(message.id as number | string, result);
         } catch (error) {
@@ -4394,11 +4394,11 @@ async function createMcpHttpClient(definition: PluginMcpServerDefinition, key: s
       }
     }
   };
-  const headers: Record<string, string> = {
+  const headers = new Headers({
     "content-type": "application/json",
     accept: "application/json, text/event-stream",
-  };
-  if (sessionId) headers["mcp-session-id"] = sessionId;
+  });
+  if (sessionId) headers.set("mcp-session-id", sessionId);
   const post = async (message: unknown): Promise<Response> => fetch(definition.url!, {
     method: "POST",
     headers,
@@ -4468,7 +4468,7 @@ function mcpTemplateMatches(template: string, uri: string): Record<string, strin
   return Object.fromEntries(names.map((name, index) => [name, decodeURIComponent(match[index + 1] ?? "")]));
 }
 
-function mcpContentResult(value: unknown): { content: { type: string; text: string }[]; isError: boolean; structuredContent?: unknown } {
+function mcpContentResult(value: unknown) {
   if (value && typeof value === "object" && Array.isArray((value as { content?: unknown }).content)) return value as never;
   const text = typeof value === "string" ? value : JSON.stringify(value ?? null, null, 2);
   return { content: [{ type: "text", text }], isError: Boolean((value as { isError?: boolean })?.isError), structuredContent: value };
