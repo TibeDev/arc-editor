@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -8,7 +8,7 @@ import { MessagesSquare, Plus, X } from "lucide-react";
 import { agentsApi } from "../../lib/agents/api";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
-import type { OpenInEditor } from "../../lib/agents/types";
+import type { IssueChatSeed, OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
 import { errorMessage } from "../../lib/errors";
@@ -193,11 +193,6 @@ export default function AgentsWorkspace({
     enabledProviderIds.includes(provider.id),
   );
   const terminalAvailable = Boolean(host.renderTerminalPane);
-  const defaultProviderId =
-    (
-      enabledProviders.find((provider) => provider.kind !== "terminal") ??
-      (terminalAvailable ? enabledProviders[0] : undefined)
-    )?.id || "";
 
   const activeProject = state.projects.find(
     (project) => project.id === state.activeProjectId,
@@ -260,36 +255,66 @@ export default function AgentsWorkspace({
     }
   };
 
-  const createThreadFor = async (projectId: string) => {
-    const project = state.projects.find((entry) => entry.id === projectId);
-    if (project && !(await ensureProjectTrusted(project))) return;
-    const draft = state.threads.find(
+  const createThreadFor = async (projectId: string): Promise<string | null> => {
+    const current = store.getSnapshot();
+    const project = current.projects.find((entry) => entry.id === projectId);
+    if (project && !(await ensureProjectTrusted(project))) return null;
+    const draft = current.threads.find(
       (thread) =>
         thread.projectId === projectId &&
         !thread.archivedAt &&
         !thread.hasMessages,
     );
+    let threadId: string | null = null;
     if (draft) {
+      threadId = draft.id;
       if (
         !(
-          state.activeProjectId === projectId &&
-          state.activeThreadId === draft.id &&
-          state.detail
+          current.activeProjectId === projectId &&
+          current.activeThreadId === draft.id &&
+          current.detail
         )
       ) {
         await store.openThreadForProject(projectId, draft.id);
       }
-    } else if (defaultProviderId) {
-      await store.createThreadFor(projectId, defaultProviderId);
     } else {
-      store.setError(
-        terminalAvailable
-          ? "Enable a provider in Settings before starting a chat."
-          : "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+      const providers = current.providers.filter((provider) =>
+        enabledProviderIds.includes(provider.id),
       );
+      const provider =
+        providers.find((entry) => entry.kind !== "terminal") ??
+        (terminalAvailable ? providers[0] : undefined);
+      if (provider) {
+        threadId = await store.createThreadFor(projectId, provider.id);
+      } else {
+        store.setError(
+          terminalAvailable
+            ? "Enable a provider in Settings before starting a chat."
+            : "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+        );
+      }
     }
     closeNarrowSidebar();
+    return threadId;
   };
+
+  const startSeededChat = useEffectEvent(async (seed: IssueChatSeed) => {
+    await store.ensureLoaded();
+    const threadId = await createThreadFor(seed.projectId);
+    if (!threadId) return;
+    store.setComposerSeed({
+      threadId,
+      text: seed.prompt,
+      autoSend: seed.autoSend,
+    });
+  });
+
+  useEffect(() => {
+    if (!state.chatSeed) return;
+    const seed = store.takeChatSeed();
+    // eslint-disable-next-line react/set-state-in-effect -- Starts the one-time chat request queued by the Issues panel.
+    if (seed) void startSeededChat(seed);
+  }, [state.chatSeed]);
 
   return (
     <AgentsHostProvider value={host}>
@@ -407,6 +432,7 @@ export default function AgentsWorkspace({
             confirmDirtyFiles={confirmDirtyFiles}
             onSaveAllDirty={onSaveAllDirty}
             visible={visible !== false}
+            seed={state.composerSeed}
           />
         ) : !enabledProviders.length ? (
           <section className="agents-empty-conversation">

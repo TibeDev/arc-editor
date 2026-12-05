@@ -1,6 +1,6 @@
 # UI primitives (`src/ui/`)
 
-Shared primitives (`Button`, `IconButton`, `Input`, `Field`, `Select`, `Dialog`, `Badge`, `EmptyState`, `Card`) exported from `index.ts`, the `.ui-menu` CSS pattern in `ui.css`, and the dev gallery in `gallery/`.
+Shared primitives (`Button`, `IconButton`, `Input`, `Field`, `Select`, `Dialog`, `Badge`, `EmptyState`, `Card`, `ViewSwitch`) exported from `index.ts`, the `.ui-menu` CSS pattern in `ui.css`, and the dev gallery in `gallery/`.
 
 Before changing anything here, read `DESIGN_SYSTEM.md` (the contract) and load `.claude/skills/arc-ui/SKILL.md`.
 

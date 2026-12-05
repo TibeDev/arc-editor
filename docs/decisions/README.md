@@ -16,3 +16,4 @@ Format: `NNNN-kebab-title.md` with Status, Context, Decision, Consequences.
 | `0008-provider-runtime-and-events.md` | One provider runtime and typed provider events |
 | `0009-remote-rpc-scope-table.md` | Remote RPC methods declare a scope in one table |
 | `0010-oxlint-with-documented-exceptions.md` | Oxlint is the only lint config, with documented exceptions |
+| `0011-github-issues-via-gh-cli.md` | Issues come from the `gh` CLI search endpoint with lazy paging |

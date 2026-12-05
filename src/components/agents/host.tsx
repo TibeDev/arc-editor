@@ -33,6 +33,8 @@ export type AgentsHost = {
   cloneProject: (slug: string) => Promise<AgentProject | null>;
   renderTerminalPane?: (props: AgentTerminalPaneProps) => ReactNode;
   windowsPaths?: boolean;
+  // True when store.addProject() can open a native folder picker.
+  pickProjectFolder?: boolean;
   files?: AgentsHostFiles;
   startGithubAuth?: (onCode: (code: string) => void) => Promise<() => void>;
 };

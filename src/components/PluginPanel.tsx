@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft, BookOpen, Check, Download, ExternalLink, FolderOpen, LayoutGrid, List, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Download, ExternalLink, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
 import { readFile } from "@tauri-apps/plugin-fs";
 import pluginApiMarkdown from "../../PLUGIN_API.md?raw";
@@ -9,7 +9,7 @@ import type { InstalledPlugin, PluginManifest, PluginPanelContribution } from ".
 import type { ThemeDefinition } from "../lib/settings";
 import { compareVersions, fetchPluginIcon, fetchRegistryIndex, toDataUrl } from '../lib/marketplace';
 import type { MarketplaceEntry, MarketplaceIndex } from '../lib/marketplace';
-import { Button, EmptyState, IconButton, Input } from "../ui";
+import { Button, EmptyState, IconButton, Input, ViewSwitch } from "../ui";
 import "./PluginPanel.css";
 import "./PluginPanel.docs.css";
 
@@ -255,10 +255,7 @@ export default function PluginPanel({
     }
   };
 
-  const viewSwitch = <button type="button" className="plugin-view-switch" title={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-label={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-pressed={view === "grid"} onClick={() => changeView(view === "list" ? "grid" : "list")}>
-    <span className={view === "list" ? "active" : ""}><List size={14} /></span>
-    <span className={view === "grid" ? "active" : ""}><LayoutGrid size={14} /></span>
-  </button>;
+  const viewSwitch = <ViewSwitch value={view} onChange={changeView} />;
 
   const searchField = (placeholder: string) => <label className="plugin-search"><Search size={15} /><Input value={search} placeholder={placeholder} aria-label={placeholder} onChange={(event) => setSearch(event.target.value)} /></label>;
 

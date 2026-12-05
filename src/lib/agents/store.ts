@@ -16,8 +16,10 @@ import type {
   AgentSubagentSummary,
   AgentTerminalLaunch,
   AgentThread,
+  ComposerSeed,
   AgentThreadDetail,
   AgentThreadSummary,
+  IssueChatSeed,
   ProviderAvailability,
   ProviderCommand,
   ProviderSkill,
@@ -44,6 +46,8 @@ export type AgentsState = {
   skills: ProviderSkill[];
   availability: Record<string, ProviderAvailability>;
   installProviderId: string | null;
+  chatSeed: IssueChatSeed | null;
+  composerSeed: ComposerSeed | null;
 };
 
 const initialState: AgentsState = {
@@ -66,6 +70,8 @@ const initialState: AgentsState = {
   skills: [],
   availability: {},
   installProviderId: null,
+  chatSeed: null,
+  composerSeed: null,
 };
 
 let state: AgentsState = initialState;
@@ -110,6 +116,7 @@ async function advanceTerminals(threadIds: string[]) {
 }
 
 const liveModels = new Set<string>();
+let composerSeedId = 0;
 
 const subscribers = new Set<() => void>();
 let listenersStarted: Promise<void> | null = null;
@@ -525,20 +532,26 @@ export const store = {
       return false;
     }
   },
-  async createThreadFor(projectId: string, providerId?: string, model?: AgentModelRef) {
+  async createThreadFor(
+    projectId: string,
+    providerId?: string,
+    model?: AgentModelRef,
+  ): Promise<string | null> {
     const provider = providerId
       ? state.providers.find((entry) => entry.id === providerId)
       : (state.providers.find((entry) => entry.id === state.status?.instanceId) ??
         state.providers[0]);
-    if (!projectId || !provider) return;
+    if (!projectId || !provider) return null;
     try {
       const thread = await agentsApi.createThread(projectId, provider.id, model);
       upsertThread(thread);
       setState({ activeProjectId: projectId, activeThreadId: thread.id });
       await store.openThread(thread.id);
       setState({ error: "" });
+      return thread.id;
     } catch (error) {
       fail(error);
+      return null;
     }
   },
   async createThread(providerId?: string, model?: AgentModelRef) {
@@ -885,6 +898,27 @@ export const store = {
   },
   setError(error: string) {
     setState({ error });
+  },
+  // Queues a chat request from outside Agents (the Issues panel). The workspace
+  // takes it once, creates the chat, then hands the text to that thread's
+  // conversation through composerSeed.
+  queueChatSeed(seed: IssueChatSeed) {
+    setState({ chatSeed: seed });
+  },
+  takeChatSeed(): IssueChatSeed | null {
+    const seed = state.chatSeed;
+    if (seed) setState({ chatSeed: null });
+    return seed;
+  },
+  setComposerSeed(seed: Omit<ComposerSeed, "id">) {
+    composerSeedId += 1;
+    setState({ composerSeed: { ...seed, id: composerSeedId } });
+  },
+  takeComposerSeed(threadId: string): ComposerSeed | null {
+    const seed = state.composerSeed;
+    if (seed?.threadId !== threadId) return null;
+    setState({ composerSeed: null });
+    return seed;
   },
   clearError() {
     setState({ error: "" });

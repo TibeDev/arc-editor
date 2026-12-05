@@ -252,6 +252,8 @@ pub fn run() {
             github_cli_status,
             github_list_repos,
             github_clone_repo,
+            github_list_issues,
+            github_issue_detail,
             updater_check,
             updater_install,
             agent::manager::agent_project_list,

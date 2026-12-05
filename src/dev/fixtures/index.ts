@@ -8,7 +8,8 @@ import {
   providerStatus,
   threadDetail,
 } from "./agents";
-import { githubStatus } from "./github";
+import { githubRepos, githubStatus } from "./github";
+import { githubIssueDetail, githubIssuePage } from "./githubIssues";
 import { remoteStatus } from "./remote";
 import { FIXTURE_MARKER } from "./time";
 import {
@@ -56,7 +57,10 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   github_status: () => githubStatus,
   github_auth_status: () => true,
   github_cli_status: () => githubCliStatus,
-  github_list_repos: () => [],
+  github_list_repos: () => githubRepos,
+  github_list_issues: (args) =>
+    githubIssuePage(Number(args?.page ?? 1) || 1, Number(args?.perPage ?? 30) || 30),
+  github_issue_detail: () => githubIssueDetail,
   github_fetch: () => null,
   remote_status: () => remoteStatus,
   push_status: () => ({ webSubscriptions: 1 }),

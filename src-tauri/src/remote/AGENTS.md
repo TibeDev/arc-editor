@@ -26,6 +26,7 @@ An axum HTTP + WebSocket server inside the Arc process. Never expose the remote 
 - The WebSocket handles up to 8 RPCs at once per connection.
 - RPC methods in `rpc.rs` call the existing `agent::manager` command functions through `AppHandle::state`. Unknown methods return an error.
 - Desktop-only commands stay out of the RPC table: `agent_terminal_launch`, `agent_terminal_session`, file attachments, updater, plugin commands, and secrets.
+- GitHub issue reads (`github_list_issues`, `github_issue_detail`) use `READ` scope; they do not touch local project paths.
 - Agent events are forwarded from Tauri listeners to a bounded broadcast channel (`events.rs`).
 
 ## Push
