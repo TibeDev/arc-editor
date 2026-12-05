@@ -82,6 +82,7 @@ export function createWebSocketTransport(
           payload?: unknown;
         };
         try {
+          // eslint-disable-next-line typescript/no-unsafe-assignment -- JSON shape is checked below.
           message = JSON.parse(String(event.data));
         } catch {
           return;

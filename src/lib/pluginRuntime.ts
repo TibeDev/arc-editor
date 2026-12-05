@@ -1098,7 +1098,7 @@ export function usePluginRuntime(
           let needsWrite = seedBuiltins;
           if (!needsWrite) {
             try {
-              const installed = JSON.parse(
+              const installed: unknown = JSON.parse(
                 await readTextFile(await join(folder, "plugin.json")),
               );
               needsWrite =
@@ -1123,7 +1123,7 @@ export function usePluginRuntime(
             const folder = await join(root, entry.name);
             const manifestPath = await join(folder, "plugin.json");
             const sourcePath = await join(folder, "main.js");
-            const parsed = JSON.parse(await readTextFile(manifestPath));
+            const parsed: unknown = JSON.parse(await readTextFile(manifestPath));
             const id = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).id : undefined;
             const isBuiltin = builtinPackages.some((builtin) => builtin.manifest.id === id);
             const manifest = parseManifest(parsed, isBuiltin);
@@ -2411,7 +2411,7 @@ export function usePluginRuntime(
                 const messageListeners = new Set<(event: { data: string; event: string; id: string }) => void>();
                 const errorListeners = new Set<(error: string) => void>();
                 const attach = (instance: EventSource) => {
-                  instance.addEventListener("message", (event) => messageListeners.forEach((listener) => listener({ data: event.data, event: event.type, id: event.lastEventId })));
+                  instance.addEventListener("message", (event: MessageEvent<string>) => messageListeners.forEach((listener) => listener({ data: event.data, event: event.type, id: event.lastEventId })));
                   instance.addEventListener("error", () => {
                     if (options?.reconnect === false) {
                       errorListeners.forEach((listener) => listener("EventSource error"));
@@ -3478,7 +3478,7 @@ function relativeNativePath(from: string, to: string): string {
   const normalizedTo = to.replaceAll('\\', "/").replace(/\/$/, "").split("/").filter(Boolean);
   let index = 0;
   while (index < normalizedFrom.length && index < normalizedTo.length && normalizedFrom[index] === normalizedTo[index]) index += 1;
-  const up = new Array(normalizedFrom.length - index).fill("..");
+  const up = Array.from({ length: normalizedFrom.length - index }, () => "..");
   const down = normalizedTo.slice(index);
   return [...up, ...down].join("/") || ".";
 }
@@ -4491,7 +4491,10 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
   if (authorization !== `Bearer ${arcMcpToken}`) return { status: 401, headers: { ...cors, "content-type": "text/plain" }, body: "Unauthorized" };
   if (request.method !== "POST") return { status: 405, headers: { ...cors, "content-type": "text/plain", allow: "POST" }, body: "Method not allowed" };
   let message: { id?: number | string; method?: string; params?: Record<string, unknown> };
-  try { message = JSON.parse(new TextDecoder().decode(request.body)); }
+  try {
+    // eslint-disable-next-line typescript/no-unsafe-assignment -- JSON shape is checked below.
+    message = JSON.parse(new TextDecoder().decode(request.body));
+  }
   catch { return { status: 400, headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }) }; }
   const respond = (result: unknown) => ({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, result }) });
   const fail = (code: number, text: string) => ({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, error: { code, message: text } }) });

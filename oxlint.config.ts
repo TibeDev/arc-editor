@@ -67,7 +67,6 @@ export default defineConfig({
     "quality/no-unknown-returns": "off", // 72
     "quality/no-unsafe-dictionary-type": "off", // 42
     "typescript/array-type": "off", // 437
-    "typescript/no-unsafe-assignment": "off", // 23
     "typescript/no-unsafe-type-assertion": "off", // 155
     "unicorn/numeric-separators-style": "off", // 28
     "unicorn/prefer-string-raw": "off", // 27
