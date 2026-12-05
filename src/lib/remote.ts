@@ -49,7 +49,7 @@ export type RemoteStatus = {
   sessions: RemoteSession[];
 };
 
-export const REMOTE_CHANGED_EVENT = "arc:remote-changed";
+const REMOTE_CHANGED_EVENT = "arc:remote-changed";
 
 export const remoteApi = {
   status: () => invoke<RemoteStatus>("remote_status"),

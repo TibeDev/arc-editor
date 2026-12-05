@@ -190,7 +190,7 @@ const str = (max: number): SettingRule => ({ kind: "str", max });
 const strArray = (): SettingRule => ({ kind: "strArray" });
 
 /** One rule per stored field. Keep this in sync with `AppSettings`. */
-export const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
+const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   prettierOnSave: bool(),
   lineNumbers: bool(),
   indentGuides: bool(),
@@ -448,7 +448,7 @@ type StoredSettings = Partial<AppSettings> & {
 };
 
 /** Rename legacy ids and drop retired fields before validation. */
-export function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
+function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
   const saved: StoredSettings = { ...stored };
   delete saved.version;
   delete saved.editorGlassSaturation;

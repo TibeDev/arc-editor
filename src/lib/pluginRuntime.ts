@@ -3224,7 +3224,7 @@ function pluginProviders(kind: PluginLanguageProviderKind, context: PluginLangua
 
 
 /** Latest host bridge. Written once per layout effect, never during render. */
-export const pluginHost = {
+const pluginHost = {
   hostActions: null as PluginHostActions | null,
   notifier: null as ((message: string) => void) | null,
   workspace: "",
@@ -3326,7 +3326,7 @@ function locationLabel(location: PluginLocationLike): string {
   return name;
 }
 
-export async function pluginWorkspaceSymbols(): Promise<void> {
+async function pluginWorkspaceSymbols(): Promise<void> {
   const context = pluginProviderContext();
   if (!context) return;
   const locations: PluginLocationLike[] = [];
