@@ -791,7 +791,6 @@ function EditorPane({
   settings,
   theme,
   languageId,
-  languageCommands,
 }: {
   group: EditorGroup;
   file?: EditorFile;
@@ -827,20 +826,11 @@ function EditorPane({
   settings: AppSettings;
   theme: ThemeDefinition;
   languageId?: string;
-  languageCommands: {
-    goToDefinition: () => Promise<void>;
-    findReferences: () => Promise<void>;
-    renameSymbol: () => Promise<void>;
-    codeActions: () => Promise<void>;
-    signatureHelp: () => Promise<void>;
-  };
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
-  const languageCommandsRef = useRef(languageCommands);
-  languageCommandsRef.current = languageCommands;
   const languageIdRef = useRef(languageId);
   languageIdRef.current = languageId;
   const snapshot = useRef<{
@@ -959,15 +949,14 @@ function EditorPane({
         insertSpaces: true,
       });
       editorRef.current = editor;
-      const commands = () => languageCommandsRef.current;
-      editor.addCommand(monaco.KeyCode.F12, () => { void commands().goToDefinition(); });
-      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => { void commands().findReferences(); });
-      editor.addCommand(monaco.KeyCode.F2, () => { void commands().renameSymbol(); });
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => { void commands().codeActions(); });
+      editor.addCommand(monaco.KeyCode.F12, () => { void editor?.getAction("editor.action.revealDefinition")?.run(); });
+      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => { void editor?.getAction("editor.action.referenceSearch.trigger")?.run(); });
+      editor.addCommand(monaco.KeyCode.F2, () => { void editor?.getAction("editor.action.rename")?.run(); });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => { void editor?.getAction("editor.action.quickFix")?.run(); });
       editor.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.RightArrow, () => {
         void editor?.getAction("editor.action.smartSelect.expand")?.run();
       });
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space, () => { void commands().signatureHelp(); });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space, () => { void editor?.getAction("editor.action.triggerParameterHints")?.run(); });
       const views =
         editorViews.current.get(file.path) ??
         new Map<GroupId, Monaco.editor.IStandaloneCodeEditor>();
@@ -5135,6 +5124,10 @@ function App() {
   const getPluginEditor = (path?: string) =>
     editorViewForPath(path ?? activeEditorPath() ?? '');
 
+  const runMonacoAction = (actionId: string) => {
+    void getPluginEditor()?.getAction(actionId)?.run();
+  };
+
   const getPluginEditorSnapshot = (path?: string) => {
     const activePath = path ?? activeEditorPath();
     if (!activePath) return null;
@@ -5454,22 +5447,22 @@ function App() {
     {
       id: 'plugin-go-to-definition',
       title: 'Go to Definition',
-      run: () => pluginRuntime.languageCommands.goToDefinition(),
+      run: () => runMonacoAction("editor.action.revealDefinition"),
     },
     {
       id: 'plugin-find-references',
       title: 'Find References',
-      run: () => pluginRuntime.languageCommands.findReferences(),
+      run: () => runMonacoAction("editor.action.referenceSearch.trigger"),
     },
     {
       id: 'plugin-rename-symbol',
       title: 'Rename Symbol',
-      run: () => pluginRuntime.languageCommands.renameSymbol(),
+      run: () => runMonacoAction("editor.action.rename"),
     },
     {
       id: 'plugin-document-symbols',
       title: 'Go to Document Symbol',
-      run: () => pluginRuntime.languageCommands.documentSymbols(),
+      run: () => runMonacoAction("editor.action.quickOutline"),
     },
     {
       id: 'plugin-workspace-symbols',
@@ -5479,12 +5472,12 @@ function App() {
     {
       id: 'plugin-code-actions',
       title: 'Show Code Actions',
-      run: () => pluginRuntime.languageCommands.codeActions(),
+      run: () => runMonacoAction("editor.action.quickFix"),
     },
     {
       id: 'plugin-signature-help',
       title: 'Show Signature Help',
-      run: () => pluginRuntime.languageCommands.signatureHelp(),
+      run: () => runMonacoAction("editor.action.triggerParameterHints"),
     },
   ] : [];
   const normalizedCommandQuery = commandQuery.toLowerCase();
@@ -5574,7 +5567,6 @@ function App() {
         );
         return file ? editorLanguageForPath(file.path, file.name) : undefined;
       })()}
-      languageCommands={pluginRuntime.languageCommands}
       activeTerminal={terminals.find(
         (terminal) => terminal.key === group.activePath,
       )}

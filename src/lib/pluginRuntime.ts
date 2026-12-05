@@ -1010,6 +1010,36 @@ export function usePluginRuntime(
   const toggleTokens = useRef(new Map<string, number>());
   const configurationListeners = useRef(new Map<string, Set<(event: { key: string; value: unknown }) => void>>());
 
+  useEffect(() => {
+    let disposed = false;
+    let opener: Monaco.IDisposable | null = null;
+    void getMonaco().then((monaco) => {
+      if (disposed) return;
+      opener = monaco.editor.registerEditorOpener({
+        openCodeEditor: async (_source, resource, selectionOrPosition) => {
+          const path = uriToPath(resource.toString());
+          if (!path) return false;
+          await hostActionsRef.current.openFile(path);
+          const editor = pluginHost.hostActions?.getEditor(path);
+          const model = editor?.getModel();
+          if (editor && model && selectionOrPosition) {
+            const position = "startLineNumber" in selectionOrPosition
+              ? { lineNumber: selectionOrPosition.startLineNumber, column: selectionOrPosition.startColumn }
+              : selectionOrPosition;
+            editor.setPosition(position);
+            editor.revealPositionInCenter(position);
+            editor.focus();
+          }
+          return true;
+        },
+      });
+    });
+    return () => {
+      disposed = true;
+      opener?.dispose();
+    };
+  }, []);
+
   const emitEvent = useCallback((event: string, payload?: unknown) => {
     pluginEventListeners.get(event)?.forEach((listener) => {
       try { listener(payload); } catch (error) { pluginHost.notify(`Plugin event listener failed: ${String(error)}`); }
@@ -2986,13 +3016,7 @@ export function usePluginRuntime(
     updateConfiguration,
     conditionMatches: pluginConditionMatches,
     languageCommands: {
-      goToDefinition: pluginGoToDefinition,
-      findReferences: pluginFindReferences,
-      renameSymbol: pluginRenameSymbol,
-      documentSymbols: pluginDocumentSymbols,
       workspaceSymbols: pluginWorkspaceSymbols,
-      codeActions: pluginCodeActions,
-      signatureHelp: pluginSignatureHelp,
     },
     keybindings,
     icons: iconRegistry,
@@ -3283,139 +3307,6 @@ function locationLabel(location: PluginLocationLike): string {
   return name;
 }
 
-async function pluginLanguageLocations(kind: "definition" | "reference"): Promise<PluginLocationLike[]> {
-  const context = pluginProviderContext();
-  if (!context) return [];
-  const locations: PluginLocationLike[] = [];
-  for (const provider of pluginProviders(kind, context) as PluginLocationProvider[]) {
-    try {
-      const result = await provider.provideLocations({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word });
-      locations.push(...normalizeLocationList(result));
-    } catch (error) {
-      pluginHost.notify(`Plugin ${kind} provider failed: ${String(error)}`);
-    }
-  }
-  return locations;
-}
-
-export async function pluginGoToDefinition(): Promise<void> {
-  const locations = await pluginLanguageLocations("definition");
-  if (!locations.length) return;
-  await openPluginLocation(locations[0]);
-}
-
-export async function pluginFindReferences(): Promise<void> {
-  const locations = await pluginLanguageLocations("reference");
-  if (!locations.length) return;
-  const picked = await showQuickPickModal(
-    locations.map((location) => ({ label: locationLabel(location), value: location })),
-    { placeHolder: `${locations.length} reference${locations.length === 1 ? "" : "s"}` },
-  );
-  if (picked) await openPluginLocation(picked as PluginLocationLike);
-}
-
-function normalizeWorkspaceEdit(value: unknown): { path: string; edits: { from: number; to?: number; text: string }[] }[] {
-  if (!value || typeof value !== "object") return [];
-  const edit = value as { changes?: Record<string, unknown[]>; documentChanges?: { uri?: string; path?: string; textDocument?: { uri?: string }; edits?: unknown[] }[] };
-  const entries: { path: string; edits: { from: number; to?: number; text: string }[] }[] = [];
-  const parseEdits = (items: unknown[]) => items.map((item) => {
-    const entry = item as { range?: { from?: number; to?: number }; from?: number; to?: number; text?: string; newText?: string; insert?: string };
-    return { from: entry.range?.from ?? entry.from ?? 0, to: entry.range?.to ?? entry.to, text: entry.text ?? entry.newText ?? entry.insert ?? "" };
-  }).filter((entry) => Number.isFinite(entry.from));
-  if (edit.changes) for (const [path, edits] of Object.entries(edit.changes)) entries.push({ path, edits: parseEdits(edits) });
-  if (edit.documentChanges) for (const change of edit.documentChanges) {
-    const path = change.path ?? change.textDocument?.uri ?? change.uri;
-    if (path) entries.push({ path: uriToPath(path), edits: parseEdits(change.edits ?? []) });
-  }
-  return entries;
-}
-
-async function applyPluginWorkspaceEdit(value: unknown): Promise<boolean> {
-  const entries = normalizeWorkspaceEdit(value);
-  if (!entries.length || !pluginHost.hostActions) return false;
-  for (const entry of entries) {
-    let editor = pluginHost.hostActions.getEditor(entry.path);
-    if (!editor) {
-      await pluginHost.hostActions.openFile(entry.path);
-      editor = await waitForPluginEditor(entry.path);
-    }
-    if (!editor) continue;
-    const changes = entry.edits.map((edit) => ({ from: edit.from, to: edit.to ?? edit.from, text: edit.text }));
-    applyMonacoEdits(editor, changes);
-  }
-  return true;
-}
-
-export async function pluginRenameSymbol(): Promise<void> {
-  const context = pluginProviderContext();
-  if (!context) return;
-  const providers = pluginProviders("rename", context) as PluginLocationProvider[];
-  if (!providers.length) return;
-  const nextName = await showInputBoxModal({ prompt: "New name", value: context.word, placeHolder: "Enter the new symbol name" });
-  if (!nextName || nextName === context.word) return;
-  for (const provider of providers) {
-    try {
-      const result = provider.provideRename
-        ? await provider.provideRename({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word, newName: nextName })
-        : await provider.provideLocations({ path: context.path, language: context.language, text: context.text, offset: context.offset, word: context.word, newName: nextName });
-      if (await applyPluginWorkspaceEdit(result)) return;
-      const locations = normalizeLocationList(result);
-      if (locations.length && pluginHost.hostActions) {
-        for (const location of locations) {
-          const path = pluginPathFromLocation(location);
-          if (!path) continue;
-          let editor = pluginHost.hostActions.getEditor(path);
-          if (!editor) {
-            await pluginHost.hostActions.openFile(path);
-            editor = await waitForPluginEditor(path);
-          }
-          if (!editor) continue;
-          const model = editor.getModel();
-          if (!model) continue;
-          let from = location.from;
-          let to = location.to;
-          if (from === undefined && location.line !== undefined) {
-            const line = Math.max(1, Math.min(location.line, model.getLineCount()));
-            from = model.getOffsetAt({ lineNumber: line, column: Math.max(1, location.column ?? 1) });
-            to = from + context.word.length;
-          }
-          if (from === undefined) continue;
-          applyMonacoEdits(editor, [{ from, to: to ?? from, text: nextName }]);
-        }
-        return;
-      }
-    } catch (error) {
-      pluginHost.notify(`Plugin rename provider failed: ${String(error)}`);
-    }
-  }
-}
-
-export async function pluginDocumentSymbols(): Promise<void> {
-  const context = pluginProviderContext();
-  if (!context) return;
-  const symbols: PluginLocationLike[] = [];
-  for (const provider of pluginProviders("documentSymbol", context) as PluginRangeProvider[]) {
-    try {
-      const result = await provider.provideRanges({ path: context.path, language: context.language, text: context.text, offset: context.offset });
-      const values = Array.isArray(result) ? result : result == null ? [] : [result];
-      for (const value of values) {
-        const entry = value as PluginLocationLike & { children?: unknown[] };
-        const location = normalizeLocation({ ...entry, path: context.path });
-        if (location) symbols.push(location);
-        if (Array.isArray(entry.children)) for (const child of entry.children) {
-          const childLocation = normalizeLocation({ ...(child as PluginLocationLike), path: context.path });
-          if (childLocation) symbols.push(childLocation);
-        }
-      }
-    } catch (error) {
-      pluginHost.notify(`Plugin symbol provider failed: ${String(error)}`);
-    }
-  }
-  if (!symbols.length) return;
-  const picked = await showQuickPickModal(symbols.map((symbol) => ({ label: locationLabel(symbol), value: symbol })), { placeHolder: "Go to symbol" });
-  if (picked) await openPluginLocation(picked as PluginLocationLike);
-}
-
 export async function pluginWorkspaceSymbols(): Promise<void> {
   const context = pluginProviderContext();
   if (!context) return;
@@ -3431,48 +3322,6 @@ export async function pluginWorkspaceSymbols(): Promise<void> {
   if (!locations.length) return;
   const picked = await showQuickPickModal(locations.map((location) => ({ label: locationLabel(location), value: location })), { placeHolder: "Go to workspace symbol" });
   if (picked) await openPluginLocation(picked as PluginLocationLike);
-}
-
-export async function pluginCodeActions(): Promise<void> {
-  const context = pluginProviderContext();
-  if (!context) return;
-  const actions: { label: string; action: unknown }[] = [];
-  for (const provider of pluginProviders("codeAction", context) as PluginRangeProvider[]) {
-    try {
-      const result = await provider.provideRanges({ path: context.path, language: context.language, text: context.text, offset: context.offset });
-      for (const value of Array.isArray(result) ? result : result == null ? [] : [result]) {
-        const action = value as { title?: string; label?: string };
-        actions.push({ label: action.title ?? action.label ?? String(value), action: value });
-      }
-    } catch (error) {
-      pluginHost.notify(`Plugin code action provider failed: ${String(error)}`);
-    }
-  }
-  if (!actions.length) return;
-  const picked = await showQuickPickModal(actions.map((action) => ({ label: action.label, value: action.action })), { placeHolder: "Code actions" });
-  if (!picked) return;
-  const action = picked as { edit?: unknown; command?: { id?: string; arguments?: unknown[] }; run?: () => unknown };
-  if (action.edit !== undefined) await applyPluginWorkspaceEdit(action.edit);
-  else if (action.command?.id && pluginCommandRunner) await pluginCommandRunner(action.command.id);
-  else if (typeof action.run === "function") await action.run();
-}
-
-export async function pluginSignatureHelp(): Promise<void> {
-  const context = pluginProviderContext();
-  if (!context) return;
-  const labels: string[] = [];
-  for (const provider of pluginProviders("signatureHelp", context) as PluginRangeProvider[]) {
-    try {
-      const result = await provider.provideRanges({ path: context.path, language: context.language, text: context.text, offset: context.offset });
-      for (const value of Array.isArray(result) ? result : result == null ? [] : [result]) {
-        const item = value as { label?: string; signature?: string; documentation?: string };
-        labels.push(item.label ?? item.signature ?? item.documentation ?? String(value));
-      }
-    } catch (error) {
-      pluginHost.notify(`Plugin signature provider failed: ${String(error)}`);
-    }
-  }
-  if (labels.length) await showQuickPickModal(labels.map((label) => ({ label })), { placeHolder: "Signatures" });
 }
 
 function sanitizeSvg(svg: string): string {
