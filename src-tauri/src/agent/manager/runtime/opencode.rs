@@ -13,6 +13,7 @@ pub(in crate::agent::manager) fn start_opencode_provider(
     let password = random_hex(32);
     let server = provider_process::spawn(&instance_id, &binary, &password, processes)?;
     let api = opencode::Api::new(server.port, &password, &server.version);
+    let v2 = api.v2();
     if let Err(error) = opencode::health(&api) {
         let mut server = server;
         server.stop(processes);
@@ -25,7 +26,7 @@ pub(in crate::agent::manager) fn start_opencode_provider(
     let inner = manager.inner.clone();
     let consumer_app = app.clone();
     let consumer_thread = thread::spawn(move || {
-        consume_events(consumer_app, inner, receiver, consumer_stop, port);
+        consume_events(consumer_app, inner, receiver, consumer_stop, port, v2);
     });
     let mut state = manager.lock();
     if let Some(old_stop) = state.event_stop.replace(stop.clone()) {
@@ -180,11 +181,19 @@ pub(in crate::agent::manager) fn consume_events(
     receiver: std::sync::mpsc::Receiver<StreamMessage>,
     stop: Arc<AtomicBool>,
     port: u16,
+    v2: bool,
 ) {
     let mut pending: HashMap<String, PendingDelta> = HashMap::new();
+    let mut adapter = ProviderAdapter::default();
     loop {
         match receiver.recv_timeout(Duration::from_millis(32)) {
             Ok(StreamMessage::Event(event)) => {
+                if v2 {
+                    if let Some(event) = adapter.v2(&event) {
+                        reduce(&app, &inner, event);
+                    }
+                    continue;
+                }
                 let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
                 if kind == "message.part.delta" {
                     if let Some((key, (thread_id, subagent_id, item_id, delta))) =
@@ -204,14 +213,22 @@ pub(in crate::agent::manager) fn consume_events(
                 }
             }
             Ok(StreamMessage::Disconnected) => {
-                flush_pending(&app, &inner, &mut pending);
+                if !v2 {
+                    flush_pending(&app, &inner, &mut pending);
+                }
                 if !stop.load(Ordering::Relaxed) {
                     mark_provider_down(&app, &inner, port);
                 }
             }
-            Err(RecvTimeoutError::Timeout) => flush_pending(&app, &inner, &mut pending),
+            Err(RecvTimeoutError::Timeout) => {
+                if !v2 {
+                    flush_pending(&app, &inner, &mut pending);
+                }
+            }
             Err(RecvTimeoutError::Disconnected) => {
-                flush_pending(&app, &inner, &mut pending);
+                if !v2 {
+                    flush_pending(&app, &inner, &mut pending);
+                }
                 return;
             }
         }

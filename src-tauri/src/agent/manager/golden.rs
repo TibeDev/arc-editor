@@ -6,7 +6,6 @@ use super::test_support::{terminal_test_state, RecordingSink};
 use super::*;
 use crate::agent::acp::AcpClient;
 use crate::agent::codex::CodexClient;
-use crate::agent::opencode::V2Bridge;
 
 const OPENCODE_V1: &str = include_str!("../../../fixtures/agent/opencode-v1.jsonl");
 const OPENCODE_V2: &str = include_str!("../../../fixtures/agent/opencode-v2.jsonl");
@@ -345,25 +344,12 @@ fn opencode_v1_transcript() {
 #[test]
 fn opencode_v2_transcript() {
     let (inner, root, sink) = seeded("golden-opencode-v2");
-    let mut bridge = V2Bridge::default();
-    let mut pending = HashMap::new();
+    let mut adapter = ProviderAdapter::default();
     for frame in frames(OPENCODE_V2) {
-        let Some(event) = bridge.translate(&frame) else {
-            continue;
-        };
-        if event.get("type").and_then(Value::as_str) == Some("message.part.delta") {
-            if let Some((key, parts)) = delta_parts(&inner, &event) {
-                let entry = pending
-                    .entry(key)
-                    .or_insert_with(|| (parts.0, parts.1, parts.2, String::new()));
-                entry.3.push_str(&parts.3);
-            }
-        } else {
-            flush_pending(&sink, &inner, &mut pending);
-            apply_event(&sink, &inner, &event);
+        if let Some(event) = adapter.v2(&frame) {
+            reduce(&sink, &inner, event);
         }
     }
-    flush_pending(&sink, &inner, &mut pending);
     let state = inner.lock_or_recover();
     assert_opencode_v2(&snapshot(&state, &sink));
     let _ = std::fs::remove_dir_all(root);

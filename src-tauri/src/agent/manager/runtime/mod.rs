@@ -3,8 +3,9 @@ use super::*;
 mod acp;
 mod codex;
 mod opencode;
+mod provider;
 
-pub(super) use self::{acp::*, codex::*, opencode::*};
+pub(super) use self::{acp::*, codex::*, opencode::*, provider::*};
 
 static RUNTIME_GENERATION: AtomicU64 = AtomicU64::new(1);
 
