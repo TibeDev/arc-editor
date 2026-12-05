@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
 import { useAgentsHost, type AgentsHostFiles } from "./host";
 import { pathsFromUriList } from "../../lib/agents/paths";
+import { basename } from "../../lib/paths";
 import type {
   AgentContextUsage,
   AgentModel,
@@ -21,10 +22,6 @@ function formatCompactTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
   return String(value);
-}
-
-function fileName(path: string): string {
-  return path.split(/[\\/]/).pop() || path;
 }
 
 function pathsFromTransfer(data: DataTransfer): string[] {
@@ -397,7 +394,7 @@ export default function AgentComposer({
     insertAttachments(
       [...new Set(paths.filter(Boolean))].map((path) => ({
         key: `path:${path}`,
-        name: fileName(path),
+        name: basename(path) || path,
         path,
       })),
     );

@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { listen } from "../../lib/transport";
+import { basename, extensionOf, parentPath } from "../../lib/paths";
 
 type Entry = {
   name: string;
@@ -31,12 +32,7 @@ type OpenedFile = {
 const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"];
 
 function isImagePath(path: string) {
-  const extension = path.split(".").pop()?.toLowerCase() ?? "";
-  return IMAGE_EXTENSIONS.includes(extension);
-}
-
-function parentPath(path: string): string {
-  return path.split("/").slice(0, -1).join("/");
+  return IMAGE_EXTENSIONS.includes(extensionOf(path));
 }
 
 const CODE_EXTENSIONS = [
@@ -47,7 +43,7 @@ const TEXT_EXTENSIONS = ["txt", "log", "csv", "env", "ini", "conf"];
 const ARCHIVE_EXTENSIONS = ["zip", "tar", "gz", "bz2", "xz", "7z", "rar"];
 
 function FileIcon({ path }: { path: string }) {
-  const extension = path.split(".").pop()?.toLowerCase() ?? "";
+  const extension = extensionOf(path);
   if (isImagePath(path)) return <FileImage size={17} />;
   if (CODE_EXTENSIONS.includes(extension)) return <FileCode size={17} />;
   if (TEXT_EXTENSIONS.includes(extension)) return <FileText size={17} />;
@@ -73,7 +69,7 @@ function downloadBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = name.split(/[\\/]/).pop() || "file";
+  anchor.download = basename(name) || "file";
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
@@ -89,10 +85,6 @@ const HASH_COMMENT_EXTENSIONS = new Set([
   "py", "rb", "sh", "bash", "zsh", "yml", "yaml", "toml", "env", "ini", "conf",
 ]);
 const SKIP_HIGHLIGHT_EXTENSIONS = new Set(["md", "mdx", "txt", "log", "csv"]);
-
-function extensionOf(path: string) {
-  return path.split(".").pop()?.toLowerCase() ?? "";
-}
 
 type HighlightSegment = { text: string; className?: string };
 
@@ -294,7 +286,7 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
     );
   }
 
-  const workspaceName = workspace.split(/[\\/]/).filter(Boolean).pop() ?? workspace;
+  const workspaceName = basename(workspace) || workspace;
   const segments = path.split("/").filter(Boolean);
 
   if (opened) {

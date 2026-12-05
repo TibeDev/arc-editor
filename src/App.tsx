@@ -95,6 +95,7 @@ import {
   languageIdForPath,
 } from './lib/monaco';
 import { applyMonacoTheme } from './lib/monacoTheme';
+import { basename, extensionOf, parentPath } from './lib/paths';
 import { showArcDialog } from './lib/dialog';
 import {
   usePluginRuntime,
@@ -381,9 +382,6 @@ function resizeLayout(
 // #endregion
 
 // #region File and format helpers
-const extensionOf = (name: string) =>
-  name.split('.').pop()?.toLowerCase() ?? '';
-
 const IMAGE_MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -504,8 +502,7 @@ function makeTree(files: DiskFile[]): TreeNode[] {
     if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
     return a.name.localeCompare(b.name);
   })) {
-    const parentPath = file.path.split('/').slice(0, -1).join('/');
-    const parent = directories.get(parentPath);
+    const parent = directories.get(parentPath(file.path));
     const node: TreeNode = {
       ...file,
       ...(file.kind === 'directory' ? { children: [] } : {}),
@@ -523,10 +520,10 @@ function removeNestedEntries(entries: DiskFile[]): DiskFile[] {
       .map((entry) => entry.path),
   );
   return entries.filter((entry) => {
-    let parent = entry.path.split('/').slice(0, -1).join('/');
+    let parent = parentPath(entry.path);
     while (parent) {
       if (directories.has(parent)) return false;
-      parent = parent.split('/').slice(0, -1).join('/');
+      parent = parentPath(parent);
     }
     return true;
   });
@@ -5302,7 +5299,7 @@ function App() {
         ? [
             {
               path: workspace,
-              name: workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? workspace,
+              name: basename(workspace) || workspace,
               index: 0,
             },
           ]
