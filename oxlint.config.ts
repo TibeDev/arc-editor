@@ -79,7 +79,6 @@ export default defineConfig({
     "react/refs": "off", // 16
     "react/set-state-in-effect": "off", // 27
     "typescript/array-type": "off", // 437
-    "typescript/await-thenable": "off", // 28
     "typescript/no-non-null-assertion": "off", // 29
     "typescript/no-unnecessary-type-assertion": "off", // 17
     "typescript/no-unsafe-assignment": "off", // 23
