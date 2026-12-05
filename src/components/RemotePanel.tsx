@@ -2,98 +2,53 @@ import { useEffect, useRef, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { LoaderCircle, QrCode, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteRoute, type RemoteStatus } from "../lib/remote";
+import { remoteApi, useRemoteStatus, type RemoteRoute } from "../lib/remote";
 import "./RemotePanel.css";
 
 export default function RemotePanel() {
-  const [status, setStatus] = useState<RemoteStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const {
+    status,
+    busy,
+    error,
+    run,
+  } = useRemoteStatus();
+  const [copyError, setCopyError] = useState("");
   const [copied, setCopied] = useState("");
   const [qrKind, setQrKind] = useState<RemoteRoute["kind"] | null>(null);
   const copyTimer = useRef<number | null>(null);
 
-  useEffect(() => {
-    const load = () => {
-      void remoteApi.status().then(setStatus).catch((cause: unknown) => setError(String(cause)));
-    };
-    load();
-    window.addEventListener(REMOTE_CHANGED_EVENT, load);
-    return () => {
-      window.removeEventListener(REMOTE_CHANGED_EVENT, load);
-      if (copyTimer.current) window.clearTimeout(copyTimer.current);
-    };
+  useEffect(() => () => {
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
   }, []);
 
   const copy = async (url: string, label: string) => {
+    setCopyError("");
     try {
       await writeText(url);
       setCopied(label);
       if (copyTimer.current) window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopied(""), 1600);
     } catch (cause) {
-      setError(String(cause));
+      setCopyError(String(cause));
     }
   };
 
-  const allowFirewall = async (next: RemoteStatus) => {
-    if (!next.running || !next.firewall || next.firewallAllowed) return next;
-    try {
+  const start = () =>
+    run(async () => {
+      const next = await remoteApi.start();
+      if (!next.running || !next.firewall || next.firewallAllowed) return next;
       await remoteApi.allowFirewall(next.port);
-      return await remoteApi.status();
-    } catch (cause) {
-      setError(String(cause));
-      return next;
-    }
-  };
+      return remoteApi.status();
+    });
 
-  const start = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      setStatus(await allowFirewall(await remoteApi.start()));
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const stop = () => run(() => remoteApi.stop());
 
-  const stop = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      setStatus(await remoteApi.stop());
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const refresh = async () => {
-    try {
-      setStatus(await remoteApi.status());
-    } catch (cause) {
-      setError(String(cause));
-    }
-  };
-
-  const toggleHttps = async (enable: boolean) => {
-    setBusy(true);
-    setError("");
-    try {
-      setStatus(
-        await (enable
-          ? remoteApi.enableTailscaleHttps()
-          : remoteApi.disableTailscaleHttps()),
-      );
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const toggleHttps = (enable: boolean) =>
+    run(() =>
+      enable
+        ? remoteApi.enableTailscaleHttps()
+        : remoteApi.disableTailscaleHttps(),
+    );
 
   const running = status?.running ?? false;
   const url = status?.url ?? null;
@@ -163,7 +118,7 @@ export default function RemotePanel() {
               <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(false)}>Disable Tailscale HTTPS</button>
             )}
             {url && (
-              <button className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void remoteApi.resetLink().then(setStatus).catch((cause: unknown) => setError(String(cause))); }}>Reset link</button>
+              <button className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void run(() => remoteApi.resetLink()); }}>Reset link</button>
             )}
           </div>
           {url && status?.accessTokenExpiresAt ? (
@@ -173,14 +128,14 @@ export default function RemotePanel() {
                 : "This link has expired for new devices. Reset it to pair another device."}
             </p>
           ) : null}
-          {error && <div className="remote-error">{error}</div>}
+          {copyError || error ? <div className="remote-error">{copyError || error}</div> : null}
         </section>
 
         <section className="remote-devices">
           <div className="remote-section-heading">
             <h2>Trusted devices</h2>
             {sessions.length > 0 && (
-              <button className="remote-text-button" onClick={() => { void remoteApi.revokeAll().then(refresh).catch((cause: unknown) => setError(String(cause))); }}>Revoke all</button>
+              <button className="remote-text-button" onClick={() => { void run(async () => { await remoteApi.revokeAll(); return remoteApi.status(); }); }}>Revoke all</button>
             )}
           </div>
           {sessions.length === 0 ? (
@@ -196,7 +151,7 @@ export default function RemotePanel() {
                   <strong>{session.label}</strong>
                   <span>Last seen {new Date(session.lastSeenAt).toLocaleString()}</span>
                 </div>
-                <button className="icon-button" title="Revoke session" aria-label="Revoke session" onClick={() => { void remoteApi.revoke(session.id).then(refresh).catch((cause: unknown) => setError(String(cause))); }}>
+                <button className="icon-button" title="Revoke session" aria-label="Revoke session" onClick={() => { void run(async () => { await remoteApi.revoke(session.id); return remoteApi.status(); }); }}>
                   <Trash2 size={15} />
                 </button>
               </div>
