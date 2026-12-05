@@ -638,7 +638,7 @@ pub(in crate::agent::manager) fn apply_event(
                 return;
             }
             if let Some(item) = part_item(part, &run_id) {
-                upsert_part_item(sink, &mut state, &thread_id, item);
+                upsert_item(sink, &mut state, &thread_id, item);
             }
         }
         "permission.asked" => {
@@ -723,18 +723,7 @@ pub(in crate::agent::manager) fn apply_event(
                 created_at: iso_now(),
                 resolved_at: None,
             };
-            state
-                .approvals
-                .insert(approval.id.clone(), approval.clone());
-            let _ = state.store.append_record(
-                &thread_id,
-                &AgentRecord::Approval {
-                    approval: approval.clone(),
-                },
-            );
-            set_thread_ui(&mut state, &thread_id, "needs-input");
-            let _ = save_threads(&state);
-            events::emit(sink, events::APPROVAL_REQUESTED, &approval);
+            request_approval(sink, &mut state, approval, false);
         }
         "permission.replied" => {
             let request_id = props
@@ -747,23 +736,7 @@ pub(in crate::agent::manager) fn apply_event(
                 .and_then(Value::as_str)
                 .unwrap_or("once")
                 .to_string();
-            let approval = state
-                .approvals
-                .values_mut()
-                .find(|approval| approval.provider_request_id == request_id);
-            if let Some(approval) = approval {
-                approval.decision = Some(decision.clone());
-                approval.resolved_at = Some(iso_now());
-                let approval = approval.clone();
-                let _ = state.store.append_record(
-                    &thread_id,
-                    &AgentRecord::ApprovalResolved {
-                        approval_id: approval.id.clone(),
-                        decision,
-                    },
-                );
-                events::emit(sink, events::APPROVAL_RESOLVED, &approval);
-            }
+            resolve_approval_by_request(sink, &mut state, request_id, &decision);
         }
         "question.asked" => {
             let request_id = props
@@ -788,18 +761,7 @@ pub(in crate::agent::manager) fn apply_event(
                 driver: Some("opencode".to_string()),
                 created_at: iso_now(),
             };
-            state
-                .questions
-                .insert(question.id.clone(), question.clone());
-            let _ = state.store.append_record(
-                &thread_id,
-                &AgentRecord::Question {
-                    question: question.clone(),
-                },
-            );
-            set_thread_ui(&mut state, &thread_id, "needs-input");
-            let _ = save_threads(&state);
-            events::emit(sink, events::QUESTION_REQUESTED, &question);
+            request_question(sink, &mut state, question, false);
         }
         "question.replied" | "question.rejected" => {
             let request_id = props
@@ -812,22 +774,7 @@ pub(in crate::agent::manager) fn apply_event(
             } else {
                 "rejected"
             };
-            let question = state
-                .questions
-                .values_mut()
-                .find(|question| question.provider_request_id == request_id);
-            if let Some(question) = question {
-                question.status = status.to_string();
-                let question = question.clone();
-                let _ = state.store.append_record(
-                    &thread_id,
-                    &AgentRecord::QuestionResolved {
-                        question_id: question.id.clone(),
-                        status: status.to_string(),
-                    },
-                );
-                events::emit(sink, events::QUESTION_RESOLVED, &question);
-            }
+            resolve_question_by_request(sink, &mut state, request_id, status);
         }
         "session.compacted" => {
             let item = AgentItem {
@@ -844,15 +791,7 @@ pub(in crate::agent::manager) fn apply_event(
                 subagent_id: None,
                 created_at: iso_now(),
             };
-            state
-                .items
-                .entry(thread_id.clone())
-                .or_default()
-                .push(item.clone());
-            let _ = state
-                .store
-                .append_record(&thread_id, &AgentRecord::Item { item: item.clone() });
-            events::emit(sink, events::ITEM_UPDATED, &item);
+            append_item(sink, &mut state, &thread_id, item);
         }
         "file.edited" => {
             let path = props
@@ -874,15 +813,7 @@ pub(in crate::agent::manager) fn apply_event(
                 subagent_id: None,
                 created_at: iso_now(),
             };
-            state
-                .items
-                .entry(thread_id.clone())
-                .or_default()
-                .push(item.clone());
-            let _ = state
-                .store
-                .append_record(&thread_id, &AgentRecord::Item { item: item.clone() });
-            events::emit(sink, events::ITEM_UPDATED, &item);
+            append_item(sink, &mut state, &thread_id, item);
         }
         _ => {}
     }

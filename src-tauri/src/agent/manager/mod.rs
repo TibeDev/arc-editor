@@ -36,6 +36,7 @@ mod commands;
 #[cfg(test)]
 mod golden;
 mod items;
+mod ledger;
 mod lifecycle;
 mod models;
 mod questions;
@@ -51,7 +52,8 @@ mod worktree;
 
 pub(crate) use self::{commands::*, lifecycle::*, models::*, terminal::*};
 use self::{
-    items::*, questions::*, repair::*, runs::*, runtime::*, state::*, subagents::*, worktree::*,
+    items::*, ledger::*, questions::*, repair::*, runs::*, runtime::*, state::*, subagents::*,
+    worktree::*,
 };
 
 const ACTIVE_RUN_STATES: [&str; 3] = ["starting", "running", "waiting"];

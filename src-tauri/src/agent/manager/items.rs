@@ -48,40 +48,6 @@ pub(super) fn push_text_delta(
         .then_some(stored)
 }
 
-pub(super) fn upsert_part_item(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    thread_id: &str,
-    item: AgentItem,
-) {
-    let items = state.items.entry(thread_id.to_string()).or_default();
-    let index = match items.iter().position(|existing| existing.id == item.id) {
-        Some(index) => {
-            let text = items[index].text.clone();
-            let created = items[index].created_at.clone();
-            items[index] = item;
-            if items[index].text.is_none() {
-                items[index].text = text;
-            }
-            items[index].created_at = created;
-            index
-        }
-        None => {
-            items.push(item);
-            items.len() - 1
-        }
-    };
-    let stored = items[index].clone();
-    trim_items(items);
-    let _ = state.store.append_record(
-        thread_id,
-        &AgentRecord::Item {
-            item: stored.clone(),
-        },
-    );
-    events::emit(sink, events::ITEM_UPDATED, &stored);
-}
-
 pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
     let id = part.get("id").and_then(Value::as_str)?.to_string();
     let part_type = part.get("type").and_then(Value::as_str).unwrap_or("text");

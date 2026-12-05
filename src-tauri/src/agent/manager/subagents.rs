@@ -214,5 +214,5 @@ pub(super) fn append_subagent_item(
 ) {
     item.subagent_id = Some(subagent.id.clone());
     item.id = format!("{}:{}", subagent.id, item.id);
-    upsert_part_item(sink, state, &subagent.thread_id, item);
+    upsert_item(sink, state, &subagent.thread_id, item);
 }

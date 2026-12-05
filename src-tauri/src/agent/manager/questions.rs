@@ -131,74 +131,6 @@ pub(super) fn parse_grok_questions(params: &Value) -> Vec<AgentQuestionPrompt> {
         .collect()
 }
 
-pub(super) fn mark_approval_resolved(
-    sink: &dyn events::EventSink,
-    manager: &AgentManager,
-    approval_id: &str,
-    decision: &str,
-) -> Result<(), String> {
-    let mut state = manager.lock();
-    state.acp_requests.remove(approval_id);
-    let Some(approval) = state.approvals.get_mut(approval_id) else {
-        return Ok(());
-    };
-    approval.decision = Some(decision.to_string());
-    approval.resolved_at = Some(iso_now());
-    let approval = approval.clone();
-    state.store.append_record(
-        &approval.thread_id,
-        &AgentRecord::ApprovalResolved {
-            approval_id: approval.id.clone(),
-            decision: decision.to_string(),
-        },
-    )?;
-    if let Some(index) = thread_index(&state, &approval.thread_id) {
-        state.threads[index].ui_status = "working".to_string();
-        let thread = state.threads[index].clone();
-        let _ = save_threads(&state);
-        events::emit(sink, events::THREAD_UPDATED, &thread);
-    }
-    events::emit(sink, events::APPROVAL_RESOLVED, &approval);
-    Ok(())
-}
-
-pub(super) fn resolve_question(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    question_id: &str,
-    status: &str,
-    answers: Option<Value>,
-) -> Result<(), String> {
-    let Some(question) = state.questions.get(question_id) else {
-        return Err("Question not found.".to_string());
-    };
-    let secret = question_has_secret(question);
-    let answers = if secret { None } else { answers };
-    let Some(stored) = state.questions.get_mut(question_id) else {
-        return Err("Question not found.".to_string());
-    };
-    stored.status = status.to_string();
-    stored.answers = answers.clone();
-    let stored = stored.clone();
-    if answers.is_some() {
-        state.store.append_record(
-            &stored.thread_id,
-            &AgentRecord::Question {
-                question: stored.clone(),
-            },
-        )?;
-    }
-    state.store.append_record(
-        &stored.thread_id,
-        &AgentRecord::QuestionResolved {
-            question_id: stored.id.clone(),
-            status: status.to_string(),
-        },
-    )?;
-    events::emit(sink, events::QUESTION_RESOLVED, &stored);
-    Ok(())
-}
-
 pub(super) fn question_kind(value: &Value) -> Option<String> {
     value
         .get("kind")
@@ -296,29 +228,6 @@ pub(super) fn parse_questions(props: &Value) -> Vec<AgentQuestionPrompt> {
             })
         })
         .collect()
-}
-
-pub(super) fn expire_question(
-    sink: &dyn events::EventSink,
-    state: &mut AgentState,
-    question_id: &str,
-) {
-    let Some(question) = state.questions.get_mut(question_id) else {
-        return;
-    };
-    if question.status != "pending" {
-        return;
-    }
-    question.status = "expired".to_string();
-    let question = question.clone();
-    let _ = state.store.append_record(
-        &question.thread_id,
-        &AgentRecord::QuestionResolved {
-            question_id: question.id.clone(),
-            status: "expired".to_string(),
-        },
-    );
-    events::emit(sink, events::QUESTION_RESOLVED, &question);
 }
 
 pub(super) fn question_has_secret(question: &AgentQuestion) -> bool {

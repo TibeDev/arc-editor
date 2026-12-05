@@ -219,18 +219,7 @@ pub(in crate::agent::manager) fn register_acp_question(
         raw_id
     };
     state.acp_questions.insert(question.id.clone(), stored);
-    state
-        .questions
-        .insert(question.id.clone(), question.clone());
-    let _ = state.store.append_record(
-        &thread_id,
-        &AgentRecord::Question {
-            question: question.clone(),
-        },
-    );
-    set_thread_ui(state, &thread_id, "needs-input");
-    let _ = save_threads(state);
-    events::emit(sink, events::QUESTION_REQUESTED, &question);
+    request_question(sink, state, question, false);
 }
 
 pub(in crate::agent::manager) fn handle_acp_custom_question(
@@ -405,24 +394,9 @@ pub(in crate::agent::manager) fn handle_acp_request(
         resolved_at: None,
     };
     state
-        .approvals
-        .insert(approval.id.clone(), approval.clone());
-    state
         .acp_requests
         .insert(approval.id.clone(), AcpApprovalRequest { raw_id, options });
-    let _ = state.store.append_record(
-        &thread_id,
-        &AgentRecord::Approval {
-            approval: approval.clone(),
-        },
-    );
-    if let Some(index) = thread_index(&state, &thread_id) {
-        state.threads[index].ui_status = "needs-input".to_string();
-        let thread = state.threads[index].clone();
-        let _ = save_threads(&state);
-        events::emit(sink, events::THREAD_UPDATED, &thread);
-    }
-    events::emit(sink, events::APPROVAL_REQUESTED, &approval);
+    request_approval(sink, &mut state, approval, true);
 }
 
 pub(in crate::agent::manager) fn acp_thread_for_session(
@@ -735,7 +709,7 @@ pub(in crate::agent::manager) fn handle_acp_notification(
         "tool_call" => {
             end_acp_segment(&mut state, &thread_id);
             if let Some(item) = acp_tool_item(update, &run_id) {
-                upsert_part_item(sink, &mut state, &thread_id, item);
+                upsert_item(sink, &mut state, &thread_id, item);
             }
         }
         "tool_call_update" => {
@@ -779,7 +753,7 @@ pub(in crate::agent::manager) fn handle_acp_notification(
             if let Some(text) = update.get("content").and_then(acp_content_text) {
                 item.output = Some(Value::String(text));
             }
-            upsert_part_item(sink, &mut state, &thread_id, item);
+            upsert_item(sink, &mut state, &thread_id, item);
         }
         "plan" => {
             let text = update
@@ -802,7 +776,7 @@ pub(in crate::agent::manager) fn handle_acp_notification(
                 })
                 .unwrap_or_default();
             if !text.is_empty() {
-                upsert_part_item(
+                upsert_item(
                     sink,
                     &mut state,
                     &thread_id,
@@ -936,57 +910,11 @@ pub(in crate::agent::manager) fn acp_send(
         if model.is_some() && model != thread.model {
             state.threads[index].model = model.clone();
         }
-        let now = iso_now();
-        let run = AgentRun {
-            id: new_id("run"),
-            thread_id: thread_id.clone(),
-            status: "starting".to_string(),
-            started_at: now.clone(),
-            ended_at: None,
-            error: None,
-        };
-        let run_id = run.id.clone();
-        state.runs.insert(run.id.clone(), run.clone());
         state.acp_segments.remove(&thread_id);
-        state.threads[index].ui_status = "working".to_string();
-        state.threads[index].updated_at = now;
-        ensure_thread_loaded(&mut state, &thread_id);
-        state
-            .store
-            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() })?;
+        let opened = open_run(app, &mut state, &thread_id, &text, "user")?;
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
-        let user_item = AgentItem {
-            id: new_id("user"),
-            run_id: run_id.clone(),
-            kind: "user".to_string(),
-            text: Some(text.clone()),
-            reasoning: None,
-            name: None,
-            input: None,
-            output: None,
-            status: None,
-            message: None,
-            subagent_id: None,
-            created_at: iso_now(),
-        };
-        state
-            .items
-            .entry(thread_id.clone())
-            .or_default()
-            .push(user_item.clone());
-        state.store.append_record(
-            &thread_id,
-            &AgentRecord::Item {
-                item: user_item.clone(),
-            },
-        )?;
-        let thread = state.threads[index].clone();
-        save_threads(&state)?;
-        events::emit(app, events::THREAD_UPDATED, &thread);
-        events::emit(app, events::RUN_UPDATED, &run);
-        events::emit(app, events::ITEM_UPDATED, &user_item);
         let session = state.acp_sessions.get(&thread_id).cloned();
-        (run_id, thread, project, client, session, seed)
+        (opened.run.id, opened.thread, project, client, session, seed)
     };
     let session = match session {
         Some(session) => session,

@@ -631,28 +631,7 @@ pub async fn agent_thread_send(
         if model.is_some() && model != thread.model {
             state.threads[index].model = model.clone();
         }
-        let now = iso_now();
-        let run = AgentRun {
-            id: new_id("run"),
-            thread_id: thread_id.clone(),
-            status: "starting".to_string(),
-            started_at: now.clone(),
-            ended_at: None,
-            error: None,
-        };
-        let run_id = run.id.clone();
-        state.runs.insert(run.id.clone(), run.clone());
-        state.threads[index].ui_status = "working".to_string();
-        state.threads[index].updated_at = now;
-        ensure_thread_loaded(&mut state, &thread_id);
-        if let Err(error) = state
-            .store
-            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() })
-        {
-            state.runs.remove(&run_id);
-            state.threads[index].ui_status = "error".to_string();
-            return Err(error);
-        }
+        let opened = open_run(&app, &mut state, &thread_id, &text, "local")?;
         let seed = {
             let label = state
                 .providers
@@ -662,37 +641,7 @@ pub async fn agent_thread_send(
                 .unwrap_or_default();
             build_pending_handoff(&state, &thread_id, &project, &label)
         };
-        save_threads(&state)?;
-        let thread = state.threads[index].clone();
-        let local_user = AgentItem {
-            id: new_id("local"),
-            run_id: run_id.clone(),
-            kind: "user".to_string(),
-            text: Some(text.clone()),
-            reasoning: None,
-            name: None,
-            input: None,
-            output: None,
-            status: None,
-            message: None,
-            subagent_id: None,
-            created_at: iso_now(),
-        };
-        state
-            .items
-            .entry(thread_id.clone())
-            .or_default()
-            .push(local_user.clone());
-        state.store.append_record(
-            &thread_id,
-            &AgentRecord::Item {
-                item: local_user.clone(),
-            },
-        )?;
-        events::emit(&app, events::THREAD_UPDATED, &thread);
-        events::emit(&app, events::RUN_UPDATED, &run);
-        events::emit(&app, events::ITEM_UPDATED, &local_user);
-        (run_id, thread, project, api, seed)
+        (opened.run.id, opened.thread, project, api, seed)
     };
     if let Err(error) = opencode::health(&api) {
         fail_run(
@@ -739,16 +688,10 @@ pub async fn agent_thread_send(
         };
     let mut state = state.lock();
     clear_handoff_pending(&app, &mut state, &thread_id);
-    if let Some(run) = state.runs.get_mut(&run_id) {
-        run.status = "running".to_string();
-    }
     let _ = message_id;
-    if let Some(run) = state.runs.get(&run_id).cloned() {
-        state
-            .store
-            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() })?;
-        events::emit(&app, events::RUN_UPDATED, &run);
-    }
+    update_run(
+        &app, &mut state, &thread_id, &run_id, "running", None, false,
+    );
     save_threads(&state)?;
     Ok(run_id)
 }
@@ -839,19 +782,7 @@ pub async fn agent_approval_respond(
         client.reply(&raw_id, json!({ "decision": mapped }))?;
         let mut state = state.lock();
         state.codex_requests.remove(&approval_id);
-        if let Some(approval) = state.approvals.get_mut(&approval_id) {
-            approval.decision = Some(decision_value.to_string());
-            approval.resolved_at = Some(iso_now());
-            let approval = approval.clone();
-            state.store.append_record(
-                &approval.thread_id,
-                &AgentRecord::ApprovalResolved {
-                    approval_id: approval.id.clone(),
-                    decision: decision_value.to_string(),
-                },
-            )?;
-            events::emit(&app, events::APPROVAL_RESOLVED, &approval);
-        }
+        resolve_approval(&app, &mut state, &approval_id, decision_value)?;
         return Ok(());
     }
     let acp_reply = {
@@ -933,19 +864,7 @@ pub async fn agent_approval_respond(
         feedback.as_deref(),
     )?;
     let mut state = state.lock();
-    if let Some(approval) = state.approvals.get_mut(&approval_id) {
-        approval.decision = Some(decision_value.to_string());
-        approval.resolved_at = Some(iso_now());
-        let approval = approval.clone();
-        state.store.append_record(
-            &approval.thread_id,
-            &AgentRecord::ApprovalResolved {
-                approval_id: approval.id.clone(),
-                decision: decision_value.to_string(),
-            },
-        )?;
-        events::emit(&app, events::APPROVAL_RESOLVED, &approval);
-    }
+    resolve_approval(&app, &mut state, &approval_id, decision_value)?;
     Ok(())
 }
 

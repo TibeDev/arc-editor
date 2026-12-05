@@ -162,18 +162,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
                 resolved_at: None,
             };
             state.codex_requests.insert(approval.id.clone(), raw_id);
-            state
-                .approvals
-                .insert(approval.id.clone(), approval.clone());
-            let _ = state.store.append_record(
-                &thread_id,
-                &AgentRecord::Approval {
-                    approval: approval.clone(),
-                },
-            );
-            set_thread_ui(&mut state, &thread_id, "needs-input");
-            let _ = save_threads(&state);
-            events::emit(sink, events::APPROVAL_REQUESTED, &approval);
+            request_approval(sink, &mut state, approval, false);
         }
         "item/fileChange/requestApproval" | "applyPatchApproval" => {
             let reason = params
@@ -202,18 +191,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
                 resolved_at: None,
             };
             state.codex_requests.insert(approval.id.clone(), raw_id);
-            state
-                .approvals
-                .insert(approval.id.clone(), approval.clone());
-            let _ = state.store.append_record(
-                &thread_id,
-                &AgentRecord::Approval {
-                    approval: approval.clone(),
-                },
-            );
-            set_thread_ui(&mut state, &thread_id, "needs-input");
-            let _ = save_threads(&state);
-            events::emit(sink, events::APPROVAL_REQUESTED, &approval);
+            request_approval(sink, &mut state, approval, false);
         }
         "item/tool/requestUserInput" => {
             let questions = params
@@ -297,18 +275,7 @@ pub(in crate::agent::manager) fn handle_codex_request(
                 created_at: iso_now(),
             };
             state.codex_questions.insert(question.id.clone(), raw_id);
-            state
-                .questions
-                .insert(question.id.clone(), question.clone());
-            let _ = state.store.append_record(
-                &thread_id,
-                &AgentRecord::Question {
-                    question: question.clone(),
-                },
-            );
-            set_thread_ui(&mut state, &thread_id, "needs-input");
-            let _ = save_threads(&state);
-            events::emit(sink, events::QUESTION_REQUESTED, &question);
+            request_question(sink, &mut state, question, false);
         }
         _ => {
             let _ = client.reply(
@@ -680,14 +647,9 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                     .codex_turns
                     .insert(id.to_string(), (thread_id.clone(), run_id.clone()));
             }
-            if let Some(run) = state.runs.get_mut(&run_id) {
-                run.status = "running".to_string();
-                let run = run.clone();
-                let _ = state
-                    .store
-                    .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
-                events::emit(sink, events::RUN_UPDATED, &run);
-            }
+            update_run(
+                sink, &mut state, &thread_id, &run_id, "running", None, false,
+            );
             set_thread_ui(&mut state, &thread_id, "working");
         }
         "turn/completed" => {
@@ -706,16 +668,15 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                 "interrupted" => ("stopped", "idle"),
                 _ => ("failed", "error"),
             };
-            if let Some(run) = state.runs.get_mut(&run_id) {
-                run.status = run_status.to_string();
-                run.ended_at = Some(iso_now());
-                run.error = error.clone();
-                let run = run.clone();
-                let _ = state
-                    .store
-                    .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
-                events::emit(sink, events::RUN_UPDATED, &run);
-            }
+            update_run(
+                sink,
+                &mut state,
+                &thread_id,
+                &run_id,
+                run_status,
+                error.as_deref(),
+                true,
+            );
             set_thread_ui(&mut state, &thread_id, ui);
             state.codex_turns.remove(turn_id);
             let _ = save_threads(&state);
@@ -754,7 +715,7 @@ pub(in crate::agent::manager) fn handle_codex_notification(
         "item/started" | "item/completed" => {
             if let Some(item) = params.get("item") {
                 if let Some(mapped) = codex_item(item, &run_id) {
-                    upsert_part_item(sink, &mut state, &thread_id, mapped);
+                    upsert_item(sink, &mut state, &thread_id, mapped);
                 }
             }
         }
@@ -775,20 +736,8 @@ pub(in crate::agent::manager) fn handle_codex_notification(
                 .find(|(_, raw)| *raw == &request_id)
                 .map(|(id, _)| id.clone());
             if let Some(approval_id) = approval_id {
-                if let Some(approval) = state.approvals.get_mut(&approval_id) {
-                    approval.decision = Some("expired".to_string());
-                    approval.resolved_at = Some(iso_now());
-                    let approval = approval.clone();
-                    let _ = state.store.append_record(
-                        &thread_id,
-                        &AgentRecord::ApprovalResolved {
-                            approval_id: approval.id.clone(),
-                            decision: "expired".to_string(),
-                        },
-                    );
-                    state.codex_requests.remove(&approval.id);
-                    events::emit(sink, events::APPROVAL_RESOLVED, &approval);
-                }
+                state.codex_requests.remove(&approval_id);
+                let _ = resolve_approval(sink, &mut state, &approval_id, "expired");
             }
         }
         _ => {}
@@ -804,9 +753,7 @@ pub(in crate::agent::manager) fn append_codex_text(
     delta: &str,
     reasoning: bool,
 ) {
-    if let Some(item) = push_text_delta(state, thread_id, run_id, item_id, delta, reasoning) {
-        events::emit(sink, events::ITEM_UPDATED, &item);
-    }
+    stream_item(sink, state, thread_id, run_id, item_id, delta, reasoning);
 }
 
 pub(in crate::agent::manager) fn append_codex_output(
@@ -969,58 +916,12 @@ pub(in crate::agent::manager) fn codex_send(
         if model.is_some() && model != thread.model {
             state.threads[index].model = model.clone();
         }
-        let now = iso_now();
-        let run = AgentRun {
-            id: new_id("run"),
-            thread_id: thread_id.clone(),
-            status: "starting".to_string(),
-            started_at: now.clone(),
-            ended_at: None,
-            error: None,
-        };
-        let run_id = run.id.clone();
-        state.runs.insert(run.id.clone(), run.clone());
-        state.threads[index].ui_status = "working".to_string();
-        state.threads[index].updated_at = now;
-        ensure_thread_loaded(&mut state, &thread_id);
-        state
-            .store
-            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() })?;
+        let opened = open_run(app, &mut state, &thread_id, &text, "user")?;
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
-        let user_item = AgentItem {
-            id: new_id("user"),
-            run_id: run_id.clone(),
-            kind: "user".to_string(),
-            text: Some(text.clone()),
-            reasoning: None,
-            name: None,
-            input: None,
-            output: None,
-            status: None,
-            message: None,
-            subagent_id: None,
-            created_at: iso_now(),
-        };
-        state
-            .items
-            .entry(thread_id.clone())
-            .or_default()
-            .push(user_item.clone());
-        state.store.append_record(
-            &thread_id,
-            &AgentRecord::Item {
-                item: user_item.clone(),
-            },
-        )?;
-        let thread = state.threads[index].clone();
-        save_threads(&state)?;
-        events::emit(app, events::THREAD_UPDATED, &thread);
-        events::emit(app, events::RUN_UPDATED, &run);
-        events::emit(app, events::ITEM_UPDATED, &user_item);
-        let loaded = state.codex_loaded_threads.contains(&thread.id);
+        let loaded = state.codex_loaded_threads.contains(&opened.thread.id);
         (
-            run_id,
-            thread,
+            opened.run.id,
+            opened.thread,
             project,
             client,
             state.threads[index].native_session_id.clone(),
@@ -1106,14 +1007,7 @@ pub(in crate::agent::manager) fn codex_send(
             .codex_turns
             .insert(turn_id.clone(), (thread_id.clone(), run_id.clone()));
     }
-    if let Some(run) = state.runs.get_mut(&run_id) {
-        run.status = "running".to_string();
-        let run = run.clone();
-        let _ = state
-            .store
-            .append_record(&thread_id, &AgentRecord::Run { run: run.clone() });
-        events::emit(app, events::RUN_UPDATED, &run);
-    }
+    update_run(app, &mut state, &thread_id, &run_id, "running", None, false);
     save_threads(&state)?;
     Ok(run_id)
 }
@@ -1155,15 +1049,7 @@ pub(in crate::agent::manager) fn codex_interrupt(
         );
     }
     let mut state = manager.lock();
-    if let Some(run) = state.runs.get_mut(&run_id) {
-        run.status = "stopped".to_string();
-        run.ended_at = Some(iso_now());
-        let run = run.clone();
-        let _ = state
-            .store
-            .append_record(thread_id, &AgentRecord::Run { run: run.clone() });
-        events::emit(app, events::RUN_UPDATED, &run);
-    }
+    update_run(app, &mut state, thread_id, &run_id, "stopped", None, true);
     state.codex_turns.remove(&turn_id);
     set_thread_ui(&mut state, thread_id, "idle");
     let _ = save_threads(&state);
