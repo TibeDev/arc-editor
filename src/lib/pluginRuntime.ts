@@ -789,7 +789,7 @@ type PluginHostActions = {
   closeTerminal: (id: string) => Promise<void>;
 };
 
-type ActivePlugin = {
+export type ActivePlugin = {
   source: string;
   url: string;
   active: boolean;
@@ -801,6 +801,22 @@ type ActivePlugin = {
   workers: Set<Worker>;
   contexts: Map<string, unknown>;
 };
+
+/** Stops everything a plugin started. Plugin errors are swallowed so one plugin cannot block the others. */
+export function teardownActivePlugin(active: ActivePlugin, { shutdown }: { shutdown: boolean }) {
+  active.active = false;
+  active.timers.forEach((timer) => { window.clearTimeout(timer); window.clearInterval(timer); });
+  active.timers.clear();
+  active.workers.forEach((worker) => worker.terminate());
+  active.workers.clear();
+  const handlers = shutdown ? [...active.shutdownHandlers, ...active.deactivateHandlers] : active.deactivateHandlers;
+  for (const handler of handlers) {
+    try { void handler(); } catch { /* ignore */ }
+  }
+  active.disposables.forEach((dispose) => { try { dispose(); } catch { /* ignore */ } });
+  try { active.cleanup?.(); } catch { /* ignore */ }
+  URL.revokeObjectURL(active.url);
+}
 
 type PluginModule = {
   activate: (api: PluginApi) => void | (() => void) | Promise<void | (() => void)>;
@@ -1053,17 +1069,7 @@ export function usePluginRuntime(
     for (const [id, active] of activeModules.current) {
       const plugin = desired.get(id);
       if (plugin && plugin.source === active.source) continue;
-      active.active = false;
-      active.timers.forEach((timer) => { window.clearTimeout(timer); window.clearInterval(timer); });
-      active.timers.clear();
-      active.workers.forEach((worker) => worker.terminate());
-      active.workers.clear();
-      for (const handler of active.deactivateHandlers) {
-        try { void handler(); } catch { /* Plugin cleanup must not interrupt other plugins. */ }
-      }
-      active.disposables.forEach((dispose) => { try { dispose(); } catch { /* Plugin cleanup must not interrupt other plugins. */ } });
-      try { active.cleanup?.(); } catch { /* Plugin cleanup must not interrupt other plugins. */ }
-      URL.revokeObjectURL(active.url);
+      teardownActivePlugin(active, { shutdown: false });
       activeModules.current.delete(id);
       setActions((current) => current.filter((action) => action.pluginId !== id));
       setContextMenuItems((current) => current.filter((item) => item.pluginId !== id));
@@ -2694,31 +2700,15 @@ export function usePluginRuntime(
           }
         } catch (error) {
           if (active.active) notify(`Could not activate plugin ${plugin.name}: ${String(error)}`);
-          active.active = false;
-          active.timers.forEach((timer) => { window.clearTimeout(timer); window.clearInterval(timer); });
-          active.workers.forEach((worker) => worker.terminate());
-          active.disposables.forEach((dispose) => { try { dispose(); } catch { /* Plugin failure cleanup must not throw. */ } });
+          teardownActivePlugin(active, { shutdown: false });
           if (activeModules.current.get(plugin.id) === active) activeModules.current.delete(plugin.id);
-          URL.revokeObjectURL(url);
         }
       })();
     }
   }, [notify, plugins]);
 
   useEffect(() => () => {
-    for (const active of activeModules.current.values()) {
-      active.active = false;
-      active.timers.forEach((timer) => { window.clearTimeout(timer); window.clearInterval(timer); });
-      active.timers.clear();
-      active.workers.forEach((worker) => worker.terminate());
-      active.workers.clear();
-      for (const handler of [...active.shutdownHandlers, ...active.deactivateHandlers]) {
-        try { void handler(); } catch { /* Plugin cleanup must not interrupt app shutdown. */ }
-      }
-      active.disposables.forEach((dispose) => { try { dispose(); } catch { /* Plugin cleanup must not interrupt app shutdown. */ } });
-      try { active.cleanup?.(); } catch { /* Plugin cleanup must not interrupt app shutdown. */ }
-      URL.revokeObjectURL(active.url);
-    }
+    for (const active of activeModules.current.values()) teardownActivePlugin(active, { shutdown: true });
     activeModules.current.clear();
   }, []);
 

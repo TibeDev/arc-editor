@@ -324,7 +324,7 @@ The local HTTP server is scoped to your plugin ID and stops when plugin deactiva
 
 ## Extended API
 
-The following namespaces extend the plugin API. They follow the same lifecycle rules: registrations, subscriptions, timers, workers, processes, sockets, servers, and MCP sessions created by a plugin are released when the plugin is disabled or uninstalled. Functions that register a contribution return a disposable function.
+The following namespaces extend the plugin API. They follow the same lifecycle rules: registrations, subscriptions, timers, workers, processes, sockets, servers, and MCP sessions created by a plugin are released when the plugin is disabled or uninstalled, or when `activate` throws (`onDeactivate` handlers run then too). Functions that register a contribution return a disposable function.
 
 ### Lifecycle and capabilities
 
