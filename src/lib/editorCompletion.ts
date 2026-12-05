@@ -220,9 +220,9 @@ export function htmlTagCompletionItems(
   range: { from: number; to: number },
 ): ArcCompletionItem[] {
   const normalized = prefix.toLowerCase();
-  return htmlTags
-    .filter((tag) => tag.startsWith(normalized))
-    .map((tag) =>
+  return htmlTags.flatMap((tag): ArcCompletionItem[] => {
+    if (!tag.startsWith(normalized)) return [];
+    return [
       voidTags.has(tag)
         ? { label: tag, kind: 'keyword', insertText: tag, range }
         : {
@@ -232,7 +232,8 @@ export function htmlTagCompletionItems(
             insertAsSnippet: true,
             range,
           },
-    );
+    ];
+  });
 }
 
 export function phpOpenTagCompletionItem(range: { from: number; to: number }): ArcCompletionItem {

@@ -115,17 +115,15 @@ const resolveStringTarget = (
   monacoLanguages: MonacoLanguageLike[],
 ): string[] => {
   if (selector === "*") return allLanguageIds(languages, monacoLanguages);
-  const pluginMatches = languages.filter((language) => languageMatches(language, selector)).map((language) => language.id);
+  const pluginMatches = languages.flatMap((language) => languageMatches(language, selector) ? [language.id] : []);
   if (pluginMatches.length) return [...new Set(pluginMatches)];
   const value = selector.replace(/^\./, "").toLowerCase();
   const monacoMatches = monacoLanguages
-    .filter(
-      (language) =>
+    .flatMap((language) => (
         language.id === selector ||
         (language.aliases ?? []).some((alias) => alias.toLowerCase() === value) ||
-        (language.extensions ?? []).some((extension) => normalizeExtension(extension) === value),
-    )
-    .map((language) => language.id);
+        (language.extensions ?? []).some((extension) => normalizeExtension(extension) === value)
+    ) ? [language.id] : []);
   return [...new Set(monacoMatches)];
 };
 

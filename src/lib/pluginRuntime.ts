@@ -2632,7 +2632,7 @@ export function usePluginRuntime(
                 void disconnectMcp(key);
                 mcpServers.delete(key);
               },
-              listServers: () => [...mcpServers.entries()].filter(([, entry]) => entry.pluginId === plugin.id).map(([id, entry]) => ({ id, state: entry.state, definition: { ...entry.definition, env: undefined } })),
+              listServers: () => [...mcpServers.entries()].flatMap(([id, entry]) => entry.pluginId === plugin.id ? [{ id, state: entry.state, definition: { ...entry.definition, env: undefined } }] : []),
               getServer: (id) => {
                 const entry = mcpServers.get(resolveKey(plugin.id, id));
                 return entry ? { id: resolveKey(plugin.id, id), state: entry.state, definition: { ...entry.definition, env: undefined } } : null;
@@ -2717,10 +2717,10 @@ export function usePluginRuntime(
                 void ensureArcMcpServer();
                 const own = [...mcpExposures.values()].filter((entry) => entry.pluginId === plugin.id);
                 return {
-                  tools: own.filter((entry) => entry.kind === "tool").map(({ definition }) => definition),
-                  resources: own.filter((entry) => entry.kind === "resource").map(({ definition }) => definition),
-                  resourceTemplates: own.filter((entry) => entry.kind === "resourceTemplate").map(({ definition }) => definition),
-                  prompts: own.filter((entry) => entry.kind === "prompt").map(({ definition }) => definition),
+                  tools: own.flatMap((entry) => entry.kind === "tool" ? [entry.definition] : []),
+                  resources: own.flatMap((entry) => entry.kind === "resource" ? [entry.definition] : []),
+                  resourceTemplates: own.flatMap((entry) => entry.kind === "resourceTemplate" ? [entry.definition] : []),
+                  prompts: own.flatMap((entry) => entry.kind === "prompt" ? [entry.definition] : []),
                   serverUrl: arcMcpServerUrl,
                   authorization: arcMcpServerUrl ? `Bearer ${arcMcpToken}` : null,
                 };
@@ -4499,9 +4499,10 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
       serverInfo: { name: "Arc", version: "0.1.2" },
     });
     if (method === "ping") return respond({});
-    if (method === "tools/list") return respond({ tools: entries.filter((entry) => entry.kind === "tool").map((entry) => {
+    if (method === "tools/list") return respond({ tools: entries.flatMap((entry) => {
+      if (entry.kind !== "tool") return [];
       const definition = mcpExposureDefinition(entry);
-      return { name: mcpExposureName(entry), title: definition.title, description: definition.description, inputSchema: definition.inputSchema ?? { type: "object" }, outputSchema: definition.outputSchema, annotations: definition.annotations };
+      return [{ name: mcpExposureName(entry), title: definition.title, description: definition.description, inputSchema: definition.inputSchema ?? { type: "object" }, outputSchema: definition.outputSchema, annotations: definition.annotations }];
     }) });
     if (method === "tools/call") {
       const name = String(message.params?.name ?? "");
@@ -4510,13 +4511,15 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
       const handler = entry.handler as (args: unknown) => unknown;
       return respond(mcpContentResult(await handler(message.params?.arguments ?? {})));
     }
-    if (method === "resources/list") return respond({ resources: entries.filter((entry) => entry.kind === "resource").map((entry) => {
+    if (method === "resources/list") return respond({ resources: entries.flatMap((entry) => {
+      if (entry.kind !== "resource") return [];
       const definition = mcpExposureDefinition(entry);
-      return { uri: definition.uri, name: definition.name ?? definition.uri, description: definition.description, mimeType: definition.mimeType };
+      return [{ uri: definition.uri, name: definition.name ?? definition.uri, description: definition.description, mimeType: definition.mimeType }];
     }) });
-    if (method === "resources/templates/list") return respond({ resourceTemplates: entries.filter((entry) => entry.kind === "resourceTemplate").map((entry) => {
+    if (method === "resources/templates/list") return respond({ resourceTemplates: entries.flatMap((entry) => {
+      if (entry.kind !== "resourceTemplate") return [];
       const definition = mcpExposureDefinition(entry);
-      return { uriTemplate: definition.uriTemplate ?? definition.uri, name: definition.name ?? definition.uriTemplate, description: definition.description, mimeType: definition.mimeType };
+      return [{ uriTemplate: definition.uriTemplate ?? definition.uri, name: definition.name ?? definition.uriTemplate, description: definition.description, mimeType: definition.mimeType }];
     }) });
     if (method === "resources/read") {
       const uri = String(message.params?.uri ?? "");
@@ -4530,9 +4533,10 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
       const content = typeof value === "string" ? { uri, mimeType: definition.mimeType, text: value } : value && typeof value === "object" && "bytes" in (value as Record<string, unknown>) ? { uri, mimeType: definition.mimeType, blob: (value as { bytes: unknown }).bytes } : { uri, mimeType: definition.mimeType, text: JSON.stringify(value ?? null, null, 2) };
       return respond({ contents: [content] });
     }
-    if (method === "prompts/list") return respond({ prompts: entries.filter((entry) => entry.kind === "prompt").map((entry) => {
+    if (method === "prompts/list") return respond({ prompts: entries.flatMap((entry) => {
+      if (entry.kind !== "prompt") return [];
       const definition = mcpExposureDefinition(entry);
-      return { name: mcpExposureName(entry), description: definition.description, arguments: definition.arguments };
+      return [{ name: mcpExposureName(entry), description: definition.description, arguments: definition.arguments }];
     }) });
     if (method === "prompts/get") {
       const name = String(message.params?.name ?? "");

@@ -93,9 +93,7 @@ export function makeTree(files: DiskFile[]): TreeNode[] {
 
 export function removeNestedEntries(entries: DiskFile[]): DiskFile[] {
   const directories = new Set(
-    entries
-      .filter((entry) => entry.kind === 'directory')
-      .map((entry) => entry.path),
+    entries.flatMap((entry) => (entry.kind === 'directory' ? [entry.path] : [])),
   );
   return entries.filter((entry) => {
     let parent = entry.path.split('/').slice(0, -1).join('/');

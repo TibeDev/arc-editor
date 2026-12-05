@@ -268,8 +268,10 @@ export default function AgentComposer({
     const existing = new Set([
       ...attachmentsRef.current.map((entry) => entry.key),
       ...[...editor.querySelectorAll<HTMLElement>("[data-file-key]")]
-        .map((token) => token.dataset.fileKey)
-        .filter((key): key is string => Boolean(key)),
+        .flatMap((token) => {
+          const key = token.dataset.fileKey;
+          return key ? [key] : [];
+        }),
     ]);
     const unique = pending.filter((entry) => {
       if (!entry.key || existing.has(entry.key)) return false;
@@ -473,8 +475,10 @@ export default function AgentComposer({
     const paths = [
       ...new Set(
         [...editor.querySelectorAll<HTMLElement>("[data-file-path]")]
-          .map((token) => token.dataset.filePath)
-          .filter((path): path is string => Boolean(path)),
+          .flatMap((token) => {
+            const path = token.dataset.filePath;
+            return path ? [path] : [];
+          }),
       ),
     ];
     editor.innerHTML = "";
@@ -627,8 +631,10 @@ export default function AgentComposer({
                     "[data-file-key]",
                   ) ?? []),
                 ]
-                  .map((token) => token.dataset.fileKey)
-                  .filter((key): key is string => Boolean(key)),
+                  .flatMap((token) => {
+                    const key = token.dataset.fileKey;
+                    return key ? [key] : [];
+                  }),
               ]);
               const images = imageFiles.filter((file) => {
                 const key = imageKey(file);
