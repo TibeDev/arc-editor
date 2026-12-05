@@ -15,4 +15,4 @@ The remote server exposes agent, GitHub and workspace operations over HTTP. Scop
 - A dispatched method without an explicit scope fails the table test.
 - Desktop-only commands stay out of the table.
 - Error strings and wire argument names stay compatible with the remote SPA.
-- The forwarded event list comes from one `agent/events.rs` constant.
+- The forwarded event list comes from one `src-tauri/src/agent/events.rs` constant.

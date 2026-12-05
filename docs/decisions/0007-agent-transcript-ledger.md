@@ -8,7 +8,7 @@ Agents from OpenCode, Codex and ACP all write runs, items, approvals and questio
 
 ## Decision
 
-`src-tauri/src/agent/manager/ledger.rs` owns transcript persistence and update events. Providers call ledger operations such as `open_run`, `append_item`, `stream_item`, `request_approval`, `request_question`, `resolve_approval`, `resolve_question` and `finish_run` instead of touching `AgentRecord` or `events::*` directly.
+`src-tauri/src/agent/manager/ledger.rs` owns transcript persistence and update events. Providers call ledger operations instead of touching `AgentRecord` or `events::*` directly.
 
 ## Consequences
 
