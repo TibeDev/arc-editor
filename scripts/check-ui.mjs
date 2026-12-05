@@ -161,7 +161,7 @@ const componentsHex = Object.entries(counts.hex)
   .filter(([file]) => file.startsWith("src/components/"))
   .reduce((sum, [, value]) => sum + value, 0);
 
-let baseline = null;
+let baseline;
 try {
   baseline = JSON.parse(await readFile(baselinePath, "utf8"));
 } catch {

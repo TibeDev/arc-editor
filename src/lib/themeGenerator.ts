@@ -118,7 +118,7 @@ function rgbToHsl({ r, g, b }: Rgb): Hsl {
   const delta = max - min;
   if (!delta) return { h: 0, s: 0, l };
   const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
-  let h = 0;
+  let h: number;
   if (max === red) h = ((green - blue) / delta + (green < blue ? 6 : 0)) * 60;
   else if (max === green) h = ((blue - red) / delta + 2) * 60;
   else h = ((red - green) / delta + 4) * 60;

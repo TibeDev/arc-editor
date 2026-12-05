@@ -10,7 +10,7 @@ const watched = [
   "src-tauri/src/remote/",
 ];
 
-let input = {};
+let input;
 try {
   input = JSON.parse(readFileSync(0, "utf8") || "{}");
 } catch {
