@@ -825,7 +825,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
 }
 
 export function pluginDecorationClass(typeId: string): string {
-  return `arc-plugin-decoration-${typeId.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
+  return `arc-plugin-decoration-${typeId.replaceAll(/[^a-zA-Z0-9_-]+/g, "-")}`;
 }
 
 export function registerPluginDecorationStyle(

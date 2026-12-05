@@ -1534,7 +1534,7 @@ export function usePluginRuntime(
                 const entries = await readDir(directory);
                 return entries.map((entry) => ({
                   name: entry.name,
-                  path: path ? `${path.replace(/\\/g, "/").replace(/\/$/, "")}/${entry.name}` : entry.name,
+                  path: path ? `${path.replaceAll('\\', "/").replace(/\/$/, "")}/${entry.name}` : entry.name,
                   kind: entry.isDirectory ? "directory" as const : "file" as const,
                 }));
               },
@@ -1547,7 +1547,7 @@ export function usePluginRuntime(
                   const root = hostActionsRef.current.getAppState().workspace;
                   for (const change of event.payload) {
                     for (const absolute of change.paths) {
-                      const relative = absolute.startsWith(root) ? absolute.slice(root.length).replace(/^[\\/]+/, "").replace(/\\/g, "/") : absolute.replace(/\\/g, "/");
+                      const relative = absolute.startsWith(root) ? absolute.slice(root.length).replace(/^[\\/]+/, "").replaceAll('\\', "/") : absolute.replaceAll('\\', "/");
                       if (!matchGlob(relative, pattern) || (options?.ignore ?? []).some((ignore) => matchGlob(relative, ignore))) continue;
                       handler({ kind: change.kind, path: relative });
                     }
@@ -1682,8 +1682,8 @@ export function usePluginRuntime(
               rename: async (path, nextPath) => {
                 resolveFilePath(path);
                 resolveFilePath(nextPath);
-                const oldParts = path.replace(/\\/g, "/").split("/");
-                const nextParts = nextPath.replace(/\\/g, "/").split("/");
+                const oldParts = path.replaceAll('\\', "/").split("/");
+                const nextParts = nextPath.replaceAll('\\', "/").split("/");
                 if (oldParts.slice(0, -1).join("/") !== nextParts.slice(0, -1).join("/")) throw new Error("Rename cannot move files to another directory. Use move().");
                 await hostActionsRef.current.renameFile(path, nextParts.at(-1) ?? "");
               },
@@ -1733,7 +1733,7 @@ export function usePluginRuntime(
                 const index = name.lastIndexOf(".");
                 return index <= 0 ? "" : name.slice(index);
               },
-              normalize: (path) => path.replace(/\\/g, "/").replace(/\/+/g, "/"),
+              normalize: (path) => path.replaceAll('\\', "/").replaceAll(/\/+/g, "/"),
             },
             editor: {
               getActive: () => hostActionsRef.current.getEditorSnapshot(),
@@ -3045,7 +3045,7 @@ export function usePluginRuntime(
 
 function pluginWorkspacePath(root: string, path: string, allowRoot = false): string {
   if (!root) throw new Error("Open a workspace first.");
-  const normalized = path.replace(/\\/g, "/");
+  const normalized = path.replaceAll('\\', "/");
   const parts = normalized.split("/").filter(Boolean);
   if (!allowRoot && !parts.length) throw new Error("Workspace path is required.");
   if (normalized.startsWith("/") || /^[a-z]:/i.test(normalized) || parts.some((part) => part === "." || part === "..")) {
@@ -3173,7 +3173,7 @@ function pluginConditionMatches(pluginId: string, condition?: string): boolean {
     const comparison = /^([\w.-]+)\s*(==|!=)\s*(.+)$/.exec(body);
     if (comparison) {
       const actual = values?.get(comparison[1]);
-      const expected = comparison[3].replace(/^['"]|['"]$/g, "");
+      const expected = comparison[3].replaceAll(/^['"]|['"]$/g, "");
       result = comparison[2] === "==" ? String(actual ?? "") === expected : String(actual ?? "") !== expected;
     } else {
       result = Boolean(values?.get(body));
@@ -3393,11 +3393,11 @@ function configurationEntries(pluginId: string): [string, { properties: Record<s
 const configurationStore = new Map<string, { schema: Record<string, unknown>; properties: Record<string, { default?: unknown }> }>();
 
 function slugify(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "output";
+  return value.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "") || "output";
 }
 
 function pluginAssetPath(root: string, relativePath: string): string {
-  const normalized = relativePath.replace(/\\/g, "/");
+  const normalized = relativePath.replaceAll('\\', "/");
   const parts = normalized.split("/").filter(Boolean);
   if (normalized.startsWith("/") || /^[a-z]:/i.test(normalized) || parts.some((part) => part === "." || part === "..")) {
     throw new Error("Plugin asset paths must stay inside the plugin folder.");
@@ -3419,7 +3419,7 @@ function mimeForPath(path: string): string {
 
 function parseSnippet(snippet: string): { text: string; cursor: number } {
   let cursor = -1;
-  let stripped = snippet.replace(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_match, first, placeholder, second) => {
+  let stripped = snippet.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_match, first, placeholder, second) => {
     const index = Number(first ?? second);
     const text = placeholder ?? "";
     if (cursor < 0 && index !== 0) cursor = -1;
@@ -3429,18 +3429,18 @@ function parseSnippet(snippet: string): { text: string; cursor: number } {
   cursor = 0;
   if (firstMatch) {
     const offset = firstMatch.index;
-    const before = snippet.slice(0, offset).replace(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m, _a, b) => b ?? "").length;
+    const before = snippet.slice(0, offset).replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m, _a, b) => b ?? "").length;
     const index = Number(firstMatch[1] ?? firstMatch[3]);
     cursor = index === 0 ? stripped.length : before + (firstMatch[2] ?? "").length;
   }
-  stripped = stripped.replace(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m, _a, b) => b ?? "");
+  stripped = stripped.replaceAll(/\$\{(\d+)(?::([^}]*))?\}|\$(\d+)/g, (_m, _a, b) => b ?? "");
   return { text: stripped, cursor: Math.max(0, Math.min(cursor, stripped.length)) };
 }
 
 function normalizePosix(path: string): string {
   const absolute = path.startsWith("/");
   const stack: string[] = [];
-  for (const part of path.replace(/\\/g, "/").split("/")) {
+  for (const part of path.replaceAll('\\', "/").split("/")) {
     if (!part || part === ".") continue;
     if (part === "..") stack.pop();
     else stack.push(part);
@@ -3451,7 +3451,7 @@ function normalizePosix(path: string): string {
 const hostSeparator = isWindowsHost ? "\\" : "/";
 
 function joinNativePath(...parts: string[]): string {
-  return parts.filter(Boolean).join(hostSeparator).replace(/[\\/]+/g, hostSeparator);
+  return parts.filter(Boolean).join(hostSeparator).replaceAll(/[\\/]+/g, hostSeparator);
 }
 
 function resolveNativePath(...parts: string[]): string {
@@ -3461,14 +3461,14 @@ function resolveNativePath(...parts: string[]): string {
     const drive = match?.[1] ?? "";
     const rest = drive ? combined.slice(match![0].length) : combined;
     const normalized = normalizePosix(rest);
-    return drive ? `${drive}\\${normalized.replace(/\//g, "\\")}` : normalized.replace(/\//g, "\\");
+    return drive ? `${drive}\\${normalized.replaceAll('/', "\\")}` : normalized.replaceAll('/', "\\");
   }
   return normalizePosix(combined);
 }
 
 function relativeNativePath(from: string, to: string): string {
-  const normalizedFrom = from.replace(/\\/g, "/").replace(/\/$/, "").split("/").filter(Boolean);
-  const normalizedTo = to.replace(/\\/g, "/").replace(/\/$/, "").split("/").filter(Boolean);
+  const normalizedFrom = from.replaceAll('\\', "/").replace(/\/$/, "").split("/").filter(Boolean);
+  const normalizedTo = to.replaceAll('\\', "/").replace(/\/$/, "").split("/").filter(Boolean);
   let index = 0;
   while (index < normalizedFrom.length && index < normalizedTo.length && normalizedFrom[index] === normalizedTo[index]) index += 1;
   const up = new Array(normalizedFrom.length - index).fill("..");
@@ -3516,7 +3516,7 @@ async function searchWorkspaceText(
   const results: { path: string; line: number; column: number; preview: string }[] = [];
   const maxResults = options?.maxResults ?? 500;
   const files = await listWorkspaceFiles(root, "", { exclude: options?.exclude, maxResults: 5000 });
-  const regex = typeof query === "string" ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : query;
+  const regex = typeof query === "string" ? new RegExp(query.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : query;
   for (const file of files) {
     if (results.length >= maxResults) break;
     if (file.kind !== "file") continue;
@@ -3787,7 +3787,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
+  return `'${value.replaceAll('\'', "'\\''")}'`;
 }
 
 async function startPluginLanguageServer(
@@ -4455,7 +4455,7 @@ function mcpExposureName(entry: { pluginId: string; kind: string; definition: un
 }
 
 function mcpTemplateMatches(template: string, uri: string): Record<string, string> | null {
-  const escaped = template.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{[^}]+\\\}/g, "([^/]+)");
+  const escaped = template.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll(/\\\{[^}]+\\\}/g, "([^/]+)");
   const match = new RegExp(`^${escaped}$`).exec(uri);
   if (!match) return null;
   const names = [...template.matchAll(/\{([^}]+)\}/g)].map((item) => item[1]);

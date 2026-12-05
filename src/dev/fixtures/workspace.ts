@@ -24,7 +24,7 @@ const files: Record<string, string> = {
 export type FixtureEntry = { name: string; isDirectory: boolean; isFile: boolean; isSymlink: boolean };
 
 function normalize(path: string): string {
-  return path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/$/, "");
+  return path.replaceAll('\\', "/").replaceAll(/\/+/g, "/").replace(/\/$/, "");
 }
 
 export function readFixtureDir(path: string): FixtureEntry[] {

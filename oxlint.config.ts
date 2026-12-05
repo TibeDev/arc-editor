@@ -83,7 +83,6 @@ export default defineConfig({
     "typescript/no-unsafe-type-assertion": "off", // 155
     "unicorn/numeric-separators-style": "off", // 28
     "unicorn/prefer-string-raw": "off", // 27
-    "unicorn/prefer-string-replace-all": "off", // 71
   },
   overrides: [
     {

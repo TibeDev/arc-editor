@@ -27,12 +27,11 @@ export function matchGlob(path: string, pattern: string): boolean {
   let matcher = globPatternCache.get(pattern);
   if (matcher === undefined) {
     const escaped = pattern
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "\u0000")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\?/g, "[^/]")
-      // eslint-disable-next-line no-control-regex -- NUL is the globstar sentinel.
-      .replace(/\u0000/g, ".*");
+      .replaceAll(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replaceAll('**', "\u0000")
+      .replaceAll('*', "[^/]*")
+      .replaceAll('?', "[^/]")
+      .replaceAll('\0', ".*");
     try {
       matcher = new RegExp(`^${escaped}$`);
     } catch {
@@ -42,12 +41,12 @@ export function matchGlob(path: string, pattern: string): boolean {
     globPatternCache.set(pattern, matcher);
   }
   return matcher
-    ? matcher.test(path.replace(/\\/g, "/"))
+    ? matcher.test(path.replaceAll('\\', "/"))
     : path.includes(pattern);
 }
 
 export function pathToUri(path: string): string {
-  const normalized = path.replace(/\\/g, "/");
+  const normalized = path.replaceAll('\\', "/");
   const prefixed = normalized.startsWith("/") ? normalized : `/${normalized}`;
   return `file://${prefixed
     .split("/")
@@ -59,8 +58,8 @@ export function uriToPath(uri: string): string {
   if (!uri.startsWith("file://")) return decodeURIComponent(uri);
   const raw = decodeURIComponent(uri.slice("file://".length));
   if (!isWindowsHost) return raw;
-  if (/^\/[A-Za-z]:/.test(raw)) return raw.slice(1).replace(/\//g, "\\");
-  if (raw.startsWith("/")) return raw.replace(/\//g, "\\");
+  if (/^\/[A-Za-z]:/.test(raw)) return raw.slice(1).replaceAll('/', "\\");
+  if (raw.startsWith("/")) return raw.replaceAll('/', "\\");
   const [host, ...rest] = raw.split("/");
   return `\\\\${host}${rest.length ? `\\${rest.join("\\")}` : ""}`;
 }

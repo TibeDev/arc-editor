@@ -77,7 +77,7 @@ function looksLikePath(token) {
 }
 
 for (const doc of docs) {
-  const text = read(doc).replace(/```[\s\S]*?```/g, "");
+  const text = read(doc).replaceAll(/```[\s\S]*?```/g, "");
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
     const token = match[1].trim();
     if (looksLikePath(token) && !pathExists(token, doc)) failures.push(`${doc}: path \`${token}\` does not exist`);

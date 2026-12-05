@@ -21,7 +21,7 @@ import "./ThemeMaker.css";
 const COLOR_LABELS = (key: keyof ThemeColors) =>
   key === "invalidBackground"
     ? "Invalid background"
-    : key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+    : key.replaceAll(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 
 const cloneTheme = (theme: ThemeDefinition): ThemeDefinition => ({
   ...theme,

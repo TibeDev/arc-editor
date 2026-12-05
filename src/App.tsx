@@ -1951,8 +1951,8 @@ function App() {
     const baseId =
       name
         .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'custom-theme';
+        .replaceAll(/[^a-z0-9]+/g, '-')
+        .replaceAll(/^-|-$/g, '') || 'custom-theme';
     let id = baseId;
     let suffix = 2;
     while (
@@ -4936,7 +4936,7 @@ function App() {
   const normalizePluginPath = (path: string) =>
     path.startsWith(workspace)
       ? path.slice(workspace.length).replace(/^[\\/]+/, '')
-      : path.replace(/\\/g, '/').replace(/^\.\//, '');
+      : path.replaceAll('\\', '/').replace(/^\.\//, '');
 
   const pluginRuntime = usePluginRuntime(workspace, setMessage, {
     getAppState: (): PluginAppSnapshot => ({

@@ -70,7 +70,7 @@ function declarations(css, property) {
 }
 
 function stripComments(css) {
-  return css.replace(/\/\*[\s\S]*?\*\//g, "");
+  return css.replaceAll(/\/\*[\s\S]*?\*\//g, "");
 }
 
 function countLiteralSpacing(css) {
@@ -85,7 +85,7 @@ function countLiteralSpacing(css) {
 
 function countLiteralRadius(css) {
   return declarations(css, "border(?:-[a-z]+)*-radius")
-    .filter((value) => /(?<![\w.-])(?:\d*\.?\d*[1-9]\d*px|\d+%)/.test(value.replace(/var\([^)]*\)/g, "")))
+    .filter((value) => /(?<![\w.-])(?:\d*\.?\d*[1-9]\d*px|\d+%)/.test(value.replaceAll(/var\([^)]*\)/g, "")))
     .length;
 }
 
@@ -96,7 +96,7 @@ function countLiteralZIndex(css) {
 function countLiteralDuration(css) {
   let total = 0;
   for (const value of declarations(css, "transition(?:-duration)?|animation(?:-duration)?")) {
-    total += (value.replace(/var\([^)]*\)/g, "").match(/(?<![\w.-])\d*\.?\d+m?s\b/g) ?? []).length;
+    total += (value.replaceAll(/var\([^)]*\)/g, "").match(/(?<![\w.-])\d*\.?\d+m?s\b/g) ?? []).length;
   }
   return total;
 }

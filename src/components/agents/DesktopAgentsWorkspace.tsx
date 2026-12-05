@@ -19,7 +19,7 @@ const desktopFiles: AgentsHostFiles = {
   saveImage: async (file, name) => {
     const directory = await join(await appDataDir(), "agent", "attachments");
     await mkdir(directory, { recursive: true });
-    const safeName = name.replace(/[^\w.-]+/g, "-");
+    const safeName = name.replaceAll(/[^\w.-]+/g, "-");
     const suffix = Math.random().toString(36).slice(2, 8);
     const path = await join(directory, `${Date.now()}-${suffix}-${safeName}`);
     await writeFile(path, new Uint8Array(await file.arrayBuffer()));

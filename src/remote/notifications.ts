@@ -17,7 +17,7 @@ function pushSupported(): boolean {
 
 function base64UrlToBytes(value: string): Uint8Array {
   const padding = "=".repeat((4 - (value.length % 4)) % 4);
-  const raw = atob((value + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  const raw = atob((value + padding).replaceAll('-', "+").replaceAll('_', "/"));
   const bytes = new Uint8Array(raw.length);
   for (let index = 0; index < raw.length; index += 1) {
     bytes[index] = raw.charCodeAt(index);
@@ -30,7 +30,7 @@ function bytesToBase64Url(value: ArrayBuffer | null): string {
   const bytes = new Uint8Array(value);
   let raw = "";
   for (const byte of bytes) raw += String.fromCharCode(byte);
-  return btoa(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(raw).replaceAll('+', "-").replaceAll('/', "_").replace(/=+$/, "");
 }
 
 async function registerWorker(): Promise<ServiceWorkerRegistration | null> {

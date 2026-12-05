@@ -137,7 +137,7 @@ function stripComments(css: string): string {
 }
 
 function stripStrings(value: string): string {
-  return value.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+  return value.replaceAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
 }
 
 function hasUnquotedBackslash(value: string): boolean {
@@ -168,7 +168,7 @@ function namedColor(value: string): string | null {
 }
 
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function declarationError(declaration: string): string | null {

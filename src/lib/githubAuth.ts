@@ -11,8 +11,8 @@ const AUTH_COMMAND =
 export function stripAnsi(text: string): string {
   return text
     // eslint-disable-next-line no-control-regex -- ANSI escape sequences start with ESC.
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\r/g, "\n");
+    .replaceAll(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replaceAll('\r', "\n");
 }
 
 export function parseGithubDeviceCode(text: string): string | null {

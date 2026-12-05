@@ -8,7 +8,7 @@ function isWindowsPath(path: string): boolean {
 export function normalizePathForCompare(path: string): string {
   const trimmed = path.trim();
   const windows = isWindowsPath(trimmed);
-  let normalized = trimmed.replace(/\\/g, "/");
+  let normalized = trimmed.replaceAll('\\', "/");
   while (
     normalized.length > 1 &&
     normalized.endsWith("/") &&
@@ -31,9 +31,9 @@ function pathFromFileUrl(line: string): string | null {
     const path = decodeURIComponent(url.pathname);
     const host = url.hostname;
     if (host && host !== "localhost") {
-      return `\\\\${host}${path.replace(/\//g, "\\")}`;
+      return `\\\\${host}${path.replaceAll('/', "\\")}`;
     }
-    if (/^\/[A-Za-z]:/.test(path)) return path.slice(1).replace(/\//g, "\\");
+    if (/^\/[A-Za-z]:/.test(path)) return path.slice(1).replaceAll('/', "\\");
     return path;
   } catch {
     return null;
