@@ -633,9 +633,9 @@ export default function SettingsPanel({
     setNotificationTestError("");
     try {
       await agentsApi.testNotification();
-    } catch (cause) {
+    } catch (error) {
       setNotificationTestError(
-        errorMessage(cause),
+        errorMessage(error),
       );
     }
   };
@@ -644,8 +644,8 @@ export default function SettingsPanel({
     setPushError("");
     try {
       await agentsApi.testPush();
-    } catch (cause) {
-      setPushError(errorMessage(cause));
+    } catch (error) {
+      setPushError(errorMessage(error));
     }
   };
 

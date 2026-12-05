@@ -140,17 +140,17 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
           setStatus(next);
           setGitName((value) => value || next.userName);
           setGitEmail((value) => value || next.userEmail);
-        } catch (cause) {
-          if (isCurrent()) setError(`Could not fetch from GitHub: ${String(cause)}`);
+        } catch (error_) {
+          if (isCurrent()) setError(`Could not fetch from GitHub: ${String(error_)}`);
           return null;
         }
       }
       return next;
-    } catch (cause) {
+    } catch (error_) {
       if (isCurrent()) {
         githubLoadedWorkspaces.add(workspace);
         githubFailedWorkspaces.add(workspace);
-        setError(String(cause));
+        setError(String(error_));
         setConnectionFailed(true);
       }
       return null;
@@ -202,8 +202,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
       });
       authSession.current = stop;
       setAuthActive(true);
-    } catch (cause) {
-      setAuthError(String(cause));
+    } catch (error_) {
+      setAuthError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -272,8 +272,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
       await action();
       if (success) setNotice(success);
       await refresh();
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -290,8 +290,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
   const openLink = async (url: string) => {
     try {
       await openUrl(url);
-    } catch (cause) {
-      setError(`Could not open browser: ${String(cause)}`);
+    } catch (error_) {
+      setError(`Could not open browser: ${String(error_)}`);
     }
   };
 
@@ -344,7 +344,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
       <h2>Set up GitHub with Arc</h2>
       {authActive ? <div className="github-auth-flow">
         <p>{authDeviceCode ? "Enter this one-time code on GitHub:" : "Starting secure GitHub sign-in…"}</p>
-        {authDeviceCode && <div className="github-device-code"><code>{authDeviceCode}</code><Button variant="secondary" onClick={() => void writeText(authDeviceCode).then(() => setNotice("Device code copied." )).catch((cause: unknown) => setAuthError(String(cause)))}>Copy code</Button></div>}
+        {authDeviceCode && <div className="github-device-code"><code>{authDeviceCode}</code><Button variant="secondary" onClick={() => void writeText(authDeviceCode).then(() => setNotice("Device code copied." )).catch((error_: unknown) => setAuthError(String(error_)))}>Copy code</Button></div>}
         <span className="github-help">Browser opens automatically. Arc waits here until you approve sign-in.</span>
         {authDeviceCode && <Button variant="secondary" onClick={() => void openLink("https://github.com/login/device")}><ExternalLink size={15} /> Open GitHub device page</Button>}
         {authError && <span className="github-auth-error">{authError}</span>}

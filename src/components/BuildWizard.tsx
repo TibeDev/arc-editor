@@ -227,8 +227,8 @@ export default function BuildWizard({
     } catch {
       try {
         await navigator.clipboard.writeText(prompt);
-      } catch (cause) {
-        setError(String(cause));
+      } catch (error_) {
+        setError(String(error_));
         return;
       }
     }
@@ -251,8 +251,8 @@ export default function BuildWizard({
         setSavedPrompt(true);
         window.setTimeout(() => setSavedPrompt(false), 1800);
       }
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       savingPromptRef.current = false;
       setSavingPrompt(false);
@@ -271,8 +271,8 @@ export default function BuildWizard({
         output: artifactPath(target, id),
       });
       setLaunched(true);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setLaunching(false);
     }

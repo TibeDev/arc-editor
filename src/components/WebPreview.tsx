@@ -138,8 +138,8 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
         { root: workspace, entry: "" },
       );
       commit(info.url, true);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setServing(false);
     }
@@ -151,8 +151,8 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
       window.open(tab.url, "_blank", "noopener");
       return;
     }
-    void invoke("open_external_url", { url: tab.url }).catch((cause: unknown) =>
-      setError(String(cause)),
+    void invoke("open_external_url", { url: tab.url }).catch((error_: unknown) =>
+      setError(String(error_)),
     );
   };
 

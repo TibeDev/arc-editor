@@ -118,8 +118,8 @@ export default function PluginPanel({
       setMarketplace(result.index);
       setMarketplaceStale(result.stale);
       setMarketplaceSavedAt(result.savedAt);
-    } catch (cause) {
-      setMarketplaceError(String(cause));
+    } catch (error_) {
+      setMarketplaceError(String(error_));
     } finally {
       setMarketplaceLoading(false);
     }
@@ -163,8 +163,8 @@ export default function PluginPanel({
     setError("");
     try {
       await onInstallPlugin();
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -176,8 +176,8 @@ export default function PluginPanel({
     setError("");
     try {
       await onUninstallPlugin(plugin.id);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -188,8 +188,8 @@ export default function PluginPanel({
     setError("");
     try {
       await onDeleteTheme(id);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -200,8 +200,8 @@ export default function PluginPanel({
     setError("");
     try {
       await onInstallBuiltin(id);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -213,8 +213,8 @@ export default function PluginPanel({
     try {
       if (entry.type === "theme") await onInstallTheme(entry);
       else await onInstallMarketplace(entry);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setMarketplaceBusy((current) => current.filter((id) => id !== entry.id));
     }
@@ -223,24 +223,24 @@ export default function PluginPanel({
   const openRepository = async (url: string) => {
     try {
       await openUrl(url);
-    } catch (cause) {
-      setError(`Could not open repository: ${String(cause)}`);
+    } catch (error_) {
+      setError(`Could not open repository: ${String(error_)}`);
     }
   };
 
   const openPluginFolder = async () => {
     try {
       if (pluginDirectory) await openPath(pluginDirectory);
-    } catch (cause) {
-      setError(`Could not open plugin folder: ${String(cause)}`);
+    } catch (error_) {
+      setError(`Could not open plugin folder: ${String(error_)}`);
     }
   };
 
   const openPluginFiles = async (pluginId: string) => {
     try {
       if (pluginDirectory) await openPath(await join(pluginDirectory, pluginId));
-    } catch (cause) {
-      setError(`Could not open plugin files: ${String(cause)}`);
+    } catch (error_) {
+      setError(`Could not open plugin files: ${String(error_)}`);
     }
   };
 

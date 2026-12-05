@@ -253,8 +253,8 @@ export default function AgentsWorkspace({
     }
     try {
       await agentsApi.openProjectInEditor(path, editor);
-    } catch (cause) {
-      store.setError(errorMessage(cause));
+    } catch (error) {
+      store.setError(errorMessage(error));
     }
   };
 

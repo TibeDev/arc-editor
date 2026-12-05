@@ -181,9 +181,9 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
       const body = (await response.json()) as { entries: Entry[] };
       setEntries(body.entries);
       setError("");
-    } catch (cause) {
+    } catch (error_) {
       setEntries([]);
-      setError(errorMessage(cause));
+      setError(errorMessage(error_));
     } finally {
       setLoading(false);
     }
@@ -223,14 +223,14 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
         imageUrl: "",
         error: "",
       });
-    } catch (cause) {
+    } catch (error_) {
       setOpened({
         path: file,
         image,
         mime: "",
         text: "",
         imageUrl: "",
-        error: errorMessage(cause),
+        error: errorMessage(error_),
       });
     }
   };
@@ -240,8 +240,8 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
       const response = await fetchFile(file);
       if (!response.ok) throw new Error((await response.text()) || "Download failed.");
       downloadBlob(await response.blob(), file);
-    } catch (cause) {
-      setError(errorMessage(cause));
+    } catch (error_) {
+      setError(errorMessage(error_));
     }
   };
 

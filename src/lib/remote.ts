@@ -98,8 +98,8 @@ export function useRemoteStatus() {
         .then((next) => {
           if (active.current) setStatus(next);
         })
-        .catch((cause: unknown) => {
-          if (active.current) setError(String(cause));
+        .catch((error_: unknown) => {
+          if (active.current) setError(String(error_));
         });
     };
     load();
@@ -117,8 +117,8 @@ export function useRemoteStatus() {
       const next = await op();
       if (next) setStatus(next);
       window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }

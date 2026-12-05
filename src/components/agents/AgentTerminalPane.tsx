@@ -54,9 +54,9 @@ export default function AgentTerminalPane({
     setError("");
     try {
       setLaunch(await action());
-    } catch (cause) {
-      setError(errorMessage(cause));
-      if (/was not found/i.test(errorMessage(cause))) {
+    } catch (error_) {
+      setError(errorMessage(error_));
+      if (/was not found/i.test(errorMessage(error_))) {
         void store.detectProviders();
         store.requestInstall(provider.id);
       }

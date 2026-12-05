@@ -30,8 +30,8 @@ export default function RemotePanel() {
       setCopied(label);
       if (copyTimer.current) window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopied(""), 1600);
-    } catch (cause) {
-      setActionError(errorMessage(cause));
+    } catch (error_) {
+      setActionError(errorMessage(error_));
     }
   };
 
@@ -43,8 +43,8 @@ export default function RemotePanel() {
       try {
         await remoteApi.allowFirewall(next.port);
         return await remoteApi.status();
-      } catch (cause) {
-        setActionError(errorMessage(cause));
+      } catch (error_) {
+        setActionError(errorMessage(error_));
         return next;
       }
     });

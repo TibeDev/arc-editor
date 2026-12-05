@@ -69,9 +69,9 @@ export async function startGithubDeviceAuth({
       cwd: cwd || null,
       command: AUTH_COMMAND,
     });
-  } catch (cause) {
+  } catch (error) {
     stop();
-    throw cause;
+    throw error;
   }
   return stop;
 }

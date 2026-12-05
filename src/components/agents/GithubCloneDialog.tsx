@@ -37,8 +37,8 @@ export default function GithubCloneDialog({
       if (next.ghInstalled && next.authenticated) {
         setRepos(await agentsApi.githubListRepos());
       }
-    } catch (cause) {
-      setError(errorMessage(cause));
+    } catch (error_) {
+      setError(errorMessage(error_));
     } finally {
       setBusy(false);
       setLoading(false);
@@ -85,9 +85,9 @@ export default function GithubCloneDialog({
         setDeviceCode(code),
       );
       setAuthActive(true);
-    } catch (cause) {
+    } catch (error_) {
       setAuthActive(false);
-      setError(errorMessage(cause));
+      setError(errorMessage(error_));
     } finally {
       setBusy(false);
     }
@@ -101,8 +101,8 @@ export default function GithubCloneDialog({
       if (!project) return;
       await ensureProjectTrusted(project);
       onClose();
-    } catch (cause) {
-      setError(errorMessage(cause));
+    } catch (error_) {
+      setError(errorMessage(error_));
     } finally {
       setBusy(false);
     }

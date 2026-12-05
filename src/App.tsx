@@ -169,8 +169,8 @@ function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
     try {
       const cleanup = panel.mount(container.current);
       return () => cleanup?.();
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     }
   }, [panel]);
   return (
@@ -308,8 +308,8 @@ function ImageView({
         const mime = IMAGE_MIME[extensionOf(name)] ?? 'application/octet-stream';
         objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
         if (!cancelled) setSrc(objectUrl);
-      } catch (cause) {
-        if (!cancelled) setError(String(cause));
+      } catch (error_) {
+        if (!cancelled) setError(String(error_));
       }
     })();
     return () => {

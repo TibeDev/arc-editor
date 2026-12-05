@@ -52,9 +52,9 @@ export default function RemoteApp() {
         const body = await establishSession();
         setTransport(createWebSocketTransport(setConnection));
         if (!cancelled) setSession(body);
-      } catch (cause) {
+      } catch (error_) {
         if (!cancelled)
-          setError(errorMessage(cause));
+          setError(errorMessage(error_));
       }
     })();
     return () => {
@@ -150,8 +150,8 @@ export default function RemoteApp() {
       if (enable) await enablePush();
       else await disablePush();
       setPushState(await pushAvailability());
-    } catch (cause) {
-      setPushError(errorMessage(cause));
+    } catch (error_) {
+      setPushError(errorMessage(error_));
       setPushState(await pushAvailability().catch(() => "unsupported"));
     } finally {
       setPushBusy(false);
@@ -256,9 +256,9 @@ export default function RemoteApp() {
       });
       if (!response.ok) throw new Error(`Arc returned ${response.status}.`);
       location.assign("/");
-    } catch (cause) {
+    } catch (error_) {
       setDisconnectError(
-        errorMessage(cause),
+        errorMessage(error_),
       );
     } finally {
       setDisconnecting(false);
