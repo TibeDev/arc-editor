@@ -12,7 +12,7 @@ An axum HTTP + WebSocket server inside the Arc process. Never expose the remote 
 - A persistent access token in `remote.json` is embedded in the share link fragment. The first visit exchanges it for a session.
 - Pairing links expire after `accessTokenTtlDays` (default 7) counted from `accessTokenCreatedAt`. `remote_link_reset` refreshes the token and clears every web push subscription.
 - Sessions are stored as hashes in `remote-sessions.json` and use an HttpOnly `arc_session` cookie. The cookie is `Secure` only when `x-forwarded-proto: https`.
-- Arc keeps at most 20 sessions and evicts the least recently seen. Every session gets all scopes; scopes are still checked per WebSocket method (`scope_for` in `rpc.rs`: `agents:read`, `agents:operate`, `agents:admin`).
+- Arc keeps at most 20 sessions and evicts the least recently seen. Every session gets all scopes; scopes are still checked per WebSocket method (`METHOD_SCOPES` in `rpc.rs`: `agents:read`, `agents:operate`, `agents:admin`). A method missing from that table is rejected.
 - The `?session=` query token is accepted only from app origins (Capacitor, Ionic, localhost) because the mobile WebView cannot set headers.
 
 ## Binding

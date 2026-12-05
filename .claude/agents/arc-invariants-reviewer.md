@@ -18,7 +18,7 @@ Review `git diff` plus untracked files (`git status --porcelain`) unless the cal
    - `AppSettings` or `DEFAULT_SETTINGS`: `.claude/skills/arc-setting/SKILL.md`
    - `pluginRuntime.ts`, `pluginInvoke.ts`, plugin-facing classes, `PLUGIN_API.md`: `.claude/skills/arc-plugin-api/SKILL.md`
    - `catalog.rs`, `seed_providers`, `ProviderIcon.tsx`: `.claude/skills/arc-agent-provider/SKILL.md`
-3. Walk every step of each matching recipe and check the diff does it, or that skipping it is justified (for example, a new command that plugins must not call but is missing from `pluginInvoke.ts`, or a remote method missing from `scope_for`).
+3. Walk every step of each matching recipe and check the diff does it, or that skipping it is justified (for example, a new command that plugins must not call but is missing from `pluginInvoke.ts`, or a remote method missing from `METHOD_SCOPES`).
 4. Check the cross-cutting invariants: `import type` for types, no split of `App.tsx`, `dunce::canonicalize` only, capability scope changes are deliberate, plugin-facing classes unchanged, versions in sync, settings version bump when stored meaning changes, no prompts, tokens, passwords, or env values in logs or JSON, no edits to build output, no Tauri imports in `src/components/agents/` outside `DesktopAgentsWorkspace.tsx` and `host.tsx`, no plugin runtime, terminal, or updater imports in `src/remote/`.
 5. If the diff touches Agents, Remote, or `src/ui/`, check that the author asked the arc-mobile parity question or explained why it does not apply.
 6. Run `node scripts/check-docs.mjs` and report its result.

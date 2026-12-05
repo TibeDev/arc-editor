@@ -11,34 +11,61 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-fn scope_for(method: &str) -> &'static str {
-    match method {
-        "remote_bootstrap"
-        | "agent_project_list"
-        | "agent_provider_list"
-        | "agent_provider_status"
-        | "agent_provider_detect"
-        | "agent_thread_list"
-        | "agent_thread_open"
-        | "agent_subagent_open"
-        | "agent_model_list"
-        | "agent_model_cache"
-        | "agent_agent_list"
-        | "agent_command_list"
-        | "agent_skill_list"
-        | "github_cli_status"
-        | "github_list_repos"
-        | "github_status" => "agents:read",
-        "push_vapid_public" | "push_web_subscribe" | "push_web_unsubscribe" => "agents:read",
-        "agent_project_add"
-        | "agent_project_remove"
-        | "agent_project_set_trust"
-        | "agent_provider_start"
-        | "agent_provider_stop"
-        | "agent_provider_restart"
-        | "agent_reconcile" => "agents:admin",
-        _ => "agents:operate",
-    }
+const READ: &str = "agents:read";
+const OPERATE: &str = "agents:operate";
+const ADMIN: &str = "agents:admin";
+
+/// Every method `dispatch` handles, with the scope it requires. Methods not
+/// listed here are rejected.
+const METHOD_SCOPES: &[(&str, &str)] = &[
+    ("remote_bootstrap", READ),
+    ("push_vapid_public", READ),
+    ("push_web_subscribe", READ),
+    ("push_web_unsubscribe", READ),
+    ("agent_project_list", READ),
+    ("agent_provider_list", READ),
+    ("agent_provider_status", READ),
+    ("agent_provider_detect", READ),
+    ("agent_thread_list", READ),
+    ("agent_thread_open", READ),
+    ("agent_subagent_open", READ),
+    ("agent_model_list", READ),
+    ("agent_model_cache", READ),
+    ("agent_agent_list", READ),
+    ("agent_command_list", READ),
+    ("agent_skill_list", READ),
+    ("github_cli_status", READ),
+    ("github_list_repos", READ),
+    ("github_status", READ),
+    ("github_switch_branch", OPERATE),
+    ("github_clone_repo", OPERATE),
+    ("open_project_in_editor", OPERATE),
+    ("agent_thread_create", OPERATE),
+    ("agent_thread_rename", OPERATE),
+    ("agent_thread_set_model", OPERATE),
+    ("agent_thread_set_permission_mode", OPERATE),
+    ("agent_thread_set_provider", OPERATE),
+    ("agent_thread_archive", OPERATE),
+    ("agent_thread_delete", OPERATE),
+    ("agent_thread_send", OPERATE),
+    ("agent_thread_interrupt", OPERATE),
+    ("agent_approval_respond", OPERATE),
+    ("agent_question_respond", OPERATE),
+    ("agent_question_reject", OPERATE),
+    ("agent_project_add", ADMIN),
+    ("agent_project_remove", ADMIN),
+    ("agent_project_set_trust", ADMIN),
+    ("agent_provider_start", ADMIN),
+    ("agent_provider_stop", ADMIN),
+    ("agent_provider_restart", ADMIN),
+    ("agent_reconcile", ADMIN),
+];
+
+fn scope_for(method: &str) -> Option<&'static str> {
+    METHOD_SCOPES
+        .iter()
+        .find(|(name, _)| *name == method)
+        .map(|(_, scope)| *scope)
 }
 
 fn arg_str(params: &Value, key: &str) -> Result<String, String> {
@@ -140,7 +167,10 @@ pub async fn dispatch(
     scopes: &[String],
     session_id: &str,
 ) -> Result<Value, String> {
-    if !scopes.iter().any(|scope| scope == scope_for(method)) {
+    let Some(required) = scope_for(method) else {
+        return Err(format!("Unknown remote method: {method}"));
+    };
+    if !scopes.iter().any(|scope| scope == required) {
         return Err("This session lacks permission for that action.".to_string());
     }
     let app = &ctx.app;
@@ -394,6 +424,43 @@ pub fn csrf_ok(token: &str, header: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+
+    fn dispatched_methods() -> Vec<&'static str> {
+        let source = include_str!("rpc.rs");
+        let body = &source[source.find("pub async fn dispatch(").unwrap()..];
+        let body = &body[..body.find("other => Err(").unwrap()];
+        body.lines()
+            .filter_map(|line| {
+                let rest = line.trim_start().strip_prefix('"')?;
+                let (name, tail) = rest.split_once('"')?;
+                tail.trim_start().starts_with("=>").then_some(name)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_dispatched_method_has_an_explicit_scope() {
+        let dispatched = dispatched_methods();
+        assert!(dispatched.len() > 30);
+        let listed: HashSet<&str> = METHOD_SCOPES.iter().map(|(name, _)| *name).collect();
+        assert_eq!(listed.len(), METHOD_SCOPES.len(), "duplicate scope entry");
+        for method in &dispatched {
+            assert!(listed.contains(method), "{method} has no scope");
+        }
+        assert_eq!(
+            dispatched.len(),
+            listed.len(),
+            "scope listed for an unknown method"
+        );
+    }
+
+    #[test]
+    fn unknown_methods_have_no_scope() {
+        assert_eq!(scope_for("agent_thread_send"), Some(OPERATE));
+        assert_eq!(scope_for("agent_reconcile"), Some(ADMIN));
+        assert_eq!(scope_for("remote_link_reset"), None);
+    }
 
     #[test]
     fn restricts_remote_project_paths() {
