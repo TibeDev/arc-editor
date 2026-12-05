@@ -1826,7 +1826,9 @@ export function usePluginRuntime(
               openAt: async (path, line, column = 1) => {
                 resolveFilePath(path);
                 await hostActionsRef.current.openFile(path);
-                await new Promise((resolve) => window.setTimeout(resolve, 40));
+                await new Promise((resolve) => {
+                  window.setTimeout(resolve, 40);
+                });
                 const editor = getEditor(path) ?? getEditor(hostActionsRef.current.getEditorContext(path)?.path);
                 const model = editor?.getModel();
                 if (!editor || !model) return;
@@ -3274,7 +3276,9 @@ async function waitForPluginEditor(path: string, attempts = 30): Promise<Monaco.
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const editor = pluginHost.hostActions?.getEditor(path);
     if (editor) return editor;
-    await new Promise((resolve) => window.setTimeout(resolve, 25));
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 25);
+    });
   }
   return null;
 }
