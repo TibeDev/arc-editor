@@ -11,23 +11,31 @@ Rust owns all Agents state. Read this before changing anything in this folder. A
 - Provider switching requires a new thread.
 - `repair_all` strips the Windows verbatim prefix from stored project and worktree paths and merges projects that become duplicates. Canonicalize with `dunce::canonicalize` only.
 
+## Manager layout (`manager/`)
+
+- `mod.rs`: `AgentManager`, `AgentState`, runtime structs, `blocking`. Commands are re-exported here, so `generate_handler!` and `src-tauri/src/remote/rpc.rs` use `agent::manager::<command>`.
+- `state.rs` (lookups, `fold_records`, `save_*`, `purge_thread`), `repair.rs`, `worktree.rs`, `terminal.rs` (terminal providers and their commands), `commands.rs` (project, thread, send, interrupt, approval, question, reconcile commands), `lifecycle.rs` (detect, start, stop, restart, `mark_*_down`), `models.rs` (model cache and catalog commands), `runs.rs`, `items.rs`, `subagents.rs`, `questions.rs`.
+- `manager/runtime/opencode.rs`, `manager/runtime/codex.rs`, `manager/runtime/acp.rs`: each protocol's start, send, interrupt, and reader handlers. `manager/runtime/mod.rs` holds the runtime generation guard.
+- Tests sit beside their module; shared fixtures are in `test_support.rs`.
+
 ## Providers
 
 - OpenCode, Codex, Claude, Cursor, Grok, Antigravity, Muse Code, and Pi run behind one manager. One provider process runs at a time.
 - `opencode.rs` speaks the OpenCode 1.x legacy `/session` surface and the 2.x `/api` surface. `provider_process.rs` accepts `>=1.19.5, <3.0.0`, loopback, Basic auth.
+- `jsonrpc.rs` is the shared stdio JSON-RPC client (`StdioClient`, `read_loop`). Codex ids are numbers on the wire, ACP ids strings.
 - `codex.rs` speaks the Codex `app-server` JSON-RPC protocol over stdio.
-- `acp.rs` speaks ACP v1 JSON-RPC over stdio. `acp_launch` in `manager.rs` resolves each ACP driver through `catalog.rs`: `claude-agent-acp`, `cursor-agent acp`, `grok agent stdio`, `agy acp`, `muse acp` with `MUSE_EXPERIMENTAL_ACP=on`, `pi-acp` (also requires `pi`).
+- `acp.rs` speaks ACP v1 JSON-RPC over stdio. `acp_launch` in `manager/runtime/acp.rs` resolves each ACP driver through `catalog.rs`: `claude-agent-acp`, `cursor-agent acp`, `grok agent stdio`, `agy acp`, `muse acp` with `MUSE_EXPERIMENTAL_ACP=on`, `pi-acp` (also requires `pi`).
 - Global binaries win; Claude, Grok, and Pi fall back to `npx --yes --prefer-offline <package>`. ACP providers need their own CLI login; the `npx` fallbacks also need Node.
 - `acp::spawn` does not run `--version`; the ACP version comes from `agentInfo.version` in the `initialize` response. OpenCode and Codex `--version` probes time out after 5 s.
 - Startup and handshake errors append the provider's last redacted stderr line (`StderrTail`). Never log the buffer.
 - Supervised mode maps to native provider approvals. It is not a sandbox.
 
-## Binary resolution (`lib.rs`)
+## Binary resolution (`toolpath.rs`)
 
 - Provider binaries resolve through `find_executable` (pure core `find_in_dirs`).
 - Windows: only `PATHEXT` extensions for a bare name, never the extensionless npm `sh` shim; then the process `PATH`, the registry user and machine `Path`, and known install directories (npm, pnpm, bun, opencode, scoop, WinGet links). A configured path without an extension gets the same `PATHEXT` resolution.
 - Unix: adds the login-shell `PATH` (captured once at startup with `$SHELL -ilc`, then `-lc`, 5 s timeout, parsed between markers, never logged) and known user tool dirs that exist (`~/.local/bin`, `~/.bun/bin`, `~/.npm-global/bin`, mise shims, `/opt/homebrew/bin`).
-- `tool_path()` joins the same dirs with the process `PATH` first; `external_command` and the PTY shell set it as the child `PATH`. `refresh_tool_path()` re-captures it. macOS terminals start the shell with `-il`.
+- `tool_path()` joins the same dirs with the process `PATH` first; `process::external_command` and the PTY shell set it as the child `PATH`. `refresh_tool_path()` re-captures it. macOS terminals start the shell with `-il`.
 - `process::prepare_command` sets `CREATE_NO_WINDOW` on Windows. `.cmd` shims must receive only simple arguments; Rust std rejects batch arguments it cannot escape.
 
 ## Detection and installs
@@ -39,7 +47,7 @@ Rust owns all Agents state. Read this before changing anything in this folder. A
 
 ## Terminal providers
 
-- FreePi (`freepi`, `free-pi-cli`) and Freebuff (`freebuff`) are terminal providers. `provider_kind` in `manager.rs` returns `"terminal"` for them and `AgentProviderInstance.kind` carries it to the UI. Rust refuses to start, send to, or hand off to them.
+- FreePi (`freepi`, `free-pi-cli`) and Freebuff (`freebuff`) are terminal providers. `provider_kind` in `manager/terminal.rs` returns `"terminal"` for them and `AgentProviderInstance.kind` carries it to the UI. Rust refuses to start, send to, or hand off to them.
 - `agent_terminal_launch` returns the session id (`agent-terminal:<thread-id>`, plus `:<n>` after a restart), cwd, and shell-quoted command (`--continue` once the chat has items), and records a first-launch `info` item. `agent_terminal_session` reads or advances the generation because closed terminal ids cannot be reused.
 - Both commands are desktop-only and must stay out of the remote RPC allowlist.
 

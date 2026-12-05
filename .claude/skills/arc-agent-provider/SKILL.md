@@ -10,8 +10,8 @@ Read `src-tauri/src/agent/AGENTS.md` first. Verified against commit `1c0afcf` (F
 ## Steps
 
 1. **Catalog.** Add a `ProviderRecipe` to `RECIPES` in `src-tauri/src/agent/catalog.rs`: `driver`, `binaries`, `npx_package`, `requires` (helper binaries), ACP `args` and `env`, `install` (`Install::Npm(package)`, `Install::Script { unix, windows }`, or the manual variant), `docs_url`, `login_hint`. `every_driver_has_a_recipe` fails until this exists.
-2. **Seed.** Add `(driver, "<driver>-default", "Label")` to `seed_providers` in `src-tauri/src/agent/manager.rs`.
-3. **Kind.** Protocol providers speak ACP (`acp.rs`), OpenCode (`opencode.rs`), or Codex (`codex.rs`). For ACP, `acp_launch` resolves through the catalog; no new adapter is needed if the CLI speaks ACP v1. Terminal providers go into `is_terminal_driver` and `terminal_binary` in `manager.rs`; Rust then refuses start, send, and handoff.
+2. **Seed.** Add `(driver, "<driver>-default", "Label")` to `seed_providers` in `src-tauri/src/agent/manager/state.rs`.
+3. **Kind.** Protocol providers speak ACP (`acp.rs`), OpenCode (`opencode.rs`), or Codex (`codex.rs`). For ACP, `acp_launch` resolves through the catalog; no new adapter is needed if the CLI speaks ACP v1. Terminal providers go into `is_terminal_driver` and `terminal_binary` in `src-tauri/src/agent/manager/terminal.rs`; Rust then refuses start, send, and handoff.
 4. **Detection.** `catalog::detect` and `availability` report `installed`, `npx`, `missing`, or `missingDependency`. Add a test beside the existing detection tests when the provider has helpers or npx fallback.
 5. **Logging.** Only `[agent] event=timing step=... driver=... ms=...` lines. No args, prompts, or env values. Errors append the redacted `StderrTail`.
 6. **Frontend.** Add the icon in `src/components/agents/ProviderIcon.tsx`. Add the driver to the `agentEnabledProviderIds` keywords in `src/components/SettingsPanel.tsx`. Terminal providers render through `AgentTerminalPane.tsx` automatically when `kind` is `"terminal"`.
