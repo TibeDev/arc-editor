@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, CSSProperties, ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor';
 import { invoke, isTauri, Channel } from '@tauri-apps/api/core';
@@ -296,7 +296,9 @@ function ImageView({
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const stage = useRef<HTMLDivElement>(null);
   const scaleRef = useRef(1);
-  scaleRef.current = scale;
+  useLayoutEffect(() => {
+    scaleRef.current = scale;
+  }, [scale]);
   const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null);
 
   useEffect(() => {
@@ -537,9 +539,11 @@ function EditorPane({
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const onSelectionChangeRef = useRef(onSelectionChange);
-  onSelectionChangeRef.current = onSelectionChange;
   const languageIdRef = useRef(languageId);
-  languageIdRef.current = languageId;
+  useLayoutEffect(() => {
+    onSelectionChangeRef.current = onSelectionChange;
+    languageIdRef.current = languageId;
+  }, [onSelectionChange, languageId]);
   const snapshot = useRef<{
     path: string;
     viewState: Monaco.editor.ICodeEditorViewState | null;
@@ -4099,6 +4103,7 @@ function App() {
     if (event.key === 'Delete' && selectedPath) {
       event.preventDefault();
       setContextMenu(null);
+      // eslint-disable-next-line react/immutability -- The keyboard handler runs after render.
       void deleteEntries(currentSelection());
       return;
     }
@@ -4136,6 +4141,7 @@ function App() {
       );
       if (command) {
         event.preventDefault();
+        // eslint-disable-next-line react/immutability -- The keyboard handler runs after render.
         void runPaletteCommand(command);
         return;
       }
@@ -4295,7 +4301,10 @@ function App() {
     }
   };
   const keyHandlerRef = useRef(handleKey);
-  keyHandlerRef.current = handleKey;
+  // Keep the latest handler in a ref; the handler is updated on every render.
+  useLayoutEffect(() => {
+    keyHandlerRef.current = handleKey;
+  });
   useEffect(() => {
     const dispatchKey = (event: KeyboardEvent) => keyHandlerRef.current(event);
     window.addEventListener('keydown', dispatchKey);
@@ -5213,6 +5222,7 @@ function App() {
     pluginId: string;
     pluginName: string;
   })[] = commandPaletteOpen ? [
+    // eslint-disable-next-line react/refs -- Command closures access editor refs only when run.
     ...appCommands.map((command) => ({
       ...command,
       pluginId: 'arc',
@@ -5285,9 +5295,8 @@ function App() {
         const file = openFiles.find(
           (entry) => entry.path === group.activePath,
         );
-        return file
-          ? { ...file, content: fileContents.current.get(file.path) ?? '' }
-          : undefined;
+        const content = fileContents.current.get(group.activePath) ?? '';
+        return file ? { ...file, content } : undefined;
       })()}
       languageId={(() => {
         const file = openFiles.find(
@@ -5973,6 +5982,7 @@ function App() {
             </div>
           )}
           <section className="editor-root">
+            {/* eslint-disable-next-line react/refs -- Layout reads editor refs only to build props. */}
             <div className="editor-content">{renderLayout(layout)}</div>
             {pluginRuntime.statusItems.length > 0 && (
               <div className="plugin-status-bar">

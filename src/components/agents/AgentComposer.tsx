@@ -403,7 +403,11 @@ export default function AgentComposer({
     );
   };
 
-  insertFilesRef.current = insertFiles;
+  // Keep the latest handler in a ref; the handler is updated on every render.
+  // eslint-disable-next-line @nkzw/require-use-effect-arguments
+  useEffect(() => {
+    insertFilesRef.current = insertFiles;
+  });
 
   useEffect(() => {
     const editor = editorRef.current;

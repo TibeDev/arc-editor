@@ -167,9 +167,11 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
   const [loading, setLoading] = useState(false);
   const [opened, setOpened] = useState<OpenedFile | null>(null);
   const pathRef = useRef(path);
-  pathRef.current = path;
   const openedRef = useRef(opened);
-  openedRef.current = opened;
+  useEffect(() => {
+    pathRef.current = path;
+    openedRef.current = opened;
+  }, [path, opened]);
 
   const loadTree = async (target: string) => {
     setLoading(true);

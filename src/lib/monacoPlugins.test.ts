@@ -114,7 +114,7 @@ describe("converters", () => {
     );
     expect(symbols[0]).toMatchObject({ name: "run", kind: 5 });
     const ranges = toMonacoFoldingRanges([{ from: 0, to: 10, kind: "region" }], model);
-    expect(ranges[0]).toMatchObject({ start: 1, end: 2, kind: "region" });
+    expect(ranges[0]).toMatchObject({ start: 1, end: 2, kind: { value: "region" } });
   });
 
   it("sorts and encodes semantic tokens", () => {

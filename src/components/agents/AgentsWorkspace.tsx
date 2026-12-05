@@ -70,7 +70,9 @@ export default function AgentsWorkspace({
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
   const activeThreadRef = useRef(state.activeThreadId);
-  activeThreadRef.current = state.activeThreadId;
+  useEffect(() => {
+    activeThreadRef.current = state.activeThreadId;
+  }, [state.activeThreadId]);
   const [narrow, setNarrow] = useState(false);
   const [narrowSidebarOpen, setNarrowSidebarOpen] = useState(false);
   const [dragWidth, setDragWidth] = useState<number | null>(null);

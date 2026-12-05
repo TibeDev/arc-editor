@@ -1003,20 +1003,22 @@ export function usePluginRuntime(
   const [pluginDirectory, setPluginDirectory] = useState("");
   const pluginDirectoryRef = useRef("");
   const hostActionsRef = useRef(hostActions);
-  hostActionsRef.current = hostActions;
   const workspaceRef = useRef(workspace);
-  workspaceRef.current = workspace;
   useLayoutEffect(() => {
     pluginHost.configure({ hostActions, notify, workspace });
   }, [hostActions, notify, workspace]);
   const pluginsRef = useRef<InstalledPlugin[]>([]);
-  pluginsRef.current = plugins;
   const languagesRef = useRef<PluginLanguageContribution[]>([]);
-  languagesRef.current = languages;
   const providerDisposables = useRef<PluginDisposable | null>(null);
   const activeModules = useRef(new Map<string, ActivePlugin>());
   const commandRef = useRef(new Map<string, PluginCommand>());
-  commandRef.current = new Map(commands.map((command) => [command.id, command]));
+  useLayoutEffect(() => {
+    hostActionsRef.current = hostActions;
+    workspaceRef.current = workspace;
+    pluginsRef.current = plugins;
+    languagesRef.current = languages;
+    commandRef.current = new Map(commands.map((command) => [command.id, command]));
+  }, [hostActions, workspace, plugins, languages, commands]);
   const pluginsChangedListeners = useRef(new Set<() => void>());
   const toggleTokens = useRef(new Map<string, number>());
   const configurationListeners = useRef(new Map<string, Set<(event: { key: string; value: unknown }) => void>>());
