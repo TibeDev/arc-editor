@@ -233,31 +233,34 @@ pub(in crate::agent::manager) fn handle_codex_request(
                     } else {
                         "text"
                     };
-                    Some(AgentQuestionPrompt {
-                        id,
-                        header: question
-                            .get("header")
-                            .and_then(Value::as_str)
-                            .unwrap_or("Question")
-                            .to_string(),
-                        question: question
-                            .get("question")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_string(),
-                        options,
-                        multiple: None,
-                        kind: Some(kind.to_string()),
-                        required: question.get("required").and_then(Value::as_bool),
-                        allow_custom: question
-                            .get("isOther")
-                            .or_else(|| question.get("allowCustom"))
-                            .and_then(Value::as_bool),
-                        secret: question.get("isSecret").and_then(Value::as_bool),
-                        default_value: question.get("default").cloned(),
-                        min: question.get("min").and_then(Value::as_f64),
-                        max: question.get("max").and_then(Value::as_f64),
-                    })
+                    Some(
+                        QuestionDraft {
+                            id,
+                            header: question
+                                .get("header")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Question")
+                                .to_string(),
+                            question: question
+                                .get("question")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                            options,
+                            multiple: None,
+                            kind: Some(kind.to_string()),
+                            required: question.get("required").and_then(Value::as_bool),
+                            allow_custom: question
+                                .get("isOther")
+                                .or_else(|| question.get("allowCustom"))
+                                .and_then(Value::as_bool),
+                            secret: question.get("isSecret").and_then(Value::as_bool),
+                            default_value: question.get("default").cloned(),
+                            min: question.get("min").and_then(Value::as_f64),
+                            max: question.get("max").and_then(Value::as_f64),
+                        }
+                        .into(),
+                    )
                 })
                 .collect();
             if prompts.is_empty() {
