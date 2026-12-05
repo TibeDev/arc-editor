@@ -3169,7 +3169,7 @@ function pluginConditionMatches(pluginId: string, condition?: string): boolean {
     const negated = trimmed.startsWith("!");
     const body = negated ? trimmed.slice(1).trim() : trimmed;
     let result: boolean;
-    const comparison = /^([\w.\-]+)\s*(==|!=)\s*(.+)$/.exec(body);
+    const comparison = /^([\w.-]+)\s*(==|!=)\s*(.+)$/.exec(body);
     if (comparison) {
       const actual = values?.get(comparison[1]);
       const expected = comparison[3].replace(/^['"]|['"]$/g, "");
