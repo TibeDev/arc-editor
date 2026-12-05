@@ -1,19 +1,5 @@
-import {
-  Fragment,
-  lazy,
-  Suspense,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent as ReactDragEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, CSSProperties, ReactNode } from 'react';
 import type * as Monaco from 'monaco-editor';
 import { invoke, isTauri, Channel } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
@@ -96,64 +82,22 @@ import {
 import { applyMonacoTheme } from './lib/monacoTheme';
 import { basename } from './lib/paths';
 import { showArcDialog } from './lib/dialog';
-import {
-  usePluginRuntime,
-  type PluginAppSnapshot,
-  type PluginCommandDefinition,
-  type PluginContextMenuItem,
-  type PluginEditorContext,
-  type PluginPanelContribution,
-  type PluginStatusItem,
-  type PluginToolbarAction,
-} from './lib/pluginRuntime';
-import {
-  APP_SETTINGS_VERSION,
-  APP_THEMES,
-  BUILTIN_THEMES,
-  DEFAULT_SETTINGS,
-  DEFAULT_THEME,
-  normalizeThemeDefinition,
-  resolveEditorFont,
-  resolveInterfaceFont,
-  loadSettings,
-  SETTINGS_LIMITS,
-  themeCss,
-  type AppSettings,
-  type AppThemeDefinition,
-  type ThemeDefinition,
-  type UpdateChannel,
-} from './lib/settings';
+import { usePluginRuntime } from './lib/pluginRuntime';
+import type { PluginAppSnapshot, PluginCommandDefinition, PluginContextMenuItem, PluginEditorContext, PluginPanelContribution, PluginStatusItem, PluginToolbarAction } from './lib/pluginRuntime';
+import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, DEFAULT_SETTINGS, DEFAULT_THEME, normalizeThemeDefinition, resolveEditorFont, resolveInterfaceFont, loadSettings, SETTINGS_LIMITS, themeCss } from './lib/settings';
+import type { AppSettings, AppThemeDefinition, ThemeDefinition, UpdateChannel } from './lib/settings';
 import {
   deleteAppTheme as deleteAppThemeFiles,
   loadAppThemes,
   setAppThemeRegistry,
 } from './lib/appThemes';
 import type { UpdateDownloadEvent, UpdateInfo } from './lib/updater';
-import { fetchPluginFiles, type MarketplaceEntry } from './lib/marketplace';
-import {
-  contentFingerprint,
-  extensionOf,
-  makeTree,
-  prettierFormat,
-  removeNestedEntries,
-  type DiskFile,
-  type TreeNode,
-} from './lib/files';
-import {
-  collectGroupIds,
-  insertSplit,
-  pruneLayout,
-  resizeLayout,
-  splitPlacementFor,
-  EDITOR_TAB_DRAG_TYPE,
-  FILE_DRAG_TYPE,
-  TREE_DIR_DRAG_TYPE,
-  soleTabDragType,
-  type GroupId,
-  type LayoutNode,
-  type SplitDirection,
-  type SplitPlacement,
-} from './lib/splitLayout';
+import { fetchPluginFiles } from './lib/marketplace';
+import type { MarketplaceEntry } from './lib/marketplace';
+import { contentFingerprint, extensionOf, makeTree, prettierFormat, removeNestedEntries } from './lib/files';
+import type { DiskFile, TreeNode } from './lib/files';
+import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor, EDITOR_TAB_DRAG_TYPE, FILE_DRAG_TYPE, TREE_DIR_DRAG_TYPE, soleTabDragType } from './lib/splitLayout';
+import type { GroupId, LayoutNode, SplitDirection, SplitPlacement } from './lib/splitLayout';
 import { matchesPluginShortcut } from './lib/pluginShortcuts';
 import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
@@ -1293,7 +1237,7 @@ function SplitContainer({
       }
     >
       <div className="split-child">{first}</div>
-      <div
+      <div tabIndex={0}
         className={`split-divider ${node.direction}`}
         role="separator"
         aria-orientation={
@@ -1723,7 +1667,7 @@ function App() {
   useEffect(() => {
     if (!isTauri()) return;
     const enabled = settings.editorGlassEnabled && settings.nativeBackgroundBlurEnabled;
-    void invoke('set_native_background_blur', { enabled }).catch((error) => {
+    void invoke('set_native_background_blur', { enabled }).catch((error: unknown) => {
       if (enabled) {
         setSettings((current) => ({ ...current, nativeBackgroundBlurEnabled: false }));
       }
@@ -1735,7 +1679,7 @@ function App() {
     if (!isTauri()) return;
     void getCurrentWindow()
       .setDecorations(!settings.titleBarEnabled)
-      .catch((error) =>
+      .catch((error: unknown) =>
         setMessage(`Could not update window decorations: ${String(error)}`),
       );
   }, [settings.titleBarEnabled]);
@@ -1845,7 +1789,7 @@ function App() {
     if (isTauri()) {
       void getCurrentWebview()
         .setZoom(settings.zoomLevel)
-        .catch((error) => setMessage(`Could not set zoom: ${String(error)}`));
+        .catch((error: unknown) => setMessage(`Could not set zoom: ${String(error)}`));
     } else {
       document.documentElement.style.zoom = String(settings.zoomLevel);
     }
@@ -3539,7 +3483,7 @@ function App() {
           current.filter((entry) => entry.id !== terminal.id),
         );
         forgetTerminalOutput(terminal.id);
-        void invoke('terminal_close', { id: terminal.id }).catch((error) =>
+        void invoke('terminal_close', { id: terminal.id }).catch((error: unknown) =>
           setMessage(`Could not close terminal: ${String(error)}`),
         );
         pluginRuntime.emitEvent('terminal:closed', { id: terminal.id });
@@ -4672,7 +4616,7 @@ function App() {
         <FileIcon name={entry.name} />
       )}
       <input
-        autoFocus
+        
         value={renameName}
         onChange={(event) => setRenameName(event.target.value)}
         onBlur={() => {
@@ -4705,7 +4649,7 @@ function App() {
         <FolderPlus size={14} />
       )}
       <input
-        autoFocus
+        
         aria-label={`New ${kind} name`}
         placeholder={kind === 'file' ? 'filename.ext' : 'folder name'}
         value={newItemName}
@@ -5336,14 +5280,14 @@ function App() {
       files={openFiles}
       onActivate={setActiveGroupId}
       onChange={updateFile}
-      onClose={closeTab}
+      onClose={(id, path) => void closeTab(id, path)}
       onDropFile={openDroppedFile}
       canCreateSplit={group.tabs.length > 0}
       onSelect={setActiveTab}
       onTerminalTitleChange={updateTerminalTitle}
       workspace={workspace}
       diskConflict={diskConflicts.has(group.activePath)}
-      onConflictReload={reloadFromDisk}
+      onConflictReload={(path) => void reloadFromDisk(path)}
       onConflictKeep={keepBuffer}
       pluginViews={pluginRuntime.panels}
       previews={previews}
@@ -5394,7 +5338,7 @@ function App() {
             selectedThemeId={settings.selectedTheme}
             onSelectTheme={(id) => updateSettings({ selectedTheme: id })}
             onDeleteTheme={deleteTheme}
-            onTogglePlugin={pluginRuntime.setEnabled}
+            onTogglePlugin={(id, enabled) => void pluginRuntime.setEnabled(id, enabled)}
             onUninstallPlugin={pluginRuntime.uninstall}
             onOpenPanel={openPluginView}
           />
@@ -5866,7 +5810,7 @@ function App() {
                 <label className="search-row">
                   <Search size={15} />
                   <Input
-                    autoFocus
+                    
                     value={filter}
                     onChange={(event) => setFilter(event.target.value)}
                     placeholder="Find file"

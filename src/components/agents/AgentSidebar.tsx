@@ -275,7 +275,7 @@ export default function AgentSidebar({
         <li key={thread.id} className="active">
           <input
             className="agents-thread-rename-input"
-            autoFocus
+            
             value={renameValue}
             onChange={(event) => setRenameValue(event.target.value)}
             onBlur={() => {

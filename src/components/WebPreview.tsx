@@ -151,7 +151,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
       window.open(tab.url, "_blank", "noopener");
       return;
     }
-    void invoke("open_external_url", { url: tab.url }).catch((cause) =>
+    void invoke("open_external_url", { url: tab.url }).catch((cause: unknown) =>
       setError(String(cause)),
     );
   };

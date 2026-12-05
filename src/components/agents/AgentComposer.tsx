@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
-import { useAgentsHost, type AgentsHostFiles } from "./host";
+import { useAgentsHost } from './host';
+import type { AgentsHostFiles } from './host';
 import { pathsFromUriList } from "../../lib/agents/paths";
 import { basename } from "../../lib/paths";
 import type {
@@ -602,7 +603,7 @@ export default function AgentComposer({
           hostFiles?.reveal(file.dataset.filePath);
         }}
       >
-        <div
+        <div tabIndex={0}
           ref={editorRef}
           className="agents-composer-input"
           contentEditable

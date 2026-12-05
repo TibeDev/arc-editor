@@ -9,14 +9,11 @@ import { useAgentsStore } from "../lib/agents/useAgentsStore";
 import type { OpenInEditor } from "../lib/agents/types";
 import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
-import { establishSession, type Bootstrap } from "./session";
+import { establishSession } from './session';
+import type { Bootstrap } from './session';
 import FileBrowser from "./files/FileBrowser";
-import {
-  disablePush,
-  enablePush,
-  pushAvailability,
-  type PushAvailability,
-} from "./notifications";
+import { disablePush, enablePush, pushAvailability } from './notifications';
+import type { PushAvailability } from './notifications';
 import { Button, IconButton, Input } from "../ui";
 
 export default function RemoteApp() {
@@ -50,7 +47,7 @@ export default function RemoteApp() {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const body = await establishSession();
         setTransport(createWebSocketTransport(setConnection));
@@ -345,7 +342,7 @@ export default function RemoteApp() {
           {renaming && activeThread ? (
             <Input
               className="remote-topbar-rename"
-              autoFocus
+              
               value={renameValue}
               aria-label="Chat name"
               enterKeyHint="done"

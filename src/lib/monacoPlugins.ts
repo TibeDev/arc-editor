@@ -493,7 +493,6 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
   const completionModels = new WeakMap<object, Monaco.editor.ITextModel>();
 
   for (const entry of providers) {
-    if (entry.kind === "workspaceSymbol") continue;
     for (const target of resolveSelectorTargets(entry.selector, languageList, monacoLanguages)) {
       const provider = entry.provider as Record<string, (...args: unknown[]) => unknown>;
       switch (entry.kind as PluginLanguageProviderKind) {
@@ -778,6 +777,8 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
           }));
           break;
         }
+        case "workspaceSymbol":
+          break;
       }
     }
   }

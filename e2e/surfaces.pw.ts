@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 const surfaces = ["settings", "github", "plugins", "agents", "build", "remote-panel", "app", "gallery"] as const;
 const themes = ["classic", "modern", "light"] as const;

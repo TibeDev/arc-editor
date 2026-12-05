@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Inbox, Plus, Search, Trash2, Upload } from "lucide-react";
 import "../../styles/tokens.css";
 import "../../styles/styles.css";

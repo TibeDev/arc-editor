@@ -13,7 +13,8 @@ import JSZip from "jszip";
 import type * as Monaco from "monaco-editor";
 import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
-import { compareVersions, fetchPluginFiles, type MarketplaceEntry } from "./marketplace";
+import { compareVersions, fetchPluginFiles } from './marketplace';
+import type { MarketplaceEntry } from './marketplace';
 import { showArcDialog } from "./dialog";
 import {
   basename,
@@ -433,7 +434,7 @@ export type PluginApi = {
     clearInterval: (id: number) => void;
   };
   workers: { create: (scriptPath: string) => Worker };
-  monaco: { load: () => Promise<typeof import("monaco-editor")> };
+  monaco: { load: () => Promise<typeof Monaco> };
   app: {
     getState: () => PluginAppSnapshot;
     openWorkspace: () => Promise<void>;
@@ -1260,7 +1261,7 @@ export function usePluginRuntime(
           const createCollection = (name: string): PluginDiagnosticsCollection => {
             const diagnostics = new Map<string, PluginDiagnostic[]>();
             const owner = `${plugin.id}:${name}`;
-            const modelFor = (monaco: typeof import("monaco-editor"), uri: string) => {
+            const modelFor = (monaco: typeof Monaco, uri: string) => {
               const direct = getModel(uri);
               if (direct) return direct;
               const path = uriToPath(uri);
@@ -3774,7 +3775,7 @@ function resolveKey(pluginId: string, id: string): string {
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = window.setTimeout(() => reject(new Error("Operation timed out.")), timeoutMs);
-    promise.then((value) => { window.clearTimeout(timer); resolve(value); }, (error) => { window.clearTimeout(timer); reject(error); });
+    promise.then((value) => { window.clearTimeout(timer); resolve(value); }, (error: unknown) => { window.clearTimeout(timer); reject(error); });
   });
 }
 
@@ -3852,7 +3853,7 @@ async function startPluginLanguageServer(
         reject(new Error(`Language server request timed out: ${method}`));
       }, timeoutMs);
       pending.set(id, { resolve, reject, timer });
-      void send({ jsonrpc: "2.0", id, method, params: params ?? {} }).catch((error) => {
+      void send({ jsonrpc: "2.0", id, method, params: params ?? {} }).catch((error: unknown) => {
         window.clearTimeout(timer);
         pending.delete(id);
         reject(error);
@@ -4314,7 +4315,7 @@ async function createMcpStdioClient(definition: PluginMcpServerDefinition, key: 
       if (message.id !== undefined) {
         void handleMcpHostRequest(key, method, message.params).then(
           (result) => send({ jsonrpc: "2.0", id: message.id, result }),
-          (error) => send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: String(error) } }),
+          (error: unknown) => send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: String(error) } }),
         );
       }
     }
@@ -4341,7 +4342,7 @@ async function createMcpStdioClient(definition: PluginMcpServerDefinition, key: 
         resolve: (value) => { window.clearTimeout(timer); resolve(value); },
         reject: (error) => { window.clearTimeout(timer); reject(error); },
       });
-      void send({ jsonrpc: "2.0", id, method, params: params ?? {} }).catch((error) => { window.clearTimeout(timer); pending.delete(id); reject(error); });
+      void send({ jsonrpc: "2.0", id, method, params: params ?? {} }).catch((error: unknown) => { window.clearTimeout(timer); pending.delete(id); reject(error); });
     }),
     notify: (method, params) => send({ jsonrpc: "2.0", method, params: params ?? {} }),
     close: () => process.stop(),

@@ -1,7 +1,9 @@
 import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
-import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES, type AppSettings, type AppThemeDefinition, type ThemeDefinition } from "../lib/settings";
+import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
+import type { AppSettings, AppThemeDefinition, ThemeDefinition } from '../lib/settings';
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, useRemoteStatus } from "../lib/remote";
 import { errorMessage } from "../lib/errors";

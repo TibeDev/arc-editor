@@ -1,11 +1,5 @@
-import {
-  BUILTIN_THEMES,
-  DEFAULT_SETTINGS,
-  DEFAULT_THEME,
-  type AppSettings,
-  type AppTheme,
-  type ThemeDefinition,
-} from "../../lib/settings";
+import { BUILTIN_THEMES, DEFAULT_SETTINGS, DEFAULT_THEME } from '../../lib/settings';
+import type { AppSettings, AppTheme, ThemeDefinition } from '../../lib/settings';
 import { DEFAULT_GENERATE_OPTIONS, generateThemeColors } from "../../lib/themeGenerator";
 
 export const LIGHT_THEME: ThemeDefinition = {

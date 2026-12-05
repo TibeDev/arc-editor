@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  collectGroupIds,
-  insertSplit,
-  pruneLayout,
-  resizeLayout,
-  splitPlacementFor,
-  type LayoutNode,
-} from './splitLayout';
+import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor } from './splitLayout';
+import type { LayoutNode } from './splitLayout';
 
 const group = (groupId: string): LayoutNode => ({ type: 'group', groupId });
 const bounds = { left: 0, top: 0, width: 100, height: 100 };

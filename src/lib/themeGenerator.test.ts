@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeThemeDefinition, type ThemeColors } from "./settings";
+import { normalizeThemeDefinition } from './settings';
+import type { ThemeColors } from './settings';
 import { monacoThemeBase } from "./monacoTheme";
-import {
-  DEFAULT_GENERATE_OPTIONS,
-  generateThemeColors,
-  type ThemeGenerateOptions,
-} from "./themeGenerator";
+import { DEFAULT_GENERATE_OPTIONS, generateThemeColors } from './themeGenerator';
+import type { ThemeGenerateOptions } from './themeGenerator';
 
 const THEME_KEYS: (keyof ThemeColors)[] = [
   "background",

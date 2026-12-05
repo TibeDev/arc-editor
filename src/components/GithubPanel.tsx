@@ -344,7 +344,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
       <h2>Set up GitHub with Arc</h2>
       {authActive ? <div className="github-auth-flow">
         <p>{authDeviceCode ? "Enter this one-time code on GitHub:" : "Starting secure GitHub sign-in…"}</p>
-        {authDeviceCode && <div className="github-device-code"><code>{authDeviceCode}</code><Button variant="secondary" onClick={() => void writeText(authDeviceCode).then(() => setNotice("Device code copied." )).catch((cause) => setAuthError(String(cause)))}>Copy code</Button></div>}
+        {authDeviceCode && <div className="github-device-code"><code>{authDeviceCode}</code><Button variant="secondary" onClick={() => void writeText(authDeviceCode).then(() => setNotice("Device code copied." )).catch((cause: unknown) => setAuthError(String(cause)))}>Copy code</Button></div>}
         <span className="github-help">Browser opens automatically. Arc waits here until you approve sign-in.</span>
         {authDeviceCode && <Button variant="secondary" onClick={() => void openLink("https://github.com/login/device")}><ExternalLink size={15} /> Open GitHub device page</Button>}
         {authError && <span className="github-auth-error">{authError}</span>}

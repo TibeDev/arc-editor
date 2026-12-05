@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLive, subscribeHostHandler, track } from "./plugin/api";
-import { teardownActivePlugin, type ActivePlugin } from "./pluginRuntime";
+import { teardownActivePlugin } from './pluginRuntime';
+import type { ActivePlugin } from './pluginRuntime';
 
 function activePlugin(): ActivePlugin {
   return {

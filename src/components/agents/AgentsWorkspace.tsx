@@ -19,7 +19,8 @@ import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
 import GithubCloneDialog from "./GithubCloneDialog";
 import ProviderInstallDialog from "./ProviderInstallDialog";
-import { AgentsHostProvider, browserAgentsHost, type AgentsHost } from "./host";
+import { AgentsHostProvider, browserAgentsHost } from './host';
+import type { AgentsHost } from './host';
 import "./AgentsWorkspace.css";
 
 const MIN_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.min;

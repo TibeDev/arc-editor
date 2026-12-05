@@ -1,6 +1,7 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
-import { setTransport, type Transport } from "./transport";
+import { setTransport } from './transport';
+import type { Transport } from './transport';
 
 const tauriTransport: Transport = {
   invoke: <T,>(command: string, args?: Record<string, unknown>) =>

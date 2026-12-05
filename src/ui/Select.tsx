@@ -1,13 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import "./Select.css";
@@ -242,7 +234,7 @@ export default function Select({
         <ChevronDown size={12} className="arc-select-caret" aria-hidden="true" />
       </button>
       {open && createPortal(
-        <div
+        <div tabIndex={0}
           ref={menuRef}
           className="arc-select-menu"
           id={listId}

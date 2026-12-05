@@ -63,7 +63,6 @@ export default defineConfig({
     "@nkzw/require-use-effect-arguments": "off", // 2
     "curly": "off", // 1328
     "eqeqeq": ["error", "smart"],
-    "import/consistent-type-specifier-style": "off", // 68
     "import/no-namespace": "off", // 7
     "no-console": ["error", { allow: ["warn", "error", "info"] }],
     "quality/no-array-filter-map": "off", // 17
@@ -81,18 +80,12 @@ export default defineConfig({
     "react/set-state-in-effect": "off", // 27
     "typescript/array-type": "off", // 437
     "typescript/await-thenable": "off", // 28
-    "typescript/consistent-type-imports": "off", // 2
-    "typescript/no-floating-promises": "off", // 1
-    "typescript/no-misused-promises": "off", // 3
     "typescript/no-non-null-assertion": "off", // 29
     "typescript/no-unnecessary-type-assertion": "off", // 17
     "typescript/no-unsafe-assignment": "off", // 23
     "typescript/no-unsafe-call": "off", // 1
     "typescript/no-unsafe-return": "off", // 19
     "typescript/no-unsafe-type-assertion": "off", // 155
-    "typescript/switch-exhaustiveness-check": "off", // 1
-    "typescript/unbound-method": "off", // 4
-    "typescript/use-unknown-in-catch-callback-variable": "off", // 13
     "unicorn/catch-error-name": "off", // 51
     "unicorn/consistent-function-scoping": "off", // 15
     "unicorn/no-useless-spread": "off", // 2
@@ -162,7 +155,6 @@ export default defineConfig({
     {
       // The preset re-enables this for TypeScript files; keep it off with the baseline above.
       files: ["**/*.{ts,tsx,mts,cts}"],
-      rules: { "typescript/no-floating-promises": "off" },
     },
   ],
 });

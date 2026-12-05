@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss, type ThemeDefinition } from "./settings";
+import { DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss } from './settings';
+import type { ThemeDefinition } from './settings';
 
 const storage = new Map<string, string>();
 

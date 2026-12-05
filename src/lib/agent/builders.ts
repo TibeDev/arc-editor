@@ -1,4 +1,5 @@
-import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME, type ThemeColors } from "../settings";
+import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME } from '../settings';
+import type { ThemeColors } from '../settings';
 
 export type BuilderTarget = "plugin" | "theme" | "app-theme";
 

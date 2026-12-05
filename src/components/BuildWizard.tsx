@@ -1,35 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlignLeft,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Copy,
-  Download,
-  FolderOpen,
-  Layers,
-  LayoutPanelTop,
-  ListChecks,
-  LoaderCircle,
-  MessageSquareText,
-  Moon,
-  Network,
-  Palette,
-  PanelRight,
-  PanelsTopLeft,
-  PlugZap,
-  Puzzle,
-  Rocket,
-  Settings2,
-  Sparkles,
-  StickyNote,
-  Sun,
-  SwatchBook,
-  Terminal,
-  Type,
-  WandSparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { AlignLeft, ArrowLeft, ArrowRight, Check, Copy, Download, FolderOpen, Layers, LayoutPanelTop, ListChecks, LoaderCircle, MessageSquareText, Moon, Network, Palette, PanelRight, PanelsTopLeft, PlugZap, Puzzle, Rocket, Settings2, Sparkles, StickyNote, Sun, SwatchBook, Terminal, Type, WandSparkles } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import ThemeColorPicker from "./ThemeColorPicker";
@@ -38,27 +9,8 @@ import {
   freeAiPrompt,
   freeAiPromptFile,
 } from "../lib/agent/kit";
-import {
-  APP_THEME_BASES,
-  APP_THEME_TRAITS,
-  PLUGIN_NEEDS,
-  PLUGIN_SURFACES,
-  THEME_BASES,
-  THEME_SEED_KEYS,
-  appThemeBrief,
-  artifactPath,
-  emptyAppThemeAnswers,
-  emptyPluginAnswers,
-  emptyThemeAnswers,
-  pluginBrief,
-  slug,
-  themeBrief,
-  themeSeed,
-  type AppThemeAnswers,
-  type BuilderTarget,
-  type PluginAnswers,
-  type ThemeAnswers,
-} from "../lib/agent/builders";
+import { APP_THEME_BASES, APP_THEME_TRAITS, PLUGIN_NEEDS, PLUGIN_SURFACES, THEME_BASES, THEME_SEED_KEYS, appThemeBrief, artifactPath, emptyAppThemeAnswers, emptyPluginAnswers, emptyThemeAnswers, pluginBrief, slug, themeBrief, themeSeed } from '../lib/agent/builders';
+import type { AppThemeAnswers, BuilderTarget, PluginAnswers, ThemeAnswers } from '../lib/agent/builders';
 import type { AppSettings, ThemeColors } from "../lib/settings";
 import { Button, IconButton, Input } from "../ui";
 import "./SettingsPanel.css";
@@ -353,7 +305,7 @@ export default function BuildWizard({
                   : updateTheme({ name: event.target.value })
             }
             placeholder={TARGETS[target ?? "plugin"].namePlaceholder}
-            autoFocus
+            
           />
         );
       case "purpose":

@@ -1,4 +1,5 @@
-import { StrictMode, Suspense, lazy, type ReactNode } from "react";
+import { StrictMode, Suspense, lazy } from 'react';
+import type { ReactNode } from 'react';
 import type { Root } from "react-dom/client";
 import "../styles/pluginExtensions.css";
 import "../styles/layout-overrides.css";
@@ -6,7 +7,8 @@ import "../styles/app-themes.css";
 import "./preview.css";
 import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, resolveInterfaceFont, themeCss } from "../lib/settings";
 import { installTauriMock } from "./tauriMock";
-import { PREVIEW_THEMES, previewSettings, previewThemes, type PreviewThemeId } from "./fixtures/settings";
+import { PREVIEW_THEMES, previewSettings, previewThemes } from './fixtures/settings';
+import type { PreviewThemeId } from './fixtures/settings';
 import { PREVIEW_WORKSPACE } from "./fixtures/workspace";
 
 const SettingsPanel = lazy(() => import("../components/SettingsPanel"));

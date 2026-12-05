@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { LoaderCircle, QrCode, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { remoteApi, useRemoteStatus, type RemoteRoute } from "../lib/remote";
+import { remoteApi, useRemoteStatus } from '../lib/remote';
+import type { RemoteRoute } from '../lib/remote';
 import { errorMessage } from "../lib/errors";
 import "./RemotePanel.css";
 

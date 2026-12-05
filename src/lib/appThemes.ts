@@ -1,11 +1,8 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, readDir, readTextFile, remove } from "@tauri-apps/plugin-fs";
-import {
-  APP_THEME_ID_PATTERN,
-  setAppThemeRegistry,
-  type AppThemeDefinition,
-} from "./settings";
+import { APP_THEME_ID_PATTERN, setAppThemeRegistry } from './settings';
+import type { AppThemeDefinition } from './settings';
 
 export { APP_THEME_ID_PATTERN, setAppThemeRegistry };
 
