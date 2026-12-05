@@ -1999,6 +1999,7 @@ fn codex_reader(
             client.dispatch_response(&value);
         }
     }
+    client.fail_pending();
     mark_codex_down(&app, &inner, generation);
 }
 

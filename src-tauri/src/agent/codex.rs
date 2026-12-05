@@ -151,6 +151,21 @@ impl CodexClient {
             false
         }
     }
+
+    pub fn fail_pending(&self) {
+        fail_all(&self.pending);
+    }
+}
+
+fn fail_all(pending: &Mutex<HashMap<u64, Sender<Value>>>) {
+    let mut pending = pending
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for (_, sender) in pending.drain() {
+        let _ = sender.send(json!({
+            "error": { "code": -32000, "message": "Codex provider disconnected." }
+        }));
+    }
 }
 
 #[cfg(test)]
@@ -163,5 +178,16 @@ mod tests {
         let line = serde_json::to_string(&value).unwrap();
         assert!(line.contains("\"method\":\"initialize\""));
         assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn fail_all_answers_pending_requests_with_an_error() {
+        let pending = Mutex::new(HashMap::new());
+        let (sender, receiver) = channel();
+        pending.lock().unwrap().insert(1, sender);
+        fail_all(&pending);
+        let response = receiver.try_recv().unwrap();
+        assert_eq!(response["error"]["code"], -32000);
+        assert!(pending.lock().unwrap().is_empty());
     }
 }
