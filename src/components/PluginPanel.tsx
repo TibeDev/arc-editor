@@ -253,7 +253,7 @@ export default function PluginPanel({
     }
   };
 
-  const viewSwitch = <button className="plugin-view-switch" title={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-label={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-pressed={view === "grid"} onClick={() => changeView(view === "list" ? "grid" : "list")}>
+  const viewSwitch = <button type="button" className="plugin-view-switch" title={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-label={view === "list" ? "Switch to grid view" : "Switch to list view"} aria-pressed={view === "grid"} onClick={() => changeView(view === "list" ? "grid" : "list")}>
     <span className={view === "list" ? "active" : ""}><List size={14} /></span>
     <span className={view === "grid" ? "active" : ""}><LayoutGrid size={14} /></span>
   </button>;
@@ -281,8 +281,8 @@ export default function PluginPanel({
       <article className="plugin-docs-markdown"><Suspense fallback={null}><PluginDocs /></Suspense></article>
     </main> : <section className={`plugin-content plugin-view-${view}`}>
       <div className="plugin-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "installed"} className={`plugin-tab${tab === "installed" ? " active" : ""}`} onClick={() => { setTab("installed"); setTypeFilter("all"); setTagFilter([]); }}>Installed</button>
-        <button role="tab" aria-selected={tab === "marketplace"} className={`plugin-tab${tab === "marketplace" ? " active" : ""}`} onClick={() => { setTab("marketplace"); setTypeFilter("all"); setTagFilter([]); }}>Marketplace</button>
+        <button type="button" role="tab" aria-selected={tab === "installed"} className={`plugin-tab${tab === "installed" ? " active" : ""}`} onClick={() => { setTab("installed"); setTypeFilter("all"); setTagFilter([]); }}>Installed</button>
+        <button type="button" role="tab" aria-selected={tab === "marketplace"} className={`plugin-tab${tab === "marketplace" ? " active" : ""}`} onClick={() => { setTab("marketplace"); setTypeFilter("all"); setTagFilter([]); }}>Marketplace</button>
       </div>
       {tab === "installed" ? <>
         <div className="plugin-section-heading">

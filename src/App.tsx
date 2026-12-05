@@ -425,14 +425,14 @@ function ImageView({
   return (
     <div className="image-view">
       <div className="image-toolbar">
-        <button onClick={() => zoomBy(1 / 1.25)} title="Zoom out">
+        <button type="button" onClick={() => zoomBy(1 / 1.25)} title="Zoom out">
           <ZoomOut size={15} />
         </button>
         <span className="image-zoom-level">{Math.round(scale * 100)}%</span>
-        <button onClick={() => zoomBy(1.25)} title="Zoom in">
+        <button type="button" onClick={() => zoomBy(1.25)} title="Zoom in">
           <ZoomIn size={15} />
         </button>
-        <button onClick={reset} title="Reset zoom and position">
+        <button type="button" onClick={reset} title="Reset zoom and position">
           Reset
         </button>
       </div>
@@ -952,7 +952,7 @@ function EditorPane({
             pluginView,
             preview,
           }) => (
-            <button
+            <button type="button"
               key={key}
               className={`editor-tab ${key === group.activePath ? 'active' : ''}`}
               draggable={!pluginView}
@@ -1023,8 +1023,8 @@ function EditorPane({
       {file && diskConflict && (
         <div className="disk-conflict">
           <span>{file.name} changed on disk.</span>
-          <button onClick={() => onConflictReload?.(file.path)}>Reload</button>
-          <button onClick={() => onConflictKeep?.(file.path)}>Keep mine</button>
+          <button type="button" onClick={() => onConflictReload?.(file.path)}>Reload</button>
+          <button type="button" onClick={() => onConflictKeep?.(file.path)}>Keep mine</button>
         </div>
       )}
       {file &&
@@ -4582,7 +4582,7 @@ function App() {
           renamingPath === file.path ? (
             <div key={file.path}>{renderRenameInput(file)}</div>
           ) : (
-            <button
+            <button type="button"
               key={file.path}
               className={`tree-row search-result ${selectedPaths.has(file.path) || selectedPath === file.path ? 'selected' : ''}`}
               data-tree-path={file.path}
@@ -4725,7 +4725,7 @@ function App() {
           const row = renamingPath === node.path ? (
             <div key={node.path}>{renderRenameInput(node, depth)}</div>
           ) : (
-            <button
+            <button type="button"
               key={node.path}
               className={`tree-row ${isActive ? 'selected' : ''} ${isDropTarget ? 'drop-target-row' : ''}`}
               style={{ paddingLeft: `${10 + depth * 13}px` }}
@@ -5451,7 +5451,7 @@ function App() {
     {
       id: 'plugins',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('plugins')}
           data-toolbar-id="plugins"
           aria-label="Open plugins"
@@ -5466,7 +5466,7 @@ function App() {
     {
       id: 'github',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('github')}
           data-toolbar-id="github"
           aria-label="Open GitHub"
@@ -5481,7 +5481,7 @@ function App() {
     {
       id: 'remote',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('remote')}
           data-toolbar-id="remote"
           aria-label="Open Remote Development"
@@ -5496,7 +5496,7 @@ function App() {
     {
       id: 'agents',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('agents')}
           data-toolbar-id="agents"
           aria-label="Open Agents"
@@ -5511,7 +5511,7 @@ function App() {
     {
       id: 'builder',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('builder')}
           data-toolbar-id="builder"
           aria-label="Create plugin or theme"
@@ -5526,7 +5526,7 @@ function App() {
     {
       id: 'terminal',
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass('terminal')}
           data-toolbar-id="terminal"
           aria-label="New terminal (Ctrl+T)"
@@ -5541,7 +5541,7 @@ function App() {
     ...pluginRuntime.actions.map((action) => ({
       id: action.id,
       node: (
-        <button
+        <button type="button"
           className={toolbarButtonClass(action.id)}
           data-toolbar-id={action.id}
           aria-label={action.label}
@@ -5611,8 +5611,8 @@ function App() {
             </div>
           ) : (
             <div className="update-banner-actions">
-              <button disabled={updateChecking} onClick={() => void installUpdate()}>Install</button>
-              <button
+              <button type="button" disabled={updateChecking} onClick={() => void installUpdate()}>Install</button>
+              <button type="button"
                 className="secondary"
                 onClick={() =>
                   setDismissedUpdateVersion(availableUpdate.version)
@@ -5663,7 +5663,7 @@ function App() {
           </div>
           <div className="welcome-content">
             <div className="welcome-name">Arc</div>
-            <button
+            <button type="button"
               className="welcome-open"
               onClick={() => void openWorkspace()}
             >
@@ -5925,7 +5925,7 @@ function App() {
             </div>
           )}
           {workspace && !viewerOpen && (
-            <button
+            <button type="button"
               className="show-file-explorer"
               title="Show file viewer (Ctrl+B)"
               onClick={() => setViewerOpen(true)}
@@ -5976,7 +5976,7 @@ function App() {
                 {pluginRuntime.statusItems
                   .filter((item) => item.position !== 'right')
                   .map((item) => (
-                    <button
+                    <button type="button"
                       key={item.id}
                       title={item.tooltip ?? item.pluginName}
                       onClick={() => void runPluginStatusItem(item)}
@@ -5988,7 +5988,7 @@ function App() {
                 {pluginRuntime.statusItems
                   .filter((item) => item.position === 'right')
                   .map((item) => (
-                    <button
+                    <button type="button"
                       key={item.id}
                       title={item.tooltip ?? item.pluginName}
                       onClick={() => void runPluginStatusItem(item)}
@@ -6092,7 +6092,7 @@ function App() {
               {contextMenu.target ? (
                 <>
                   {pluginRuntime.contextMenuItems.map((item) => (
-                    <button
+                    <button type="button"
                       key={item.id}
                       onClick={() =>
                         void runPluginContextMenuItem(item, contextMenu.target)
@@ -6107,7 +6107,7 @@ function App() {
                   {pluginRuntime.contextMenuItems.length === 0 && (
                     <div className="menu-divider" />
                   )}
-                  <button
+                  <button type="button"
                     onClick={() => {
                       const target = contextMenu.target!;
                       const directory =
@@ -6120,7 +6120,7 @@ function App() {
                   >
                     Create File
                   </button>
-                  <button
+                  <button type="button"
                     onClick={() => {
                       const target = contextMenu.target!;
                       const directory =
@@ -6134,18 +6134,18 @@ function App() {
                     Create Folder
                   </button>
                   <div className="menu-divider" />
-                  <button onClick={() => startRename(contextMenu.target!)}>
+                  <button type="button" onClick={() => startRename(contextMenu.target!)}>
                     Rename <kbd>F2</kbd>
                   </button>
-                  <button
+                  <button type="button"
                     onClick={() => void duplicateEntry(contextMenu.target!)}
                   >
                     Duplicate
                   </button>
-                  <button onClick={() => copyEntry(contextMenu.target!)}>
+                  <button type="button" onClick={() => copyEntry(contextMenu.target!)}>
                     Copy <kbd>Ctrl+C</kbd>
                   </button>
-                  <button
+                  <button type="button"
                     disabled={!fileClipboard}
                     onClick={() =>
                       void pasteEntry(
@@ -6162,26 +6162,26 @@ function App() {
                     <kbd>Ctrl+V</kbd>
                   </button>
                   <div className="menu-divider" />
-                  <button
+                  <button type="button"
                     className="danger-item"
                     onClick={() => void deleteEntries(currentSelection())}
                   >
                     Delete <kbd>Del</kbd>
                   </button>
                   <div className="menu-divider" />
-                  <button
+                  <button type="button"
                     onClick={() =>
                       void openContainingFolder(contextMenu.target)
                     }
                   >
                     Open Containing Folder
                   </button>
-                  <button
+                  <button type="button"
                     onClick={() => void copyPath(contextMenu.target!, false)}
                   >
                     Copy Path
                   </button>
-                  <button
+                  <button type="button"
                     onClick={() => void copyPath(contextMenu.target!, true)}
                   >
                     Copy Relative Path
@@ -6190,7 +6190,7 @@ function App() {
               ) : (
                 <>
                   {pluginRuntime.contextMenuItems.map((item) => (
-                    <button
+                    <button type="button"
                       key={item.id}
                       onClick={() => void runPluginContextMenuItem(item)}
                     >
@@ -6203,21 +6203,21 @@ function App() {
                   {pluginRuntime.contextMenuItems.length === 0 && (
                     <div className="menu-divider" />
                   )}
-                  <button
+                  <button type="button"
                     disabled={!fileClipboard}
                     onClick={() => void pasteEntry('')}
                   >
                     Paste here <kbd>Ctrl+V</kbd>
                   </button>
                   <div className="menu-divider" />
-                  <button onClick={() => void openContainingFolder()}>
+                  <button type="button" onClick={() => void openContainingFolder()}>
                     Open Containing Folder
                   </button>
                   <div className="menu-divider" />
-                  <button onClick={() => startCreating('file')}>
+                  <button type="button" onClick={() => startCreating('file')}>
                     Create File
                   </button>
-                  <button onClick={() => startCreating('folder')}>
+                  <button type="button" onClick={() => startCreating('folder')}>
                     Create Folder
                   </button>
                 </>
@@ -6251,7 +6251,7 @@ function App() {
             />
             <div>
               {commandItems.map((command) => (
-                <button
+                <button type="button"
                   key={command.id}
                   onClick={() => void runPaletteCommand(command)}
                 >

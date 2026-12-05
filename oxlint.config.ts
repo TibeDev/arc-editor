@@ -66,7 +66,6 @@ export default defineConfig({
     "no-console": ["error", { allow: ["warn", "error", "info"] }],
     "quality/no-unknown-returns": "off", // 72
     "quality/no-unsafe-dictionary-type": "off", // 42
-    "react/button-has-type": "off", // 62
     "react/no-unescaped-entities": "off", // 6
     "react/purity": "off", // 5
     "react/refs": "off", // 16

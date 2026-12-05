@@ -761,14 +761,14 @@ export default function SettingsPanel({
         <IconButton label="Close settings" onClick={onClose}><X size={16} /></IconButton>
       </header>
       <div className="settings-layout">
-        {navOpen && <button className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
+        {navOpen && <button type="button" className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
         <nav className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
           <div className="settings-nav-list">
             {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group" key={group.label}>
               <p className="settings-nav-caption">{group.label}</p>
               {group.categories.map((id) => {
                 const category = settingsCategories.find((item) => item.id === id)!;
-                return <button key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}>{category.label}</button>;
+                return <button type="button" key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}>{category.label}</button>;
               })}
             </div>)}
           </div>

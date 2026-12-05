@@ -93,14 +93,14 @@ export default function RemotePanel() {
                 {routes.length > 0 ? (
                   routes.map((route) => (
                     <div className="remote-link-entry" key={route.kind}>
-                      <button
+                      <button type="button"
                         className="remote-link"
                         title={`Copy ${route.label} link`}
                         onClick={() => void copy(routeLink(route), route.label)}
                       >
                         {copied === route.label ? "Copied" : `${route.label}: ${routeLink(route)}`}
                       </button>
-                      <button
+                      <button type="button"
                         className={`icon-button remote-qr-toggle ${qrKind === route.kind ? "active" : ""}`}
                         title={`Show ${route.label} QR code`}
                         aria-label={`Show ${route.label} QR code`}
@@ -111,7 +111,7 @@ export default function RemotePanel() {
                     </div>
                   ))
                 ) : url ? (
-                  <button className="remote-link" title="Copy link" onClick={() => void copy(url, "Copied link")}>{copied === "Copied link" ? copied : url}</button>
+                  <button type="button" className="remote-link" title="Copy link" onClick={() => void copy(url, "Copied link")}>{copied === "Copied link" ? copied : url}</button>
                 ) : (
                   <div className="remote-link remote-link-empty">Start the server to create an access link.</div>
                 )}
@@ -120,18 +120,18 @@ export default function RemotePanel() {
           </div>
           <div className="remote-actions">
             {running ? (
-              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void stop()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Stop server</button>
+              <button type="button" className="action-button action-button--secondary" disabled={busy} onClick={() => void stop()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Stop server</button>
             ) : (
-              <button className="action-button" disabled={!status || busy} onClick={() => void start()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Start server</button>
+              <button type="button" className="action-button" disabled={!status || busy} onClick={() => void start()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Start server</button>
             )}
             {running && status?.tailscaleEnabled && tailscale?.running && !tailscale.serveActive && (
-              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(true)}>Enable Tailscale HTTPS</button>
+              <button type="button" className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(true)}>Enable Tailscale HTTPS</button>
             )}
             {running && status?.tailscaleEnabled && tailscale?.serveActive && (
-              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(false)}>Disable Tailscale HTTPS</button>
+              <button type="button" className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(false)}>Disable Tailscale HTTPS</button>
             )}
             {url && (
-              <button className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void runAction(() => remoteApi.resetLink()); }}>Reset link</button>
+              <button type="button" className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void runAction(() => remoteApi.resetLink()); }}>Reset link</button>
             )}
           </div>
           {url && status?.accessTokenExpiresAt ? (
@@ -148,7 +148,7 @@ export default function RemotePanel() {
           <div className="remote-section-heading">
             <h2>Trusted devices</h2>
             {sessions.length > 0 && (
-              <button className="remote-text-button" onClick={() => { void runAction(async () => { await remoteApi.revokeAll(); return remoteApi.status(); }); }}>Revoke all</button>
+              <button type="button" className="remote-text-button" onClick={() => { void runAction(async () => { await remoteApi.revokeAll(); return remoteApi.status(); }); }}>Revoke all</button>
             )}
           </div>
           {sessions.length === 0 ? (
@@ -164,7 +164,7 @@ export default function RemotePanel() {
                   <strong>{session.label}</strong>
                   <span>Last seen {new Date(session.lastSeenAt).toLocaleString()}</span>
                 </div>
-                <button className="icon-button" title="Revoke session" aria-label="Revoke session" onClick={() => { void runAction(async () => { await remoteApi.revoke(session.id); return remoteApi.status(); }); }}>
+                <button type="button" className="icon-button" title="Revoke session" aria-label="Revoke session" onClick={() => { void runAction(async () => { await remoteApi.revoke(session.id); return remoteApi.status(); }); }}>
                   <Trash2 size={15} />
                 </button>
               </div>
