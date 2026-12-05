@@ -64,7 +64,6 @@ export default defineConfig({
     "eqeqeq": ["error", "smart"],
     "import/no-namespace": "off", // 7
     "no-console": ["error", { allow: ["warn", "error", "info"] }],
-    "quality/no-conditional-empty-object-spread": "off", // 17
     "quality/no-known-value-widening": "off", // 19
     "quality/no-unknown-returns": "off", // 72
     "quality/no-unsafe-dictionary-type": "off", // 42

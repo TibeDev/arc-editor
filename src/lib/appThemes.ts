@@ -88,7 +88,7 @@ export function normalizeAppThemeDefinition(
   const defaultColorTheme =
     typeof value.defaultColorTheme === "string" ? value.defaultColorTheme.trim() : "";
   const cssText = typeof css === "string" ? css : "";
-  return {
+  const definition: AppThemeDefinition = {
     id,
     name,
     description,
@@ -98,8 +98,9 @@ export function normalizeAppThemeDefinition(
     terminalFont,
     defaultColorTheme,
     source: "custom",
-    ...(cssText.trim() ? { css: cssText } : {}),
   };
+  if (cssText.trim()) definition.css = cssText;
+  return definition;
 }
 
 function stripComments(css: string): string {

@@ -214,17 +214,18 @@ function upsertItem(item: AgentItem) {
   const markThread =
     item.kind === "user" ||
     isTerminalProvider(state.detail.thread.providerInstanceId);
+  const detail = { ...state.detail, items: upsertById(state.detail.items, item) };
+  if (!markThread) {
+    setState({ detail });
+    return;
+  }
   setState({
-    detail: { ...state.detail, items: upsertById(state.detail.items, item) },
-    ...(markThread
-      ? {
-          threads: state.threads.map((thread) =>
-            thread.id === state.detail?.thread.id && !thread.hasMessages
-              ? { ...thread, hasMessages: true }
-              : thread,
-          ),
-        }
-      : {}),
+    detail,
+    threads: state.threads.map((thread) =>
+      thread.id === state.detail?.thread.id && !thread.hasMessages
+        ? { ...thread, hasMessages: true }
+        : thread,
+    ),
   });
 }
 
@@ -295,13 +296,15 @@ async function startListeners() {
         void store.refreshThreads();
       },
       onModelsUpdated: ({ providerInstanceId, models }) => {
-        setState({
-          modelsByProvider: {
-            ...state.modelsByProvider,
-            [providerInstanceId]: models,
-          },
-          ...(state.status?.instanceId === providerInstanceId ? { models } : {}),
-        });
+        const modelsByProvider = {
+          ...state.modelsByProvider,
+          [providerInstanceId]: models,
+        };
+        if (state.status?.instanceId === providerInstanceId) {
+          setState({ modelsByProvider, models });
+        } else {
+          setState({ modelsByProvider });
+        }
       },
     });
     // Intentionally keep the subscription for the lifetime of the module.

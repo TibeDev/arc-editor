@@ -150,7 +150,7 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
       ? entry.tags.filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0)
       : (() => { throw new Error(`${label}.tags must be an array of strings.`); })();
 
-  return {
+  const marketplaceEntry: MarketplaceEntry = {
     id,
     type,
     name,
@@ -158,13 +158,14 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
     description,
     path,
     files,
-    ...(author === undefined ? {} : { author }),
-    ...(repository === undefined ? {} : { repository }),
-    ...(icon === undefined ? {} : { icon }),
-    ...(iconGlyph === undefined ? {} : { iconGlyph }),
-    ...(iconColor === undefined ? {} : { iconColor }),
-    ...(tags === undefined ? {} : { tags }),
   };
+  if (author !== undefined) marketplaceEntry.author = author;
+  if (repository !== undefined) marketplaceEntry.repository = repository;
+  if (icon !== undefined) marketplaceEntry.icon = icon;
+  if (iconGlyph !== undefined) marketplaceEntry.iconGlyph = iconGlyph;
+  if (iconColor !== undefined) marketplaceEntry.iconColor = iconColor;
+  if (tags !== undefined) marketplaceEntry.tags = tags;
+  return marketplaceEntry;
 }
 
 function parseIndex(value: unknown): MarketplaceIndex {
@@ -178,7 +179,9 @@ function parseIndex(value: unknown): MarketplaceIndex {
     seen.add(plugin.id);
   }
   const generatedAt = typeof root.generatedAt === "string" ? root.generatedAt : undefined;
-  return { schemaVersion: 1, ...(generatedAt === undefined ? {} : { generatedAt }), plugins };
+  const index: MarketplaceIndex = { schemaVersion: 1, plugins };
+  if (generatedAt !== undefined) index.generatedAt = generatedAt;
+  return index;
 }
 
 function readCache(): { index: MarketplaceIndex; savedAt: number } | null {

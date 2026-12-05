@@ -924,17 +924,18 @@ function parseManifest(value: unknown, allowBuiltin = false): PluginManifest {
           .filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0)
           .map((tag) => tag.trim())
       : (() => { throw new Error("Plugin tags must be an array of strings."); })();
-  return {
+  const manifestEntry: PluginManifest = {
     id: manifest.id,
     name: manifest.name.trim(),
     version: manifest.version.trim(),
     description: manifest.description.trim(),
     main: "main.js",
-    ...(icon === undefined ? {} : { icon }),
-    ...(iconGlyph === undefined ? {} : { iconGlyph }),
-    ...(iconColor === undefined ? {} : { iconColor }),
-    ...(tags === undefined ? {} : { tags }),
   };
+  if (icon !== undefined) manifestEntry.icon = icon;
+  if (iconGlyph !== undefined) manifestEntry.iconGlyph = iconGlyph;
+  if (iconColor !== undefined) manifestEntry.iconColor = iconColor;
+  if (tags !== undefined) manifestEntry.tags = tags;
+  return manifestEntry;
 }
 
 const builtinPackages = Object.entries(builtinManifestSources).map(([manifestPath, manifestJson]) => {
@@ -1127,7 +1128,9 @@ export function usePluginRuntime(
             if (!(await exists(sourcePath))) throw new Error("Plugin is missing main.js.");
             const enabled = !disabled.has(manifest.id);
             const source = enabled ? await readTextFile(sourcePath) : undefined;
-            loaded.push({ ...manifest, enabled, builtin: isBuiltin, ...(source === undefined ? {} : { source }) });
+            const plugin: InstalledPlugin = { ...manifest, enabled, builtin: isBuiltin };
+            if (source !== undefined) plugin.source = source;
+            loaded.push(plugin);
           } catch (error) {
             notify(`Could not load plugin in ${entry.name}: ${String(error)}`);
           }
@@ -2859,9 +2862,11 @@ export function usePluginRuntime(
     if (enabled) disabled.delete(manifest.id);
     else disabled.add(manifest.id);
     localStorage.setItem(disabledStorageKey, JSON.stringify([...disabled]));
+    const nextPlugin: InstalledPlugin = { ...manifest, enabled, builtin: false };
+    if (enabled) nextPlugin.source = source;
     setPlugins((current) => [
       ...current.filter((plugin) => plugin.id !== manifest.id),
-      { ...manifest, enabled, builtin: false, ...(enabled ? { source } : {}) },
+      nextPlugin,
     ]);
     return manifest;
   }, []);
@@ -4389,13 +4394,14 @@ async function createMcpHttpClient(definition: PluginMcpServerDefinition, key: s
       }
     }
   };
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+  };
+  if (sessionId) headers["mcp-session-id"] = sessionId;
   const post = async (message: unknown): Promise<Response> => fetch(definition.url!, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      ...(sessionId ? { "mcp-session-id": sessionId } : {}),
-    },
+    headers,
     body: JSON.stringify(message),
   });
   const client: McpClient = {

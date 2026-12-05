@@ -81,10 +81,8 @@ export function makeTree(files: DiskFile[]): TreeNode[] {
   })) {
     const parentPath = file.path.split('/').slice(0, -1).join('/');
     const parent = directories.get(parentPath);
-    const node: TreeNode = {
-      ...file,
-      ...(file.kind === 'directory' ? { children: [] } : {}),
-    };
+    const node: TreeNode =
+      file.kind === 'directory' ? { ...file, children: [] } : file;
     (parent?.children ?? root).push(node);
     if (file.kind === 'directory') directories.set(file.path, node);
   }
