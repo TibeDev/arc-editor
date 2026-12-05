@@ -65,7 +65,7 @@ export default defineConfig({
     "eqeqeq": ["error", "smart"],
     "import/consistent-type-specifier-style": "off", // 68
     "import/no-namespace": "off", // 7
-    "no-console": "off", // 30
+    "no-console": ["error", { allow: ["warn", "error", "info"] }],
     "no-control-regex": "off", // 5
     "no-useless-assignment": "off", // 3
     "quality/no-array-filter-map": "off", // 17
@@ -110,6 +110,11 @@ export default defineConfig({
     "unicorn/prefer-top-level-await": "off", // 1
   },
   overrides: [
+    {
+      // These scripts are CLIs; console output is their interface.
+      files: ["scripts/**/*.mjs"],
+      rules: { "no-console": "off" },
+    },
     {
       // Oxlint matches `@tauri-apps/*` against one path segment only, so the groups use `**` to also
       // cover deep imports such as `@tauri-apps/api/core` (ESLint's gitignore-style `*` matched those).
