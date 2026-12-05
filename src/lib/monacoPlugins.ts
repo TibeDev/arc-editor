@@ -73,7 +73,11 @@ const symbolKinds: Record<string, number> = {
 
 const severityValues: Record<string, number> = { hint: 1, info: 2, warning: 4, error: 8 };
 
-const foldingKinds: Record<string, string> = { comment: "comment", imports: "imports", region: "region" };
+const foldingKinds: Record<string, Monaco.languages.FoldingRangeKind> = {
+  comment: { value: "comment" },
+  imports: { value: "imports" },
+  region: { value: "region" },
+};
 const monacoRegisteredLanguages = new Set<string>();
 
 type LanguageLike = {
@@ -334,7 +338,7 @@ export function toMonacoFoldingRanges(result: unknown, model: Monaco.editor.ITex
     if (seen.has(key)) continue;
     seen.add(key);
     const kind = entry.kind ? foldingKinds[entry.kind] : undefined;
-    ranges.push({ start, end, kind: kind as unknown as Monaco.languages.FoldingRangeKind | undefined });
+    ranges.push({ start, end, kind });
   }
   return ranges;
 }
@@ -785,7 +789,7 @@ export function registerMonacoPluginProviders(options: BridgeOptions): PluginDis
   }
 
   const workspaceProviders = providers.filter((entry) => entry.kind === "workspaceSymbol");
-  const workspaceApi = monaco.languages as unknown as {
+  const workspaceApi = monaco.languages as {
     registerWorkspaceSymbolProvider?: (provider: unknown) => Monaco.IDisposable;
   };
   if (workspaceProviders.length && workspaceApi.registerWorkspaceSymbolProvider) {

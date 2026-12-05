@@ -144,7 +144,7 @@ export default function TerminalView({ session, active, theme, settings, onTitle
           const cols = Math.max(2, Math.floor(width / baseCellWidth));
           const rows = Math.max(2, Math.floor(height / baseCellHeight));
           const cellWidth = width / cols;
-          (renderer as unknown as { cellWidth: number }).cellWidth = cellWidth;
+          Reflect.set(renderer, "cellWidth", cellWidth);
           term.setCellSize(cellWidth, baseCellHeight);
           if (cols !== term.options.cols || rows !== term.options.rows) term.resize(cols, rows);
           if (renderer.element instanceof HTMLCanvasElement) {

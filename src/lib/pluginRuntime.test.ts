@@ -31,6 +31,7 @@ describe("teardownActivePlugin", () => {
     const tick = vi.fn();
     active.timers.add(window.setInterval(tick, 10));
     const worker = { terminate: vi.fn() };
+    // eslint-disable-next-line quality/no-chained-type-assertions -- Test double for a plugin worker.
     active.workers.add(worker as unknown as Worker);
     const deactivate = vi.fn();
     const shutdown = vi.fn();

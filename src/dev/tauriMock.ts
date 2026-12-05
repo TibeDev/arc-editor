@@ -8,7 +8,7 @@ function unmockedCommands(): string[] {
 }
 
 export function installTauriMock(): void {
-  (window as unknown as { isTauri?: boolean }).isTauri = true;
+  Object.assign(window, { isTauri: true });
   mockWindows("main");
   mockIPC(
     (command, payload) => {
@@ -22,5 +22,5 @@ export function installTauriMock(): void {
     },
     { shouldMockEvents: true },
   );
-  (window as unknown as { __arcPreviewUnmocked?: () => string[] }).__arcPreviewUnmocked = unmockedCommands;
+  Object.assign(window, { __arcPreviewUnmocked: unmockedCommands });
 }

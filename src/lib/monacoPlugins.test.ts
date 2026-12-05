@@ -15,6 +15,7 @@ import {
 
 const text = "alpha\nbeta\ngamma";
 
+// eslint-disable-next-line quality/no-chained-type-assertions -- Test double for Monaco's model interface.
 const model = {
   getValueLength: () => text.length,
   getLineCount: () => 3,
@@ -34,6 +35,7 @@ const model = {
   uri: { toString: () => "file:///workspace/a.ts" },
 } as unknown as Monaco.editor.ITextModel;
 
+// eslint-disable-next-line quality/no-chained-type-assertions -- Test double for the Monaco namespace.
 const monaco = {
   Uri: {
     file: (path: string) => ({ toString: () => `file://${path}`, path }),

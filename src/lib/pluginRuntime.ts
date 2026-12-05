@@ -2190,7 +2190,7 @@ export function usePluginRuntime(
                   pluginId: plugin.id,
                   pluginName: plugin.name,
                 };
-                configurationStore.set(contribution.id, { schema: schema as unknown as Record<string, unknown>, properties: schema.properties });
+                configurationStore.set(contribution.id, { schema, properties: schema.properties });
                 setContribution("configurations", (current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
                 const dispose = () => {
                   configurationStore.delete(contribution.id);
@@ -3390,7 +3390,7 @@ function configurationEntries(pluginId: string): [string, { properties: Record<s
   return [...configurationStore.entries()].filter(([id]) => id.startsWith(`${pluginId}:`));
 }
 
-const configurationStore = new Map<string, { schema: Record<string, unknown>; properties: Record<string, { default?: unknown }> }>();
+const configurationStore = new Map<string, { schema: PluginConfigurationSchema; properties: Record<string, { default?: unknown }> }>();
 
 function slugify(value: string): string {
   return value.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "") || "output";
