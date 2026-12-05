@@ -23,6 +23,6 @@ Pick the size by context, not by taste. A row icon next to 13 px text is 14; an 
 
 - Default stroke width. Do not pass `strokeWidth`.
 - Icons inherit `currentColor`. Color them through the parent's token (`--app-secondary` for headers, `--app-muted` for meta), never a hex or an accent unless the icon is the selected state.
-- Every icon-only control has an accessible name: use `IconButton` with `label`, which also sets the tooltip. ESLint (`arc/icon-button-name`) fails on an icon-only `<button>` or `<Button iconOnly>` without `aria-label`.
+- Every icon-only control has an accessible name: use `IconButton` with `label`, which also sets the tooltip. Oxlint (`arc/icon-button-name`, in `scripts/lint/arc-plugin.mjs`) fails on an icon-only `<button>` or `<Button iconOnly>` without `aria-label`.
 - An icon next to visible text is decorative: no extra label.
 - Use the same icon for the same action everywhere (for example `Plus` for create, `Trash2` for delete, `RefreshCw` for refresh, `X` for close, `ExternalLink` for open outside Arc).

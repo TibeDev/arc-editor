@@ -24,6 +24,7 @@
     "vite.config.ts",
     "vite.remote.config.ts",
     "playwright.config.ts",
+    "oxlint.config.ts",
     "e2e"
   ]
 }

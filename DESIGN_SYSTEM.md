@@ -348,7 +348,7 @@ npm run screenshots
 npm run verify
 ```
 
-`npm run check:ui` is part of `npm run verify` and `npm run build`. It fails when raw buttons, raw inputs, CSS hex literals, raw font sizes, forbidden token prefixes, literal spacing, radius, z-index, or durations, inline style literals, off-scale icon sizes, font families, or `--space-md` usage rise, and when the baseline lists a file that no longer exists. ESLint (`npm run lint`) fails on hook rule violations, icon-only buttons without an accessible name, Tauri imports in `src/components/agents/` outside the host files, and plugin runtime, terminal, or updater imports in `src/remote/`. Run `node scripts/check-ui.mjs --update` only to lower the baseline. It refuses increases.
+`npm run check:ui` is part of `npm run verify` and `npm run build`. It fails when raw buttons, raw inputs, CSS hex literals, raw font sizes, forbidden token prefixes, literal spacing, radius, z-index, or durations, inline style literals, off-scale icon sizes, font families, or `--space-md` usage rise, and when the baseline lists a file that no longer exists. Oxlint (`npm run lint`, configured in `oxlint.config.ts`) fails on hook rule violations, icon-only buttons without an accessible name, Tauri imports in `src/components/agents/` outside the host files, and plugin runtime, terminal, or updater imports in `src/remote/`. Run `node scripts/check-ui.mjs --update` only to lower the baseline. It refuses increases.
 
 Structural allowlist for raw controls: file tree rows, editor tabs, split dividers, resize handles, terminal controls, theme color pickers, title bar window chrome, and plugin host chrome. The script lists these files in `structuralAllowlist`.
 

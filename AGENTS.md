@@ -36,8 +36,9 @@ plans/, research/        Plans and research notes with status frontmatter (see t
 ## Commands
 
 ```sh
-npm run verify          # everything: tsc, eslint, vitest, check-ui, check-docs, both builds, bundle check, cargo fmt/clippy/test
-npm run verify:fast     # frontend checks only (tsc, eslint, vitest, check-ui, check-docs), no builds
+npm run verify          # everything: tsc, oxlint, vitest, check-ui, check-docs, both builds, bundle check, cargo fmt/clippy/test
+npm run verify:fast     # frontend checks only (tsc, oxlint, vitest, check-ui, check-docs), no builds
+npm run lint            # oxlint (oxlint.config.ts on @cloudflare/oxlint-config, type-aware) + warnings ratchet; needs Node 22.18+
 npm run tauri dev       # dev app (Vite on 127.0.0.1:1420)
 npm run dev             # Vite only; /?ui is the primitive gallery, /?preview=<surface> the preview harness
 npm run screenshots     # PNGs of every preview surface into test-results/screens/; compare with docs/design/screens/

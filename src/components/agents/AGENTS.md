@@ -5,7 +5,7 @@ One agents UI, used by the desktop app and the remote SPA. Read this before chan
 ## Host boundary
 
 - Desktop-only behavior (terminal panes, file attachments, drag and drop, GitHub device sign-in, folder-picked clones, external links through Rust) comes from the `AgentsHost` adapter in `host.tsx`.
-- `DesktopAgentsWorkspace.tsx` builds the desktop host and is the only module here that imports `@tauri-apps/*`. ESLint fails on a Tauri import in any other file in this folder.
+- `DesktopAgentsWorkspace.tsx` builds the desktop host and is the only module here that imports `@tauri-apps/*`. Oxlint fails on a Tauri import in any other file in this folder.
 - The remote SPA uses `browserAgentsHost` from `host.tsx`. Never import the plugin runtime, terminal WASM, or updater from here except through the host.
 - `App.tsx` opens Agents as an editor tab (`internal:agents`) from the footer toolbar, the command palette, or Ctrl+Shift+A.
 
