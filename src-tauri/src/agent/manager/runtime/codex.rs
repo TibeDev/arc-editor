@@ -613,7 +613,7 @@ pub(in crate::agent::manager) fn append_codex_output(
     let stored = item.clone();
     trim_items(items);
     if state.store.stream_item(thread_id, &stored) {
-        events::emit(sink, events::ITEM_UPDATED, &stored);
+        events::emit_item(sink, thread_id, &stored);
     }
 }
 

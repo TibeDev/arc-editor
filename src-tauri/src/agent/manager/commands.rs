@@ -140,6 +140,13 @@ pub async fn agent_project_remove(
             remove_worktree(&project, &worktree);
         }
     }
+    for thread_id in &thread_ids {
+        events::emit(
+            &app,
+            events::THREAD_DELETED,
+            json!({ "threadId": thread_id, "projectId": project_id }),
+        );
+    }
     events::emit(&app, events::NOTICE, json!({ "kind": "projects" }));
     Ok(())
 }
@@ -529,7 +536,8 @@ pub async fn agent_thread_delete(
         return Err("Stop the running agent before deleting this chat.".to_string());
     }
     let working = thread_working_path(&state, &state.threads[index]);
-    let project = project_path(&state, &state.threads[index].project_id);
+    let project_id = state.threads[index].project_id.clone();
+    let project = project_path(&state, &project_id);
     let purged = purge_thread(&mut state, &thread_id);
     let remote_session = match (
         state
@@ -554,6 +562,11 @@ pub async fn agent_thread_delete(
     if let (Some(project), Some(worktree)) = (project, purged.worktree) {
         remove_worktree(&project, &worktree);
     }
+    events::emit(
+        &app,
+        events::THREAD_DELETED,
+        json!({ "threadId": thread_id, "projectId": project_id }),
+    );
     events::emit(&app, events::NOTICE, json!({ "kind": "threads" }));
     Ok(())
 }

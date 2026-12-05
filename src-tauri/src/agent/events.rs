@@ -3,6 +3,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
 pub const THREAD_UPDATED: &str = "agent://thread-updated";
+pub const THREAD_DELETED: &str = "agent://thread-deleted";
 pub const RUN_UPDATED: &str = "agent://run-updated";
 pub const ITEM_UPDATED: &str = "agent://item-updated";
 pub const APPROVAL_REQUESTED: &str = "agent://approval-requested";
@@ -16,6 +17,7 @@ pub const MODELS_UPDATED: &str = "agent://models-updated";
 
 pub const ALL: &[&str] = &[
     THREAD_UPDATED,
+    THREAD_DELETED,
     RUN_UPDATED,
     ITEM_UPDATED,
     APPROVAL_REQUESTED,
@@ -45,6 +47,19 @@ impl EventSink for AppHandle {
 
     fn app(&self) -> Option<&AppHandle> {
         Some(self)
+    }
+}
+
+// Item payloads carry no thread id of their own, so clients could not tell
+// which chat a live item belongs to. Every item event goes through here.
+pub fn emit_item<T: Serialize>(sink: &dyn EventSink, thread_id: &str, item: &T) {
+    match serde_json::to_value(item) {
+        Ok(Value::Object(mut fields)) => {
+            fields.insert("threadId".to_string(), Value::String(thread_id.to_string()));
+            sink.emit(ITEM_UPDATED, Value::Object(fields));
+        }
+        Ok(_) => eprintln!("[agent] event=serialize_failed name={ITEM_UPDATED}"),
+        Err(error) => eprintln!("[agent] event=serialize_failed name={ITEM_UPDATED} error={error}"),
     }
 }
 

@@ -20,11 +20,13 @@ const api = vi.hoisted(() => ({
   reconcile: vi.fn(),
   listThreads: vi.fn(),
   openThread: vi.fn(),
+  deleteThread: vi.fn(),
 }));
 
 const transport = vi.hoisted(() => ({
   handlers: null as null | {
     onThread: (thread: unknown) => void;
+    onThreadDeleted: (deleted: { threadId: string; projectId: string }) => void;
     onRun: (run: unknown) => void;
     onItem: (item: unknown) => void;
     onApprovalRequested: (approval: unknown) => void;
@@ -110,6 +112,14 @@ async function startedStore() {
   await store.refreshProjects();
   await store.startProvider(provider.id);
   return store.getSnapshot();
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 function item(patch: Partial<AgentItem> = {}): AgentItem {
@@ -264,6 +274,77 @@ describe("agents store reducers", () => {
     });
     expect(snapshot.detail?.subagents).toHaveLength(1);
     expect("startedAt" in (snapshot.detail?.subagents[0] ?? {})).toBe(false);
+  });
+
+  it("routes a live item to its own chat, not the open one", async () => {
+    const store = await openedStore();
+    transport.handlers?.onThread({ ...summary(), id: "thread-2" });
+
+    transport.handlers?.onItem({ ...item({ text: "from phone" }), threadId: "thread-2" });
+
+    const snapshot = store.getSnapshot();
+    expect(snapshot.detail?.items).toHaveLength(0);
+    expect(snapshot.threads.find((entry) => entry.id === "thread-2")?.hasMessages).toBe(true);
+    expect(snapshot.threads.find((entry) => entry.id === thread.id)?.hasMessages).toBe(false);
+  });
+
+  it("ignores approvals and questions for another chat", async () => {
+    const store = await openedStore();
+    const approval = {
+      id: "approval-1",
+      threadId: "thread-2",
+      runId: "run-1",
+      providerRequestId: "request-1",
+      title: "Approve",
+      detail: "",
+      createdAt: "1",
+    };
+
+    transport.handlers?.onApprovalRequested(approval);
+
+    expect(store.getSnapshot().detail?.approvals).toHaveLength(0);
+  });
+
+  it("leaves a chat deleted on another device and says why", async () => {
+    const store = await openedStore();
+    const other = { ...detail(), thread: { ...thread, id: "thread-2" } };
+    transport.handlers?.onThread({ ...summary(), id: "thread-2" });
+    api.openThread.mockResolvedValue(other);
+
+    transport.handlers?.onThreadDeleted({ threadId: thread.id, projectId: thread.projectId });
+    await vi.waitFor(() => expect(store.getSnapshot().detail?.thread.id).toBe("thread-2"));
+
+    const snapshot = store.getSnapshot();
+    expect(snapshot.activeThreadId).toBe("thread-2");
+    expect(snapshot.threads.some((entry) => entry.id === thread.id)).toBe(false);
+    expect(snapshot.error).toBe("This chat was deleted on another device.");
+  });
+
+  it("deletes a chat locally without the other-device notice", async () => {
+    const store = await openedStore();
+    api.deleteThread.mockImplementation(async () => {
+      transport.handlers?.onThreadDeleted({ threadId: thread.id, projectId: thread.projectId });
+    });
+
+    await store.deleteThread(thread.id);
+
+    const snapshot = store.getSnapshot();
+    expect(snapshot.detail).toBeNull();
+    expect(snapshot.error).toBe("");
+  });
+
+  it("drops a late open response for a chat that is no longer active", async () => {
+    const store = await openedStore();
+    const late = deferred<AgentThreadDetail>();
+    api.openThread.mockImplementationOnce(() => late.promise);
+    const slow = store.openThread("thread-2");
+    await store.openThread(thread.id);
+
+    late.resolve({ ...detail(), thread: { ...thread, id: "thread-2" } });
+    await slow;
+
+    expect(store.getSnapshot().activeThreadId).toBe(thread.id);
+    expect(store.getSnapshot().detail?.thread.id).toBe(thread.id);
   });
 
   it("keeps the thread message flag when a later thread update omits it", async () => {

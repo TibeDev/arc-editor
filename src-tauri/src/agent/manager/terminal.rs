@@ -257,7 +257,7 @@ pub async fn agent_terminal_launch(
             let (thread, item) = record_terminal_start(&mut state, &thread_id, &provider.label)?;
             drop(state);
             events::emit(&app, events::THREAD_UPDATED, &thread);
-            events::emit(&app, events::ITEM_UPDATED, &item);
+            events::emit_item(&app, &thread_id, &item);
         }
     }
     Ok(AgentTerminalLaunch {

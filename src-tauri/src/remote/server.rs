@@ -252,7 +252,14 @@ async fn access(
         .chars()
         .take(80)
         .collect::<String>();
-    let session = state.ctx.auth.lock_or_recover().create_session(&label);
+    let device_id = body.get("deviceId").and_then(Value::as_str);
+    let session = state
+        .ctx
+        .auth
+        .lock_or_recover()
+        .create_session(&label, device_id);
+    // Re-pairing may have replaced this device's old session.
+    crate::remote::sync_push_sessions(&state.ctx);
     let csrf = auth::csrf_for(&session);
     (
         StatusCode::OK,
@@ -279,12 +286,16 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
-    let csrf = headers
-        .get("x-arc-csrf")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    if !rpc::csrf_ok(&token, csrf) {
-        return (StatusCode::FORBIDDEN, "Invalid CSRF token.").into_response();
+    // CSRF guards the ambient cookie. A bearer token is never sent by the
+    // browser on its own, so the app can log out without a CSRF token.
+    if bearer_token(&headers).is_none() {
+        let csrf = headers
+            .get("x-arc-csrf")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if !rpc::csrf_ok(&token, csrf) {
+            return (StatusCode::FORBIDDEN, "Invalid CSRF token.").into_response();
+        }
     }
     let session_id = state
         .ctx

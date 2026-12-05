@@ -272,7 +272,7 @@ export default function AgentsWorkspace({
         !(
           current.activeProjectId === projectId &&
           current.activeThreadId === draft.id &&
-          current.detail
+          current.detail?.thread.id === draft.id
         )
       ) {
         await store.openThreadForProject(projectId, draft.id);

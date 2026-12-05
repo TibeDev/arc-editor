@@ -7,6 +7,7 @@ Rust owns all Agents state. Read this before changing anything in this folder. A
 - `AgentManager` owns projects, threads, runs, transcripts, approvals, questions, subagents, and the provider process. Do not put agent projects, threads, or messages in settings or `localStorage`.
 - Data lives under `$APPDATA/dev.arc.ide/agent/` as JSON indexes plus per-thread JSONL.
 - Streamed deltas update the in-memory item and go through `AgentStore::stream_item`: emits are throttled to one per 50 ms per item (a ticker thread sends the final state), and an item record is written at most once per second plus on run end, provider disconnect, and app exit.
+- Every `agent://item-updated` goes through `events::emit_item`, which adds `threadId` to the item payload so clients can route it to its chat. `agent://thread-deleted` (`{ threadId, projectId }`) fires when a chat is deleted or its project removed.
 - `manager/ledger.rs` owns every transcript write and its update events. Providers call ledger operations; only the ledger touches `AgentRecord` and `agent::events::*` directly. Persistence failures are logged without prompt content.
 - Item records skip `fsync`; run, approval, question, and subagent records sync. Transcripts with more than 3 item records per unique item are compacted on load.
 - Provider switching requires a new thread.

@@ -348,7 +348,7 @@ pub(in crate::agent::manager) fn flush_pending(
         let item = items[index].clone();
         trim_items(items);
         if state.store.stream_item(&thread_id, &item) {
-            events::emit(sink, events::ITEM_UPDATED, &item);
+            events::emit_item(sink, &thread_id, &item);
         }
     }
 }

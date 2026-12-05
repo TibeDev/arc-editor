@@ -6,6 +6,8 @@ The frontend side of Agents: typed IPC wrappers (`api.ts`), the store (`store.ts
 - `types.ts` mirrors the Rust serde shapes. Change both sides together, and keep `src/dev/fixtures/` typed against these types so `tsc` catches drift. Thread details carry `subagents: AgentSubagentSummary[]`.
 - The store has one `upsertById` reducer for list upserts. `upsertItem` folds item, thread and subagents into one `setState`. `ensureLoaded` loads thread data in parallel and ignores a late result for a different active chat.
 - Use `errorMessage` from `src/lib/errors.ts` for caught unknown values instead of local `instanceof Error` copies.
+- Live events change `detail` only for their own chat: items by `threadId`, approvals and questions by `threadId`, runs by `threadId`. Events for other chats update only that chat's summary.
+- `detail` and `activeThreadId` must name the same chat. `openThread` drops a response for a chat that is no longer active. When the open chat disappears (`agent://thread-deleted` or a refresh), the store clears `detail`, opens the project's latest chat, and shows "This chat was deleted on another device" unless this device deleted it.
 - `trust.ts` owns the trust confirmation. Call `ensureProjectTrusted` after adding or cloning a project, before creating a chat, and before sending. Never auto-trust.
 - `createThreadFor(projectId)` is the project-scoped store call. `createThread` only wraps the active project.
 - The store closes an agent terminal before deleting its chat or project.
