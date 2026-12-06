@@ -6386,7 +6386,10 @@ function App() {
             customAppThemeIds={customAppThemeIds}
             onChange={(patch) =>
               'selectedTheme' in patch || 'appTheme' in patch
-                ? void revealThemeChange(() => updateSettings(patch))
+                ? void revealThemeChange(
+                    () => updateSettings(patch),
+                    (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,
+                  )
                 : updateSettings(patch)
             }
             onClose={() => setSettingsOpen(false)}

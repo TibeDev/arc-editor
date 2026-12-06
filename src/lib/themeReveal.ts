@@ -1,16 +1,17 @@
 import { flushSync } from "react-dom";
+import type { ThemeColors } from "./settings";
 import "../styles/theme-reveal.css";
 
 // Experiment: theme switch reveal. A View Transition freezes the old look of the whole app,
-// Settings included, and a liquid edge with a soft accent glow grows from the screen center
+// Settings included, and wobbly rings in the new theme's palette grow from the screen center
 // to uncover the new theme. Falls back to an instant switch when the webview lacks View Transitions or
 // the system asks for reduced motion.
 
 const REVEAL_MS = 1300;
-// Gap between the glowing lead edge and the new page edge, as a share of the timeline.
-const TRAIL = 0.045;
-const SPIN = -Math.PI / 10;
+const STAGGER = 0.08;
+const SPIN = -Math.PI / 4;
 const SVG_NS = "http://www.w3.org/2000/svg";
+const SPARKLE_COUNT = 70;
 
 const root = document.documentElement;
 root.style.setProperty("--reveal-duration", `${REVEAL_MS}ms`);
@@ -23,10 +24,9 @@ const nextFrame = () =>
   });
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
-const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 const round = (value: number) => Math.round(value * 10) / 10;
 
-export async function revealThemeChange(apply: () => void): Promise<void> {
+export async function revealThemeChange(apply: () => void, colors: ThemeColors): Promise<void> {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (running || reducedMotion || typeof document.startViewTransition !== "function") {
     apply();
@@ -39,7 +39,7 @@ export async function revealThemeChange(apply: () => void): Promise<void> {
     let bands: Bands | null = null;
     const transition = document.startViewTransition(async () => {
       flushSync(apply);
-      bands = createBands();
+      bands = createBands(colors);
       document.body.append(bands.svg);
       await nextFrame();
     });
@@ -60,41 +60,29 @@ export async function revealThemeChange(apply: () => void): Promise<void> {
   }
 }
 
-type Bands = { svg: SVGSVGElement; tint: SVGPathElement; rim: SVGPathElement[] };
+type Bands = { svg: SVGSVGElement; rings: SVGPathElement[]; sparkles: SVGPathElement };
 
-// Colors come from the new theme: an accent tint between the two edges, a layered accent
-// glow along the lead edge, and a thin light rim on top like the edge of a glass sheet.
-function createBands(): Bands {
-  const css = getComputedStyle(root);
-  const token = (name: string) => css.getPropertyValue(name).trim();
-  const accent = token("--app-accent");
-  const accentStrong = token("--app-accent-strong") || accent;
+// Ring colors come from the theme being switched to, mostly its syntax colors, so each
+// theme gets its own reveal palette.
+function createBands(colors: ThemeColors): Bands {
+  const cell = Math.max(16, Math.round(window.innerHeight * 0.03));
+  const half = cell / 2;
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "theme-reveal-bands");
   svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = `<defs><linearGradient id="theme-reveal-tint" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${accent}" stop-opacity="0.34"/><stop offset="1" stop-color="${accentStrong}" stop-opacity="0.18"/></linearGradient></defs>`;
-  const tint = document.createElementNS(SVG_NS, "path");
-  tint.setAttribute("fill-rule", "evenodd");
-  tint.setAttribute("fill", "url(#theme-reveal-tint)");
-  svg.append(tint);
-  // Wide faint strokes under a narrow bright one read as glow without a costly blur filter.
-  const strokes: Array<[string, number, number]> = [
-    [accent, 22, 0.08],
-    [accent, 10, 0.16],
-    [accent, 4, 0.4],
-    [token("--app-text"), 1.25, 0.7],
-  ];
-  const rim = strokes.map(([color, width, opacity]) => {
+  svg.innerHTML = `<defs><pattern id="theme-reveal-checks" patternUnits="userSpaceOnUse" width="${cell}" height="${cell}"><rect width="${cell}" height="${cell}" fill="${colors.background}"/><rect x="${half}" width="${half}" height="${half}" fill="${colors.type}"/><rect y="${half}" width="${half}" height="${half}" fill="${colors.type}"/></pattern></defs>`;
+  const fills = [colors.accent, colors.keyword, "url(#theme-reveal-checks)", colors.string];
+  const rings = fills.map((fill) => {
     const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", color);
-    path.setAttribute("stroke-width", String(width));
-    path.setAttribute("stroke-opacity", String(opacity));
-    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("fill-rule", "evenodd");
+    path.setAttribute("fill", fill);
     svg.append(path);
     return path;
   });
-  return { svg, tint, rim };
+  const sparkles = document.createElementNS(SVG_NS, "path");
+  sparkles.setAttribute("fill", fills[0]);
+  svg.append(sparkles);
+  return { svg, rings, sparkles };
 }
 
 function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
@@ -102,34 +90,41 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
   const height = window.innerHeight;
   bands.svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const reach = Math.hypot(Math.max(origin.x, width - origin.x), Math.max(origin.y, height - origin.y));
-  const baseAmp = height * 0.035;
+  const baseAmp = height * 0.07;
   const maxRadius = reach + baseAmp * 2;
-  const points = Math.min(220, Math.max(72, Math.round((2 * Math.PI * reach) / 12)));
-  const seed = Math.random() * Math.PI * 2;
+  const edgeCount = bands.rings.length + 1;
+  const points = Math.min(240, Math.max(64, Math.round((2 * Math.PI * reach) / 10)));
+  const seeds = Array.from({ length: edgeCount }, (_, index) => index * 2.17 + Math.random() * 6);
+  const sparkles = Array.from({ length: SPARKLE_COUNT }, () => ({
+    angle: Math.random() * Math.PI * 2,
+    distance: Math.random() * maxRadius,
+    size: 3 + Math.random() * 8,
+  }));
   const screen = `M-64 -64H${width + 64}V${height + 64}H-64Z`;
-  const span = 1 - TRAIL;
-
-  const edge = (progress: number, t: number, lag: number) => {
-    const radius = progress * maxRadius;
-    // The edge settles as it grows, so it feels like liquid finding its level.
-    const amp = Math.min(baseAmp * (1 - progress * 0.6), radius * 0.2);
-    const ring = new Float64Array(points);
-    for (let i = 0; i < points; i++) {
-      const angle = (i / points) * Math.PI * 2;
-      const wave =
-        0.6 * Math.sin(3 * angle + seed + t * 3 - lag) +
-        0.4 * Math.sin(5 * angle - seed * 1.3 - t * 4 + lag);
-      ring[i] = Math.max(0, radius + amp * wave);
-    }
-    return ring;
-  };
+  const span = 1 - STAGGER * (edgeCount - 1);
 
   // Returns true once the new page edge covers every corner of the screen.
   const frame = (t: number): boolean => {
-    const spin = SPIN * easeOutCubic(t);
-    const lead = edge(easeOutQuart(clamp01(t / span)), t, 0);
-    const page = edge(easeOutQuart(clamp01((t - TRAIL) / span)), t, 0.6);
-    for (let i = 0; i < points; i++) page[i] = Math.min(page[i], lead[i]);
+    const spin = SPIN * easeOutQuart(t);
+    const radii: Float64Array[] = [];
+    for (let edge = 0; edge < edgeCount; edge++) {
+      const progress = easeOutQuart(clamp01((t - edge * STAGGER) / span));
+      const radius = progress * maxRadius;
+      const amp = Math.min(baseAmp * (1 - progress * 0.5), radius * 0.3);
+      const seed = seeds[edge];
+      const ring = new Float64Array(points);
+      for (let i = 0; i < points; i++) {
+        const angle = (i / points) * Math.PI * 2;
+        const wobble =
+          0.55 * Math.sin(3 * angle + seed + t * 5) +
+          0.3 * Math.sin(7 * angle - seed * 1.7 - t * 8) +
+          0.15 * Math.sin(13 * angle + seed * 2.3 + t * 11);
+        // Inner edges never pass the edge outside them, so rings keep their order.
+        ring[i] = Math.max(0, radius + amp * wobble);
+        if (edge > 0) ring[i] = Math.min(ring[i], radii[edge - 1][i]);
+      }
+      radii.push(ring);
+    }
     const shape = (ring: Float64Array) => {
       let d = "";
       for (let i = 0; i < points; i++) {
@@ -138,13 +133,28 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
       }
       return `${d}Z`;
     };
-    const leadShape = shape(lead);
-    bands.tint.setAttribute("d", `${leadShape}${shape(page)}`);
-    for (const path of bands.rim) path.setAttribute("d", leadShape);
-    // The glow fades out over the last stretch instead of stopping abruptly at the screen edge.
-    bands.svg.style.opacity = String(1 - clamp01((t - 0.45) / 0.2));
-    root.style.setProperty("--reveal-clip", `path(evenodd, "${screen}${leadShape}")`);
-    return page.every((radius) => radius >= reach);
+    const shapes = radii.map(shape);
+    const page = shapes[edgeCount - 1];
+    bands.rings.forEach((path, index) => path.setAttribute("d", `${shapes[index]}${page}`));
+    root.style.setProperty("--reveal-clip", `path(evenodd, "${screen}${shapes[0]}")`);
+
+    // Sparkles pop just ahead of the leading ring and shrink as it passes them.
+    const lead = radii[0];
+    const zone = height * 0.06;
+    let dots = "";
+    for (const sparkle of sparkles) {
+      const index = Math.round(((((sparkle.angle - spin) / (Math.PI * 2)) % 1) + 1) % 1 * points) % points;
+      const gap = sparkle.distance - lead[index];
+      if (gap <= 0 || gap > zone) continue;
+      const size = sparkle.size * (1 - gap / zone) ** 0.7;
+      if (size < 0.8) continue;
+      const x = round(origin.x + Math.cos(sparkle.angle) * sparkle.distance);
+      const y = round(origin.y + Math.sin(sparkle.angle) * sparkle.distance);
+      const r = round(size / 2);
+      dots += `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;
+    }
+    bands.sparkles.setAttribute("d", dots);
+    return radii[edgeCount - 1].every((radius) => radius >= reach);
   };
 
   return new Promise((resolve) => {
