@@ -88,6 +88,7 @@ export type AppSettings = {
   titleBarEnabled: boolean;
   editorGlassEnabled: boolean;
   nativeBackgroundBlurEnabled: boolean;
+  themeTransitionEnabled: boolean;
   editorGlassTransparency: number;
   editorBackgroundImage: string;
   editorBackgroundTransparency: number;
@@ -231,6 +232,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   titleBarEnabled: bool(),
   editorGlassEnabled: bool(),
   nativeBackgroundBlurEnabled: bool(),
+  themeTransitionEnabled: bool(),
   editorGlassTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
   editorBackgroundImage: str(4096),
   editorBackgroundTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
@@ -293,6 +295,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   titleBarEnabled: true,
   editorGlassEnabled: true,
   nativeBackgroundBlurEnabled: true,
+  themeTransitionEnabled: true,
   editorGlassTransparency: 28,
   editorBackgroundImage: "",
   editorBackgroundTransparency: 55,

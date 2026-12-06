@@ -6385,7 +6385,7 @@ function App() {
             appThemes={appThemes}
             customAppThemeIds={customAppThemeIds}
             onChange={(patch) =>
-              'selectedTheme' in patch || 'appTheme' in patch
+              settings.themeTransitionEnabled && ('selectedTheme' in patch || 'appTheme' in patch)
                 ? void revealThemeChange(
                     () => updateSettings(patch),
                     (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,

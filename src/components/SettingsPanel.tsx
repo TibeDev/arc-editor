@@ -165,6 +165,7 @@ type SettingsIndexEntry = {
 const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "appTheme", label: "App theme", description: "App style is independent of the editor color theme. App themes never change colors.", category: "appearance", section: "Theme", keywords: ["theme", "style", "dark mode", "light mode"] },
   { id: "selectedTheme", label: "Color theme", description: "Editor syntax colors.", category: "appearance", section: "Theme", keywords: ["theme", "colors", "dark mode", "light", "syntax"] },
+  { id: "themeTransitionEnabled", label: "Theme switch animation", description: "Play a reveal animation when you change the theme.", category: "appearance", section: "Theme", keywords: ["theme", "animation", "transition", "motion", "reveal"] },
   { id: "interfaceFontFamily", label: "Interface font", description: "Font used across the app interface. Custom names must be installed on your system. App theme default follows the selected app theme.", category: "appearance", section: "Interface", keywords: ["font", "typeface", "ui"] },
   { id: "zoomLevel", label: "App zoom", description: "Scale the whole interface.", category: "appearance", section: "Interface", keywords: ["zoom", "scale", "size"] },
   { id: "titleBarEnabled", label: "Custom title bar", description: "Use Arc's title bar. Turn off to use the system window frame.", category: "appearance", section: "Interface", keywords: ["title bar", "window", "frame"] },
@@ -984,6 +985,7 @@ export default function SettingsPanel({
                   </div>
                   <div className="settings-inline"><Button size="sm" onClick={onOpenThemeMaker}>Open Theme Maker</Button></div>
                 </SettingRow>
+                {toggle("themeTransitionEnabled")}
               </SettingsSection>
               <SettingsSection title="Interface">
                 <FontFamilySetting id="interfaceFontFamily" value={settings.interfaceFontFamily} options={availableFonts.interface} fallback="sans-serif" themeDefault={appThemeDefinition(settings.appTheme).interfaceFont} onChange={(interfaceFontFamily) => onChange({ interfaceFontFamily })} />
