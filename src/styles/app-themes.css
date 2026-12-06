@@ -107,6 +107,7 @@
 .app-theme-arc-modern .editor-pane + .editor-pane {
   border-left-color: var(--app-highlight);
 }
+/* No backdrop-filter: WebKitGTK drops it in view-transition snapshots, so the footer would snap after a theme reveal. */
 .app-theme-arc-modern .editor-footer {
   height: 28px;
   flex-basis: 28px;
@@ -114,8 +115,6 @@
   border-top-color: var(--app-highlight);
   background-color: var(--app-chrome);
   box-shadow: inset 0 1px 0 var(--app-highlight);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  backdrop-filter: blur(12px) saturate(1.2);
 }
 .app-theme-arc-modern .welcome-open {
   border-radius: var(--radius-md);

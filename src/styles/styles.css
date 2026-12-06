@@ -1126,7 +1126,7 @@ input:focus-visible {
 .editor-pane.drop-target.split-horizontal-before::after {
   inset: 0 0 50% 0;
 }
-.app-shell.editor-glass-enabled .file-explorer,
+/* File viewer is omitted: WebKitGTK drops backdrop-filter during a view transition, so it would snap once a theme reveal ends. */
 .app-shell.editor-glass-enabled .editor-pane,
 .app-shell.editor-glass-enabled .tab-strip,
 .app-shell.editor-glass-enabled .context-menu,

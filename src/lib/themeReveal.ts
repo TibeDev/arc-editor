@@ -15,6 +15,11 @@ const STAGGER = 0.055;
 const SPIN = -Math.PI / 4;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SPARKLE_COUNT = 70;
+// shortcut: core count is a rough proxy for weak hardware; add frame-time sampling if it misfires.
+const LOW_POWER = (navigator.hardwareConcurrency ?? 8) <= 4;
+const QUALITY = LOW_POWER
+  ? { rings: 2, points: 96, sparkles: 16 }
+  : { rings: 4, points: 160, sparkles: SPARKLE_COUNT };
 
 const root = document.documentElement;
 root.style.setProperty("--reveal-duration", `${REVEAL_MS}ms`);
@@ -73,7 +78,7 @@ function createBands(colors: ThemeColors): Bands {
   svg.setAttribute("aria-hidden", "true");
   // A sweep across three syntax colors, so this layer shifts hue as it travels outward.
   svg.innerHTML = `<defs><linearGradient id="theme-reveal-sweep" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors.function}"/><stop offset="0.5" stop-color="${colors.type}"/><stop offset="1" stop-color="${colors.number}"/></linearGradient></defs>`;
-  const fills = [colors.accent, colors.keyword, "url(#theme-reveal-sweep)", colors.string];
+  const fills = [colors.accent, colors.keyword, "url(#theme-reveal-sweep)", colors.string].slice(0, QUALITY.rings);
   const rings = fills.map((fill) => {
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("fill-rule", "evenodd");
@@ -95,9 +100,9 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
   const baseAmp = height * 0.07;
   const maxRadius = reach + baseAmp * 2;
   const edgeCount = bands.rings.length + 1;
-  const points = Math.min(240, Math.max(64, Math.round((2 * Math.PI * reach) / 10)));
+  const points = Math.min(QUALITY.points, Math.max(64, Math.round((2 * Math.PI * reach) / 10)));
   const seeds = Array.from({ length: edgeCount }, (_, index) => index * 2.17 + Math.random() * 6);
-  const sparkles = Array.from({ length: SPARKLE_COUNT }, () => ({
+  const sparkles = Array.from({ length: QUALITY.sparkles }, () => ({
     angle: Math.random() * Math.PI * 2,
     distance: Math.random() * maxRadius,
     size: 3 + Math.random() * 8,
@@ -135,9 +140,17 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
       return `${d}Z`;
     };
     const shapes = radii.map(shape);
-    const page = shapes[edgeCount - 1];
-    bands.rings.forEach((path, index) => path.setAttribute("d", `${shapes[index]}${page}`));
-    root.style.setProperty("--reveal-clip", `path(evenodd, "${screen}${shapes[0]}")`);
+    // Each ring covers only the band between it and the next one in. The colors are opaque,
+    // so this looks the same as filling every ring to the center but rasterizes far fewer pixels.
+    bands.rings.forEach((path, index) => path.setAttribute("d", `${shapes[index]}${shapes[index + 1]}`));
+    // A plain circular hole clips the snapshot; the opaque rings cover everything between it
+    // and the old edge, so a few path commands replace the wobbly ring outline every frame.
+    const hole = radii[edgeCount - 1];
+    let holeRadius = 1;
+    for (let i = 0; i < points; i++) holeRadius = Math.max(holeRadius, hole[i]);
+    const r = round(holeRadius);
+    const circle = `M${round(origin.x - r)} ${round(origin.y)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+    root.style.setProperty("--reveal-clip", `path(evenodd, "${screen}${circle}")`);
 
     // Sparkles pop just ahead of the leading ring and shrink as it passes them.
     const lead = radii[0];
