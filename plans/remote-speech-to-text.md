@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 updated: 2026-12-06
 ---
 
@@ -336,4 +336,14 @@ Acceptance criteria:
 
 ## Outcome
 
-Not implemented yet.
+Implemented on `feature/remote-speech-to-text` in both repositories. Waiting for Rust checks, native builds, and the manual matrix before this plan is marked done.
+
+Changes from the plan:
+
+- The remote WebSocket message and frame cap rose from 1 MiB to 12 MiB so one 8 MiB batch clip (about 10.7 MiB as base64) fits in a request.
+- The host slot is one `remote_job` (`Batch` or `Stream`) instead of separate `remote_stream` and `transcribe_lock` fields. Desktop dictation and remote jobs check each other under the desktop session lock. Expired streams are released lazily when another consumer asks for the engine.
+- The remote SPA resamples to 16 kHz in the browser before sending, so the 8 MiB batch limit covers about 4 minutes regardless of the microphone rate.
+- Arc Mobile reads the context from a small `SpeechToTextProvider` instead of the desktop `AgentsHost`. It has no settings row; the mic shows when the host reports speech enabled.
+- Arc Mobile has no `ios/` project in the repository, so `NSMicrophoneUsageDescription` was not added. Add it when the iOS project is generated.
+- `npx cap update android` registered the plugins without copying a web build.
+- `scripts/check-docs.mjs` now reads the struct-style RPC table (`name: "..."`).
