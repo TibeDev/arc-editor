@@ -110,10 +110,18 @@ export type AppSettings = {
   agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
   agentConfirmDirtyFiles: boolean;
   agentNotifications: boolean;
+  agentSpeechToTextEnabled: boolean;
+  agentSpeechToTextModel: SpeechToTextModelId;
+  agentSpeechToTextActivation: SpeechToTextActivation;
+  agentSpeechToTextShortcut: string;
   closeToTray: boolean;
 };
 
-export const APP_SETTINGS_VERSION = 12;
+export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-en", "whisper-small-en", "whisper-medium-en", "whisper-large-v3"] as const;
+export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
+export type SpeechToTextActivation = "push-to-talk" | "toggle";
+
+export const APP_SETTINGS_VERSION = 13;
 
 const GLASS_BLUR = 18;
 
@@ -245,6 +253,10 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   agentOpenInEditor: oneOf(["arc", "vscode", "cursor", "zed"]),
   agentConfirmDirtyFiles: bool(),
   agentNotifications: bool(),
+  agentSpeechToTextEnabled: bool(),
+  agentSpeechToTextModel: oneOf(STT_MODEL_IDS),
+  agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
+  agentSpeechToTextShortcut: str(64),
   closeToTray: bool(),
 };
 
@@ -303,6 +315,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentSidebarHidden: false,
   agentConfirmDirtyFiles: true,
   agentNotifications: true,
+  agentSpeechToTextEnabled: false,
+  agentSpeechToTextModel: "zipformer-en-live",
+  agentSpeechToTextActivation: "push-to-talk",
+  agentSpeechToTextShortcut: "",
   closeToTray: true,
 };
 

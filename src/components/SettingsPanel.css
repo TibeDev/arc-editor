@@ -10,11 +10,11 @@
   flex-direction: column;
 }
 
-.settings-dialog .ui-dialog-header {
+.settings-dialog > .ui-dialog-header {
   display: none;
 }
 
-.settings-dialog .ui-dialog-body {
+.settings-dialog > .ui-dialog-body {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -560,6 +560,24 @@
   color: var(--app-text);
   font-family: var(--font-code);
   font-size: var(--font-sm);
+}
+
+.settings-stt-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-sm) var(--space-lg);
+  margin: 0;
+  font-size: var(--font-md);
+  line-height: var(--leading-normal);
+}
+
+.settings-stt-facts dt {
+  color: var(--app-muted);
+}
+
+.settings-stt-facts dd {
+  margin: 0;
+  color: var(--app-text);
 }
 
 .settings-note-error {

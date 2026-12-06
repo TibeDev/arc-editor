@@ -13,6 +13,8 @@ describe("plugin invoke denylist", () => {
       "remote_start",
       "remote_link_reset",
       "push_web_subscribe",
+      "stt_start",
+      "stt_model_install",
       "agent_provider_detect",
     ])
       expect(isPluginCommandBlocked(command)).toBe(true);

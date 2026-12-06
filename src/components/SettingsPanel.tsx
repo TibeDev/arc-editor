@@ -3,7 +3,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
-import type { AppSettings, AppThemeDefinition, ThemeDefinition } from '../lib/settings';
+import type { AppSettings, AppThemeDefinition, SpeechToTextModelId, ThemeDefinition } from '../lib/settings';
+import { formatModelSize } from "../lib/stt";
+import { formatShortcut, isModifierKey, shortcutFromEvent } from "../lib/shortcuts";
+import type { SttModelInfo } from "../lib/stt";
+import { sttApi } from "../lib/sttCommands";
 import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, useRemoteStatus } from "../lib/remote";
 import { errorMessage } from "../lib/errors";
@@ -38,7 +42,7 @@ const settingsCategories: SettingsCategoryDefinition[] = [
   { id: "appearance", label: "Appearance", description: "Theme, colors, and app surfaces." },
   { id: "editor", label: "Editor", description: "Code display, editing, and formatting." },
   { id: "terminal", label: "Terminal", description: "Terminal appearance and behavior." },
-  { id: "ai", label: "AI", description: "Agent providers and the default terminal agent." },
+  { id: "ai", label: "AI", description: "Agent providers, speech to text, and the default terminal agent." },
   { id: "files", label: "Files", description: "File viewer behavior." },
   { id: "remote", label: "Remote", description: "Remote server and Tailscale access." },
   { id: "notifications", label: "Notifications", description: "In-app status messages and plugin toasts." },
@@ -197,6 +201,10 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "terminalScrollback", label: "Scrollback lines", category: "terminal", section: "Behavior", keywords: ["scrollback", "history", "lines"] },
   { id: "terminalPadding", label: "Padding", category: "terminal", section: "Behavior", keywords: ["padding", "spacing"] },
   { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents. Arc starts the active provider so models load automatically.", category: "ai", section: "Agents", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
+  { id: "agentSpeechToTextEnabled", label: "Speech to text", description: "Show a mic button in the Agents composer to dictate prompts.", category: "ai", section: "Speech to text", keywords: ["speech", "dictation", "voice", "microphone", "mic", "transcribe", "stt"] },
+  { id: "agentSpeechToTextModel", label: "Speech model", category: "ai", section: "Speech to text", keywords: ["speech", "model", "whisper", "zipformer", "download"] },
+  { id: "agentSpeechToTextActivation", label: "Mic button and shortcut", description: "Hold the button or shortcut while you speak, or press once to start and again to stop.", category: "ai", section: "Speech to text", keywords: ["push to talk", "toggle", "dictation", "mic", "shortcut"] },
+  { id: "agentSpeechToTextShortcut", label: "Dictation shortcut", description: "Starts dictation while the Agents composer is open. Follows the mic button setting. Press Escape to cancel recording a shortcut.", category: "ai", section: "Speech to text", keywords: ["shortcut", "keybinding", "hotkey", "key", "dictation", "push to talk"] },
   { id: "agentCli", label: "Default agent", description: "The Build tab opens this agent in a terminal. The command must be installed and available on PATH.", category: "ai", section: "Terminal agent", keywords: ["agent", "cli", "terminal", "build"] },
   { id: "agentCommand", label: "Command template", description: "Use {prompt} where the prompt should go. Without it, Arc appends the prompt.", category: "ai", section: "Terminal agent", keywords: ["agent", "command", "prompt", "custom"], when: (settings) => settings.agentCli === "custom" },
   { id: "showHiddenFiles", label: "Show hidden files", description: "Include dotfiles and hidden folders in workspace tree.", category: "files", section: "Explorer", keywords: ["hidden files", "dotfiles", "hidden", "explorer"] },
@@ -402,6 +410,168 @@ function PluginConfigField({ id, label, property, value, onChange }: {
   return <SettingRow id={id} label={label} description={property.description}>
     <Input type="text" aria-label={label} value={typeof value === "string" ? value : value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value)} />
   </SettingRow>;
+}
+
+function ShortcutRecorder({ value, ariaLabel, onChange }: {
+  value: string;
+  ariaLabel: string;
+  onChange: (next: string) => void;
+}) {
+  const [recording, setRecording] = useState(false);
+  const [hint, setHint] = useState("");
+  return <>
+    <Button
+      size="sm"
+      aria-label={ariaLabel}
+      aria-pressed={recording}
+      onClick={() => { setRecording(true); setHint(""); }}
+      onBlur={() => setRecording(false)}
+      onKeyDown={(event) => {
+        if (!recording) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") { setRecording(false); return; }
+        if (isModifierKey(event.nativeEvent)) return;
+        const next = shortcutFromEvent(event.nativeEvent);
+        if (!next) { setHint("Add Ctrl or Alt, or use F1 to F24."); return; }
+        onChange(next);
+        setRecording(false);
+        setHint("");
+      }}
+    >
+      {recording ? hint || "Press keys…" : value ? formatShortcut(value) : "Set shortcut"}
+    </Button>
+    {value && !recording && <Button size="sm" variant="ghost" onClick={() => onChange("")}>Clear</Button>}
+  </>;
+}
+
+function SpeechToTextSettings({ settings, onChange }: {
+  settings: AppSettings;
+  onChange: (settings: Partial<AppSettings>) => void;
+}) {
+  const [models, setModels] = useState<SttModelInfo[]>([]);
+  const [installing, setInstalling] = useState<SpeechToTextModelId | null>(null);
+  const [progress, setProgress] = useState<{ downloaded: number; total: number } | null>(null);
+  const [error, setError] = useState("");
+  const [consentOpen, setConsentOpen] = useState(false);
+  const selectedId = settings.agentSpeechToTextModel;
+  const selected = models.find((model) => model.id === selectedId);
+
+  const refresh = () => Promise.all([sttApi.models(), sttApi.status()])
+    .then(([nextModels, status]) => {
+      setModels(nextModels);
+      setInstalling(status.installing);
+    })
+    .catch(() => undefined);
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  useEffect(() => {
+    if (!installing || progress) return;
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => window.clearInterval(timer);
+  }, [installing, progress]);
+
+  const install = async (id: SpeechToTextModelId) => {
+    setError("");
+    setInstalling(id);
+    setProgress({ downloaded: 0, total: models.find((model) => model.id === id)?.size ?? 0 });
+    try {
+      await sttApi.install(id, (event) => {
+        if (event.kind === "progress") setProgress({ downloaded: event.downloaded, total: event.total });
+      });
+    } catch (installError) {
+      setError(`Couldn't download the model. Check your connection and try again. ${errorMessage(installError)}`);
+    } finally {
+      setInstalling(null);
+      setProgress(null);
+      await refresh();
+    }
+  };
+
+  const remove = async (id: SpeechToTextModelId) => {
+    setError("");
+    try {
+      await sttApi.remove(id);
+    } catch (removeError) {
+      setError(errorMessage(removeError));
+    }
+    await refresh();
+  };
+
+  const percent = progress?.total ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100)) : null;
+  const downloading = installing === selectedId;
+  const fileStatus = selected?.installed
+    ? "Installed. Works offline."
+    : downloading
+      ? percent === null ? "Downloading…" : `Downloading… ${percent}%`
+      : selected
+        ? `${formatModelSize(selected.size)} download from Hugging Face.`
+        : "Not installed.";
+  const modelOptions = models.length
+    ? models.map((model) => ({ value: model.id, label: `${model.label}, ${formatModelSize(model.size)}` }))
+    : [{ value: selectedId, label: selectedId }];
+
+  return <>
+    <SettingsSection title="Speech to text">
+      <SettingToggleRow
+        id="agentSpeechToTextEnabled"
+        checked={settings.agentSpeechToTextEnabled}
+        onChange={(enabled) => {
+          if (!enabled || selected?.installed) onChange({ agentSpeechToTextEnabled: enabled });
+          else setConsentOpen(true);
+        }}
+      />
+      <SettingRow id="agentSpeechToTextModel" description={selected ? `${selected.pros} ${selected.cons}` : undefined}>
+        <Select value={selectedId} ariaLabel="Speech model" options={modelOptions} onChange={(next) => onChange({ agentSpeechToTextModel: next as SpeechToTextModelId })} />
+      </SettingRow>
+      <SettingRow id="agentSpeechToTextModelFiles" label="Model files" description={fileStatus}>
+        {selected?.installed
+          ? <Button size="sm" variant="ghost" onClick={() => void remove(selectedId)}>Remove model</Button>
+          : downloading
+            ? <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
+            : <Button size="sm" disabled={installing !== null || !selected} onClick={() => void install(selectedId)}>Download model</Button>}
+      </SettingRow>
+      <SettingRow id="agentSpeechToTextActivation">
+        <Select value={settings.agentSpeechToTextActivation} ariaLabel="Mic button and shortcut" onChange={(next) => onChange({ agentSpeechToTextActivation: next as AppSettings["agentSpeechToTextActivation"] })} options={[
+          { value: "push-to-talk", label: "Hold to talk" },
+          { value: "toggle", label: "Press to start and stop" },
+        ]} />
+      </SettingRow>
+      <SettingRow id="agentSpeechToTextShortcut">
+        <ShortcutRecorder value={settings.agentSpeechToTextShortcut} ariaLabel="Dictation shortcut" onChange={(next) => onChange({ agentSpeechToTextShortcut: next })} />
+      </SettingRow>
+      {error && <p className="settings-note settings-note-error">{error}</p>}
+    </SettingsSection>
+    <p className="settings-note">Speech is transcribed on this computer. Audio and text never leave it. English only.</p>
+    <Dialog
+      open={consentOpen}
+      title={`Download ${selected?.label ?? "the speech model"}?`}
+      description="Arc downloads the model once from Hugging Face. Speech is transcribed on this computer and never leaves it."
+      size="sm"
+      closeOnBackdrop
+      onClose={() => setConsentOpen(false)}
+      footer={<>
+        <Button variant="ghost" onClick={() => setConsentOpen(false)}>Cancel</Button>
+        <Button disabled={!selected} onClick={() => {
+          setConsentOpen(false);
+          onChange({ agentSpeechToTextEnabled: true });
+          void install(selectedId);
+        }}>Download and turn on</Button>
+      </>}
+    >
+      {selected && <dl className="settings-stt-facts">
+        <dt>Size</dt>
+        <dd>{formatModelSize(selected.size)}</dd>
+        <dt>Strengths</dt>
+        <dd>{selected.pros}</dd>
+        <dt>Limits</dt>
+        <dd>{selected.cons}</dd>
+      </dl>}
+    </Dialog>
+  </>;
 }
 
 export default function SettingsPanel({
@@ -895,7 +1065,7 @@ export default function SettingsPanel({
                 <SettingSlider id="terminalPadding" value={settings.terminalPadding} min={SETTINGS_LIMITS.terminalPadding.min} max={SETTINGS_LIMITS.terminalPadding.max} step={SETTINGS_LIMITS.terminalPadding.step} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="AI" description="Agent providers and the default terminal agent." hidden={activeCategory !== "ai"}>
+            <SettingsPage title="AI" description="Agent providers, speech to text, and the default terminal agent." hidden={activeCategory !== "ai"}>
               <SettingsSection title="Agents">
                 <SettingRow id="agentEnabledProviderIds" wide>
                   <div className="settings-provider-grid">
@@ -923,6 +1093,7 @@ export default function SettingsPanel({
                   {agentProviders.some((provider) => provider.kind === "terminal") && <p className="settings-note">Terminal providers: {TERMINAL_PROVIDER_NOTE}</p>}
                 </SettingRow>
               </SettingsSection>
+              <SpeechToTextSettings settings={settings} onChange={onChange} />
               <SettingsSection title="Terminal agent">
                 <SettingRow id="agentCli">
                   <Select value={settings.agentCli} ariaLabel="Default agent" onChange={(next) => onChange({ agentCli: next as AppSettings["agentCli"] })} options={[

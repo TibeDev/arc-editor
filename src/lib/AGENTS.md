@@ -11,7 +11,7 @@ Plain TypeScript used by `App.tsx`, the components, and (for some files) the rem
 | `files.ts` | Shared file-tree, formatting, fingerprint, and nested-entry helpers used by the editor shell |
 | `paths.ts` | One path helper set: `extensionOf`, `basename`, `parentPath`, `matchGlob`, `uriToPath`, `pathToUri`, Windows detection |
 | `splitLayout.ts` | Split layout helpers and types extracted from `App.tsx` |
-| `pluginShortcuts.ts` | Plugin shortcut parsing |
+| `shortcuts.ts` | Keyboard shortcut parsing, matching, recording, and labels (plugin keybindings, speech shortcut) |
 | `githubAuth.ts` | Shared GitHub device-code sign-in flow, device-code parser, and ANSI strip |
 | `errors.ts` | `errorMessage` for caught unknown values |
 | `pluginInvoke.ts` | Plugin `api.invoke` denylist |
@@ -25,6 +25,7 @@ Plain TypeScript used by `App.tsx`, the components, and (for some files) the rem
 | `dialog.ts` | Arc dialog (`showArcDialog`, `showArcPrompt`) |
 | `updater.ts` | Updater types shared with the Rust updater commands |
 | `remote.ts` | Remote Development status hook (`useRemoteStatus`) and settings client |
+| `stt.ts`, `sttCommands.ts` | Speech to text types, the dictation controller and `useSpeechToText` hook (no Tauri imports), and the desktop-only `stt_*` command wrappers |
 | `agent/kit.ts`, `agent/builders.ts` | Build tab prompts, agent CLI commands, plugin, color theme, and app theme briefs |
 
 ## Plugin rules
@@ -33,14 +34,14 @@ Changing anything plugins can call or see: load `.claude/skills/arc-plugin-api/S
 
 - ZIP import uses JSZip, accepts `plugin.json` and `main.js` at the ZIP root or inside one folder, and must reject imports missing either file. Startup loading also rejects installed plugins with no `main.js`. Preserve both checks.
 - Installing, importing, or updating a non-built-in plugin shows an Arc consent dialog first.
-- `pluginInvoke.ts` blocks `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, and every `plugin_secret_*`, `remote_*`, and `push_*` command with `Command <name> is not available to plugins.` Plugins share the main window's JS realm, so this is a mitigation, not a sandbox. Keep `PLUGIN_API.md` in sync.
+- `pluginInvoke.ts` blocks `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, and every `plugin_secret_*`, `remote_*`, `push_*`, and `stt_*` command with `Command <name> is not available to plugins.` Plugins share the main window's JS realm, so this is a mitigation, not a sandbox. Keep `PLUGIN_API.md` in sync.
 - Built-in plugins under `plugins/*/main.js` are self-contained ES modules with no bare package imports, read as strings at build time. No built-in plugins ship today.
 
 ## Settings and themes
 
 Adding or changing a setting: load `.claude/skills/arc-setting/SKILL.md`.
 
-- The settings shape is versioned: `APP_SETTINGS_VERSION` in `settings.ts`, currently `12`. `SETTING_RULES` is the one validation table (`bool`, `num`, `oneOf`, `str`, `strArray`), with an explicit `migrateSettings` step before the loop. A new setting goes into `AppSettings`, `DEFAULT_SETTINGS`, `SETTING_RULES`, and `components/SettingsPanel.tsx`; UI limits come from `SETTINGS_LIMITS`.
+- The settings shape is versioned: `APP_SETTINGS_VERSION` in `settings.ts`, currently `13`. `SETTING_RULES` is the one validation table (`bool`, `num`, `oneOf`, `str`, `strArray`), with an explicit `migrateSettings` step before the loop. A new setting goes into `AppSettings`, `DEFAULT_SETTINGS`, `SETTING_RULES`, and `components/SettingsPanel.tsx`; UI limits come from `SETTINGS_LIMITS`.
 - `agentEnabledProviderIds` controls which providers appear in Agents and which starts automatically.
 - Themes are `ThemeDefinition` objects with 35 color slots. `appTheme` controls interface style, `selectedTheme` controls editor colors. `themeCss()` generates the `--app-*` variables; new UI colors map to theme slots, never hex.
 - App themes are presentation only and never change `selectedTheme`. Custom themes load from `<appData>/app-themes/<id>/` at startup and register with `setAppThemeRegistry` so `appThemeDefinition()` resolves their fonts from terminal and font code that does not receive the theme list. CSS validation is in `appThemes.ts`.

@@ -31,6 +31,24 @@ describe("loadSettings", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
 
+  it("keeps speech settings off for v12 users and rejects unknown values", () => {
+    storeSettings({ version: 12, agentNotifications: false });
+    const migrated = loadSettings();
+    expect(migrated.agentSpeechToTextEnabled).toBe(false);
+    expect(migrated.agentSpeechToTextModel).toBe("zipformer-en-live");
+    expect(migrated.agentSpeechToTextActivation).toBe("push-to-talk");
+    storeSettings({
+      version: 13,
+      agentSpeechToTextEnabled: true,
+      agentSpeechToTextModel: "../evil",
+      agentSpeechToTextActivation: "always",
+    });
+    const coerced = loadSettings();
+    expect(coerced.agentSpeechToTextEnabled).toBe(true);
+    expect(coerced.agentSpeechToTextModel).toBe("zipformer-en-live");
+    expect(coerced.agentSpeechToTextActivation).toBe("push-to-talk");
+  });
+
   it("maps legacy app theme ids", () => {
     storeSettings({ version: 12, appTheme: "classic" });
     expect(loadSettings().appTheme).toBe("arc-classic");

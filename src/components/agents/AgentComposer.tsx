@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, FileText, Mic, Paperclip, Square, X } from "lucide-react";
 import { useAgentsHost } from './host';
 import type { AgentsHostFiles } from './host';
 import { pathsFromUriList } from "../../lib/agents/paths";
 import { basename } from "../../lib/paths";
+import { formatShortcut, matchesShortcut, releasesShortcut } from "../../lib/shortcuts";
+import { spacedDictation, useSpeechToText } from "../../lib/stt";
 import type {
   AgentContextUsage,
   AgentModel,
@@ -18,6 +20,7 @@ import AgentModePicker from "./AgentModePicker";
 import AgentModelPicker from "./AgentModelPicker";
 
 const ARC_FILE_MIME = "application/x-arc-file";
+const DICTATION_PREVIEW_CHARS = 160;
 
 function formatCompactTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
@@ -184,7 +187,9 @@ export default function AgentComposer({
   const pickingFilesRef = useRef(false);
   const appliedSeedIdRef = useRef<number | null>(null);
   const insertFilesRef = useRef<(paths: string[]) => void>(() => undefined);
-  const hostFiles = useAgentsHost().files;
+  const host = useAgentsHost();
+  const hostFiles = host.files;
+  const dictationRangeRef = useRef<Range | null>(null);
 
   const hints = useMemo(() => {
     const trimmed = value.trimStart();
@@ -249,6 +254,85 @@ export default function AgentComposer({
     selection?.addRange(range);
     syncValue();
   };
+
+  const insertDictation = (text: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    let range = dictationRangeRef.current;
+    if (!range || !editor.contains(range.startContainer)) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    const before = document.createRange();
+    before.selectNodeContents(editor);
+    before.setEnd(range.startContainer, range.startOffset);
+    const chunk = spacedDictation(text, before.toString());
+    if (!chunk) return;
+    const node = document.createTextNode(chunk);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    dictationRangeRef.current = range;
+    if (document.activeElement === editor) selectRange(range);
+    syncValue();
+  };
+
+  const speech = useSpeechToText(host.speechToText, insertDictation);
+  const dictating =
+    speech.state.phase === "starting" || speech.state.phase === "recording";
+  const pushToTalk = host.speechToText?.activation === "push-to-talk";
+
+  const startDictation = () => {
+    dictationRangeRef.current = currentRange()?.cloneRange() ?? null;
+    void speech.start();
+  };
+
+  const shortcut = host.speechToText?.shortcut ?? "";
+  const shortcutActionsRef = useRef({ startDictation, speech, dictating });
+  useLayoutEffect(() => {
+    shortcutActionsRef.current = { startDictation, speech, dictating };
+  });
+
+  // The dictation shortcut works while this composer is on screen. Hold to talk
+  // stops when any key of the shortcut is released or the window loses focus.
+  useEffect(() => {
+    if (!shortcut) return;
+    let held = false;
+    const onScreen = () => (editorRef.current?.getClientRects().length ?? 0) > 0;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!matchesShortcut(event, shortcut) || !onScreen()) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      const actions = shortcutActionsRef.current;
+      if (pushToTalk) {
+        if (held || actions.dictating) return;
+        held = true;
+        actions.startDictation();
+      } else if (actions.dictating) {
+        void actions.speech.stop();
+      } else if (actions.speech.state.phase === "idle") {
+        actions.startDictation();
+      }
+    };
+    const release = () => {
+      if (!held) return;
+      held = false;
+      void shortcutActionsRef.current.speech.stop();
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (held && releasesShortcut(event, shortcut)) release();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", release);
+      release();
+    };
+  }, [shortcut, pushToTalk]);
 
   const applyAttachments = (next: Attachment[]) => {
     attachmentsRef.current = next;
@@ -522,6 +606,11 @@ export default function AgentComposer({
       : `Context: ${contextUsage.used.toLocaleString("en-US")} tokens`
     : undefined;
 
+  const dictationPreview =
+    speech.state.partial.length > DICTATION_PREVIEW_CHARS
+      ? `…${speech.state.partial.slice(-DICTATION_PREVIEW_CHARS)}`
+      : speech.state.partial;
+
   return (
     <div className="agents-composer">
       {hints.length ? (
@@ -588,6 +677,33 @@ export default function AgentComposer({
               </button>
             </div>
           ))}
+        </div>
+      ) : null}
+      {host.speechToText && speech.state.error ? (
+        <div className="agents-dictation is-error" role="alert">
+          <span className="agents-dictation-text">{speech.state.error}</span>
+          <IconButton size="sm" label="Dismiss" onClick={speech.dismissError}>
+            <X size={14} />
+          </IconButton>
+        </div>
+      ) : host.speechToText && speech.state.phase !== "idle" ? (
+        <div className="agents-dictation">
+          <span className="agents-dictation-dot" aria-hidden="true" />
+          <span className="agents-dictation-label" role="status">
+            {speech.state.phase === "stopping" ? "Transcribing" : "Listening"}
+          </span>
+          <span className="agents-dictation-text">{dictationPreview}</span>
+          {dictating && (
+            <IconButton
+              size="sm"
+              label="Cancel dictation"
+              title="Cancel dictation (Esc)"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void speech.cancel()}
+            >
+              <X size={14} />
+            </IconButton>
+          )}
         </div>
       ) : null}
       <div
@@ -706,6 +822,11 @@ export default function AgentComposer({
           }}
           onKeyDown={(event) => {
             if (event.defaultPrevented) return;
+            if (event.key === "Escape" && dictating) {
+              event.preventDefault();
+              void speech.cancel();
+              return;
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               submit();
@@ -735,6 +856,59 @@ export default function AgentComposer({
               onClick={() => void pickFiles()}
             >
               <Paperclip size={15} />
+            </IconButton>
+          )}
+          {host.speechToText && (
+            <IconButton
+              label={`${
+                pushToTalk
+                  ? "Hold to dictate"
+                  : dictating
+                    ? "Stop dictation"
+                    : "Start dictation"
+              }${shortcut ? ` (${formatShortcut(shortcut)})` : ""}`}
+              className="agents-composer-mic"
+              active={dictating}
+              disabled={speech.state.phase === "stopping"}
+              onMouseDown={(event) => event.preventDefault()}
+              onPointerDown={(event) => {
+                if (!pushToTalk || event.button !== 0) return;
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                startDictation();
+              }}
+              onPointerUp={() => {
+                if (pushToTalk) void speech.stop();
+              }}
+              onPointerCancel={() => {
+                if (pushToTalk) void speech.stop();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && dictating) {
+                  event.preventDefault();
+                  void speech.cancel();
+                  return;
+                }
+                if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
+                  return;
+                }
+                event.preventDefault();
+                if (!event.repeat) startDictation();
+              }}
+              onKeyUp={(event) => {
+                if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
+                  return;
+                }
+                event.preventDefault();
+                void speech.stop();
+              }}
+              onClick={() => {
+                if (pushToTalk) return;
+                if (dictating) void speech.stop();
+                else startDictation();
+              }}
+            >
+              <Mic size={15} />
             </IconButton>
           )}
           <div className="agents-composer-controls">

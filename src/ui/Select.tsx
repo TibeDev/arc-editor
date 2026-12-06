@@ -41,6 +41,7 @@ export default function Select({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
+  const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
   const rootRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -49,14 +50,19 @@ export default function Select({
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
+  const showMenu = useCallback(() => {
+    setMenuHost(rootRef.current?.closest<HTMLElement>("dialog[open]") ?? document.body);
+    setOpen(true);
+  }, []);
+
   const openMenu = useCallback(() => {
     if (disabled) return;
     const next = selectedIndex >= 0 && !options[selectedIndex]?.disabled
       ? selectedIndex
       : options.findIndex((option) => !option.disabled);
     setActiveIndex(next);
-    setOpen(true);
-  }, [disabled, options, selectedIndex]);
+    showMenu();
+  }, [disabled, options, selectedIndex, showMenu]);
 
   const closeMenu = useCallback(() => setOpen(false), []);
 
@@ -152,7 +158,7 @@ export default function Select({
       const option = options[index];
       if (!option.disabled && option.label.toLowerCase().startsWith(key)) {
         setActiveIndex(index);
-        setOpen(true);
+        showMenu();
         return;
       }
     }
@@ -264,7 +270,7 @@ export default function Select({
             </button>
           ))}
         </div>,
-        document.body,
+        menuHost ?? document.body,
       )}
     </span>
   );

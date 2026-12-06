@@ -9,6 +9,7 @@ mod preview;
 mod process;
 mod push;
 mod remote;
+mod stt;
 mod sync;
 mod terminal;
 mod toolpath;
@@ -177,6 +178,7 @@ pub fn run() {
         .manage(WorkspaceState::default())
         .manage(PickedWorkspaces::default())
         .manage(PendingUpdate(Mutex::new(None)))
+        .manage(stt::SttState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
@@ -293,6 +295,13 @@ pub fn run() {
             agent::manager::agent_notification_prefs_set,
             agent::manager::agent_active_thread_set,
             agent::manager::agent_notification_test,
+            stt::stt_status,
+            stt::stt_models,
+            stt::stt_model_install,
+            stt::stt_model_remove,
+            stt::stt_start,
+            stt::stt_stop,
+            stt::stt_cancel,
             push::push_status,
             push::push_test,
             app_hide_to_tray,
