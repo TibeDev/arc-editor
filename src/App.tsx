@@ -105,6 +105,7 @@ import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
 import type { IssueChatSeed } from './lib/agents/types';
 import { store } from './lib/agents/store';
+import { revealThemeChange } from './lib/themeReveal';
 
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
@@ -6383,7 +6384,14 @@ function App() {
             customThemeIds={customThemeIds}
             appThemes={appThemes}
             customAppThemeIds={customAppThemeIds}
-            onChange={updateSettings}
+            onChange={(patch) =>
+              settings.themeTransitionEnabled && ('selectedTheme' in patch || 'appTheme' in patch)
+                ? void revealThemeChange(
+                    () => updateSettings(patch),
+                    (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,
+                  )
+                : updateSettings(patch)
+            }
             onClose={() => setSettingsOpen(false)}
             onOpenThemeMaker={() => {
               setSettingsOpen(false);
