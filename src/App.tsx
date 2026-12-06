@@ -99,7 +99,7 @@ import { contentFingerprint, extensionOf, makeTree, prettierFormat, removeNested
 import type { DiskFile, TreeNode } from './lib/files';
 import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor, EDITOR_TAB_DRAG_TYPE, FILE_DRAG_TYPE, TREE_DIR_DRAG_TYPE, soleTabDragType } from './lib/splitLayout';
 import type { GroupId, LayoutNode, SplitDirection, SplitPlacement } from './lib/splitLayout';
-import { matchesPluginShortcut } from './lib/pluginShortcuts';
+import { matchesShortcut } from './lib/shortcuts';
 import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
@@ -4182,7 +4182,7 @@ function App() {
     const pluginBinding = pluginRuntime.keybindings.find(
       (binding) =>
         pluginRuntime.conditionMatches(binding.pluginId, binding.condition) &&
-        matchesPluginShortcut(event, binding.shortcut),
+        matchesShortcut(event, binding.shortcut),
     );
     if (pluginBinding) {
       const command = pluginRuntime.commands.find(
@@ -4197,7 +4197,7 @@ function App() {
     }
     const pluginCommand = pluginRuntime.commands.find(
       (command) =>
-        command.shortcut && matchesPluginShortcut(event, command.shortcut),
+        command.shortcut && matchesShortcut(event, command.shortcut),
     );
     if (pluginCommand) {
       event.preventDefault();

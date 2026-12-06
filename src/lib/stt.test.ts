@@ -14,6 +14,7 @@ function harness(overrides: Partial<SpeechToTextAdapter> = {}) {
   const calls: string[] = [];
   const adapter: SpeechToTextAdapter = {
     activation: "push-to-talk",
+    shortcut: "",
     start: async (onEvent) => {
       calls.push("start");
       emit = onEvent;

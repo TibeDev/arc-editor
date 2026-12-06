@@ -11,7 +11,7 @@ Plain TypeScript used by `App.tsx`, the components, and (for some files) the rem
 | `files.ts` | Shared file-tree, formatting, fingerprint, and nested-entry helpers used by the editor shell |
 | `paths.ts` | One path helper set: `extensionOf`, `basename`, `parentPath`, `matchGlob`, `uriToPath`, `pathToUri`, Windows detection |
 | `splitLayout.ts` | Split layout helpers and types extracted from `App.tsx` |
-| `pluginShortcuts.ts` | Plugin shortcut parsing |
+| `shortcuts.ts` | Keyboard shortcut parsing, matching, recording, and labels (plugin keybindings, speech shortcut) |
 | `githubAuth.ts` | Shared GitHub device-code sign-in flow, device-code parser, and ANSI strip |
 | `errors.ts` | `errorMessage` for caught unknown values |
 | `pluginInvoke.ts` | Plugin `api.invoke` denylist |

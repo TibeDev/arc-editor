@@ -90,6 +90,7 @@ function useDesktopAgentsHost(
     agentSpeechToTextEnabled,
     agentSpeechToTextModel,
     agentSpeechToTextActivation,
+    agentSpeechToTextShortcut,
   } = terminalSettings;
   return useMemo(
     () => ({
@@ -97,6 +98,7 @@ function useDesktopAgentsHost(
       speechToText: agentSpeechToTextEnabled
         ? {
             activation: agentSpeechToTextActivation,
+            shortcut: agentSpeechToTextShortcut,
             start: (onEvent) => sttApi.start(agentSpeechToTextModel, onEvent),
             stop: sttApi.stop,
             cancel: sttApi.cancel,
@@ -116,6 +118,7 @@ function useDesktopAgentsHost(
       agentSpeechToTextEnabled,
       agentSpeechToTextModel,
       agentSpeechToTextActivation,
+      agentSpeechToTextShortcut,
     ],
   );
 }

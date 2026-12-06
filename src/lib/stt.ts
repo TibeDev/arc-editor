@@ -32,6 +32,8 @@ export type SttEvent =
 
 export type SpeechToTextAdapter = {
   activation: SpeechToTextActivation;
+  /** Keyboard shortcut that starts dictation, such as `ctrl+shift+space`. Empty when unset. */
+  shortcut: string;
   start: (onEvent: (event: SttEvent) => void) => Promise<void>;
   stop: () => Promise<string>;
   cancel: () => Promise<void>;

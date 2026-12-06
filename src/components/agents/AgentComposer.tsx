@@ -4,6 +4,7 @@ import { useAgentsHost } from './host';
 import type { AgentsHostFiles } from './host';
 import { pathsFromUriList } from "../../lib/agents/paths";
 import { basename } from "../../lib/paths";
+import { formatShortcut, matchesShortcut, releasesShortcut } from "../../lib/shortcuts";
 import { spacedDictation, useSpeechToText } from "../../lib/stt";
 import type {
   AgentContextUsage,
@@ -286,6 +287,52 @@ export default function AgentComposer({
     dictationRangeRef.current = currentRange()?.cloneRange() ?? null;
     void speech.start();
   };
+
+  const shortcut = host.speechToText?.shortcut ?? "";
+  const shortcutActionsRef = useRef({ startDictation, speech, dictating });
+  useLayoutEffect(() => {
+    shortcutActionsRef.current = { startDictation, speech, dictating };
+  });
+
+  // The dictation shortcut works while this composer is on screen. Hold to talk
+  // stops when any key of the shortcut is released or the window loses focus.
+  useEffect(() => {
+    if (!shortcut) return;
+    let held = false;
+    const onScreen = () => (editorRef.current?.getClientRects().length ?? 0) > 0;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!matchesShortcut(event, shortcut) || !onScreen()) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      const actions = shortcutActionsRef.current;
+      if (pushToTalk) {
+        if (held || actions.dictating) return;
+        held = true;
+        actions.startDictation();
+      } else if (actions.dictating) {
+        void actions.speech.stop();
+      } else if (actions.speech.state.phase === "idle") {
+        actions.startDictation();
+      }
+    };
+    const release = () => {
+      if (!held) return;
+      held = false;
+      void shortcutActionsRef.current.speech.stop();
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (held && releasesShortcut(event, shortcut)) release();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", release);
+      release();
+    };
+  }, [shortcut, pushToTalk]);
 
   const applyAttachments = (next: Attachment[]) => {
     attachmentsRef.current = next;
@@ -813,13 +860,13 @@ export default function AgentComposer({
           )}
           {host.speechToText && (
             <IconButton
-              label={
+              label={`${
                 pushToTalk
                   ? "Hold to dictate"
                   : dictating
                     ? "Stop dictation"
                     : "Start dictation"
-              }
+              }${shortcut ? ` (${formatShortcut(shortcut)})` : ""}`}
               className="agents-composer-mic"
               active={dictating}
               disabled={speech.state.phase === "stopping"}

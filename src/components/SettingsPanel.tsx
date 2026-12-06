@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
 import type { AppSettings, AppThemeDefinition, SpeechToTextModelId, ThemeDefinition } from '../lib/settings';
 import { formatModelSize } from "../lib/stt";
+import { formatShortcut, isModifierKey, shortcutFromEvent } from "../lib/shortcuts";
 import type { SttModelInfo } from "../lib/stt";
 import { sttApi } from "../lib/sttCommands";
 import type { UpdateInfo } from "../lib/updater";
@@ -202,7 +203,8 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents. Arc starts the active provider so models load automatically.", category: "ai", section: "Agents", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
   { id: "agentSpeechToTextEnabled", label: "Speech to text", description: "Show a mic button in the Agents composer to dictate prompts.", category: "ai", section: "Speech to text", keywords: ["speech", "dictation", "voice", "microphone", "mic", "transcribe", "stt"] },
   { id: "agentSpeechToTextModel", label: "Speech model", category: "ai", section: "Speech to text", keywords: ["speech", "model", "whisper", "zipformer", "download"] },
-  { id: "agentSpeechToTextActivation", label: "Mic button", description: "Hold the button while you speak, or click once to start and again to stop.", category: "ai", section: "Speech to text", keywords: ["push to talk", "toggle", "dictation", "mic"] },
+  { id: "agentSpeechToTextActivation", label: "Mic button and shortcut", description: "Hold the button or shortcut while you speak, or press once to start and again to stop.", category: "ai", section: "Speech to text", keywords: ["push to talk", "toggle", "dictation", "mic", "shortcut"] },
+  { id: "agentSpeechToTextShortcut", label: "Dictation shortcut", description: "Starts dictation while the Agents composer is open. Follows the mic button setting. Press Escape to cancel recording a shortcut.", category: "ai", section: "Speech to text", keywords: ["shortcut", "keybinding", "hotkey", "key", "dictation", "push to talk"] },
   { id: "agentCli", label: "Default agent", description: "The Build tab opens this agent in a terminal. The command must be installed and available on PATH.", category: "ai", section: "Terminal agent", keywords: ["agent", "cli", "terminal", "build"] },
   { id: "agentCommand", label: "Command template", description: "Use {prompt} where the prompt should go. Without it, Arc appends the prompt.", category: "ai", section: "Terminal agent", keywords: ["agent", "command", "prompt", "custom"], when: (settings) => settings.agentCli === "custom" },
   { id: "showHiddenFiles", label: "Show hidden files", description: "Include dotfiles and hidden folders in workspace tree.", category: "files", section: "Explorer", keywords: ["hidden files", "dotfiles", "hidden", "explorer"] },
@@ -410,6 +412,39 @@ function PluginConfigField({ id, label, property, value, onChange }: {
   </SettingRow>;
 }
 
+function ShortcutRecorder({ value, ariaLabel, onChange }: {
+  value: string;
+  ariaLabel: string;
+  onChange: (next: string) => void;
+}) {
+  const [recording, setRecording] = useState(false);
+  const [hint, setHint] = useState("");
+  return <>
+    <Button
+      size="sm"
+      aria-label={ariaLabel}
+      aria-pressed={recording}
+      onClick={() => { setRecording(true); setHint(""); }}
+      onBlur={() => setRecording(false)}
+      onKeyDown={(event) => {
+        if (!recording) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") { setRecording(false); return; }
+        if (isModifierKey(event.nativeEvent)) return;
+        const next = shortcutFromEvent(event.nativeEvent);
+        if (!next) { setHint("Add Ctrl or Alt, or use F1 to F24."); return; }
+        onChange(next);
+        setRecording(false);
+        setHint("");
+      }}
+    >
+      {recording ? hint || "Press keys…" : value ? formatShortcut(value) : "Set shortcut"}
+    </Button>
+    {value && !recording && <Button size="sm" variant="ghost" onClick={() => onChange("")}>Clear</Button>}
+  </>;
+}
+
 function SpeechToTextSettings({ settings, onChange }: {
   settings: AppSettings;
   onChange: (settings: Partial<AppSettings>) => void;
@@ -500,10 +535,13 @@ function SpeechToTextSettings({ settings, onChange }: {
             : <Button size="sm" disabled={installing !== null || !selected} onClick={() => void install(selectedId)}>Download model</Button>}
       </SettingRow>
       <SettingRow id="agentSpeechToTextActivation">
-        <Select value={settings.agentSpeechToTextActivation} ariaLabel="Mic button" onChange={(next) => onChange({ agentSpeechToTextActivation: next as AppSettings["agentSpeechToTextActivation"] })} options={[
+        <Select value={settings.agentSpeechToTextActivation} ariaLabel="Mic button and shortcut" onChange={(next) => onChange({ agentSpeechToTextActivation: next as AppSettings["agentSpeechToTextActivation"] })} options={[
           { value: "push-to-talk", label: "Hold to talk" },
-          { value: "toggle", label: "Click to start and stop" },
+          { value: "toggle", label: "Press to start and stop" },
         ]} />
+      </SettingRow>
+      <SettingRow id="agentSpeechToTextShortcut">
+        <ShortcutRecorder value={settings.agentSpeechToTextShortcut} ariaLabel="Dictation shortcut" onChange={(next) => onChange({ agentSpeechToTextShortcut: next })} />
       </SettingRow>
       {error && <p className="settings-note settings-note-error">{error}</p>}
     </SettingsSection>
