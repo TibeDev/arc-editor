@@ -178,6 +178,7 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "glassTerminalTransparency", label: "Terminal", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "terminal"], when: (settings) => settings.editorGlassEnabled },
   { id: "glassFloatingTransparency", label: "Menus and popovers", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "menus"], when: (settings) => settings.editorGlassEnabled },
   { id: "glassControlsTransparency", label: "Inputs and controls", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "controls"], when: (settings) => settings.editorGlassEnabled },
+  { id: "resetTransparency", label: "Reset transparency", description: "Restore the default transparency for every surface.", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "reset", "default"], when: (settings) => settings.editorGlassEnabled },
   { id: "editorBackgroundImage", label: "App background", description: "Show an image behind the whole app.", category: "appearance", section: "Background", keywords: ["wallpaper", "background image", "image"] },
   { id: "editorBackgroundTransparency", label: "Background transparency", category: "appearance", section: "Background", keywords: ["transparency", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
   { id: "editorBackgroundBlur", label: "Background blur", category: "appearance", section: "Background", keywords: ["blur", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
@@ -1003,6 +1004,18 @@ export default function SettingsPanel({
                   {transparency("glassTerminalTransparency")}
                   {transparency("glassFloatingTransparency")}
                   {transparency("glassControlsTransparency")}
+                  <SettingRow id="resetTransparency">
+                    <Button size="sm" onClick={() => onChange({
+                      glassAppTransparency: DEFAULT_SETTINGS.glassAppTransparency,
+                      glassSidebarTransparency: DEFAULT_SETTINGS.glassSidebarTransparency,
+                      editorGlassTransparency: DEFAULT_SETTINGS.editorGlassTransparency,
+                      glassTabsTransparency: DEFAULT_SETTINGS.glassTabsTransparency,
+                      glassTerminalTransparency: DEFAULT_SETTINGS.glassTerminalTransparency,
+                      glassFloatingTransparency: DEFAULT_SETTINGS.glassFloatingTransparency,
+                      glassSettingsTransparency: DEFAULT_SETTINGS.glassSettingsTransparency,
+                      glassControlsTransparency: DEFAULT_SETTINGS.glassControlsTransparency,
+                    })}><RotateCcw size={14} /> Reset</Button>
+                  </SettingRow>
                 </>}
               </SettingsSection>
               <SettingsSection title="Background">
