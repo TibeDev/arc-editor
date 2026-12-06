@@ -5,8 +5,10 @@ use crate::process::ProcessManager;
 use crate::push::PushState;
 use crate::remote::auth;
 use crate::remote::Ctx;
+use crate::stt::remote as stt;
 use crate::sync::MutexExt;
 use crate::WorkspaceState;
+use base64::Engine as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -276,6 +278,54 @@ struct QuestionAnswerArgs {
 #[serde(rename_all = "camelCase")]
 struct QuestionArgs {
     question_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TranscribeArgs {
+    audio: String,
+    format: String,
+    #[serde(default)]
+    sample_rate: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamStartArgs {
+    sample_rate: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamAudioArgs {
+    stream_id: String,
+    audio: String,
+    sample_rate: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamArgs {
+    stream_id: String,
+}
+
+fn audio_bytes(audio: &str) -> Result<Vec<u8>, String> {
+    if audio.len() > stt::MAX_AUDIO_BYTES.div_ceil(3) * 4 {
+        return Err("The recording is too long. Keep clips under about 4 minutes.".to_string());
+    }
+    base64::engine::general_purpose::STANDARD
+        .decode(audio)
+        .map_err(|_| "The audio data is malformed.".to_string())
+}
+
+fn audio_format(format: &str, sample_rate: Option<u32>) -> Result<stt::AudioFormat, String> {
+    match format {
+        "pcm16" => sample_rate
+            .map(|sample_rate| stt::AudioFormat::Pcm16 { sample_rate })
+            .ok_or_else(|| "Missing parameter: sampleRate".to_string()),
+        "m4a" => Ok(stt::AudioFormat::M4a),
+        _ => Err(format!("Unsupported audio format: {format}")),
+    }
 }
 
 fn decode<T: DeserializeOwned>(params: Value) -> Result<T, String> {
@@ -711,6 +761,61 @@ rpc!(
         value(blocking(move || crate::open_project_in_editor(path, args.editor)).await?)
     }
 );
+rpc!(
+    rpc_stt_transcribe,
+    TranscribeArgs,
+    |ctx, session, app, args| {
+        let format = audio_format(&args.format, args.sample_rate)?;
+        let bytes = audio_bytes(&args.audio)?;
+        let app = app.clone();
+        let text = blocking(move || stt::transcribe(&app, bytes, format)).await??;
+        Ok(json!({ "text": text }))
+    }
+);
+rpc!(
+    rpc_stt_stream_start,
+    StreamStartArgs,
+    |ctx, session, app, args| {
+        let app = app.clone();
+        let owner = session.to_string();
+        value(blocking(move || stt::stream_start(&app, &owner, args.sample_rate)).await?)
+    }
+);
+rpc!(
+    rpc_stt_stream_audio,
+    StreamAudioArgs,
+    |ctx, session, app, args| {
+        let bytes = audio_bytes(&args.audio)?;
+        let app = app.clone();
+        let owner = session.to_string();
+        value(
+            blocking(move || {
+                stt::stream_audio(&app, &owner, &args.stream_id, bytes, args.sample_rate)
+            })
+            .await?,
+        )
+    }
+);
+rpc!(
+    rpc_stt_stream_finish,
+    StreamArgs,
+    |ctx, session, app, args| {
+        let app = app.clone();
+        let owner = session.to_string();
+        let text = blocking(move || stt::stream_finish(&app, &owner, &args.stream_id)).await??;
+        Ok(json!({ "text": text }))
+    }
+);
+rpc!(
+    rpc_stt_stream_cancel,
+    StreamArgs,
+    |ctx, session, app, args| {
+        let app = app.clone();
+        let owner = session.to_string();
+        blocking(move || stt::stream_cancel(&app, &owner, &args.stream_id)).await??;
+        Ok(json!({}))
+    }
+);
 
 const METHODS: &[Rpc] = &[
     Rpc {
@@ -928,6 +1033,31 @@ const METHODS: &[Rpc] = &[
         scope: OPERATE,
         call: rpc_open_project_in_editor,
     },
+    Rpc {
+        name: "stt_transcribe",
+        scope: OPERATE,
+        call: rpc_stt_transcribe,
+    },
+    Rpc {
+        name: "stt_stream_start",
+        scope: OPERATE,
+        call: rpc_stt_stream_start,
+    },
+    Rpc {
+        name: "stt_stream_audio",
+        scope: OPERATE,
+        call: rpc_stt_stream_audio,
+    },
+    Rpc {
+        name: "stt_stream_finish",
+        scope: OPERATE,
+        call: rpc_stt_stream_finish,
+    },
+    Rpc {
+        name: "stt_stream_cancel",
+        scope: OPERATE,
+        call: rpc_stt_stream_cancel,
+    },
 ];
 
 fn find_method(name: &str) -> Option<&'static Rpc> {
@@ -1030,6 +1160,59 @@ mod tests {
         assert_eq!(find_method("agent_thread_send").unwrap().scope, OPERATE);
         assert_eq!(find_method("agent_reconcile").unwrap().scope, ADMIN);
         assert!(find_method("remote_link_reset").is_none());
+    }
+
+    #[test]
+    fn speech_methods_operate_and_desktop_commands_stay_local() {
+        for name in [
+            "stt_transcribe",
+            "stt_stream_start",
+            "stt_stream_audio",
+            "stt_stream_finish",
+            "stt_stream_cancel",
+        ] {
+            assert_eq!(find_method(name).unwrap().scope, OPERATE, "{name}");
+        }
+        for name in [
+            "stt_start",
+            "stt_model_install",
+            "stt_model_remove",
+            "remote_stt_sync",
+        ] {
+            assert!(find_method(name).is_none(), "{name} must stay desktop-only");
+        }
+    }
+
+    #[test]
+    fn speech_params_are_validated() {
+        assert!(matches!(
+            audio_format("pcm16", Some(48_000)),
+            Ok(stt::AudioFormat::Pcm16 {
+                sample_rate: 48_000
+            })
+        ));
+        assert!(matches!(
+            audio_format("m4a", None),
+            Ok(stt::AudioFormat::M4a)
+        ));
+        assert_eq!(
+            audio_format("pcm16", None).err().unwrap(),
+            "Missing parameter: sampleRate"
+        );
+        assert!(audio_format("ogg", None).is_err());
+        assert_eq!(audio_bytes("AAEC").unwrap(), vec![0, 1, 2]);
+        assert_eq!(
+            audio_bytes("@@@").unwrap_err(),
+            "The audio data is malformed."
+        );
+        let oversized = "A".repeat(stt::MAX_AUDIO_BYTES.div_ceil(3) * 4 + 4);
+        assert!(audio_bytes(&oversized).unwrap_err().contains("too long"));
+        assert!(decode::<StreamAudioArgs>(json!({
+            "streamId": "s",
+            "audio": "",
+            "sampleRate": 16000
+        }))
+        .is_ok());
     }
 
     #[test]

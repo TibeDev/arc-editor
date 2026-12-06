@@ -1846,6 +1846,19 @@ function App() {
   const updateSettings = (patch: Partial<AppSettings>) =>
     setSettings((current) => ({ ...current, ...patch }));
 
+  const {
+    agentSpeechToTextEnabled,
+    agentSpeechToTextModel,
+    agentSpeechToTextActivation,
+  } = settings;
+  useEffect(() => {
+    invoke('remote_stt_sync', {
+      enabled: agentSpeechToTextEnabled,
+      modelId: agentSpeechToTextModel,
+      activation: agentSpeechToTextActivation,
+    }).catch((error: unknown) => console.warn('Could not share dictation settings with Remote', error));
+  }, [agentSpeechToTextEnabled, agentSpeechToTextModel, agentSpeechToTextActivation]);
+
   const beginViewerResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     viewerDrag.current = {

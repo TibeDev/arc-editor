@@ -30,6 +30,15 @@ An axum HTTP + WebSocket server inside the Arc process. Never expose the remote 
 - Desktop-only commands stay out of the RPC table: `agent_terminal_launch`, `agent_terminal_session`, file attachments, updater, plugin commands, and secrets.
 - GitHub issue reads (`github_list_issues`, `github_issue_detail`) use `READ` scope; they do not touch local project paths.
 - Agent events are forwarded from Tauri listeners to a bounded broadcast channel (`events.rs`).
+- WebSocket messages and frames are capped at 12 MiB so one batch dictation clip fits in a request.
+
+## Speech to text
+
+- `stt_transcribe`, `stt_stream_start`, `stt_stream_audio`, `stt_stream_finish`, and `stt_stream_cancel` use `OPERATE`. They run on the host model that the desktop synced with `remote_stt_sync`; clients cannot pick a model, install, or remove one.
+- `remote_bootstrap` and `/api/bootstrap` return `speechToText` (`enabled`, `modelId`, `modelName`, `activation`, `live`, `installed`). `enabled` is false when the desktop setting is off or the model is missing.
+- Batch takes base64 `pcm16` with `sampleRate` (remote SPA) or `m4a` (Arc Mobile), at most 8 MiB decoded. Live takes 16-bit PCM chunks of at most 2 seconds and works only with a live model.
+- One consumer uses the engine at a time: desktop dictation, one remote batch, or one live stream. Others get a busy error. A stream belongs to the session that started it, ends after 30 seconds idle or 5 minutes total, and is released when that session's socket closes.
+- Transcripts go back in the RPC response only, never through the broadcast channel. Audio and transcripts are never logged or written to disk on the host.
 
 ## Push
 

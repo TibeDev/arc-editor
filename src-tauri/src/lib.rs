@@ -302,6 +302,7 @@ pub fn run() {
             stt::stt_start,
             stt::stt_stop,
             stt::stt_cancel,
+            stt::remote::remote_stt_sync,
             push::push_status,
             push::push_test,
             app_hide_to_tray,

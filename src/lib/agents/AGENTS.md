@@ -11,6 +11,7 @@ The frontend side of Agents: typed IPC wrappers (`api.ts`), the store (`store.ts
 - `trust.ts` owns the trust confirmation. Call `ensureProjectTrusted` after adding or cloning a project, before creating a chat, and before sending. Never auto-trust.
 - `createThreadFor(projectId)` is the project-scoped store call. `createThread` only wraps the active project.
 - The store closes an agent terminal before deleting its chat or project.
+- Dictation is not part of the store. Each surface passes a `SpeechToTextAdapter` (`src/lib/stt.ts`) through `AgentsHost.speechToText`: desktop records locally with `stt_start`, and the remote SPA (`src/remote/speech.ts`) sends audio to the host with `stt_transcribe` or the `stt_stream_*` RPCs. The adapter exists only when `remote_bootstrap.speechToText.enabled` is true, so the composer hides the mic otherwise.
 - Unit tests: `store.test.ts`, `paths.test.ts`. Run `npm test`.
 
 ## Arc Mobile parity

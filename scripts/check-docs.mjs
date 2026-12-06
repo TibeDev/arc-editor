@@ -38,7 +38,7 @@ const handlerCommands = new Set(
     .filter(Boolean),
 );
 const rpcMethods = new Set(
-  [...read("src-tauri/src/remote/rpc.rs").matchAll(/"([a-z][a-z0-9_]+)"\s*(?:=>|\|)/g)].map((match) => match[1]),
+  [...read("src-tauri/src/remote/rpc.rs").matchAll(/name:\s*"([a-z][a-z0-9_]+)"|"([a-z][a-z0-9_]+)"\s*(?:=>|\|)/g)].map((match) => match[1] ?? match[2]),
 );
 const knownCommands = new Set([...handlerCommands, ...rpcMethods]);
 const commandPrefix =

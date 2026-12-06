@@ -1,7 +1,9 @@
+mod audio;
 mod capture;
 pub(crate) mod download;
 mod engine;
 pub(crate) mod models;
+pub(crate) mod remote;
 
 use crate::sync::MutexExt;
 use engine::{Engine, EngineUpdate};
@@ -18,6 +20,8 @@ pub(crate) struct SttState {
     session: Mutex<Option<Session>>,
     installing: Mutex<Option<&'static str>>,
     engine: Mutex<Option<(&'static str, Engine)>>,
+    remote: Mutex<Option<remote::RemoteStt>>,
+    remote_job: Mutex<Option<remote::RemoteJob>>,
 }
 
 struct Session {
@@ -183,6 +187,15 @@ pub(crate) fn stt_model_remove(
     {
         return Err("Stop dictation before removing this model.".to_string());
     }
+    remote::release_expired(&state);
+    if state
+        .remote_job
+        .lock_or_recover()
+        .as_ref()
+        .is_some_and(|job| job.model_id() == model.id)
+    {
+        return Err(remote::REMOTE_BUSY_FOR_DESKTOP.to_string());
+    }
     let mut engine = state.engine.lock_or_recover();
     if engine.as_ref().is_some_and(|(id, _)| *id == model.id) {
         *engine = None;
@@ -248,9 +261,13 @@ pub(crate) async fn stt_start(
     let dir = model_dir(&app, model)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<SttState>();
+        remote::release_expired(&state);
         let mut session = state.session.lock_or_recover();
         if session.is_some() {
             return Err("Dictation is already running.".to_string());
+        }
+        if state.remote_job.lock_or_recover().is_some() {
+            return Err(remote::REMOTE_BUSY_FOR_DESKTOP.to_string());
         }
         if !download::model_installed(&dir, model) {
             return Err(format!(

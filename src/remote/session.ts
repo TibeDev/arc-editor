@@ -1,3 +1,5 @@
+import type { RemoteSpeechCapability } from './speech';
+
 export type RemoteRoute = {
   kind: "lan" | "tailscale";
   url: string;
@@ -18,6 +20,7 @@ export type Bootstrap = {
   providers: { id: string }[];
   threads: unknown[];
   providerStatus: { instanceId: string; running: boolean } | null;
+  speechToText?: RemoteSpeechCapability;
 };
 
 function fragmentToken(): string {

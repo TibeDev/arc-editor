@@ -8,7 +8,7 @@ type Pending = {
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const LONG_TIMEOUT_MS = 10 * 60_000;
-const LONG_COMMANDS = new Set(["github_clone_repo", "agent_provider_start"]);
+const LONG_COMMANDS = new Set(["github_clone_repo", "agent_provider_start", "stt_transcribe"]);
 
 function requestTimeout(command: string): number {
   return LONG_COMMANDS.has(command) ? LONG_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
