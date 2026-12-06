@@ -8,7 +8,10 @@ import "../styles/theme-reveal.css";
 // the system asks for reduced motion.
 
 const REVEAL_MS = 1300;
-const STAGGER = 0.08;
+// Each layer grows over SPAN of the timeline and starts STAGGER after the one before it.
+// A smaller stagger ends the reveal sooner without making any layer move faster.
+const SPAN = 0.68;
+const STAGGER = 0.055;
 const SPIN = -Math.PI / 4;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SPARKLE_COUNT = 70;
@@ -101,14 +104,13 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
     size: 3 + Math.random() * 8,
   }));
   const screen = `M-64 -64H${width + 64}V${height + 64}H-64Z`;
-  const span = 1 - STAGGER * (edgeCount - 1);
 
   // Returns true once the new page edge covers every corner of the screen.
   const frame = (t: number): boolean => {
     const spin = SPIN * easeOutQuart(t);
     const radii: Float64Array[] = [];
     for (let edge = 0; edge < edgeCount; edge++) {
-      const progress = easeOutQuart(clamp01((t - edge * STAGGER) / span));
+      const progress = easeOutQuart(clamp01((t - edge * STAGGER) / SPAN));
       const radius = progress * maxRadius;
       const amp = Math.min(baseAmp * (1 - progress * 0.5), radius * 0.3);
       const seed = seeds[edge];
