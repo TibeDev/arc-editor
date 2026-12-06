@@ -30,6 +30,7 @@ const APP_ORIGINS: [&str; 4] = [
 ];
 
 const DEV_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
+const MAX_WS_MESSAGE_BYTES: usize = 12 * 1024 * 1024;
 
 fn is_app_origin_with(origin: &str, include_dev: bool) -> bool {
     APP_ORIGINS
@@ -444,8 +445,8 @@ async fn ws_upgrade(
     }
     let ctx = state.ctx.clone();
     upgrade
-        .max_message_size(1024 * 1024)
-        .max_frame_size(1024 * 1024)
+        .max_message_size(MAX_WS_MESSAGE_BYTES)
+        .max_frame_size(MAX_WS_MESSAGE_BYTES)
         .on_upgrade(move |socket| ws::run(ctx, socket, token))
 }
 

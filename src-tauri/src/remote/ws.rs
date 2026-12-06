@@ -45,6 +45,11 @@ pub async fn run(ctx: Arc<Ctx>, socket: WebSocket, token: String) {
     let mut heartbeat = tokio::time::interval(Duration::from_secs(25));
     let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS));
     let (responses_tx, mut responses) = mpsc::channel::<String>(64);
+    let session_id = ctx
+        .auth
+        .lock_or_recover()
+        .find(&token)
+        .map(|session| session.id);
     loop {
         tokio::select! {
             _ = &mut stopped => break,
@@ -119,4 +124,11 @@ pub async fn run(ctx: Arc<Ctx>, socket: WebSocket, token: String) {
         }
     }
     let _ = sink.close().await;
+    if let Some(session_id) = session_id {
+        let app = ctx.app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            crate::stt::remote::release_session(&app, &session_id)
+        })
+        .await;
+    }
 }

@@ -598,6 +598,7 @@ pub fn bootstrap(ctx: &Ctx) -> serde_json::Value {
         "environmentId": config.environment_id.unwrap_or_default(),
         "routes": routes,
         "tailscale": info,
+        "speechToText": crate::stt::remote::snapshot(&ctx.app),
     })
 }
 
