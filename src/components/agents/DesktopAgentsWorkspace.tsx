@@ -10,6 +10,7 @@ import { agentsApi } from "../../lib/agents/api";
 import { copyText } from "../../lib/agents/sanitize";
 import { store } from "../../lib/agents/store";
 import { startGithubDeviceAuth } from "../../lib/githubAuth";
+import { sttApi } from "../../lib/sttCommands";
 import type { AppSettings, ThemeDefinition } from "../../lib/settings";
 import AgentTerminalPane from "./AgentTerminalPane";
 import IssuesPanel from "../IssuesPanel";
@@ -85,9 +86,22 @@ function useDesktopAgentsHost(
   theme: ThemeDefinition,
   terminalSettings: AppSettings,
 ): AgentsHost {
+  const {
+    agentSpeechToTextEnabled,
+    agentSpeechToTextModel,
+    agentSpeechToTextActivation,
+  } = terminalSettings;
   return useMemo(
     () => ({
       ...desktopAgentsHost,
+      speechToText: agentSpeechToTextEnabled
+        ? {
+            activation: agentSpeechToTextActivation,
+            start: (onEvent) => sttApi.start(agentSpeechToTextModel, onEvent),
+            stop: sttApi.stop,
+            cancel: sttApi.cancel,
+          }
+        : undefined,
       renderTerminalPane: (props) => (
         <AgentTerminalPane
           {...props}
@@ -96,7 +110,13 @@ function useDesktopAgentsHost(
         />
       ),
     }),
-    [theme, terminalSettings],
+    [
+      theme,
+      terminalSettings,
+      agentSpeechToTextEnabled,
+      agentSpeechToTextModel,
+      agentSpeechToTextActivation,
+    ],
   );
 }
 

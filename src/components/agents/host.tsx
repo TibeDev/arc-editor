@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
 import { agentsApi } from "../../lib/agents/api";
 import { store } from "../../lib/agents/store";
+import type { SpeechToTextAdapter } from "../../lib/stt";
 import type {
   AgentProject,
   AgentProviderInstance,
@@ -37,6 +38,7 @@ export type AgentsHost = {
   pickProjectFolder?: boolean;
   files?: AgentsHostFiles;
   startGithubAuth?: (onCode: (code: string) => void) => Promise<() => void>;
+  speechToText?: SpeechToTextAdapter;
 };
 
 export const browserAgentsHost: AgentsHost = {

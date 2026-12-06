@@ -11,6 +11,7 @@ import {
 import { githubRepos, githubStatus } from "./github";
 import { githubIssueDetail, githubIssuePage } from "./githubIssues";
 import { remoteStatus } from "./remote";
+import { sttModels, sttStatus } from "./stt";
 import { FIXTURE_MARKER } from "./time";
 import {
   PREVIEW_APP_DATA,
@@ -64,6 +65,8 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   github_fetch: () => null,
   remote_status: () => remoteStatus,
   push_status: () => ({ webSubscriptions: 1 }),
+  stt_models: () => sttModels,
+  stt_status: () => sttStatus,
   agent_project_list: () => agentProjects,
   agent_provider_list: () => agentProviders,
   agent_provider_status: () => providerStatus,

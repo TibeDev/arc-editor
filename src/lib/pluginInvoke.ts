@@ -6,7 +6,7 @@ const BLOCKED_COMMANDS = new Set([
   "agent_provider_detect",
 ]);
 
-const BLOCKED_PREFIXES = ["plugin_secret_", "remote_", "push_"];
+const BLOCKED_PREFIXES = ["plugin_secret_", "remote_", "push_", "stt_"];
 
 export function isPluginCommandBlocked(command: string): boolean {
   return (
