@@ -68,13 +68,12 @@ type Bands = { svg: SVGSVGElement; rings: SVGPathElement[]; sparkles: SVGPathEle
 // Ring colors come from the theme being switched to, mostly its syntax colors, so each
 // theme gets its own reveal palette.
 function createBands(colors: ThemeColors): Bands {
-  const cell = Math.max(16, Math.round(window.innerHeight * 0.03));
-  const half = cell / 2;
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "theme-reveal-bands");
   svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = `<defs><pattern id="theme-reveal-checks" patternUnits="userSpaceOnUse" width="${cell}" height="${cell}"><rect width="${cell}" height="${cell}" fill="${colors.background}"/><rect x="${half}" width="${half}" height="${half}" fill="${colors.type}"/><rect y="${half}" width="${half}" height="${half}" fill="${colors.type}"/></pattern></defs>`;
-  const fills = [colors.accent, colors.keyword, "url(#theme-reveal-checks)", colors.string];
+  // A sweep across three syntax colors, so this layer shifts hue as it travels outward.
+  svg.innerHTML = `<defs><linearGradient id="theme-reveal-sweep" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors.function}"/><stop offset="0.5" stop-color="${colors.type}"/><stop offset="1" stop-color="${colors.number}"/></linearGradient></defs>`;
+  const fills = [colors.accent, colors.keyword, "url(#theme-reveal-sweep)", colors.string];
   const rings = fills.map((fill) => {
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("fill-rule", "evenodd");
