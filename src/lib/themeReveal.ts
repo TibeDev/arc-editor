@@ -1,12 +1,11 @@
 import { flushSync } from "react-dom";
 import "../styles/theme-reveal.css";
 
-// Experiment: theme switch reveal. The Settings dialog slides off screen, a View Transition
-// freezes the old look, and wobbly colored rings grow from the click point to uncover the
-// new theme. Then the dialog slides back. Falls back to an instant switch when the webview
-// lacks View Transitions or the system asks for reduced motion.
+// Experiment: theme switch reveal. A View Transition freezes the old look of the whole app,
+// Settings included, and wobbly colored rings grow from the screen center to uncover the
+// new theme. Falls back to an instant switch when the webview lacks View Transitions or
+// the system asks for reduced motion.
 
-const AWAY_MS = 360;
 const REVEAL_MS = 1300;
 const STAGGER = 0.08;
 const SPIN = -Math.PI / 4;
@@ -14,24 +13,10 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const SPARKLE_COUNT = 70;
 
 const root = document.documentElement;
-root.style.setProperty("--reveal-away", `${AWAY_MS}ms`);
 root.style.setProperty("--reveal-duration", `${REVEAL_MS}ms`);
-
-let lastPointer: { x: number; y: number } | null = null;
-window.addEventListener(
-  "pointerdown",
-  (event) => {
-    lastPointer = { x: event.clientX, y: event.clientY };
-  },
-  { capture: true, passive: true },
-);
 
 let running = false;
 
-const wait = (ms: number) =>
-  new Promise<void>((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
 const nextFrame = () =>
   new Promise<void>((resolve) => {
     requestAnimationFrame(() => resolve());
@@ -47,10 +32,9 @@ export async function revealThemeChange(apply: () => void): Promise<void> {
     return;
   }
   running = true;
-  const origin = lastPointer ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  const origin = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
   try {
     root.dataset.themeReveal = "";
-    await wait(AWAY_MS);
     let bands: Bands | null = null;
     const transition = document.startViewTransition(async () => {
       flushSync(apply);

@@ -1,27 +1,5 @@
 /* Experiment: theme switch reveal. Durations come from src/lib/themeReveal.ts. */
 
-/* Settings slides off screen while the reveal plays, then slides back. */
-.settings-dialog {
-  transition:
-    transform var(--reveal-away) cubic-bezier(0.22, 1, 0.36, 1),
-    opacity var(--reveal-away) ease;
-}
-
-.settings-dialog::backdrop {
-  transition: opacity var(--reveal-away) ease;
-}
-
-html[data-theme-reveal] .settings-dialog {
-  transform: translateY(110vh) scale(0.94);
-  opacity: 0;
-  pointer-events: none;
-  transition-timing-function: cubic-bezier(0.64, 0, 0.78, 0), ease;
-}
-
-html[data-theme-reveal] .settings-dialog::backdrop {
-  opacity: 0;
-}
-
 /* Old snapshot stays on top, clipped to the area outside the leading ring. */
 html[data-theme-reveal]::view-transition-group(root),
 html[data-theme-reveal]::view-transition-image-pair(root),
