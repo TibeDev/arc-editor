@@ -113,10 +113,11 @@ export type AppSettings = {
   agentSpeechToTextEnabled: boolean;
   agentSpeechToTextModel: SpeechToTextModelId;
   agentSpeechToTextActivation: SpeechToTextActivation;
+  agentSpeechToTextShortcut: string;
   closeToTray: boolean;
 };
 
-export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-en"] as const;
+export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-en", "whisper-small-en", "whisper-medium-en", "whisper-large-v3"] as const;
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
@@ -255,6 +256,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   agentSpeechToTextEnabled: bool(),
   agentSpeechToTextModel: oneOf(STT_MODEL_IDS),
   agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
+  agentSpeechToTextShortcut: str(64),
   closeToTray: bool(),
 };
 
@@ -316,6 +318,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentSpeechToTextEnabled: false,
   agentSpeechToTextModel: "zipformer-en-live",
   agentSpeechToTextActivation: "push-to-talk",
+  agentSpeechToTextShortcut: "",
   closeToTray: true,
 };
 

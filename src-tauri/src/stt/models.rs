@@ -158,6 +158,96 @@ pub(crate) const MODELS: &[SttModel] = &[
             },
         ],
     },
+    SttModel {
+        id: "whisper-small-en",
+        label: "Whisper Small (after stop)",
+        mode: SttMode::AfterStop,
+        pros: "Better accuracy than Tiny, with punctuation and capitals.",
+        cons: "Text appears after you stop, larger download.",
+        license: "MIT",
+        repo: "csukuangfj/sherpa-onnx-whisper-small.en",
+        revision: "d9533f69affd85061aee349af7fea5cb2996dbbe",
+        files: &[
+            SttModelFile {
+                role: SttFileRole::Encoder,
+                name: "small.en-encoder.int8.onnx",
+                size: 112_442_483,
+                sha256: "8bdac288f369aa94ee2194059238c465ed82ea9d47ee8fa4a8c0a891873e462f",
+            },
+            SttModelFile {
+                role: SttFileRole::Decoder,
+                name: "small.en-decoder.int8.onnx",
+                size: 262_223_042,
+                sha256: "710ccf890e10f3faa15f51ec346081a2723c9f3adb6e4da81c6573a5a6f877fb",
+            },
+            SttModelFile {
+                role: SttFileRole::Tokens,
+                name: "small.en-tokens.txt",
+                size: 835_554,
+                sha256: "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930",
+            },
+        ],
+    },
+    SttModel {
+        id: "whisper-medium-en",
+        label: "Whisper Medium (after stop)",
+        mode: SttMode::AfterStop,
+        pros: "High accuracy, with punctuation and capitals.",
+        cons: "Text appears after you stop, big download, slower on older CPUs.",
+        license: "MIT",
+        repo: "csukuangfj/sherpa-onnx-whisper-medium.en",
+        revision: "251ab4521f354490e8f2c206fbd0b7f3f6b0a7ec",
+        files: &[
+            SttModelFile {
+                role: SttFileRole::Encoder,
+                name: "medium.en-encoder.int8.onnx",
+                size: 374_196_283,
+                sha256: "5a8e3a36619e0b67db9320eef3152db59d4b440f5ce0212d2c162a61b750bf80",
+            },
+            SttModelFile {
+                role: SttFileRole::Decoder,
+                name: "medium.en-decoder.int8.onnx",
+                size: 571_055_161,
+                sha256: "7303be339ed4e51f4ffb7ae84f3803b10cf8e67e1dcf8a98cb4d843f0dea0141",
+            },
+            SttModelFile {
+                role: SttFileRole::Tokens,
+                name: "medium.en-tokens.txt",
+                size: 835_554,
+                sha256: "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930",
+            },
+        ],
+    },
+    SttModel {
+        id: "whisper-large-v3",
+        label: "Whisper Large v3 (after stop)",
+        mode: SttMode::AfterStop,
+        pros: "Best accuracy, with punctuation and capitals.",
+        cons: "Text appears after you stop, very large download, needs plenty of RAM.",
+        license: "MIT",
+        repo: "csukuangfj/sherpa-onnx-whisper-large-v3",
+        revision: "2a6507094dd6020d939d78e3f1834a1d06267fca",
+        files: &[
+            SttModelFile {
+                role: SttFileRole::Encoder,
+                name: "large-v3-encoder.int8.onnx",
+                size: 766_671_985,
+                sha256: "d531cf17248acc43e8c09b472a0877055e770877857a5332fc1304b36534ec85",
+            },
+            SttModelFile {
+                role: SttFileRole::Decoder,
+                name: "large-v3-decoder.int8.onnx",
+                size: 1_008_265_203,
+                sha256: "ebc6bfd88e162a46cb3edee8a7e727e1dcbc65cabecb19e2573695e4d495e1af",
+            },
+            SttModelFile {
+                role: SttFileRole::Tokens,
+                name: "large-v3-tokens.txt",
+                size: 816_730,
+                sha256: "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
+            },
+        ],
+    },
 ];
 
 pub(crate) fn find_model(id: &str) -> Result<&'static SttModel, String> {

@@ -31,6 +31,36 @@ export const sttModels: SttModelInfo[] = [
     license: "MIT",
     installed: false,
   },
+  {
+    id: "whisper-small-en",
+    label: "Whisper Small (after stop)",
+    mode: "afterStop",
+    size: 375_501_079,
+    pros: "Better accuracy than Tiny, with punctuation and capitals.",
+    cons: "Text appears after you stop, larger download.",
+    license: "MIT",
+    installed: false,
+  },
+  {
+    id: "whisper-medium-en",
+    label: "Whisper Medium (after stop)",
+    mode: "afterStop",
+    size: 946_086_998,
+    pros: "High accuracy, with punctuation and capitals.",
+    cons: "Text appears after you stop, big download, slower on older CPUs.",
+    license: "MIT",
+    installed: false,
+  },
+  {
+    id: "whisper-large-v3",
+    label: "Whisper Large v3 (after stop)",
+    mode: "afterStop",
+    size: 1_775_753_918,
+    pros: "Best accuracy, with punctuation and capitals.",
+    cons: "Text appears after you stop, very large download, needs plenty of RAM.",
+    license: "MIT",
+    installed: false,
+  },
 ];
 
 export const sttStatus: SttStatus = {

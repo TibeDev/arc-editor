@@ -106,7 +106,11 @@ impl Engine {
                 let mut config = OfflineRecognizerConfig::default();
                 config.model_config.whisper.encoder = file(dir, model, SttFileRole::Encoder)?;
                 config.model_config.whisper.decoder = file(dir, model, SttFileRole::Decoder)?;
-                config.model_config.whisper.language = Some("en".to_string());
+                config.model_config.whisper.language = Some(if model.id == "whisper-large-v3" {
+                    String::new()
+                } else {
+                    "en".to_string()
+                });
                 config.model_config.whisper.task = Some("transcribe".to_string());
                 config.model_config.tokens = file(dir, model, SttFileRole::Tokens)?;
                 config.model_config.num_threads = threads();
