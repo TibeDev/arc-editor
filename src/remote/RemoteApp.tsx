@@ -15,7 +15,9 @@ import type { Bootstrap } from './session';
 import FileBrowser from "./files/FileBrowser";
 import { disablePush, enablePush, pushAvailability } from './notifications';
 import type { PushAvailability } from './notifications';
-import { Button, IconButton, Input } from "../ui";
+import { createRemoteSpeechAdapter, effectiveSpeechMode, readSpeechMode, saveSpeechMode } from './speech';
+import type { RemoteSpeechMode } from './speech';
+import { Button, IconButton, Input, Select } from "../ui";
 
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
@@ -44,6 +46,7 @@ export default function RemoteApp() {
   );
   const [pushError, setPushError] = useState("");
   const [pushBusy, setPushBusy] = useState(false);
+  const [speechMode, setSpeechMode] = useState<RemoteSpeechMode>(readSpeechMode);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const renameCancelRef = useRef(false);
@@ -164,12 +167,19 @@ export default function RemoteApp() {
     }
   };
 
+  const speech = session?.speechToText;
+  const activeSpeechMode = effectiveSpeechMode(speech, speechMode);
+  const changeSpeechMode = (mode: RemoteSpeechMode) => {
+    setSpeechMode(mode);
+    saveSpeechMode(mode);
+  };
   const agentsHost = useMemo(
     () => ({
       ...browserAgentsHost,
       windowsPaths: session?.platform === "windows",
+      speechToText: createRemoteSpeechAdapter(speech, activeSpeechMode),
     }),
-    [session?.platform],
+    [session?.platform, speech, activeSpeechMode],
   );
   const enabledProviderIds = useMemo(() => {
     const providers = state.providers.length
@@ -476,6 +486,44 @@ export default function RemoteApp() {
               {pushError && (
                 <p className="remote-error" role="alert">
                   {pushError}
+                </p>
+              )}
+            </div>
+            <div className="remote-settings-section">
+              <h2>Dictation</h2>
+              {speech?.enabled ? (
+                <>
+                  <dl className="remote-settings-list">
+                    <div className="remote-settings-row">
+                      <dt>Model</dt>
+                      <dd>{speech.modelName}</dd>
+                    </div>
+                    <div className="remote-settings-row">
+                      <dt>Text appears</dt>
+                      <dd>
+                        <Select
+                          size="sm"
+                          ariaLabel="When dictated text appears"
+                          value={activeSpeechMode}
+                          disabled={!speech.live}
+                          options={[
+                            { value: "after-stop", label: "After you stop" },
+                            ...(speech.live ? [{ value: "live", label: "While you speak" }] : []),
+                          ]}
+                          onChange={(next) => changeSpeechMode(next === "live" ? "live" : "after-stop")}
+                        />
+                      </dd>
+                    </div>
+                  </dl>
+                  <p>
+                    Audio goes to Arc on your desktop and is transcribed there. On a plain
+                    LAN link it is not encrypted, so use Tailscale.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Turn on speech to text and install a model in Arc on your desktop, then
+                  reload this page.
                 </p>
               )}
             </div>

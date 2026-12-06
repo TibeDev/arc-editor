@@ -22,7 +22,7 @@ In scope:
 
 Non-goals (later):
 
-- Remote SPA and arc-mobile. Gate the feature behind a host capability flag so those surfaces hide it. Mobile keyboards already offer dictation.
+- Remote SPA and arc-mobile. Gate the feature behind a host capability flag so those surfaces hide it. Mobile keyboards already offer dictation. Superseded by `plans/remote-speech-to-text.md`.
 - Languages other than English in the first version.
 - Wake word, always-on listening, speaker diarization, TTS.
 - Bundling models in the installer.
