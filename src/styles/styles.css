@@ -1001,8 +1001,14 @@ input:focus-visible {
   background: transparent;
   color: var(--app-text);
 }
+/* The issues item uses IconButton (raw button ratchet); match the plain footer buttons. */
+.editor-footer .settings-launch.icon-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--app-text);
+  transition: none;
+}
 .editor-footer .settings-launch[draggable="true"] {
-  cursor: grab;
+  cursor: pointer;
 }
 .editor-footer .settings-launch[draggable="true"]:active {
   cursor: grabbing;
@@ -1024,7 +1030,7 @@ input:focus-visible {
   background: #8fa5ba20;
 }
 .tree-row[draggable="true"] {
-  cursor: grab;
+  cursor: pointer;
 }
 .tree-row[draggable="true"]:active {
   cursor: grabbing;
