@@ -48,6 +48,8 @@ export async function revealThemeChange(apply: () => void): Promise<void> {
       return;
     }
     if (bands) await play(bands, origin);
+    // The new theme covers the screen now: end the transition so input works again at once.
+    transition.skipTransition();
     await transition.finished.catch(() => undefined);
   } finally {
     document.querySelector(".theme-reveal-bands")?.remove();
@@ -101,7 +103,8 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
   const screen = `M-64 -64H${width + 64}V${height + 64}H-64Z`;
   const span = 1 - STAGGER * (edgeCount - 1);
 
-  const frame = (t: number) => {
+  // Returns true once the new page edge covers every corner of the screen.
+  const frame = (t: number): boolean => {
     const spin = SPIN * easeOutQuart(t);
     const radii: Float64Array[] = [];
     for (let edge = 0; edge < edgeCount; edge++) {
@@ -151,14 +154,14 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
       dots += `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;
     }
     bands.sparkles.setAttribute("d", dots);
+    return radii[edgeCount - 1].every((radius) => radius >= reach);
   };
 
   return new Promise((resolve) => {
     const start = performance.now();
     const step = (now: number) => {
       const t = clamp01((now - start) / REVEAL_MS);
-      frame(t);
-      if (t >= 1) resolve();
+      if (frame(t) || t >= 1) resolve();
       else requestAnimationFrame(step);
     };
     frame(0);
