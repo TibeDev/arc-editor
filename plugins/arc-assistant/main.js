@@ -3,6 +3,10 @@
 // through permissioned MCP tools.
 
 const SERVER_NAME = "arc";
+const SELF_ID = "arc-assistant";
+const VIEW_NAMES = ["explorer", "search", "settings", "themeMaker", "preview", "agents", "github", "issues", "plugins", "builder", "remote", "terminal", "assistant"];
+const OPEN_ONLY_VIEWS = new Set(["terminal", "assistant"]);
+const WINDOW_ACTIONS = ["minimize", "maximize", "fullscreen", "exit_fullscreen", "center"];
 const ROBOT_SIZE = { width: 52, height: 52 };
 const ROBOT_SCALE = { min: 0.6, max: 2, step: 0.1 };
 const CHAT_SIZE = { width: 360, height: 420 };
@@ -27,7 +31,7 @@ const MAX_MESSAGE_CHARS = 20_000;
 const RECAP_CHARS = 8_000;
 const CAPABILITIES = ["edit", "terminal", "arc", "agents"];
 const CAPABILITY_LABELS = {
-  read: "Read files and editor context",
+  read: "Read files and move around Arc",
   edit: "Change files",
   terminal: "Run terminal commands",
   arc: "Change Arc",
@@ -45,6 +49,8 @@ const BLOCKED_SETTING_KEYS = /remote|push|agent|token|secret|password|plugin|upd
 export const INSTRUCTIONS = [
   "You are Arc Assistant, a small robot that lives inside the Arc code editor.",
   `Arc actions are MCP tools from the "${SERVER_NAME}" server (names start with arc_). Use them for anything in Arc instead of guessing at UI state.`,
+  "Pick the most direct tool. arc_app_state shows open files, views, terminals, and themes in one call. arc_panel opens, closes, or toggles views. arc_list_commands and arc_run_command reach every command palette action. arc_get_settings lists settings with labels and current values before arc_update_settings changes them.",
+  "Other tool families: files and tabs (arc_open_file, arc_close_file, arc_save_file, arc_format_file, arc_split_editor), plugins (arc_list_plugins, arc_set_plugin_enabled), Agents (arc_agents_new_chat, arc_agents_add_project, arc_agents_open_project, arc_list_agent_projects), terminals (arc_run_terminal, arc_list_terminals, arc_terminal_send, arc_terminal_close), workspaces (arc_open_workspace), and the window (arc_window).",
   "Messages may end with an [Editor context] block that names the active file, cursor, and selection. Call arc_context when you need more.",
   "Read before you write. Propose code changes with arc_apply_edit so the user sees a diff and can apply or cancel it.",
   "When the target file, selection, or intent is ambiguous, ask one short question (arc_ask_user, or a plain reply) instead of guessing.",
@@ -272,6 +278,22 @@ export function safeSettingsPatch(patch) {
   const blocked = Object.keys(patch).filter((key) => BLOCKED_SETTING_KEYS.test(key));
   if (blocked.length) throw new Error(`These settings cannot be changed by the assistant: ${blocked.join(", ")}.`);
   return patch;
+}
+
+/** Validates an arc_panel request and returns the normalized action. */
+export function panelRequest(panel, action = "open") {
+  if (!VIEW_NAMES.includes(panel)) throw new Error(`Unknown panel: ${panel}. Use one of ${VIEW_NAMES.join(", ")}.`);
+  if (!["open", "close", "toggle"].includes(action)) throw new Error(`Unknown action: ${action}.`);
+  if (OPEN_ONLY_VIEWS.has(panel) && action !== "open") throw new Error(`${panel} can only be opened here.${panel === "terminal" ? " Use arc_terminal_close to close a terminal." : ""}`);
+  return { panel, action };
+}
+
+/** Settings the assistant may see: blocked keys are dropped and an optional query filters by id, label, or section. */
+export function visibleSettings(descriptions, query) {
+  const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
+  return descriptions
+    .filter((entry) => !BLOCKED_SETTING_KEYS.test(entry.id))
+    .filter((entry) => !needle || `${entry.id} ${entry.label} ${entry.section} ${entry.description ?? ""}`.toLowerCase().includes(needle));
 }
 
 function toolError(text) {
@@ -1497,7 +1519,34 @@ export function activate(api) {
   tool({ name: "arc_stat", description: "File or folder metadata.", inputSchema: objectSchema({ path: pathArg }, ["path"]) }, "read", ({ path }) => api.files.stat(resolveWorkspacePath(path)));
   tool({ name: "arc_git_status", description: "Git status of the workspace.", inputSchema: objectSchema({}) }, "read", () => api.git.getStatus());
   tool({ name: "arc_git_diff", description: "Git diff for the workspace or one file.", inputSchema: objectSchema({ path: pathArg, staged: { type: "boolean" } }) }, "read", ({ path, staged }) => api.git.getDiff(undefined, path ? resolveWorkspacePath(path) : undefined, { staged: Boolean(staged) }));
-  tool({ name: "arc_list_themes", description: "Installed editor themes and the current one.", inputSchema: objectSchema({}) }, "read", () => ({ current: api.settings.get().selectedTheme, themes: api.themes.list() }));
+  tool({ name: "arc_list_themes", description: "Installed editor color themes and app themes, with the current ones.", inputSchema: objectSchema({}) }, "read", () => {
+    const settings = api.settings.get();
+    const appThemes = api.settings.describe().find((entry) => entry.id === "appTheme")?.options ?? [];
+    return { current: settings.selectedTheme, themes: api.themes.list(), currentAppTheme: settings.appTheme, appThemes };
+  });
+  tool({ name: "arc_app_state", description: "Arc in one call: workspace, active file, open files with unsaved flags, which views are open, terminals, and the current themes.", inputSchema: objectSchema({}) }, "read", () => {
+    const state = api.app.getState();
+    return {
+      workspace: state.workspace || null,
+      activeFile: state.activeFile || null,
+      openFiles: state.openFiles,
+      views: api.app.views(),
+      terminals: state.terminals,
+      theme: state.settings.selectedTheme,
+      appTheme: state.settings.appTheme,
+    };
+  });
+  tool({ name: "arc_get_settings", description: "Arc settings with label, section, description, current value, and choices for themes. Pass query to filter, for example \"font\" or \"terminal\".", inputSchema: objectSchema({ query: { type: "string" } }) }, "read", ({ query }) => visibleSettings(api.settings.describe(), query));
+  tool({ name: "arc_list_commands", description: "Every command palette command, built-in (ids start with arc:) and from plugins. Pass query to filter by title.", inputSchema: objectSchema({ query: { type: "string" } }) }, "read", ({ query }) => {
+    const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
+    return api.commands.list()
+      .filter((command) => !command.id.startsWith(`${SELF_ID}:`))
+      .filter((command) => !needle || `${command.title} ${command.description ?? ""} ${command.pluginName}`.toLowerCase().includes(needle))
+      .map(({ id, title, description, pluginName }) => ({ id, title, description, source: pluginName }));
+  });
+  tool({ name: "arc_list_plugins", description: "Installed plugins with id, name, version, and whether each is enabled.", inputSchema: objectSchema({}) }, "read", () => api.plugins.list().map(({ id, name, version, description, enabled, builtin }) => ({ id, name, version, description, enabled, builtin })));
+  tool({ name: "arc_list_agent_projects", description: "Projects in the Agents tab.", inputSchema: objectSchema({}) }, "read", async () => (await api.agents.projects()).map(({ id, name, path, trusted }) => ({ id, name, path, trusted })));
+  tool({ name: "arc_list_terminals", description: "Open Arc terminals with id, title, and folder.", inputSchema: objectSchema({}) }, "read", () => api.terminal.list());
   tool({ name: "arc_list_agents", description: "Agents providers set up in Arc.", inputSchema: objectSchema({}) }, "read", async () => (await api.agents.providers()).map(({ id, label, driver, kind }) => ({ id, label, driver, kind })));
   tool({ name: "arc_list_agent_threads", description: "Chats in the Agents tab for the open project.", inputSchema: objectSchema({}) }, "read", async () => {
     const project = workspace() ? await api.agents.project(workspace()) : null;
@@ -1585,10 +1634,21 @@ export function activate(api) {
     await api.files.refresh();
     return `Moved ${relative} to the trash.`;
   }, ({ path }) => ({ title: `Delete ${path}`, target: path, detail: "The item moves to the trash.", confirmLabel: "Delete" }));
-  tool({ name: "arc_set_theme", description: "Change the editor theme by id (see arc_list_themes).", inputSchema: objectSchema({ id: { type: "string" } }, ["id"]) }, "arc", ({ id }) => {
-    if (!api.themes.set(String(id))) throw new Error(`Unknown theme: ${id}.`);
-    return `Theme set to ${id}.`;
-  }, ({ id }) => ({ title: "Change theme", target: id, detail: `Switch the editor theme to ${id}.`, confirmLabel: "Change" }));
+  tool({ name: "arc_set_theme", description: "Change the editor color theme (id) and/or the app theme (appTheme). Ids come from arc_list_themes. Plays the theme switch animation when it is on.", inputSchema: objectSchema({ id: { type: "string" }, appTheme: { type: "string" } }) }, "arc", ({ id, appTheme }) => {
+    if (!id && !appTheme) throw new Error("Give id, appTheme, or both.");
+    const patch = {};
+    if (id) {
+      if (!api.themes.list().some((theme) => theme.id === id)) throw new Error(`Unknown theme: ${id}.`);
+      patch.selectedTheme = String(id);
+    }
+    if (appTheme) {
+      const options = api.settings.describe().find((entry) => entry.id === "appTheme")?.options ?? [];
+      if (!options.some((theme) => theme.id === appTheme)) throw new Error(`Unknown app theme: ${appTheme}.`);
+      patch.appTheme = String(appTheme);
+    }
+    api.settings.update(patch);
+    return `Theme set to ${[id, appTheme].filter(Boolean).join(" and ")}.`;
+  }, ({ id, appTheme }) => ({ title: "Change theme", target: [id, appTheme].filter(Boolean).join(", "), detail: [id && `Editor theme: ${id}`, appTheme && `App theme: ${appTheme}`].filter(Boolean).join("\n"), confirmLabel: "Change" }));
   tool({ name: "arc_update_settings", description: "Change Arc settings with a partial settings object. Agents, remote, plugin, speech, and security settings are refused.", inputSchema: objectSchema({ patch: { type: "object" } }, ["patch"]) }, "arc", ({ patch }) => {
     const current = api.settings.get();
     const safe = safeSettingsPatch(patch);
@@ -1597,16 +1657,20 @@ export function activate(api) {
     api.settings.update(safe);
     return `Updated ${Object.keys(safe).join(", ")}.`;
   }, ({ patch }) => ({ title: "Change settings", target: Object.keys(patch || {}).join(", "), detail: JSON.stringify(patch, null, 2), confirmLabel: "Change" }));
-  tool({ name: "arc_open_panel", description: "Open an Arc panel.", inputSchema: objectSchema({ panel: { type: "string", enum: ["settings", "github", "plugins", "agents", "terminal", "assistant"] } }, ["panel"]) }, "arc", async ({ panel }) => {
-    if (panel === "settings") api.app.openSettings();
-    else if (panel === "github") api.app.openGithub();
-    else if (panel === "plugins") api.app.openPlugins();
-    else if (panel === "agents") await api.app.openAgents();
-    else if (panel === "terminal") api.terminal.open();
-    else if (panel === "assistant") api.app.openPanel("assistant");
-    else throw new Error(`Unknown panel: ${panel}.`);
-    return `Opened ${panel}.`;
-  }, ({ panel }) => ({ title: `Open ${panel}`, target: panel, confirmLabel: "Open" }));
+  tool({ name: "arc_panel", description: "Open, close, or toggle an Arc view. explorer is the file tree, preview the web preview, builder the plugin and theme creator, remote is Remote Development, assistant your own settings. terminal and assistant can only be opened.", inputSchema: objectSchema({ panel: { type: "string", enum: VIEW_NAMES }, action: { type: "string", enum: ["open", "close", "toggle"] } }, ["panel"]) }, "read", async ({ panel, action }) => {
+    const request = panelRequest(panel, action ?? "open");
+    if (request.panel === "terminal") {
+      if (!api.terminal.open()) throw new Error("Could not open a terminal.");
+      return "Opened a terminal.";
+    }
+    if (request.panel === "assistant") {
+      api.app.openPanel("assistant");
+      return "Opened the assistant settings.";
+    }
+    api.app.setView(request.panel, request.action === "toggle" ? undefined : request.action === "open");
+    await delay(api, 50);
+    return `${request.panel} is ${api.app.views()[request.panel] ? "open" : "closed"}.`;
+  });
   tool({ name: "arc_open_preview", description: "Open the web preview, optionally at a loopback URL.", inputSchema: objectSchema({ url: { type: "string" } }) }, "arc", ({ url }) => {
     if (url && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(String(url))) throw new Error("Only localhost preview URLs are allowed.");
     api.openPreview(url ? String(url) : undefined);
@@ -1648,6 +1712,95 @@ export function activate(api) {
     await api.app.openAgents(target ? String(target) : undefined);
     return "Opened Agents.";
   }, ({ threadId: target }) => ({ title: "Open Agents", target: target || "Agents", confirmLabel: "Open" }));
+  tool({ name: "arc_close_file", description: "Close a file tab, or the active tab when path is empty. Refuses files with unsaved changes; save them first.", inputSchema: objectSchema({ path: pathArg }) }, "read", async ({ path }) => {
+    const relative = path ? resolveWorkspacePath(path) : undefined;
+    const state = api.app.getState();
+    const target = relative ?? state.activeFile;
+    if (!target) return "No tab is active.";
+    if (state.openFiles.some((file) => file.dirty && (file.path === target || toWorkspaceRelative(file.path, workspace()) === target))) {
+      throw new Error(`${target} has unsaved changes. Save it with arc_save_file or ask the user.`);
+    }
+    if (!(await api.editor.close(relative))) throw new Error(`${target} is not open.`);
+    return `Closed ${target}.`;
+  });
+  tool({ name: "arc_save_file", description: "Save one open file, the active file when path is empty, or every unsaved file with all: true.", inputSchema: objectSchema({ path: pathArg, all: { type: "boolean" } }) }, "edit", async ({ path, all }) => {
+    if (all) return `Saved ${await api.editor.saveAll()} file(s).`;
+    const relative = path ? resolveWorkspacePath(path) : undefined;
+    if (!(await api.editor.save(relative))) throw new Error(`${relative ?? "The active file"} was not saved.`);
+    return `Saved ${relative ?? "the active file"}.`;
+  }, ({ path, all }) => ({ title: all ? "Save all files" : "Save file", target: all ? "all unsaved files" : path || "active file", confirmLabel: "Save" }));
+  tool({ name: "arc_format_file", description: "Format an open file, or the active file when path is empty.", inputSchema: objectSchema({ path: pathArg }) }, "edit", async ({ path }) => {
+    const relative = path ? resolveWorkspacePath(path) : undefined;
+    if (relative) await api.editor.open(relative);
+    await api.editor.format(relative);
+    return `Formatted ${relative ?? "the active file"}.`;
+  }, ({ path }) => ({ title: "Format file", target: path || "active file", confirmLabel: "Format" }));
+  tool({ name: "arc_split_editor", description: "Split the editor to the right or down. Open a file afterwards to fill the new pane.", inputSchema: objectSchema({ direction: { type: "string", enum: ["right", "down"] } }) }, "read", ({ direction }) => {
+    api.editor.split(direction === "down" ? "down" : "right");
+    return `Split the editor ${direction === "down" ? "down" : "right"}.`;
+  });
+  tool({ name: "arc_run_command", description: "Run a command palette command by id from arc_list_commands.", inputSchema: objectSchema({ id: { type: "string" } }, ["id"]) }, "arc", async ({ id }) => {
+    const command = api.commands.list().find((entry) => entry.id === id);
+    if (!command) throw new Error(`Unknown command: ${id}. Call arc_list_commands.`);
+    if (command.id.startsWith(`${SELF_ID}:`)) throw new Error("Assistant commands cannot be run from a tool.");
+    await api.commands.execute(command.id);
+    return `Ran ${command.title}.`;
+  }, ({ id }) => ({ title: "Run command", target: api.commands.list().find((entry) => entry.id === id)?.title ?? String(id), confirmLabel: "Run" }));
+  tool({ name: "arc_set_plugin_enabled", description: "Enable or disable an installed plugin by id from arc_list_plugins.", inputSchema: objectSchema({ id: { type: "string" }, enabled: { type: "boolean" } }, ["id", "enabled"]) }, "arc", async ({ id, enabled }) => {
+    if (id === SELF_ID) throw new Error("The assistant cannot turn itself off. The user can do it in the Plugins tab.");
+    const plugin = api.plugins.get(String(id));
+    if (!plugin) throw new Error(`Unknown plugin: ${id}.`);
+    await api.plugins.setEnabled(plugin.id, Boolean(enabled));
+    return `${plugin.name} is ${enabled ? "enabled" : "disabled"}.`;
+  }, ({ id, enabled }) => ({ title: `${enabled ? "Enable" : "Disable"} plugin`, target: api.plugins.get(String(id))?.name ?? String(id), confirmLabel: enabled ? "Enable" : "Disable" }));
+  tool({ name: "arc_open_workspace", description: "Open a folder as the Arc workspace by absolute path, or show the folder picker when path is empty. Your chat context follows the new workspace.", inputSchema: objectSchema({ path: { type: "string", description: "Absolute folder path." } }) }, "arc", async ({ path }) => {
+    await api.app.openWorkspace(path ? String(path) : undefined);
+    return path ? `Opened ${path}.` : "Showed the folder picker.";
+  }, ({ path }) => ({ title: "Open workspace", target: path || "folder picker", confirmLabel: "Open" }));
+  const agentsProjectFor = async (path) => {
+    const folder = path ? String(path) : workspace();
+    if (!folder) throw new Error("No folder is open. Pass path.");
+    const project = await api.agents.project(folder);
+    if (!project) throw new Error("The project was not trusted.");
+    return project;
+  };
+  tool({ name: "arc_agents_new_chat", description: "Open the Agents tab on a new chat. With prompt, the text goes in the composer; send: true sends it. projectPath picks another project folder (absolute); default is the open workspace.", inputSchema: objectSchema({ prompt: { type: "string" }, send: { type: "boolean" }, providerInstanceId: { type: "string" }, projectPath: { type: "string" } }) }, "agents", async ({ prompt, send, providerInstanceId, projectPath }) => {
+    const project = await agentsProjectFor(projectPath);
+    const threadId = await api.app.openAgents({ projectId: project.id, newChat: true, prompt: prompt ? String(prompt) : undefined, send: Boolean(send && prompt), providerId: providerInstanceId ? String(providerInstanceId) : undefined });
+    return { threadId, message: `Started a new chat in ${project.name}${send && prompt ? " and sent the prompt" : ""}.` };
+  }, ({ prompt, projectPath }) => ({ title: "New Agents chat", target: projectPath || "this project", detail: prompt ? String(prompt).slice(0, 600) : undefined, confirmLabel: "Start" }));
+  tool({ name: "arc_agents_add_project", description: "Add a folder to the Agents tab as a project and switch to it. Absolute path, or the folder picker when empty.", inputSchema: objectSchema({ path: { type: "string" } }) }, "agents", async ({ path }) => {
+    const folder = path ? String(path) : await api.dialogs.openFolder();
+    if (!folder) return "No folder was picked.";
+    const project = await agentsProjectFor(folder);
+    await api.app.openAgents({ projectId: project.id });
+    return { projectId: project.id, message: `Added ${project.name} to Agents.` };
+  }, ({ path }) => ({ title: "Add Agents project", target: path || "folder picker", confirmLabel: "Add" }));
+  tool({ name: "arc_agents_open_project", description: "Show a project in the Agents tab by id from arc_list_agent_projects.", inputSchema: objectSchema({ projectId: { type: "string" } }, ["projectId"]) }, "agents", async ({ projectId }) => {
+    const project = (await api.agents.projects()).find((entry) => entry.id === projectId);
+    if (!project) throw new Error(`Unknown project: ${projectId}.`);
+    await api.app.openAgents({ projectId: project.id });
+    return `Showing ${project.name} in Agents.`;
+  }, ({ projectId }) => ({ title: "Open Agents project", target: String(projectId), confirmLabel: "Open" }));
+  tool({ name: "arc_terminal_send", description: "Type text into an open terminal by id from arc_list_terminals. enter (default true) presses Enter after it.", inputSchema: objectSchema({ id: { type: "string" }, text: { type: "string" }, enter: { type: "boolean" } }, ["id", "text"]) }, "terminal", async ({ id, text, enter }) => {
+    if (!api.terminal.list().some((terminal) => terminal.id === id)) throw new Error(`Unknown terminal: ${id}.`);
+    await api.terminal.write(String(id), `${text}${enter === false ? "" : "\r"}`);
+    return `Sent to terminal ${id}.`;
+  }, ({ id, text }) => ({ title: "Type in terminal", target: String(text).slice(0, 60), detail: `Terminal: ${api.terminal.list().find((terminal) => terminal.id === id)?.title ?? id}\nText: ${text}`, confirmLabel: "Send" }));
+  tool({ name: "arc_terminal_close", description: "Close an open terminal by id. Its running process stops.", inputSchema: objectSchema({ id: { type: "string" } }, ["id"]) }, "terminal", async ({ id }) => {
+    if (!api.terminal.list().some((terminal) => terminal.id === id)) throw new Error(`Unknown terminal: ${id}.`);
+    await api.terminal.close(String(id));
+    return `Closed terminal ${id}.`;
+  }, ({ id }) => ({ title: "Close terminal", target: api.terminal.list().find((terminal) => terminal.id === id)?.title ?? String(id), detail: "Its running process stops.", confirmLabel: "Close" }));
+  tool({ name: "arc_window", description: "Control the Arc window: minimize, maximize (toggles), fullscreen, exit_fullscreen, or center. Use arc_update_settings with zoomLevel to zoom.", inputSchema: objectSchema({ action: { type: "string", enum: WINDOW_ACTIONS } }, ["action"]) }, "read", async ({ action }) => {
+    if (action === "minimize") await api.window.minimize();
+    else if (action === "maximize") await api.window.toggleMaximize();
+    else if (action === "fullscreen") await api.window.setFullscreen(true);
+    else if (action === "exit_fullscreen") await api.window.setFullscreen(false);
+    else if (action === "center") await api.window.center();
+    else throw new Error(`Unknown window action: ${action}.`);
+    return `Window: ${action}.`;
+  });
 
   // ----- Push-to-talk speech -----
   let speechSession = null;

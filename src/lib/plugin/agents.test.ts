@@ -36,6 +36,7 @@ function setup() {
     providerStart: vi.fn(),
     models: vi.fn(),
     addProject: vi.fn(),
+    listProjects: vi.fn(),
     listThreads: vi.fn(),
     createThread: vi.fn(async () => thread("user-chat")),
     createOwnedThread: vi.fn(async () => thread("owned", "arc-assistant")),

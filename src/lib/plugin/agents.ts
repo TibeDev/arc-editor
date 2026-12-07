@@ -41,6 +41,7 @@ export type PluginAgentsApi = {
   startProvider: (providerInstanceId: string) => Promise<ProviderStatus>;
   models: (providerInstanceId: string) => Promise<AgentModel[]>;
   project: (path: string) => Promise<AgentProject | null>;
+  projects: () => Promise<AgentProject[]>;
   threads: (projectId?: string) => Promise<AgentThreadSummary[]>;
   create: (options: PluginAgentsCreateOptions) => Promise<AgentThread>;
   open: (threadId: string) => Promise<AgentThreadDetail>;
@@ -65,6 +66,7 @@ export type PluginAgentsDeps = {
     | "providerStart"
     | "models"
     | "addProject"
+    | "listProjects"
     | "listThreads"
     | "createThread"
     | "createOwnedThread"
@@ -122,6 +124,7 @@ export function createPluginAgentsApi(pluginId: string, deps: PluginAgentsDeps):
       const project = await api.addProject(path);
       return (await deps.ensureTrusted(project)) ? { ...project, trusted: true } : null;
     },
+    projects: () => api.listProjects(),
     threads: (projectId) => api.listThreads(projectId),
     create: async (options) => {
       const thread = options.owned === false

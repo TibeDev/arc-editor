@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLive, subscribeHostHandler, track } from "./plugin/api";
-import { mcpScopeFromUrl, teardownActivePlugin } from './pluginRuntime';
-import type { ActivePlugin } from './pluginRuntime';
+import { describeSettings, mcpScopeFromUrl, teardownActivePlugin } from './pluginRuntime';
+import type { ActivePlugin, PluginAppSnapshot } from './pluginRuntime';
+import { DEFAULT_SETTINGS, DEFAULT_THEME } from './settings';
 
 function activePlugin(): ActivePlugin {
   return {
@@ -118,5 +119,31 @@ describe("mcpScopeFromUrl", () => {
     expect(mcpScopeFromUrl("/mcp/plugin/arc-assistant/?x=1")).toBe("arc-assistant");
     expect(mcpScopeFromUrl("/mcp")).toBeUndefined();
     expect(mcpScopeFromUrl("/mcp/plugin/a/b")).toBeUndefined();
+  });
+});
+
+describe("describeSettings", () => {
+  const host = {
+    getAppState: (): PluginAppSnapshot => ({
+      workspace: "",
+      activeFile: "",
+      openFiles: [],
+      terminals: [],
+      settings: { ...DEFAULT_SETTINGS, wordWrap: true },
+      theme: DEFAULT_THEME,
+    }),
+    getThemes: () => [{ id: "dark", name: "Dark" }],
+    getAppThemes: () => [{ id: "arc", name: "Arc" }],
+  };
+
+  it("labels settings with their current values", () => {
+    const wordWrap = describeSettings(host).find((entry) => entry.id === "wordWrap");
+    expect(wordWrap).toMatchObject({ label: expect.any(String), section: expect.any(String), value: true });
+  });
+
+  it("lists theme choices", () => {
+    const described = describeSettings(host);
+    expect(described.find((entry) => entry.id === "selectedTheme")?.options).toEqual([{ id: "dark", name: "Dark" }]);
+    expect(described.find((entry) => entry.id === "appTheme")?.options).toEqual([{ id: "arc", name: "Arc" }]);
   });
 });

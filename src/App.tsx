@@ -84,7 +84,7 @@ import { applyMonacoTheme } from './lib/monacoTheme';
 import { basename } from './lib/paths';
 import { showArcDialog } from './lib/dialog';
 import { usePluginRuntime } from './lib/pluginRuntime';
-import type { PluginAppSnapshot, PluginCommandDefinition, PluginContextMenuItem, PluginEditorContext, PluginPanelContribution, PluginStatusItem, PluginToolbarAction } from './lib/pluginRuntime';
+import type { PluginAppSnapshot, PluginAppView, PluginCommandDefinition, PluginContextMenuItem, PluginEditorContext, PluginPanelContribution, PluginStatusItem, PluginToolbarAction } from './lib/pluginRuntime';
 import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, DEFAULT_SETTINGS, DEFAULT_THEME, normalizeThemeDefinition, resolveEditorFont, resolveInterfaceFont, loadSettings, SETTINGS_LIMITS, themeCss } from './lib/settings';
 import type { AppSettings, AppThemeDefinition, ThemeDefinition, UpdateChannel } from './lib/settings';
 import {
@@ -166,6 +166,14 @@ const REMOTE_TAB_KEY = 'internal:remote';
 const PLUGIN_VIEW_PREFIX = 'internal:plugin-view:';
 const BUILDER_TAB_KEY = 'internal:builder';
 const PREVIEW_PREFIX = 'internal:preview:';
+const VIEW_TABS = {
+  agents: AGENTS_TAB_KEY,
+  github: GITHUB_TAB_KEY,
+  issues: ISSUES_TAB_KEY,
+  plugins: PLUGIN_TAB_KEY,
+  builder: BUILDER_TAB_KEY,
+  remote: REMOTE_TAB_KEY,
+} as const;
 const MIN_VIEWER_WIDTH = 140;
 
 // #endregion
@@ -1859,6 +1867,18 @@ function App() {
   // #region Settings, viewer resize, and theme files
   const updateSettings = (patch: Partial<AppSettings>) =>
     setSettings((current) => ({ ...current, ...patch }));
+
+  const applySettings = (patch: Partial<AppSettings>) => {
+    const themeChanged =
+      ('selectedTheme' in patch && patch.selectedTheme !== settings.selectedTheme) ||
+      ('appTheme' in patch && patch.appTheme !== settings.appTheme);
+    if (settings.themeTransitionEnabled && themeChanged)
+      void revealThemeChange(
+        () => updateSettings(patch),
+        (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,
+      );
+    else updateSettings(patch);
+  };
 
   const {
     agentSpeechToTextEnabled,
@@ -5037,6 +5057,22 @@ function App() {
       ? path.slice(workspace.length).replace(/^[\\/]+/, '')
       : path.replaceAll('\\', '/').replace(/^\.\//, '');
 
+  const VIEW_OPENERS: Record<keyof typeof VIEW_TABS, () => void> = {
+    agents: openAgentsPanel,
+    github: openGithubPanel,
+    issues: openIssuesPanel,
+    plugins: openPluginPanel,
+    builder: openBuilderPanel,
+    remote: openRemotePanel,
+  };
+  const saveAll = async () => {
+    let saved = 0;
+    for (const file of openFiles.filter((entry) => entry.dirty)) {
+      if (await saveFile(file.path)) saved += 1;
+    }
+    return saved;
+  };
+
   const pluginRuntime = usePluginRuntime(workspace, setMessage, {
     getAppState: (): PluginAppSnapshot => ({
       workspace,
@@ -5051,7 +5087,47 @@ function App() {
       theme: { ...activeTheme, colors: { ...activeTheme.colors } },
     }),
     getThemes: () => themes.map(({ id, name }) => ({ id, name })),
-    openWorkspace: async () => openWorkspace(),
+    getAppThemes: () => appThemes.map(({ id, name }) => ({ id, name })),
+    getAppCommands: () => appCommands,
+    getViews: () => {
+      const tabs = groups.flatMap((group) => group.tabs);
+      const hasTab = (match: (key: string) => boolean) => tabs.some(match);
+      return {
+        explorer: viewerOpen,
+        search: searchOpen,
+        settings: settingsOpen,
+        themeMaker: themeMakerOpen,
+        preview: hasTab((key) => key.startsWith(PREVIEW_PREFIX)),
+        ...Object.fromEntries(
+          Object.entries(VIEW_TABS).map(([view, key]) => [view, hasTab((tab) => tab === key)]),
+        ),
+      } as Record<PluginAppView, boolean>;
+    },
+    setView: (view, open) => {
+      if (view === 'explorer') setViewerOpen((visible) => open ?? !visible);
+      else if (view === 'search') setSearchOpen((visible) => open ?? !visible);
+      else if (view === 'settings') {
+        setSettingsOpen((visible) => open ?? !visible);
+        setThemeMakerOpen(false);
+      } else if (view === 'themeMaker') {
+        setThemeMakerOpen((visible) => open ?? !visible);
+        setSettingsOpen(false);
+      } else {
+        const matches = (key: string) =>
+          view === 'preview' ? key.startsWith(PREVIEW_PREFIX) : key === VIEW_TABS[view];
+        const tabs = groups.flatMap((group) =>
+          group.tabs.filter(matches).map((key) => ({ groupId: group.id, key })),
+        );
+        if (open ?? tabs.length === 0) {
+          if (view === 'preview') {
+            const tab = tabs[0];
+            if (tab) setActiveTab(tab.groupId, tab.key);
+            else openPreview();
+          } else VIEW_OPENERS[view]();
+        } else for (const tab of tabs) void closeTab(tab.groupId, tab.key);
+      }
+    },
+    openWorkspace: (path) => openWorkspaceAtPath(path),
     openSettings: () => {
       setSettingsOpen(true);
       setThemeMakerOpen(false);
@@ -5060,18 +5136,31 @@ function App() {
     openPlugins: openPluginPanel,
     openPreview: (url) => openPreview(url),
     openPluginPanel: openPluginView,
-    openAgents: (target) => {
+    openAgents: async (target) => {
       openAgentsPanel();
-      if (target) void store.openThreadForProject(target.projectId, target.threadId);
+      if (!target) return;
+      if (target.threadId && target.projectId) {
+        await store.openThreadForProject(target.projectId, target.threadId);
+        return;
+      }
+      if (target.projectId) await store.selectProject(target.projectId);
+      if (!target.newChat) return;
+      const projectId = target.projectId ?? store.getSnapshot().activeProjectId;
+      if (!projectId) throw new Error('Open a project in Agents first.');
+      const threadId = await store.createThreadFor(projectId, target.providerId);
+      if (!threadId) throw new Error(store.getSnapshot().error || 'Could not start a chat.');
+      if (target.prompt)
+        store.setComposerSeed({ threadId, text: target.prompt, autoSend: Boolean(target.send) });
+      return threadId;
     },
     setTitle: (title) => {
       document.title = title;
       if (isTauri()) void getCurrentWindow().setTitle(title);
     },
-    updateSettings,
+    updateSettings: applySettings,
     setTheme: (id) => {
       if (!themes.some((theme) => theme.id === id)) return false;
-      updateSettings({ selectedTheme: id });
+      applySettings({ selectedTheme: id });
       return true;
     },
     refreshWorkspace: async () => {
@@ -5098,7 +5187,24 @@ function App() {
       await renameEntry(entry, name);
     },
     saveFile,
+    saveAll,
     formatFile,
+    closeEditor: async (path) => {
+      const target = path ? normalizePluginPath(path) : activeEditorPath();
+      if (!target) return false;
+      const group =
+        groups.find((entry) => entry.id === activeGroupId && entry.tabs.includes(target)) ??
+        groups.find((entry) => entry.tabs.includes(target));
+      if (!group) return false;
+      await closeTab(group.id, target);
+      return true;
+    },
+    splitEditor: (direction) => {
+      createSplitGroup(activeGroupId, {
+        direction: direction === 'down' ? 'horizontal' : 'vertical',
+        after: true,
+      });
+    },
     getEditor: (path) =>
       getPluginEditor(path ? normalizePluginPath(path) : undefined),
     getEditorSnapshot: (path) =>
@@ -5220,7 +5326,7 @@ function App() {
   // #endregion
 
   // #region Command palette
-  const appCommands: PluginCommandDefinition[] = commandPaletteOpen ? [
+  const appCommands: PluginCommandDefinition[] = [
     { id: 'open-folder', title: 'Open Folder', run: () => openWorkspace() },
     { id: 'new-file', title: 'New File', run: () => startCreating('file') },
     {
@@ -5308,7 +5414,49 @@ function App() {
       title: 'Show Signature Help',
       run: () => runMonacoAction("editor.action.triggerParameterHints"),
     },
-  ] : [];
+    {
+      id: 'save-all',
+      title: 'Save All Files',
+      run: async () => {
+        await saveAll();
+      },
+    },
+    {
+      id: 'close-active-tab',
+      title: 'Close Active Tab',
+      run: async () => {
+        const group = groups.find((entry) => entry.id === activeGroupId);
+        if (group?.activePath) await closeTab(group.id, group.activePath);
+      },
+    },
+    {
+      id: 'toggle-search',
+      title: 'Toggle Search',
+      run: () => setSearchOpen((visible) => !visible),
+    },
+    {
+      id: 'split-editor-right',
+      title: 'Split Editor Right',
+      run: () => {
+        createSplitGroup(activeGroupId, { direction: 'vertical', after: true });
+      },
+    },
+    {
+      id: 'split-editor-down',
+      title: 'Split Editor Down',
+      run: () => {
+        createSplitGroup(activeGroupId, { direction: 'horizontal', after: true });
+      },
+    },
+    {
+      id: 'open-theme-maker',
+      title: 'Open Theme Maker',
+      run: () => {
+        setSettingsOpen(false);
+        setThemeMakerOpen(true);
+      },
+    },
+  ];
   const normalizedCommandQuery = commandQuery.toLowerCase();
   const commandItems: (PluginCommandDefinition & {
     pluginId: string;
@@ -6411,17 +6559,7 @@ function App() {
             customThemeIds={customThemeIds}
             appThemes={appThemes}
             customAppThemeIds={customAppThemeIds}
-            onChange={(patch) => {
-              const themeChanged =
-                ('selectedTheme' in patch && patch.selectedTheme !== settings.selectedTheme) ||
-                ('appTheme' in patch && patch.appTheme !== settings.appTheme);
-              if (settings.themeTransitionEnabled && themeChanged)
-                void revealThemeChange(
-                  () => updateSettings(patch),
-                  (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,
-                );
-              else updateSettings(patch);
-            }}
+            onChange={applySettings}
             onClose={() => setSettingsOpen(false)}
             onOpenThemeMaker={() => {
               setSettingsOpen(false);

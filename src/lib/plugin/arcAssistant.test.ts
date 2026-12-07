@@ -16,6 +16,8 @@ type AssistantModule = {
   placeBox: (point: { x: number; y: number }, size: { width: number; height: number }, viewport: { width: number; height: number }) => { x: number; y: number };
   placeBesideRobot: (robot: { x: number; y: number }, size: { width: number; height: number }, viewport: { width: number; height: number }) => { x: number; y: number };
   INSTRUCTIONS: string;
+  panelRequest: (panel: string, action?: string) => { panel: string; action: string };
+  visibleSettings: (descriptions: { id: string; label: string; section: string; description?: string }[], query?: string) => { id: string }[];
   robotPalette: (mode: string, color: string, theme?: Record<string, string>) => { body: string; eye: string };
   robotBoxSize: (scale: number) => { width: number; height: number };
   bubbleTailX: (robotCenter: number, bubbleWidth: number) => number;
@@ -163,5 +165,31 @@ describe("arc assistant editor helpers", () => {
   it("tells the model to read first and ask when unsure", () => {
     expect(assistant.INSTRUCTIONS).toContain("Read before you write");
     expect(assistant.INSTRUCTIONS).toContain("ask one short question");
+  });
+});
+
+describe("arc assistant editor actions", () => {
+  it("validates panel requests", () => {
+    expect(assistant.panelRequest("explorer")).toEqual({ panel: "explorer", action: "open" });
+    expect(assistant.panelRequest("agents", "toggle")).toEqual({ panel: "agents", action: "toggle" });
+    expect(() => assistant.panelRequest("nope")).toThrow("Unknown panel");
+    expect(() => assistant.panelRequest("explorer", "hide")).toThrow("Unknown action");
+    expect(() => assistant.panelRequest("terminal", "close")).toThrow("arc_terminal_close");
+  });
+
+  it("hides blocked settings and filters by query", () => {
+    const settings = [
+      { id: "fontSize", label: "Font size", section: "Editor" },
+      { id: "remoteEnabled", label: "Remote", section: "Remote" },
+      { id: "agentSpeechToTextEnabled", label: "Speech", section: "Agents" },
+      { id: "wordWrap", label: "Word wrap", section: "Editor", description: "Wrap long lines" },
+    ];
+    expect(assistant.visibleSettings(settings).map((entry) => entry.id)).toEqual(["fontSize", "wordWrap"]);
+    expect(assistant.visibleSettings(settings, "wrap").map((entry) => entry.id)).toEqual(["wordWrap"]);
+  });
+
+  it("points the model at the direct tools", () => {
+    expect(assistant.INSTRUCTIONS).toContain("arc_app_state");
+    expect(assistant.INSTRUCTIONS).toContain("arc_run_command");
   });
 });
