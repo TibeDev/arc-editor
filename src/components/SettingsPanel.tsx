@@ -23,10 +23,11 @@ const TERMINAL_PROVIDER_NOTE = "Runs the CLI in the chat; no transcript or notif
 
 type SettingsCategoryId =
   | "appearance"
+  | "effects"
   | "editor"
   | "terminal"
   | "ai"
-  | "files"
+  | "general"
   | "remote"
   | "notifications"
   | "updates"
@@ -39,27 +40,28 @@ type SettingsCategoryDefinition = {
 };
 
 const settingsCategories: SettingsCategoryDefinition[] = [
-  { id: "appearance", label: "Appearance", description: "Theme, colors, and app surfaces." },
+  { id: "appearance", label: "Appearance", description: "Themes, interface font, and zoom." },
+  { id: "effects", label: "Effects", description: "Transparency, blur, and the app background." },
   { id: "editor", label: "Editor", description: "Code display, editing, and formatting." },
   { id: "terminal", label: "Terminal", description: "Terminal appearance and behavior." },
-  { id: "ai", label: "AI", description: "Agent providers, speech to text, and the default terminal agent." },
-  { id: "files", label: "Files", description: "File viewer behavior." },
+  { id: "ai", label: "Agents", description: "Agent providers and speech to text." },
   { id: "remote", label: "Remote", description: "Remote server and Tailscale access." },
-  { id: "notifications", label: "Notifications", description: "In-app status messages and plugin toasts." },
+  { id: "general", label: "General", description: "File explorer and background behavior." },
+  { id: "notifications", label: "Notifications", description: "In-app status messages, chat alerts, and browser push." },
   { id: "updates", label: "Updates", description: "Release channel and automatic updates." },
   { id: "plugins", label: "Plugins", description: "Settings contributed by installed plugins." },
 ];
 
 const SETTINGS_NAV_GROUPS: { label: string; categories: SettingsCategoryId[] }[] = [
-  { label: "Personalize", categories: ["appearance", "editor", "terminal"] },
-  { label: "Workspace", categories: ["ai", "files", "remote"] },
-  { label: "Application", categories: ["notifications", "updates", "plugins"] },
+  { label: "Personalize", categories: ["appearance", "effects", "editor", "terminal"] },
+  { label: "Workspace", categories: ["ai", "remote"] },
+  { label: "Application", categories: ["general", "notifications", "updates", "plugins"] },
 ];
 
 const settingsCategoryStorageKey = "arc.settings.category";
 const readSettingsCategory = (): SettingsCategoryId => {
   const saved = localStorage.getItem(settingsCategoryStorageKey);
-  const migrated = saved === "typography" ? "appearance" : saved;
+  const migrated = saved === "typography" ? "appearance" : saved === "files" ? "general" : saved;
   return settingsCategories.some((category) => category.id === migrated) ? migrated as SettingsCategoryId : "appearance";
 };
 type FontOption = { label: string; value: string };
@@ -169,19 +171,19 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "interfaceFontFamily", label: "Interface font", description: "Font used across the app interface. Custom names must be installed on your system. App theme default follows the selected app theme.", category: "appearance", section: "Interface", keywords: ["font", "typeface", "ui"] },
   { id: "zoomLevel", label: "App zoom", description: "Scale the whole interface.", category: "appearance", section: "Interface", keywords: ["zoom", "scale", "size"] },
   { id: "titleBarEnabled", label: "Custom title bar", description: "Use Arc's title bar. Turn off to use the system window frame.", category: "appearance", section: "Interface", keywords: ["title bar", "window", "frame"] },
-  { id: "editorGlassEnabled", label: "Transparency", description: "Apply transparency across app surfaces.", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "blur"] },
-  { id: "nativeBackgroundBlurEnabled", label: "Blur desktop background", description: "Use native OS blur when supported. Linux X11 is unsupported; system controls strength.", category: "appearance", section: "Effects", keywords: ["glass", "blur", "background"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassAppTransparency", label: "Window background", category: "appearance", section: "Effects", keywords: ["glass", "transparency"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassSidebarTransparency", label: "File viewer", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "sidebar"], when: (settings) => settings.editorGlassEnabled },
-  { id: "editorGlassTransparency", label: "Editor", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "editor"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassTabsTransparency", label: "Tabs and toolbars", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "tabs"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassTerminalTransparency", label: "Terminal", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "terminal"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassFloatingTransparency", label: "Menus and popovers", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "menus"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassControlsTransparency", label: "Inputs and controls", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "controls"], when: (settings) => settings.editorGlassEnabled },
-  { id: "resetTransparency", label: "Reset transparency", description: "Restore the default transparency for every surface.", category: "appearance", section: "Effects", keywords: ["glass", "transparency", "reset", "default"], when: (settings) => settings.editorGlassEnabled },
-  { id: "editorBackgroundImage", label: "App background", description: "Show an image behind the whole app.", category: "appearance", section: "Background", keywords: ["wallpaper", "background image", "image"] },
-  { id: "editorBackgroundTransparency", label: "Background transparency", category: "appearance", section: "Background", keywords: ["transparency", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
-  { id: "editorBackgroundBlur", label: "Background blur", category: "appearance", section: "Background", keywords: ["blur", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
+  { id: "editorGlassEnabled", label: "Transparency", description: "Apply transparency across app surfaces.", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "blur"] },
+  { id: "nativeBackgroundBlurEnabled", label: "Blur desktop background", description: "Use native OS blur when supported. Linux X11 is unsupported; system controls strength.", category: "effects", section: "Transparency", keywords: ["glass", "blur", "background"], when: (settings) => settings.editorGlassEnabled },
+  { id: "glassAppTransparency", label: "Window background", category: "effects", section: "Transparency", keywords: ["glass", "transparency"], when: (settings) => settings.editorGlassEnabled },
+  { id: "glassSidebarTransparency", label: "File viewer", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "sidebar"], when: (settings) => settings.editorGlassEnabled },
+  { id: "editorGlassTransparency", label: "Editor", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "editor"], when: (settings) => settings.editorGlassEnabled },
+  { id: "glassTabsTransparency", label: "Tabs and toolbars", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "tabs"], when: (settings) => settings.editorGlassEnabled },
+  { id: "glassTerminalTransparency", label: "Terminal", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "terminal"], when: (settings) => settings.editorGlassEnabled },
+  { id: "glassFloatingTransparency", label: "Menus and popovers", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "menus"], when: (settings) => settings.editorGlassEnabled },
+  { id: "glassControlsTransparency", label: "Inputs and controls", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "controls"], when: (settings) => settings.editorGlassEnabled },
+  { id: "resetTransparency", label: "Reset transparency", description: "Restore the default transparency for every surface.", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "reset", "default"], when: (settings) => settings.editorGlassEnabled },
+  { id: "editorBackgroundImage", label: "App background", description: "Show an image behind the whole app.", category: "effects", section: "Background", keywords: ["wallpaper", "background image", "image"] },
+  { id: "editorBackgroundTransparency", label: "Background transparency", category: "effects", section: "Background", keywords: ["transparency", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
+  { id: "editorBackgroundBlur", label: "Background blur", category: "effects", section: "Background", keywords: ["blur", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
   { id: "fontFamily", label: "Editor font", description: "Font used in the code editor. Custom names must be installed on your system. App theme default follows the selected app theme.", category: "editor", section: "Typography", keywords: ["font", "typeface", "code", "monospace"] },
   { id: "fontSize", label: "Font size", category: "editor", section: "Typography", keywords: ["font", "size", "text"] },
   { id: "lineHeight", label: "Line height", category: "editor", section: "Typography", keywords: ["line", "spacing", "text"] },
@@ -202,18 +204,18 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "terminalShowTitle", label: "Show shell title", description: "Use the title reported by the running shell in its tab.", category: "terminal", section: "Behavior", keywords: ["title", "shell", "tab"] },
   { id: "terminalScrollback", label: "Scrollback lines", category: "terminal", section: "Behavior", keywords: ["scrollback", "history", "lines"] },
   { id: "terminalPadding", label: "Padding", category: "terminal", section: "Behavior", keywords: ["padding", "spacing"] },
-  { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents. Arc starts the active provider so models load automatically.", category: "ai", section: "Agents", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
+  { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents. Arc starts the active provider so models load automatically.", category: "ai", section: "Providers", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
   { id: "agentSpeechToTextEnabled", label: "Speech to text", description: "Show a mic button in the Agents composer to dictate prompts.", category: "ai", section: "Speech to text", keywords: ["speech", "dictation", "voice", "microphone", "mic", "transcribe", "stt"] },
   { id: "agentSpeechToTextModel", label: "Speech model", category: "ai", section: "Speech to text", keywords: ["speech", "model", "whisper", "zipformer", "download"] },
   { id: "agentSpeechToTextActivation", label: "Mic button and shortcut", description: "Hold the button or shortcut while you speak, or press once to start and again to stop.", category: "ai", section: "Speech to text", keywords: ["push to talk", "toggle", "dictation", "mic", "shortcut"] },
   { id: "agentSpeechToTextShortcut", label: "Dictation shortcut", description: "Starts dictation while the Agents composer is open. Follows the mic button setting. Press Escape to cancel recording a shortcut.", category: "ai", section: "Speech to text", keywords: ["shortcut", "keybinding", "hotkey", "key", "dictation", "push to talk"] },
-  { id: "showHiddenFiles", label: "Show hidden files", description: "Include dotfiles and hidden folders in workspace tree.", category: "files", section: "Explorer", keywords: ["hidden files", "dotfiles", "hidden", "explorer"] },
+  { id: "showHiddenFiles", label: "Show hidden files", description: "Include dotfiles and hidden folders in workspace tree.", category: "general", section: "Explorer", keywords: ["hidden files", "dotfiles", "hidden", "explorer"] },
   { id: "remotePort", label: "Port", description: "Port used by the remote server.", category: "remote", section: "Server", keywords: ["port", "remote server", "server", "network"] },
   { id: "remoteAutoStart", label: "Start automatically", description: "Start the remote server whenever Arc opens.", category: "remote", section: "Server", keywords: ["auto start", "remote server", "startup"] },
   { id: "remoteTailscale", label: "Show Tailscale link", category: "remote", section: "Tailscale", keywords: ["tailscale", "link", "remote", "network"] },
   { id: "notificationsEnabled", label: "Enable notifications", description: "Show status messages and plugin toasts.", category: "notifications", section: "Behavior", keywords: ["notifications", "toasts", "status"] },
   { id: "agentNotifications", label: "Agent notifications", description: "Show a system notification when a chat finishes while you are not looking at it.", category: "notifications", section: "Agent notifications", keywords: ["agent", "chat", "notification", "finished", "complete"] },
-  { id: "closeToTray", label: "Keep Arc running in the tray", description: "Closing the window hides Arc. Agents and the remote server keep running. Quit from the tray to stop them.", category: "notifications", section: "Background", keywords: ["tray", "background", "close", "quit"] },
+  { id: "closeToTray", label: "Keep Arc running in the tray", description: "Closing the window hides Arc. Agents and the remote server keep running. Quit from the tray to stop them.", category: "general", section: "Background", keywords: ["tray", "background", "close", "quit"] },
   { id: "notificationAutoDismiss", label: "Auto-dismiss notifications", description: "Close status messages and plugin toasts by themselves.", category: "notifications", section: "Behavior", keywords: ["notifications", "dismiss", "timer"], when: (settings) => settings.notificationsEnabled },
   { id: "notificationDuration", label: "Auto-dismiss after", category: "notifications", section: "Behavior", keywords: ["notifications", "duration", "timer"], when: (settings) => settings.notificationsEnabled && settings.notificationAutoDismiss },
   { id: "updateChannel", label: "Channel", description: "Choose between stable and beta releases.", category: "updates", section: "Version and channel", keywords: ["stable", "beta", "release", "channel"] },
@@ -930,7 +932,7 @@ export default function SettingsPanel({
         </nav>
         <section className="settings-main" aria-label="Settings content">
           <div className="settings-scroll" ref={scrollRef}>
-            <SettingsPage title="Appearance" description="Theme, colors, and app surfaces." hidden={activeCategory !== "appearance"}>
+            <SettingsPage title="Appearance" description="Themes, interface font, and zoom." hidden={activeCategory !== "appearance"}>
               <SettingsSection title="Theme">
                 <SettingRow id="appTheme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={appThemeSearch} onChange={(event) => setAppThemeSearch(event.target.value)} placeholder="Search app themes" aria-label="Search app themes" />
@@ -974,7 +976,9 @@ export default function SettingsPanel({
                 <SettingSlider id="zoomLevel" value={settings.zoomLevel} min={SETTINGS_LIMITS.zoomLevel.min} max={SETTINGS_LIMITS.zoomLevel.max} step={SETTINGS_LIMITS.zoomLevel.step} display={`${Math.round(settings.zoomLevel * 100)}%`} onChange={(zoomLevel) => onChange({ zoomLevel })} />
                 {toggle("titleBarEnabled")}
               </SettingsSection>
-              <SettingsSection title="Effects">
+            </SettingsPage>
+            <SettingsPage title="Effects" description="Transparency, blur, and the app background." hidden={activeCategory !== "effects"}>
+              <SettingsSection title="Transparency">
                 {toggle("editorGlassEnabled")}
                 {settings.editorGlassEnabled && <>
                   {toggle("nativeBackgroundBlurEnabled")}
@@ -1061,8 +1065,8 @@ export default function SettingsPanel({
                 <SettingSlider id="terminalPadding" value={settings.terminalPadding} min={SETTINGS_LIMITS.terminalPadding.min} max={SETTINGS_LIMITS.terminalPadding.max} step={SETTINGS_LIMITS.terminalPadding.step} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="AI" description="Agent providers, speech to text, and the default terminal agent." hidden={activeCategory !== "ai"}>
-              <SettingsSection title="Agents">
+            <SettingsPage title="Agents" description="Agent providers and speech to text." hidden={activeCategory !== "ai"}>
+              <SettingsSection title="Providers">
                 <SettingRow id="agentEnabledProviderIds" wide>
                   <div className="settings-provider-grid">
                     {agentProviders.map((provider) => {
@@ -1091,11 +1095,6 @@ export default function SettingsPanel({
               </SettingsSection>
               <SpeechToTextSettings settings={settings} onChange={onChange} />
             </SettingsPage>
-            <SettingsPage title="Files" description="File viewer behavior." hidden={activeCategory !== "files"}>
-              <SettingsSection title="Explorer">
-                {toggle("showHiddenFiles")}
-              </SettingsSection>
-            </SettingsPage>
             <SettingsPage title="Remote" description="Remote server and Tailscale access." hidden={activeCategory !== "remote"}>
               <SettingsSection title="Server">
                 <SettingRow id="remotePort">
@@ -1111,10 +1110,15 @@ export default function SettingsPanel({
                 <SettingToggleRow id="remoteTailscale" label="Show Tailscale link" checked={remoteStatus?.tailscaleEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteTailscale(enabled)} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Notifications" description="In-app status messages, chat completion alerts, and background behavior." hidden={activeCategory !== "notifications"}>
+            <SettingsPage title="General" description="File explorer and background behavior." hidden={activeCategory !== "general"}>
+              <SettingsSection title="Explorer">
+                {toggle("showHiddenFiles")}
+              </SettingsSection>
               <SettingsSection title="Background">
                 {toggle("closeToTray")}
               </SettingsSection>
+            </SettingsPage>
+            <SettingsPage title="Notifications" description="In-app status messages, chat alerts, and browser push." hidden={activeCategory !== "notifications"}>
               <SettingsSection title="Agent notifications">
                 {toggle("agentNotifications")}
                 <SettingRow id="agentNotificationTest" label="Send test notification" description="Checks that Arc can reach the system notification service.">
