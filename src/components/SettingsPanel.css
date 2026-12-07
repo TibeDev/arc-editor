@@ -41,6 +41,7 @@
 .settings-dialog .settings-header {
   position: relative;
   z-index: var(--z-popover);
+  transform: translateZ(0);
   flex: 0 0 56px;
   display: flex;
   align-items: center;
@@ -264,6 +265,7 @@
   padding: var(--space-2xl) var(--space-3xl) calc(var(--space-3xl) + var(--space-sm));
   overflow-y: auto;
   contain: paint;
+  will-change: transform;
 }
 
 .settings-page {
