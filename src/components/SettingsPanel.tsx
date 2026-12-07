@@ -304,11 +304,9 @@ function SettingSlider({ id, value, min, max, step, display, onChange }: {
   onChange: (value: number) => void;
 }) {
   const label = SETTINGS_BY_ID.get(id)?.label ?? id;
-  return <SettingRow
-    id={id}
-    label={<span className="settings-slider-heading"><span>{label}</span><b className="settings-slider-value">{display ?? value}</b></span>}
-  >
-    <input type="range" min={min} max={max} step={step} value={value} aria-label={label} onChange={(event) => onChange(Number(event.target.value))} />
+  return <SettingRow id={id}>
+    <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={display} onChange={(event) => onChange(Number(event.target.value))} />
+    <output className="settings-slider-value">{display ?? value}</output>
   </SettingRow>;
 }
 
