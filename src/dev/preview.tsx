@@ -117,6 +117,8 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
             onTogglePlugin={noop}
             onUninstallPlugin={resolved}
             onOpenPanel={noop}
+            onReloadPlugins={noop}
+            pluginsLoading={false}
           />
         </section>
       );

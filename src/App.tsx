@@ -5462,6 +5462,8 @@ function App() {
             onTogglePlugin={(id, enabled) => void pluginRuntime.setEnabled(id, enabled)}
             onUninstallPlugin={pluginRuntime.uninstall}
             onOpenPanel={openPluginView}
+            onReloadPlugins={pluginRuntime.reloadPlugins}
+            pluginsLoading={pluginRuntime.pluginsLoading}
           />
         </Suspense>
       }
