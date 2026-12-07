@@ -9,7 +9,9 @@ const rustOnly = process.argv.includes("--rust");
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const vite = ["--max-old-space-size=6144", "node_modules/vite/bin/vite.js", "build"];
+const remote = ["--max-old-space-size=6144", "scripts/build-remote.mjs"];
 
+/** @type {[string, string, string[], string][]} */
 const frontend = [
   ["typecheck", npx, ["tsc", "-b"], root],
   ["oxlint", process.execPath, ["scripts/check-lint.mjs"], root],
@@ -18,12 +20,14 @@ const frontend = [
   ["docs drift", process.execPath, ["scripts/check-docs.mjs"], root],
 ];
 
+/** @type {[string, string, string[], string][]} */
 const builds = [
   ["vite build", process.execPath, vite, root],
-  ["remote build", process.execPath, [...vite, "--config", "vite.remote.config.ts"], root],
+  ["remote build", process.execPath, remote, root],
   ["bundle has no dev mocks", process.execPath, ["scripts/check-bundle.mjs"], root],
 ];
 
+/** @type {[string, string, string[], string][]} */
 const rust = [
   ["cargo fmt", "cargo", ["fmt", "--check"], tauri],
   ["cargo clippy", "cargo", ["clippy", "--all-targets", "--", "-D", "warnings"], tauri],

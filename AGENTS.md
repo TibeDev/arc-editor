@@ -27,7 +27,7 @@ src-tauri/src/           Rust commands (lib.rs, workspace, github, terminal, wat
 src-tauri/src/agent/     AgentManager, providers, persistence
 src-tauri/src/remote/    Remote Development server; src-tauri/src/push/ is Web Push
 src-tauri/src/stt/       Local speech to text: model catalog and download, mic capture, sherpa-onnx engine
-scripts/                 verify, check-ui, check-docs, check-lint, check-bundle, hooks
+scripts/                 verify, build-remote, check-ui, check-docs, check-lint, check-bundle, hooks
 e2e/                     Playwright screenshots and visual tests
 docs/design/             Design guide references and reference screenshots
 docs/decisions/          Architecture decision records
