@@ -1748,7 +1748,7 @@ function App() {
     }
   };
 
-  useEffect(() => {
+  const reloadColorThemes = useCallback(async () => {
     if (!isTauri()) {
       const saved = Object.keys(localStorage)
         .filter((key) => key.startsWith('arc.theme.'))
@@ -1765,7 +1765,6 @@ function App() {
         });
       const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
       saved.forEach((theme) => merged.set(theme.id, theme));
-  // eslint-disable-next-line react/set-state-in-effect -- Loads saved themes on mount.
       setThemes([...merged.values()]);
       setCustomThemeIds(
         new Set(
@@ -1779,57 +1778,71 @@ function App() {
       );
       return;
     }
-    void (async () => {
-      const themesPath = await join(await appDataDir(), 'themes');
-      const entries = await readDir(themesPath);
-      const loaded = (
-        await Promise.all(
-          entries.map(async (entry): Promise<ThemeDefinition | null> => {
-            if (!entry.isDirectory) return null;
-            try {
-              const path = await join(themesPath, entry.name, 'theme.json');
-              const value: unknown = JSON.parse(await readTextFile(path));
-              return normalizeThemeDefinition(value);
-            } catch {
-              return null;
-            }
-          }),
-        )
-      ).filter((theme): theme is ThemeDefinition => theme !== null);
-      const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
-      loaded.forEach((theme) => merged.set(theme.id, theme));
-      setThemes([...merged.values()]);
-      setCustomThemeIds(
-        new Set(
-          loaded
-            .filter(
-              (theme) =>
-                !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id),
-            )
-            .map((theme) => theme.id),
-        ),
-      );
-    })().catch(() => undefined);
+    const themesPath = await join(await appDataDir(), 'themes');
+    const entries = await readDir(themesPath).catch(() => []);
+    const loaded = (
+      await Promise.all(
+        entries.map(async (entry): Promise<ThemeDefinition | null> => {
+          if (!entry.isDirectory) return null;
+          try {
+            const path = await join(themesPath, entry.name, 'theme.json');
+            const value: unknown = JSON.parse(await readTextFile(path));
+            return normalizeThemeDefinition(value);
+          } catch {
+            return null;
+          }
+        }),
+      )
+    ).filter((theme): theme is ThemeDefinition => theme !== null);
+    const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
+    loaded.forEach((theme) => merged.set(theme.id, theme));
+    setThemes([...merged.values()]);
+    setCustomThemeIds(
+      new Set(
+        loaded
+          .filter(
+            (theme) =>
+              !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id),
+          )
+          .map((theme) => theme.id),
+      ),
+    );
   }, []);
 
-  useEffect(() => {
-    void loadAppThemes()
-      .then((loaded) => {
-        const custom = loaded.filter(
-          (theme) => !APP_THEMES.some((builtin) => builtin.id === theme.id),
-        );
-        const merged = [...APP_THEMES, ...custom];
-        setAppThemes(merged);
-        setCustomAppThemeIds(new Set(custom.map((theme) => theme.id)));
-        setAppThemeRegistry(merged);
-        setSettings((current) =>
-          merged.some((theme) => theme.id === current.appTheme)
-            ? current
-            : { ...current, appTheme: DEFAULT_SETTINGS.appTheme },
-        );
-      })
-      .catch(() => undefined);
+  const reloadAppThemeList = useCallback(async () => {
+    const loaded = await loadAppThemes();
+    const custom = loaded.filter(
+      (theme) => !APP_THEMES.some((builtin) => builtin.id === theme.id),
+    );
+    const merged = [...APP_THEMES, ...custom];
+    setAppThemes(merged);
+    setCustomAppThemeIds(new Set(custom.map((theme) => theme.id)));
+    setAppThemeRegistry(merged);
+    setSettings((current) =>
+      merged.some((theme) => theme.id === current.appTheme)
+        ? current
+        : { ...current, appTheme: DEFAULT_SETTINGS.appTheme },
+    );
   }, []);
+
+  const refreshThemes = async () => {
+    try {
+      await Promise.all([reloadColorThemes(), reloadAppThemeList()]);
+      setMessage('Themes refreshed.');
+    } catch (error) {
+      setMessage(`Could not refresh themes: ${String(error)}`);
+    }
+  };
+
+  useEffect(() => {
+    // eslint-disable-next-line react/set-state-in-effect -- Loads saved themes on mount.
+    void reloadColorThemes().catch(() => undefined);
+  }, [reloadColorThemes]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react/set-state-in-effect -- Loads saved app themes on mount.
+    void reloadAppThemeList().catch(() => undefined);
+  }, [reloadAppThemeList]);
 
   useEffect(() => {
     if (isTauri()) {
@@ -6384,14 +6397,17 @@ function App() {
             customThemeIds={customThemeIds}
             appThemes={appThemes}
             customAppThemeIds={customAppThemeIds}
-            onChange={(patch) =>
-              settings.themeTransitionEnabled && ('selectedTheme' in patch || 'appTheme' in patch)
-                ? void revealThemeChange(
-                    () => updateSettings(patch),
-                    (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,
-                  )
-                : updateSettings(patch)
-            }
+            onChange={(patch) => {
+              const themeChanged =
+                ('selectedTheme' in patch && patch.selectedTheme !== settings.selectedTheme) ||
+                ('appTheme' in patch && patch.appTheme !== settings.appTheme);
+              if (settings.themeTransitionEnabled && themeChanged)
+                void revealThemeChange(
+                  () => updateSettings(patch),
+                  (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,
+                );
+              else updateSettings(patch);
+            }}
             onClose={() => setSettingsOpen(false)}
             onOpenThemeMaker={() => {
               setSettingsOpen(false);
@@ -6399,6 +6415,7 @@ function App() {
             }}
             onDeleteTheme={(id) => void deleteTheme(id)}
             onDeleteAppTheme={(id) => void deleteAppTheme(id)}
+            onRefreshThemes={refreshThemes}
             pluginConfigurations={pluginRuntime.configurations}
             getPluginConfigValue={pluginRuntime.getConfiguration}
             onUpdatePluginConfig={pluginRuntime.updateConfiguration}

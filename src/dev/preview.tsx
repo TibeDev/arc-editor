@@ -49,6 +49,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
           customAppThemeIds={new Set()}
           onDeleteTheme={noop}
           onDeleteAppTheme={noop}
+          onRefreshThemes={async () => undefined}
           appVersion="0.0.0-preview"
           updateAvailable={null}
           updateChecking={false}

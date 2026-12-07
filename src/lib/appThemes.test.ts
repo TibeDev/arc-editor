@@ -127,6 +127,17 @@ describe("validateAppThemeCss", () => {
     expect(validateAppThemeCss(css, id)).toEqual({ ok: true });
   });
 
+  it("accepts color-like identifiers outside color properties", () => {
+    const css = `
+      .app-theme-square-slate {
+        transition: background var(--app-duration), border-radius var(--app-duration);
+        will-change: background;
+        font-family: Linen, serif;
+      }
+    `;
+    expect(validateAppThemeCss(css, id)).toEqual({ ok: true });
+  });
+
   it("rejects an unscoped selector inside @media and @supports", () => {
     expect(
       validateAppThemeCss("@media (prefers-reduced-motion: reduce) { .tree-row { height: 24px; } }", id)

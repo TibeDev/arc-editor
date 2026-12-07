@@ -587,6 +587,7 @@ export default function SettingsPanel({
   customAppThemeIds,
   onDeleteTheme,
   onDeleteAppTheme,
+  onRefreshThemes,
   pluginConfigurations,
   getPluginConfigValue,
   onUpdatePluginConfig,
@@ -609,6 +610,7 @@ export default function SettingsPanel({
   customAppThemeIds: Set<string>;
   onDeleteTheme: (id: string) => void;
   onDeleteAppTheme: (id: string) => void;
+  onRefreshThemes: () => Promise<void>;
   pluginConfigurations?: PluginConfigurationContribution[];
   getPluginConfigValue?: (pluginId: string, key: string, fallback?: unknown) => unknown;
   onUpdatePluginConfig?: (pluginId: string, key: string, value: unknown, scope?: "global" | "workspace") => void;
@@ -625,6 +627,7 @@ export default function SettingsPanel({
   const [navOpen, setNavOpen] = useState(false);
   const [themeSearch, setThemeSearch] = useState("");
   const [appThemeSearch, setAppThemeSearch] = useState("");
+  const [themesRefreshing, setThemesRefreshing] = useState(false);
   const [agentProviders, setAgentProviders] = useState<AgentProviderInstance[]>([]);
   const {
     status: remoteStatus,
@@ -742,6 +745,15 @@ export default function SettingsPanel({
   }, [appThemeSearch, appThemes]);
   const selectedTheme = themes.find((theme) => theme.id === settings.selectedTheme) ?? DEFAULT_THEME;
   const terminalSelectionColor = settings.terminalSelectionColor || selectedTheme.colors.selection.slice(0, 7);
+  const refreshThemes = async () => {
+    if (themesRefreshing) return;
+    setThemesRefreshing(true);
+    try {
+      await onRefreshThemes();
+    } finally {
+      setThemesRefreshing(false);
+    }
+  };
   const updatePercent = updateProgress.total
     ? Math.min(100, Math.round((updateProgress.downloaded / updateProgress.total) * 100))
     : null;
@@ -971,6 +983,7 @@ export default function SettingsPanel({
                     })}
                     {!filteredAppThemes.length && <div className="theme-list-empty">No matching app themes.</div>}
                   </div>
+                  <div className="settings-inline"><Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button></div>
                 </SettingRow>
                 <SettingRow id="selectedTheme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" aria-label="Search color themes" />
@@ -984,7 +997,10 @@ export default function SettingsPanel({
                     </div>)}
                     {!filteredThemes.length && <div className="theme-list-empty">No matching themes.</div>}
                   </div>
-                  <div className="settings-inline"><Button size="sm" onClick={onOpenThemeMaker}>Open Theme Maker</Button></div>
+                  <div className="settings-inline">
+                    <Button size="sm" onClick={onOpenThemeMaker}>Open Theme Maker</Button>
+                    <Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button>
+                  </div>
                 </SettingRow>
                 {toggle("themeTransitionEnabled")}
               </SettingsSection>

@@ -9,6 +9,9 @@ export { APP_THEME_ID_PATTERN, setAppThemeRegistry };
 const COLOR_TOKEN_PATTERN =
   /^--(?:app-[\w-]+|bg|panel|line|text|muted|subtle|selected|hover|secondary-text|accent[\w-]*|warning|error|string|ai-[\w-]+|editor-[\w-]+|glass-[\w-]+)$/;
 
+const COLOR_PROPERTY_PATTERN =
+  /^(?:--[\w-]+|color|background|border|outline|fill|stroke|box-shadow|text-shadow|text-decoration|text-emphasis|column-rule|scrollbar-color|caret-color|accent-color)(?:-|$)/;
+
 const STORAGE_PREFIX = "arc.app-theme.";
 const MAX_CSS_LENGTH = 60 * 1024;
 const LITERAL_HEX = /#[\da-f]{3,8}\b/i;
@@ -185,7 +188,7 @@ function declarationError(declaration: string): string | null {
   if (LITERAL_HEX.test(scanned) || LITERAL_COLOR_FUNCTION.test(scanned)) {
     return `uses the literal color "${value}"`;
   }
-  const keyword = namedColor(scanned);
+  const keyword = COLOR_PROPERTY_PATTERN.test(property) ? namedColor(scanned) : null;
   if (keyword) return `uses the literal color "${keyword}" in "${value}"`;
   return null;
 }
