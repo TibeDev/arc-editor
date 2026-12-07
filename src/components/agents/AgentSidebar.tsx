@@ -21,6 +21,7 @@ import type {
   OpenInEditor,
 } from "../../lib/agents/types";
 import { Button, IconButton, Input } from "../../ui";
+import { startThreadDrag } from "./agentPanes";
 import AgentStatusDot from "./AgentStatusDot";
 import ProviderIcon from "./ProviderIcon";
 
@@ -347,6 +348,8 @@ export default function AgentSidebar({
         <button
           type="button"
           className="agents-thread-button"
+          draggable
+          onDragStart={(event) => startThreadDrag(event, thread.id, thread.projectId)}
           onClick={() => onOpenThread(thread.id)}
           title={thread.worktreePath}
           aria-current={thread.id === activeThreadId ? "true" : undefined}

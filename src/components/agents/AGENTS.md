@@ -22,6 +22,8 @@ One agents UI, used by the desktop app and the remote SPA. Read this before chan
 - Terminal provider chats (`kind: "terminal"`) render `AgentTerminalPane`, which runs the launch command in an embedded `TerminalView`. The store closes the terminal before deleting a chat or project. The remote UI shows a desktop-only panel for these chats.
 - `ProviderInstallDialog` shows the detected install command with Copy and an install-guide link and re-detects when the user checks again. Arc never runs the install itself.
 - Provider switching requires a new chat.
+- Split panes: drag a chat from the sidebar onto the conversation to split (edges) or replace a pane (center). Layouts are per project (`paneLayouts` in `AgentsWorkspace`, reusing `src/lib/splitLayout.ts`), so chats of different projects never share a split. Drags carry the project id in the drag type (`agentPanes.ts`) and other projects' chats are refused. The focused pane is the store's open chat; other panes render `paneDetails`. Only the focused composer listens for the dictation shortcut.
+- Desktop host `openTerminal` adds a terminal button left of Open in; it opens a terminal at the chat's working path in a new editor split below Agents.
 
 ## Arc Mobile parity
 

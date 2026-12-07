@@ -37,6 +37,8 @@ export type AgentsState = {
   activeThreadId: string | null;
   activeSubagentId: string | null;
   detail: AgentThreadDetail | null;
+  // Live details of chats shown in other split panes, keyed by thread id.
+  paneDetails: Record<string, AgentThreadDetail>;
   subagentDetail: AgentSubagentDetail | null;
   status: ProviderStatus | null;
   models: AgentModel[];
@@ -61,6 +63,7 @@ const initialState: AgentsState = {
   activeThreadId: null,
   activeSubagentId: null,
   detail: null,
+  paneDetails: {},
   subagentDetail: null,
   status: null,
   models: [],
@@ -132,18 +135,32 @@ function upsertById<T extends { id: string }>(list: T[], value: T): T[] {
     : [...list, value];
 }
 
+// Applies a change to every loaded detail of one chat: the open chat and any
+// split pane showing it.
+function patchDetails(
+  threadId: string,
+  change: (detail: AgentThreadDetail) => AgentThreadDetail,
+): Partial<AgentsState> {
+  const patch: Partial<AgentsState> = {};
+  if (state.detail?.thread.id === threadId) patch.detail = change(state.detail);
+  const pane = state.paneDetails[threadId];
+  if (pane) patch.paneDetails = { ...state.paneDetails, [threadId]: change(pane) };
+  return patch;
+}
+
+function hasDetail(threadId: string): boolean {
+  return state.detail?.thread.id === threadId || threadId in state.paneDetails;
+}
+
 function setIdle(threadId: string) {
   setState({
     threads: state.threads.map((thread) =>
       thread.id === threadId ? { ...thread, uiStatus: "idle" } : thread,
     ),
-    detail:
-      state.detail?.thread.id === threadId
-        ? {
-            ...state.detail,
-            thread: { ...state.detail.thread, uiStatus: "idle" },
-          }
-        : state.detail,
+    ...patchDetails(threadId, (detail) => ({
+      ...detail,
+      thread: { ...detail.thread, uiStatus: "idle" },
+    })),
   });
 }
 
@@ -183,23 +200,21 @@ function upsertThread(thread: AgentThread) {
     hasMessages:
       existing?.hasMessages ||
       (state.detail?.thread.id === thread.id &&
-        threadHasMessages(thread.providerInstanceId, state.detail.items)),
+        threadHasMessages(thread.providerInstanceId, state.detail.items)) ||
+      (thread.id in state.paneDetails &&
+        threadHasMessages(thread.providerInstanceId, state.paneDetails[thread.id].items)),
     subagents: existing?.subagents ?? [],
   };
   const exists = state.threads.some((entry) => entry.id === thread.id);
   const threads = exists
     ? state.threads.map((entry) => (entry.id === thread.id ? summary : entry))
     : [summary, ...state.threads];
-  const detail =
-    state.detail && state.detail.thread.id === thread.id
-      ? { ...state.detail, thread }
-      : state.detail;
-  setState({ threads, detail });
+  setState({ threads, ...patchDetails(thread.id, (detail) => ({ ...detail, thread })) });
 }
 
 function upsertRun(run: AgentRun) {
-  if (!state.detail || state.detail.thread.id !== run.threadId) return;
-  setState({ detail: { ...state.detail, runs: upsertById(state.detail.runs, run) } });
+  if (!hasDetail(run.threadId)) return;
+  setState(patchDetails(run.threadId, (detail) => ({ ...detail, runs: upsertById(detail.runs, run) })));
 }
 
 function markHasMessages(threadId: string): AgentThreadSummary[] {
@@ -234,12 +249,12 @@ function upsertItem(item: AgentItem) {
     item.kind === "user" || isTerminalProvider(providerId)
       ? markHasMessages(threadId)
       : state.threads;
-  if (state.detail?.thread.id !== threadId) {
+  if (!hasDetail(threadId)) {
     if (threads !== state.threads) setState({ threads });
     return;
   }
   setState({
-    detail: { ...state.detail, items: upsertById(state.detail.items, item) },
+    ...patchDetails(threadId, (detail) => ({ ...detail, items: upsertById(detail.items, item) })),
     threads,
   });
 }
@@ -262,10 +277,7 @@ function upsertSubagent(subagent: AgentSubagent) {
         ? { ...thread, subagents: merge(thread.subagents) }
         : thread,
     ),
-    detail:
-      state.detail?.thread.id === subagent.threadId
-        ? { ...state.detail, subagents: merge(state.detail.subagents) }
-        : state.detail,
+    ...patchDetails(subagent.threadId, (detail) => ({ ...detail, subagents: merge(detail.subagents) })),
     subagentDetail:
       state.subagentDetail?.subagent.id === subagent.id
         ? { ...state.subagentDetail, subagent }
@@ -274,23 +286,19 @@ function upsertSubagent(subagent: AgentSubagent) {
 }
 
 function upsertApproval(approval: AgentApproval) {
-  if (state.detail?.thread.id !== approval.threadId) return;
-  setState({
-    detail: {
-      ...state.detail,
-      approvals: upsertById(state.detail.approvals, approval),
-    },
-  });
+  if (!hasDetail(approval.threadId)) return;
+  setState(patchDetails(approval.threadId, (detail) => ({
+    ...detail,
+    approvals: upsertById(detail.approvals, approval),
+  })));
 }
 
 function upsertQuestion(question: AgentQuestion) {
-  if (state.detail?.thread.id !== question.threadId) return;
-  setState({
-    detail: {
-      ...state.detail,
-      questions: upsertById(state.detail.questions, question),
-    },
-  });
+  if (!hasDetail(question.threadId)) return;
+  setState(patchDetails(question.threadId, (detail) => ({
+    ...detail,
+    questions: upsertById(detail.questions, question),
+  })));
 }
 
 const DELETED_ELSEWHERE = "This chat was deleted on another device.";
@@ -332,7 +340,8 @@ function removeThread({ threadId }: { threadId: string }) {
   const threads = state.threads.filter((thread) => thread.id !== threadId);
   const wasOpen =
     state.activeThreadId === threadId || state.detail?.thread.id === threadId;
-  setState({ threads });
+  const { [threadId]: _removed, ...paneDetails } = state.paneDetails;
+  setState({ threads, paneDetails });
   if (wasOpen) {
     leaveMissingThread(threadId, latestThreadIn(threads, state.activeProjectId)?.id ?? null);
   }
@@ -663,6 +672,54 @@ export const store = {
   closeSubagent() {
     setState({ activeSubagentId: null, subagentDetail: null });
   },
+  // Keeps live details for the chats shown in split panes other than the
+  // open chat. Loads missing ones and drops ones no longer shown.
+  async syncPanes(threadIds: string[]) {
+    const wanted = new Set(threadIds.filter((id) => id !== state.activeThreadId));
+    const kept = Object.fromEntries(
+      Object.entries(state.paneDetails).filter(([id]) => wanted.has(id)),
+    );
+    if (Object.keys(kept).length !== Object.keys(state.paneDetails).length) {
+      setState({ paneDetails: kept });
+    }
+    const missing = [...wanted].filter((id) => !(id in state.paneDetails));
+    await Promise.all(
+      missing.map(async (id) => {
+        if (state.detail?.thread.id === id) {
+          setState({ paneDetails: { ...state.paneDetails, [id]: state.detail } });
+          return;
+        }
+        try {
+          const detail = await agentsApi.openThread(id);
+          const stillWanted =
+            state.activeThreadId !== id &&
+            state.threads.some((thread) => thread.id === id);
+          if (stillWanted) {
+            setState({ paneDetails: { ...state.paneDetails, [id]: detail } });
+          }
+        } catch (error) {
+          fail(error);
+        }
+      }),
+    );
+  },
+  // Moves focus to another split pane. The pane's live detail becomes the open
+  // chat right away; openThread then refreshes it.
+  async focusPane(threadId: string) {
+    if (state.activeThreadId === threadId) return;
+    const paneDetails = { ...state.paneDetails };
+    const next = paneDetails[threadId];
+    delete paneDetails[threadId];
+    if (state.detail) paneDetails[state.detail.thread.id] = state.detail;
+    setState({
+      paneDetails,
+      activeThreadId: threadId,
+      activeSubagentId: null,
+      subagentDetail: null,
+      detail: next ?? null,
+    });
+    await store.openThread(threadId);
+  },
   async setThreadModel(threadId: string, model: AgentModelRef | null) {
     try {
       const thread = await agentsApi.setThreadModel(threadId, model);
@@ -866,13 +923,10 @@ export const store = {
       threads: state.threads.map((thread) =>
         thread.id === threadId ? { ...thread, uiStatus: "working" } : thread,
       ),
-      detail:
-        state.detail?.thread.id === threadId
-          ? {
-              ...state.detail,
-              thread: { ...state.detail.thread, uiStatus: "working" },
-            }
-          : state.detail,
+      ...patchDetails(threadId, (detail) => ({
+        ...detail,
+        thread: { ...detail.thread, uiStatus: "working" },
+      })),
     });
     const providerId = state.threads.find((thread) => thread.id === threadId)
       ?.providerInstanceId;

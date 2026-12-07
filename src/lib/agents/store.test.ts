@@ -236,6 +236,27 @@ describe("agents store reducers", () => {
     api.openThread.mockResolvedValue(detail());
   });
 
+  it("keeps split pane chats live and swaps focus without reloading", async () => {
+    const store = await openedStore();
+    const other = { ...thread, id: "thread-2", title: "Other" };
+    transport.handlers?.onThread({ ...summary(), id: other.id, title: other.title });
+    api.openThread.mockResolvedValueOnce({ ...detail(), thread: other });
+    await store.syncPanes([thread.id, other.id]);
+    expect(store.getSnapshot().paneDetails[other.id]?.thread.id).toBe(other.id);
+
+    transport.handlers?.onItem(item({ threadId: other.id, text: "pane" }));
+    expect(store.getSnapshot().paneDetails[other.id]?.items).toHaveLength(1);
+    expect(store.getSnapshot().detail?.items).toHaveLength(0);
+
+    api.openThread.mockReturnValueOnce(new Promise(() => undefined));
+    void store.focusPane(other.id);
+    const snapshot = store.getSnapshot();
+    expect(snapshot.activeThreadId).toBe(other.id);
+    expect(snapshot.detail?.items).toHaveLength(1);
+    expect(snapshot.paneDetails[thread.id]?.thread.id).toBe(thread.id);
+    expect(snapshot.paneDetails[other.id]).toBeUndefined();
+  });
+
   it("updates an item in place and marks the thread in one notification", async () => {
     const store = await openedStore();
     const notifications: number[] = [];

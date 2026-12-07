@@ -157,6 +157,7 @@ export default function AgentComposer({
   contextUsage,
   contextWindow,
   seedText = null,
+  shortcutEnabled = true,
 }: {
   onSend: (text: string) => void;
   onStop: () => void;
@@ -176,6 +177,7 @@ export default function AgentComposer({
   contextUsage?: AgentContextUsage;
   contextWindow?: number;
   seedText?: { id: number; text: string } | null;
+  shortcutEnabled?: boolean;
 }) {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -297,7 +299,7 @@ export default function AgentComposer({
   // The dictation shortcut works while this composer is on screen. Hold to talk
   // stops when any key of the shortcut is released or the window loses focus.
   useEffect(() => {
-    if (!shortcut) return;
+    if (!shortcut || !shortcutEnabled) return;
     let held = false;
     const onScreen = () => (editorRef.current?.getClientRects().length ?? 0) > 0;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -332,7 +334,7 @@ export default function AgentComposer({
       window.removeEventListener("blur", release);
       release();
     };
-  }, [shortcut, pushToTalk]);
+  }, [shortcut, pushToTalk, shortcutEnabled]);
 
   const applyAttachments = (next: Attachment[]) => {
     attachmentsRef.current = next;

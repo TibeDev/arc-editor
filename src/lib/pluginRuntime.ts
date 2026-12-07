@@ -1013,7 +1013,10 @@ export function usePluginRuntime(
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
   const [pluginReloadToken, setPluginReloadToken] = useState(0);
   const [pluginsLoading, setPluginsLoading] = useState(true);
-  const reloadPlugins = useCallback(() => setPluginReloadToken((token) => token + 1), []);
+  const reloadPlugins = useCallback(() => {
+    setPluginsLoading(true);
+    setPluginReloadToken((token) => token + 1);
+  }, []);
   const [contributions, dispatchContribution] = useReducer(contributionsReducer, EMPTY_CONTRIBUTIONS);
   const { actions, contextMenuItems, commands, statusItems, panels, languages, configurations, keybindings } = contributions;
   const setContribution = <K extends ContributionKind>(kind: K, update: (current: Contributions[K]) => Contributions[K]) => {
@@ -1101,7 +1104,6 @@ export function usePluginRuntime(
 
   useEffect(() => {
     let cancelled = false;
-    setPluginsLoading(true);
     void (async () => {
       try {
         const root = await join(await appDataDir(), "plugins");
