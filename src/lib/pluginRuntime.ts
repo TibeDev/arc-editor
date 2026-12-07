@@ -223,6 +223,9 @@ export type PluginAgentsTarget = {
   send?: boolean;
   providerId?: string;
 };
+export type PluginCreationKind = "theme" | "app-theme" | "plugin";
+export type PluginInstallOptions = { apply?: boolean; replace?: boolean };
+
 export type PluginSettingDescription = {
   id: string;
   label: string;
@@ -475,6 +478,7 @@ export type PluginApi = {
     openAgents: (target?: string | PluginAgentsTarget) => Promise<string | void>;
     views: () => Record<PluginAppView, boolean>;
     setView: (view: PluginAppView, open?: boolean) => void;
+    creationGuide: (kind: PluginCreationKind) => Promise<string>;
     setTitle: (title: string) => void;
   };
   agents: PluginAgentsApi;
@@ -588,6 +592,8 @@ export type PluginApi = {
   themes: {
     list: () => { id: string; name: string }[];
     set: (id: string) => boolean;
+    install: (theme: unknown, options?: PluginInstallOptions) => Promise<string>;
+    installAppTheme: (theme: { manifest: unknown; css?: string }, options?: PluginInstallOptions) => Promise<string>;
     getColors: () => Record<string, string>;
     onChanged: (handler: (theme: ThemeDefinition) => void) => () => void;
   };
@@ -703,6 +709,7 @@ export type PluginApi = {
     whenAvailable: (id: string) => Promise<void>;
     onChanged: (handler: () => void) => () => void;
     setEnabled: (id: string, enabled: boolean) => Promise<void>;
+    install: (plugin: { files: Record<string, string> }) => Promise<{ id: string; name: string } | null>;
   };
   services: {
     register: (name: string, implementation: unknown) => () => void;
@@ -823,6 +830,8 @@ type PluginHostActions = {
   getAppState: () => PluginAppSnapshot;
   getThemes: () => { id: string; name: string }[];
   getAppThemes: () => { id: string; name: string }[];
+  installTheme: (theme: unknown, options?: PluginInstallOptions) => Promise<string>;
+  installAppTheme: (manifest: unknown, css: string, options?: PluginInstallOptions) => Promise<string>;
   getAppCommands: () => PluginCommandDefinition[];
   getViews: () => Record<PluginAppView, boolean>;
   setView: (view: PluginAppView, open?: boolean) => void;
@@ -1092,6 +1101,7 @@ export function usePluginRuntime(
   const pluginsChangedListeners = useRef(new Set<() => void>());
   const toggleTokens = useRef(new Map<string, number>());
   const setEnabledRef = useRef<(id: string, enabled: boolean) => Promise<void>>(async () => undefined);
+  const installFromPluginRef = useRef<(files: unknown) => Promise<{ id: string; name: string } | null>>(async () => null);
   const configurationListeners = useRef(new Map<string, Set<(event: { key: string; value: unknown }) => void>>());
 
   useEffect(() => {
@@ -1609,6 +1619,7 @@ export function usePluginRuntime(
                 return hostActionsRef.current.openAgents(options);
               },
               views: () => hostActionsRef.current.getViews(),
+              creationGuide: async (kind) => (await import("./agent/kit")).creationGuide(kind),
               setView: (view, open) => {
                 if (!PLUGIN_APP_VIEWS.includes(view)) throw new Error(`Unknown view: ${view}`);
                 hostActionsRef.current.setView(view, open);
@@ -2077,6 +2088,8 @@ export function usePluginRuntime(
             themes: {
               list: () => hostActionsRef.current.getThemes(),
               set: (id) => hostActionsRef.current.setTheme(id),
+              install: (theme, options) => hostActionsRef.current.installTheme(theme, options),
+              installAppTheme: (theme, options) => hostActionsRef.current.installAppTheme(theme?.manifest, typeof theme?.css === "string" ? theme.css : "", options),
               getColors: () => ({ ...hostActionsRef.current.getAppState().theme.colors }),
               onChanged: (handler) => subscribeRawEvent("settings:changed", (payload) => {
                 const event = payload as { theme?: ThemeDefinition } | null;
@@ -2448,6 +2461,7 @@ export function usePluginRuntime(
                 if (!pluginsRef.current.some((candidate) => candidate.id === id)) throw new Error(`Unknown plugin: ${id}`);
                 await setEnabledRef.current(id, Boolean(enabled));
               },
+              install: (pluginFiles) => installFromPluginRef.current(pluginFiles?.files),
               whenAvailable: (id) => waitFor(() => Boolean(pluginsRef.current.find((candidate) => candidate.id === id && candidate.enabled)), pluginsChangedListeners.current),
               onChanged: (handler) => {
                 pluginsChangedListeners.current.add(handler);
@@ -3004,6 +3018,30 @@ export function usePluginRuntime(
     ]);
     return manifest;
   }, []);
+
+  const installFromPlugin = useCallback(async (files: unknown) => {
+    if (!files || typeof files !== "object" || Array.isArray(files)) throw new Error("files must map paths to text, for example { \"plugin.json\": \"...\", \"main.js\": \"...\" }.");
+    const encoder = new TextEncoder();
+    const bytes = new Map<string, Uint8Array>();
+    for (const [path, content] of Object.entries(files)) {
+      if (typeof content !== "string") throw new Error(`${path} must be text.`);
+      bytes.set(path, encoder.encode(content));
+    }
+    let manifest: PluginManifest;
+    try {
+      manifest = parseManifest(JSON.parse(new TextDecoder().decode(bytes.get("plugin.json") ?? new Uint8Array())));
+    } catch (error) {
+      throw new Error(`plugin.json is invalid: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    if (builtinPackages.some((builtin) => builtin.manifest.id === manifest.id)) throw new Error(`The plugin ID ${manifest.id} is reserved by a built-in plugin.`);
+    const replacing = pluginsRef.current.some((plugin) => plugin.id === manifest.id);
+    if (!(await confirmPluginInstall(`${replacing ? "Replace" : "Install"} “${manifest.name}”?`, replacing ? "Replace" : "Install"))) return null;
+    const installed = await installPluginFromFiles(bytes);
+    return { id: installed.id, name: installed.name };
+  }, [installPluginFromFiles]);
+  useLayoutEffect(() => {
+    installFromPluginRef.current = installFromPlugin;
+  }, [installFromPlugin]);
 
   const importFromArchive = useCallback(async () => {
     const selected = await open({

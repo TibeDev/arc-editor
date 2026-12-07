@@ -90,6 +90,7 @@ import type { AppSettings, AppThemeDefinition, ThemeDefinition, UpdateChannel } 
 import {
   deleteAppTheme as deleteAppThemeFiles,
   loadAppThemes,
+  saveAppTheme,
   setAppThemeRegistry,
 } from './lib/appThemes';
 import type { UpdateDownloadEvent, UpdateInfo } from './lib/updater';
@@ -166,6 +167,8 @@ const REMOTE_TAB_KEY = 'internal:remote';
 const PLUGIN_VIEW_PREFIX = 'internal:plugin-view:';
 const BUILDER_TAB_KEY = 'internal:builder';
 const PREVIEW_PREFIX = 'internal:preview:';
+const THEME_RULES =
+  'Invalid theme: it needs an id matching ^[a-z0-9]+(?:-[a-z0-9]+)*$, a name, and colors with at least background, editor, text, border, sidebar, raised, muted, secondaryText, selected, and hover as hex strings.';
 const VIEW_TABS = {
   agents: AGENTS_TAB_KEY,
   github: GITHUB_TAB_KEY,
@@ -1951,28 +1954,26 @@ function App() {
     };
   }, []);
 
+  const saveThemeFile = async (theme: ThemeDefinition, custom: boolean) => {
+    if (isTauri()) {
+      const themePath = await join(await appDataDir(), 'themes', theme.id);
+      await mkdir(themePath, { recursive: true });
+      await writeTextFile(await join(themePath, 'theme.json'), JSON.stringify(theme, null, 2));
+    } else {
+      localStorage.setItem(`arc.theme.${theme.id}`, JSON.stringify(theme));
+    }
+    setThemes((current) =>
+      current.some((entry) => entry.id === theme.id)
+        ? current.map((entry) => (entry.id === theme.id ? theme : entry))
+        : [...current, theme],
+    );
+    if (custom) setCustomThemeIds((current) => new Set([...current, theme.id]));
+  };
+
   const persistTheme = async (theme: ThemeDefinition, custom: boolean) => {
     const saved = { ...theme, name: theme.name.trim() };
     try {
-      if (isTauri()) {
-        const themesPath = await join(await appDataDir(), 'themes');
-        const themePath = await join(themesPath, saved.id);
-        await mkdir(themesPath, { recursive: true });
-        await mkdir(themePath, { recursive: true });
-        await writeTextFile(
-          await join(themePath, 'theme.json'),
-          JSON.stringify(saved, null, 2),
-        );
-      } else {
-        localStorage.setItem(`arc.theme.${saved.id}`, JSON.stringify(saved));
-      }
-      setThemes((current) =>
-        current.some((entry) => entry.id === saved.id)
-          ? current.map((entry) => (entry.id === saved.id ? saved : entry))
-          : [...current, saved],
-      );
-      if (custom)
-        setCustomThemeIds((current) => new Set([...current, saved.id]));
+      await saveThemeFile(saved, custom);
       updateSettings({ selectedTheme: saved.id });
       setThemeMakerOpen(false);
       setSettingsOpen(false);
@@ -1995,19 +1996,7 @@ function App() {
     }
     const replacing = themes.some((existing) => existing.id === theme.id);
     if (!window.confirm(`${replacing ? 'Replace' : 'Install'} theme “${theme.name}”?`)) return;
-    if (isTauri()) {
-      const themePath = await join(await appDataDir(), 'themes', theme.id);
-      await mkdir(themePath, { recursive: true });
-      await writeTextFile(await join(themePath, 'theme.json'), JSON.stringify(theme, null, 2));
-    } else {
-      localStorage.setItem(`arc.theme.${theme.id}`, JSON.stringify(theme));
-    }
-    setThemes((current) =>
-      current.some((existing) => existing.id === theme.id)
-        ? current.map((existing) => (existing.id === theme.id ? theme : existing))
-        : [...current, theme],
-    );
-    setCustomThemeIds((current) => new Set([...current, theme.id]));
+    await saveThemeFile(theme, true);
     updateSettings({ selectedTheme: theme.id });
     setMessage(`Installed and enabled theme: ${theme.name}`);
   };
@@ -5088,6 +5077,26 @@ function App() {
     }),
     getThemes: () => themes.map(({ id, name }) => ({ id, name })),
     getAppThemes: () => appThemes.map(({ id, name }) => ({ id, name })),
+    installTheme: async (value, options) => {
+      const theme = normalizeThemeDefinition(value);
+      if (!theme) throw new Error(THEME_RULES);
+      if (BUILTIN_THEMES.some((builtin) => builtin.id === theme.id))
+        throw new Error(`The theme ID ${theme.id} is reserved by a built-in theme. Pick another id.`);
+      if (!options?.replace && themes.some((existing) => existing.id === theme.id))
+        throw new Error(`A theme with the ID ${theme.id} already exists. Pass replace to overwrite it, or pick another id.`);
+      await saveThemeFile({ ...theme, name: theme.name.trim() }, true);
+      if (options?.apply) applySettings({ selectedTheme: theme.id });
+      return theme.id;
+    },
+    installAppTheme: async (manifest, css, options) => {
+      const id = (manifest as { id?: unknown } | null)?.id;
+      if (!options?.replace && appThemes.some((existing) => existing.id === id))
+        throw new Error(`An app theme with the ID ${String(id)} already exists. Pass replace to overwrite it, or pick another id.`);
+      const theme = await saveAppTheme(manifest, css);
+      await reloadAppThemeList();
+      if (options?.apply) applySettings({ appTheme: theme.id });
+      return theme.id;
+    },
     getAppCommands: () => appCommands,
     getViews: () => {
       const tabs = groups.flatMap((group) => group.tabs);
