@@ -1522,6 +1522,7 @@ function App() {
     [
       activeTheme,
       settings.editorGlassEnabled,
+      settings.performanceMode,
       settings.editorBackgroundImage,
       settings.editorBackgroundTransparency,
       settings.editorBackgroundBlur,
@@ -1722,14 +1723,14 @@ function App() {
 
   useEffect(() => {
     if (!isTauri()) return;
-    const enabled = settings.editorGlassEnabled && settings.nativeBackgroundBlurEnabled;
+    const enabled = settings.editorGlassEnabled && !settings.performanceMode && settings.nativeBackgroundBlurEnabled;
     void invoke('set_native_background_blur', { enabled }).catch((error: unknown) => {
       if (enabled) {
         setSettings((current) => ({ ...current, nativeBackgroundBlurEnabled: false }));
       }
       setMessage(`Could not ${enabled ? 'enable' : 'disable'} desktop blur: ${String(error)}`);
     });
-  }, [settings.editorGlassEnabled, settings.nativeBackgroundBlurEnabled]);
+  }, [settings.editorGlassEnabled, settings.nativeBackgroundBlurEnabled, settings.performanceMode]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -1875,7 +1876,7 @@ function App() {
     const themeChanged =
       ('selectedTheme' in patch && patch.selectedTheme !== settings.selectedTheme) ||
       ('appTheme' in patch && patch.appTheme !== settings.appTheme);
-    if (settings.themeTransitionEnabled && themeChanged)
+    if (settings.themeTransitionEnabled && !settings.performanceMode && themeChanged)
       void revealThemeChange(
         () => updateSettings(patch),
         (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,
@@ -5859,7 +5860,7 @@ function App() {
   // #region Render: shell, sidebar, editor, context menus, dialogs
   return (
     <main
-      className={`app-shell app-theme-${activeAppTheme.id} ${settings.editorGlassEnabled ? 'editor-glass-enabled' : ''} ${editorBackgroundUrl ? 'has-editor-background' : ''}       ${settings.titleBarEnabled ? '' : 'titlebar-off'}`}
+      className={`app-shell app-theme-${activeAppTheme.id} ${settings.editorGlassEnabled ? 'editor-glass-enabled' : ''} ${settings.performanceMode ? 'performance-mode' : ''} ${editorBackgroundUrl ? 'has-editor-background' : ''}       ${settings.titleBarEnabled ? '' : 'titlebar-off'}`}
       style={{
         fontFamily: resolveInterfaceFont(settings),
         '--editor-background-image': editorBackgroundUrl

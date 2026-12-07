@@ -189,4 +189,10 @@ describe("themeCss", () => {
     };
     expect(themeCss(theme, DEFAULT_SETTINGS)).toContain("--app-success:#00ff00");
   });
+
+  it("disables glass and background blur in performance mode", () => {
+    const css = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, performanceMode: true });
+    expect(css).toContain("--glass-app-transparency:0%");
+    expect(css).toContain("--editor-background-blur:0px");
+  });
 });

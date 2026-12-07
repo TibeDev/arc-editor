@@ -88,6 +88,7 @@ export type AppSettings = {
   editorGlassEnabled: boolean;
   nativeBackgroundBlurEnabled: boolean;
   themeTransitionEnabled: boolean;
+  performanceMode: boolean;
   editorGlassTransparency: number;
   editorBackgroundImage: string;
   editorBackgroundTransparency: number;
@@ -119,7 +120,7 @@ export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whispe
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 13;
+export const APP_SETTINGS_VERSION = 14;
 
 const GLASS_BLUR = 18;
 
@@ -230,6 +231,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   editorGlassEnabled: bool(),
   nativeBackgroundBlurEnabled: bool(),
   themeTransitionEnabled: bool(),
+  performanceMode: bool(),
   editorGlassTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
   editorBackgroundImage: str(4096),
   editorBackgroundTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
@@ -291,6 +293,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorGlassEnabled: true,
   nativeBackgroundBlurEnabled: true,
   themeTransitionEnabled: true,
+  performanceMode: false,
   editorGlassTransparency: 100,
   editorBackgroundImage: "",
   editorBackgroundTransparency: 55,
@@ -587,14 +590,14 @@ export function themeColorWithOpacity(color: string, opacity: number): string {
 
 export function themeCss(theme: ThemeDefinition, settings: AppSettings): string {
   const c = theme.colors;
-  const transparency = (value: number) => settings.editorGlassEnabled ? Math.max(0, Math.min(100, value)) : 0;
+  const transparency = (value: number) => settings.editorGlassEnabled && !settings.performanceMode ? Math.max(0, Math.min(100, value)) : 0;
   const glass = (color: string, value: number) => themeColorWithOpacity(color, 1 - transparency(value) / 100);
   const appBackground = glass(c.background, settings.glassAppTransparency);
   const sidebarBackground = glass(c.sidebar, settings.glassSidebarTransparency);
   const editorImageActive = !settings.editorGlassEnabled && Boolean(settings.editorBackgroundImage);
   const editorBackground = editorImageActive ? "transparent" : glass(c.editor, settings.editorGlassTransparency);
   const editorBackgroundOpacity = 1 - Math.max(0, Math.min(100, settings.editorBackgroundTransparency)) / 100;
-  const editorBackgroundBlur = Math.max(0, Math.min(40, settings.editorBackgroundBlur));
+  const editorBackgroundBlur = settings.performanceMode ? 0 : Math.max(0, Math.min(40, settings.editorBackgroundBlur));
   const terminalBackground = glass(c.editor, settings.glassTerminalTransparency);
   const tabsBackground = glass(c.raised, settings.glassTabsTransparency);
   const floatingBackground = glass(c.raised, settings.glassFloatingTransparency);

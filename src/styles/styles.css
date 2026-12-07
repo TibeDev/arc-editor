@@ -1246,3 +1246,9 @@ a {
 .app-shell.has-editor-background .github-header {
   background: transparent;
 }
+.app-shell.performance-mode *,
+.app-shell.performance-mode *::before,
+.app-shell.performance-mode *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
