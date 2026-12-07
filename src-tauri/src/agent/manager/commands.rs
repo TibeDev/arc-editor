@@ -189,6 +189,7 @@ pub fn agent_thread_list(
     let mut threads: Vec<AgentThreadSummary> = state
         .threads
         .iter()
+        .filter(|thread| thread.owner.is_none())
         .filter(|thread| {
             project_id
                 .as_ref()
@@ -214,7 +215,24 @@ pub async fn agent_thread_create(
     provider_instance_id: String,
     model: Option<AgentModelRef>,
 ) -> Result<AgentThread, String> {
-    let manager = state;
+    create_thread(&app, &state, project_id, provider_instance_id, model, None)
+}
+
+/// Owner chats (created by a plugin) skip the empty-chat rule and the worktree:
+/// they act on the open project, not a detached copy.
+pub(super) struct ThreadOwner {
+    pub(super) plugin_id: String,
+    pub(super) instructions: Option<String>,
+}
+
+pub(super) fn create_thread(
+    app: &AppHandle,
+    manager: &AgentManager,
+    project_id: String,
+    provider_instance_id: String,
+    model: Option<AgentModelRef>,
+    owner: Option<ThreadOwner>,
+) -> Result<AgentThread, String> {
     let mut state = manager.lock();
     if !project_trusted(&state, &project_id) {
         return Err("Grant trust to this project before creating a chat.".to_string());
@@ -229,17 +247,31 @@ pub async fn agent_thread_create(
     let has_empty_chat = state
         .threads
         .iter()
-        .filter(|thread| thread.project_id == project_id)
+        .filter(|thread| thread.project_id == project_id && thread.owner.is_none())
         .any(|thread| !thread_has_messages(&state, &thread.id));
-    if has_empty_chat {
+    if has_empty_chat && owner.is_none() {
         return Err("Send a message in your empty chat before creating a new one.".to_string());
+    }
+    let terminal = state
+        .providers
+        .iter()
+        .find(|provider| provider.id == provider_instance_id && provider.driver.is_terminal());
+    if let (Some(_), Some(provider)) = (&owner, terminal) {
+        return Err(format!(
+            "{} runs in a terminal and cannot be used here.",
+            provider.label
+        ));
     }
     let now = iso_now();
     let thread_id = new_id("thread");
     let existing_chats = state
         .threads
         .iter()
-        .filter(|thread| thread.project_id == project_id && thread.archived_at.is_none())
+        .filter(|thread| {
+            thread.project_id == project_id
+                && thread.archived_at.is_none()
+                && thread.owner.is_none()
+        })
         .count();
     let project = project_path(&state, &project_id);
     let worktree_root = state.store.root().join("worktrees");
@@ -260,7 +292,12 @@ pub async fn agent_thread_create(
         archived_at: None,
         pinned_at: None,
         context_usage: None,
+        owner: owner.as_ref().map(|owner| owner.plugin_id.clone()),
+        instructions: owner.and_then(|owner| owner.instructions),
     };
+    if thread.owner.is_some() {
+        state.store.set_ephemeral(&thread.id, true);
+    }
     state.threads.push(thread.clone());
     state.items.insert(thread.id.clone(), Vec::new());
     state.loaded_threads.insert(thread.id.clone());
@@ -272,15 +309,15 @@ pub async fn agent_thread_create(
     }
     drop(state);
     let Some(project) = project else {
-        events::emit(&app, events::THREAD_UPDATED, &thread);
+        events::emit(app, events::THREAD_UPDATED, &thread);
         return Ok(thread);
     };
-    if existing_chats == 0 {
-        events::emit(&app, events::THREAD_UPDATED, &thread);
+    if existing_chats == 0 || thread.owner.is_some() {
+        events::emit(app, events::THREAD_UPDATED, &thread);
         return Ok(thread);
     }
     let Some(worktree) = create_worktree(&project, &worktree_root, &thread.id) else {
-        events::emit(&app, events::THREAD_UPDATED, &thread);
+        events::emit(app, events::THREAD_UPDATED, &thread);
         return Ok(thread);
     };
     let mut state = manager.lock();
@@ -308,7 +345,7 @@ pub async fn agent_thread_create(
         spawn_project_stream(&mut state, &api, &stop, &sender, worktree);
     }
     drop(state);
-    events::emit(&app, events::THREAD_UPDATED, &result);
+    events::emit(app, events::THREAD_UPDATED, &result);
     Ok(result)
 }
 
@@ -687,11 +724,23 @@ pub async fn agent_thread_send(
         }
     }
     let native = native.unwrap_or_default();
+    if sync_opencode_mcp(&state, &api, &project, &thread_id).is_err() {
+        let mut locked = state.lock();
+        append_item(
+            &app,
+            &mut locked,
+            &thread_id,
+            mcp_unavailable_item(&run_id, "OpenCode"),
+        );
+    }
     if let Err(error) = opencode::switch_model(&api, &project, &native, thread.model.as_ref()) {
         fail_run(&app, &state.inner, &thread_id, &run_id, &error);
         return Err(error);
     }
-    let outgoing = handoff::compose(seed.as_ref(), &text);
+    let outgoing = with_instructions(
+        thread.instructions.as_deref(),
+        handoff::compose(seed.as_ref(), &text),
+    );
     let message_id =
         match opencode::send_prompt(&api, &project, &native, &outgoing, thread.model.as_ref()) {
             Ok(id) => id,

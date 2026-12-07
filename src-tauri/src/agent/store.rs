@@ -117,6 +117,8 @@ pub struct AgentStore {
     root: PathBuf,
     threads_dir: PathBuf,
     streaming: Mutex<HashMap<StreamKey, StreamingItem>>,
+    /// Plugin-owned chats live in memory only; their records are never written.
+    ephemeral: Mutex<HashSet<String>>,
 }
 
 impl AgentStore {
@@ -134,6 +136,7 @@ impl AgentStore {
             root,
             threads_dir,
             streaming: Mutex::new(HashMap::new()),
+            ephemeral: Mutex::new(HashSet::new()),
         })
     }
 
@@ -241,6 +244,15 @@ impl AgentStore {
         }
     }
 
+    pub fn set_ephemeral(&self, thread_id: &str, ephemeral: bool) {
+        let mut threads = self.ephemeral.lock_or_recover();
+        if ephemeral {
+            threads.insert(thread_id.to_string());
+        } else {
+            threads.remove(thread_id);
+        }
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -305,6 +317,9 @@ impl AgentStore {
         record: &AgentRecord,
         sync: bool,
     ) -> Result<(), String> {
+        if self.ephemeral.lock_or_recover().contains(thread_id) {
+            return Ok(());
+        }
         let path = self.thread_path(thread_id)?;
         let line = serde_json::to_string(record)
             .map_err(|error| format!("Could not serialize transcript record: {error}"))?;

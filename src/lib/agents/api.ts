@@ -18,6 +18,7 @@ import type {
   AgentThreadSummary,
   GithubCliStatus,
   GithubRepo,
+  McpServerConfig,
   OpenInEditor,
   ProviderAvailability,
   ProviderCommand,
@@ -61,6 +62,26 @@ export const agentsApi = {
       providerInstanceId,
       model: model ?? null,
     }),
+  createOwnedThread: (
+    projectId: string,
+    providerInstanceId: string,
+    owner: string,
+    model?: AgentModelRef,
+    instructions?: string,
+  ) =>
+    invoke<AgentThread>("agent_thread_create_owned", {
+      projectId,
+      providerInstanceId,
+      owner,
+      model: model ?? null,
+      instructions: instructions ?? null,
+    }),
+  setThreadInstructions: (threadId: string, instructions: string | null) =>
+    invoke<AgentThread>("agent_thread_set_instructions", { threadId, instructions }),
+  setThreadMcp: (threadId: string, servers: McpServerConfig[]) =>
+    invoke<void>("agent_thread_mcp_set", { threadId, servers }),
+  clearThreadMcp: (threadId: string) =>
+    invoke<void>("agent_thread_mcp_clear", { threadId }),
   openThread: (threadId: string) =>
     invoke<AgentThreadDetail>("agent_thread_open", { threadId }),
   openSubagent: (subagentId: string) =>

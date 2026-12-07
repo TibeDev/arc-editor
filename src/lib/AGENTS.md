@@ -8,6 +8,8 @@ Plain TypeScript used by `App.tsx`, the components, and (for some files) the rem
 | --- | --- |
 | `pluginRuntime.ts` | Plugin loader and the full plugin API (`api.files`, `api.editor`, `api.terminal`, `api.ui`, `api.events`, `api.storage`, `api.process`, `api.mcp`, ...). ZIP import, built-in plugin inlining through `import.meta.glob`, language and editor contributions |
 | `plugin/api.ts` | Shared plugin host bridge: `track`, `isLive`, and `subscribeHostHandler` |
+| `plugin/controls.tsx` | `api.ui.controls`: mounts Arc's `Select`, `ThemeColorPicker`, and `ShortcutRecorder` into plugin DOM and loads the settings row CSS for plugin panels |
+| `plugin/agents.ts`, `plugin/speech.ts` | `api.agents` (chats a plugin created or opened, events filtered by chat, MCP servers cleared on disable) and `api.speech` (one dictation session at a time on the user's speech settings) |
 | `files.ts` | Shared file-tree, formatting, fingerprint, and nested-entry helpers used by the editor shell |
 | `paths.ts` | One path helper set: `extensionOf`, `basename`, `parentPath`, `matchGlob`, `uriToPath`, `pathToUri`, Windows detection |
 | `splitLayout.ts` | Split layout helpers and types extracted from `App.tsx` |
@@ -34,8 +36,9 @@ Changing anything plugins can call or see: load `.claude/skills/arc-plugin-api/S
 
 - ZIP import uses JSZip, accepts `plugin.json` and `main.js` at the ZIP root or inside one folder, and must reject imports missing either file. Startup loading also rejects installed plugins with no `main.js`. Preserve both checks.
 - Installing, importing, or updating a non-built-in plugin shows an Arc consent dialog first.
-- `pluginInvoke.ts` blocks `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, and every `plugin_secret_*`, `remote_*`, `push_*`, and `stt_*` command with `Command <name> is not available to plugins.` Plugins share the main window's JS realm, so this is a mitigation, not a sandbox. Keep `PLUGIN_API.md` in sync.
-- Built-in plugins under `plugins/*/main.js` are self-contained ES modules with no bare package imports, read as strings at build time. No built-in plugins ship today.
+- `pluginInvoke.ts` blocks `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, the owned-chat and chat MCP commands, and every `plugin_secret_*`, `remote_*`, `push_*`, and `stt_*` command with `Command <name> is not available to plugins.` Plugins share the main window's JS realm, so this is a mitigation, not a sandbox. Keep `PLUGIN_API.md` in sync.
+- Built-in plugins under `plugins/*/main.js` are self-contained ES modules with no bare package imports, read as strings at build time. `plugins/arc-assistant/` (the robot assistant, with its own per-workspace chat history in plugin storage and hidden memory-only provider chats) is the one built-in; `src/lib/plugin/arcAssistant.test.ts` tests its exported helpers.
+- The Arc MCP server serves `/mcp/plugin/<id>` with only that plugin's entries and unprefixed names, and allows 15-minute replies so tool handlers can wait for the user.
 
 ## Settings and themes
 

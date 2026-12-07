@@ -34,6 +34,7 @@ pub(in crate::agent::manager) fn start_opencode_provider(
     }
     state.event_sender = Some(sender.clone());
     state.event_streams.clear();
+    state.opencode_mcp_applied.clear();
     state.event_project_stops.clear();
     let mut directories: Vec<String> = state
         .projects

@@ -5050,6 +5050,10 @@ function App() {
     openPlugins: openPluginPanel,
     openPreview: (url) => openPreview(url),
     openPluginPanel: openPluginView,
+    openAgents: (target) => {
+      openAgentsPanel();
+      if (target) void store.openThreadForProject(target.projectId, target.threadId);
+    },
     setTitle: (title) => {
       document.title = title;
       if (isTauri()) void getCurrentWindow().setTitle(title);

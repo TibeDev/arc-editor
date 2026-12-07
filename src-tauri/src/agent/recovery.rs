@@ -84,6 +84,8 @@ mod tests {
             archived_at: None,
             pinned_at: None,
             context_usage: None,
+            owner: None,
+            instructions: None,
         }
     }
 

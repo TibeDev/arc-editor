@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { isLive, subscribeHostHandler, track } from "./plugin/api";
+import { createPluginAgentsApi } from "./plugin/agents";
+import type { PluginAgentsApi } from "./plugin/agents";
+import { createPluginSpeechApi } from "./plugin/speech";
+import { createPluginControlsApi } from "./plugin/controls";
+import type { PluginControlsApi } from "./plugin/controls";
+import { formatShortcut, matchesShortcut, releasesShortcut } from "./shortcuts";
+import type { PluginSpeechApi } from "./plugin/speech";
+import { agentsApi, subscribeAgents } from "./agents/api";
+import { ensureProjectTrusted } from "./agents/trust";
+import { sttApi } from "./sttCommands";
 import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
@@ -442,8 +452,11 @@ export type PluginApi = {
     openGithub: () => void;
     openPlugins: () => void;
     openPanel: (id: string) => void;
+    openAgents: (threadId?: string) => Promise<void>;
     setTitle: (title: string) => void;
   };
+  agents: PluginAgentsApi;
+  speech: PluginSpeechApi;
   files: {
     list: (path?: string) => Promise<{ path: string; name: string; kind: "file" | "directory" }[]>;
     listRecursive: (path?: string, options?: { exclude?: string[]; maxDepth?: number; maxResults?: number }) => Promise<{ path: string; name: string; kind: "file" | "directory" }[]>;
@@ -483,7 +496,7 @@ export type PluginApi = {
   };
   editor: {
     getActive: () => PluginEditorSnapshot | null;
-    getContext: () => PluginEditorContext | null;
+    getContext: (path?: string) => PluginEditorContext | null;
     getLastActive: () => PluginEditorContext | null;
     getLanguage: (path?: string) => string | null;
     getCursor: (path?: string) => PluginPosition | null;
@@ -599,6 +612,7 @@ export type PluginApi = {
     focusView: (id: string) => void;
     closeView: (id: string) => void;
     addStyles: (css: string) => () => void;
+    controls: PluginControlsApi;
   };
   commands: {
     list: () => { id: string; title: string; description?: string; pluginName: string }[];
@@ -608,6 +622,9 @@ export type PluginApi = {
   keybindings: {
     register: (commandId: string, shortcut: string, condition?: string) => () => void;
     unregister: (commandId: string, shortcut: string) => void;
+    matches: (event: KeyboardEvent, shortcut: string) => boolean;
+    releases: (event: KeyboardEvent, shortcut: string) => boolean;
+    format: (shortcut: string) => string;
   };
   events: {
     on: (event: string, listener: (payload: unknown) => void) => () => void;
@@ -772,6 +789,7 @@ type PluginHostActions = {
   openPlugins: () => void;
   openPreview: (url?: string) => void;
   openPluginPanel: (id: string) => void;
+  openAgents: (target?: { projectId: string; threadId: string }) => void;
   setTitle: (title: string) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
   setTheme: (id: string) => boolean;
@@ -1095,6 +1113,7 @@ export function usePluginRuntime(
         const seedBuiltins = localStorage.getItem(builtinsSeededKey) !== "true";
         for (const builtin of builtinPackages) {
           const folder = await join(root, builtin.manifest.id);
+          const source = await loadBuiltinSource(builtin.sourcePath);
           let needsWrite = seedBuiltins;
           if (!needsWrite) {
             try {
@@ -1103,14 +1122,14 @@ export function usePluginRuntime(
               );
               needsWrite =
                 JSON.stringify(installed) !== JSON.stringify(builtin.manifest) ||
-                !(await exists(await join(folder, "main.js"))) ||
+                (await readTextFile(await join(folder, "main.js"))) !== source ||
                 (!!builtin.manifest.icon && !(await exists(await join(folder, builtin.manifest.icon))));
             } catch {
               needsWrite = true;
             }
           }
           if (needsWrite) {
-            await writePluginFiles(folder, builtin.manifest, await loadBuiltinSource(builtin.sourcePath), await loadBuiltinIcon(builtin.iconPath));
+            await writePluginFiles(folder, builtin.manifest, source, await loadBuiltinIcon(builtin.iconPath));
           }
         }
         if (seedBuiltins) localStorage.setItem(builtinsSeededKey, "true");
@@ -1526,8 +1545,37 @@ export function usePluginRuntime(
               openGithub: () => hostActionsRef.current.openGithub(),
               openPlugins: () => hostActionsRef.current.openPlugins(),
               openPanel: (id) => hostActionsRef.current.openPluginPanel(id.includes(":") ? id : `${plugin.id}:${id}`),
+              openAgents: async (threadId) => {
+                if (!threadId) {
+                  hostActionsRef.current.openAgents();
+                  return;
+                }
+                const detail = await agentsApi.openThread(threadId);
+                hostActionsRef.current.openAgents({ projectId: detail.thread.projectId, threadId });
+              },
               setTitle: (title) => hostActionsRef.current.setTitle(title),
             },
+            agents: createPluginAgentsApi(plugin.id, {
+              api: agentsApi,
+              subscribe: subscribeAgents,
+              ensureTrusted: ensureProjectTrusted,
+              track: (dispose) => { track(active, dispose); },
+            }),
+            speech: createPluginSpeechApi({
+              settings: () => {
+                const settings = hostActionsRef.current.getAppState().settings;
+                return {
+                  enabled: settings.agentSpeechToTextEnabled,
+                  model: settings.agentSpeechToTextModel,
+                  activation: settings.agentSpeechToTextActivation,
+                };
+              },
+              status: () => sttApi.status(),
+              start: (modelId, onEvent) => sttApi.start(modelId, onEvent),
+              stop: () => sttApi.stop(),
+              cancel: () => sttApi.cancel(),
+              track: (dispose) => { track(active, dispose); },
+            }),
             files: {
               list: async (path = "") => {
                 const provider = providerFor(path);
@@ -1742,7 +1790,7 @@ export function usePluginRuntime(
             },
             editor: {
               getActive: () => hostActionsRef.current.getEditorSnapshot(),
-              getContext: () => hostActionsRef.current.getEditorContext(),
+              getContext: (path) => hostActionsRef.current.getEditorContext(path),
               getLastActive: () => hostActionsRef.current.getLastActiveContext(),
               getLanguage: (path) => hostActionsRef.current.getEditorContext(path)?.language ?? null,
               getCursor: (path) => hostActionsRef.current.getEditorContext(path)?.cursor ?? null,
@@ -2141,6 +2189,7 @@ export function usePluginRuntime(
                 track(active, dispose);
                 return dispose;
               },
+              controls: createPluginControlsApi((dispose) => { track(active, dispose); }),
             },
             commands: {
               list: () => [...commandRef.current.values()].map(({ id, title, description, pluginName }) => ({ id, title, description, pluginName })),
@@ -2165,6 +2214,9 @@ export function usePluginRuntime(
                 const fullId = commandId.includes(":") ? commandId : `${plugin.id}:${commandId}`;
                 setContribution("keybindings", (current) => current.filter((entry) => !(entry.pluginId === plugin.id && entry.commandId === fullId && entry.shortcut === shortcut)));
               },
+              matches: (event, shortcut) => matchesShortcut(event, shortcut),
+              releases: (event, shortcut) => releasesShortcut(event, shortcut),
+              format: (shortcut) => formatShortcut(shortcut),
             },
             events: {
               on: (event, listener) => subscribeRawEvent(event, listener, active),
@@ -2727,6 +2779,7 @@ export function usePluginRuntime(
                   resourceTemplates: own.flatMap((entry) => entry.kind === "resourceTemplate" ? [entry.definition] : []),
                   prompts: own.flatMap((entry) => entry.kind === "prompt" ? [entry.definition] : []),
                   serverUrl: arcMcpServerUrl,
+                  pluginServerUrl: arcMcpServerUrl ? `${arcMcpServerUrl}/plugin/${encodeURIComponent(plugin.id)}` : "",
                   authorization: arcMcpServerUrl ? `Bearer ${arcMcpToken}` : null,
                 };
               },
@@ -3098,7 +3151,7 @@ const SUPPORTED_CAPABILITIES = new Set([
   "ui.quickpick", "ui.input", "ui.progress", "ui.notifications", "ui.output", "ui.menus",
   "ui.views", "configuration", "secrets", "storage.workspace", "commands", "keybindings",
   "plugins", "services", "themes", "window", "git", "tasks", "tests", "debug", "auth",
-  "links", "mcp", "mcp.client", "mcp.exposure",
+  "links", "mcp", "mcp.client", "mcp.exposure", "agents", "speech",
 ]);
 
 type FileInfoWithTimes = {
@@ -4151,9 +4204,9 @@ async function listenPluginHttp(
   invokeCommand: (command: string, args?: Record<string, unknown>) => Promise<unknown>,
   pluginId: string,
   handler: (request: { method: string; url: string; headers: Record<string, string>; body: Uint8Array }) => Promise<{ status?: number; headers?: Record<string, string>; body?: string | Uint8Array }>,
-  options?: { port?: number; host?: string },
+  options?: { port?: number; host?: string; replyTimeoutSecs?: number },
 ): Promise<{ url: string; close: () => Promise<void> }> {
-  const info = await invokeCommand("plugin_http_server_start", { pluginId, host: options?.host ?? "127.0.0.1", port: options?.port ?? 0 }) as { id: string; url: string };
+  const info = await invokeCommand("plugin_http_server_start", { pluginId, host: options?.host ?? "127.0.0.1", port: options?.port ?? 0, replyTimeoutSecs: options?.replyTimeoutSecs ?? null }) as { id: string; url: string };
   const stop = await listen<{ id: string; requestId: string; method: string; url: string; headers: Record<string, string>; body: number[] }>("plugin-http-request", (event) => {
     if (event.payload.id !== info.id) return;
     void (async () => {
@@ -4459,10 +4512,19 @@ function mcpExposureDefinition(entry: { pluginId: string; kind: string; definiti
   return (entry.definition ?? {}) as Record<string, unknown>;
 }
 
-function mcpExposureName(entry: { pluginId: string; kind: string; definition: unknown }): string {
+function mcpExposureName(entry: { pluginId: string; kind: string; definition: unknown }, scope?: string): string {
   const definition = mcpExposureDefinition(entry);
   const raw = String(definition.name ?? definition.title ?? entry.kind);
-  return raw.includes(":") ? raw : `${entry.pluginId}:${raw}`;
+  const name = raw.includes(":") ? raw : `${entry.pluginId}:${raw}`;
+  return scope && name.startsWith(`${scope}:`) ? name.slice(scope.length + 1) : name;
+}
+
+/** `/mcp/plugin/<id>` serves only that plugin's entries, without the `<id>:` prefix. */
+export function mcpScopeFromUrl(url: string): string | undefined {
+  const path = url.split("?")[0] ?? "";
+  const match = /\/mcp\/plugin\/([^/]+)\/?$/.exec(path);
+  if (!match?.[1]) return undefined;
+  try { return decodeURIComponent(match[1]); } catch { return undefined; }
 }
 
 function mcpTemplateMatches(template: string, uri: string): Record<string, string> | null {
@@ -4498,7 +4560,9 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
   catch { return { status: 400, headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }) }; }
   const respond = (result: unknown) => ({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, result }) });
   const fail = (code: number, text: string) => ({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, error: { code, message: text } }) });
-  const entries = [...mcpExposures.values()];
+  const scope = mcpScopeFromUrl(request.url);
+  const entries = [...mcpExposures.values()].filter((entry) => !scope || entry.pluginId === scope);
+  const nameOf = (entry: { pluginId: string; kind: string; definition: unknown }) => mcpExposureName(entry, scope);
   const method = message.method ?? "";
   if (!method) return fail(-32600, "Invalid request");
   if (method.startsWith("notifications/")) return { status: 202, headers: cors, body: "" };
@@ -4516,11 +4580,11 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
     if (method === "tools/list") return respond({ tools: entries.flatMap((entry) => {
       if (entry.kind !== "tool") return [];
       const definition = mcpExposureDefinition(entry);
-      return [{ name: mcpExposureName(entry), title: definition.title, description: definition.description, inputSchema: definition.inputSchema ?? { type: "object" }, outputSchema: definition.outputSchema, annotations: definition.annotations }];
+      return [{ name: nameOf(entry), title: definition.title, description: definition.description, inputSchema: definition.inputSchema ?? { type: "object" }, outputSchema: definition.outputSchema, annotations: definition.annotations }];
     }) });
     if (method === "tools/call") {
       const name = String(message.params?.name ?? "");
-      const entry = entries.find((candidate) => candidate.kind === "tool" && mcpExposureName(candidate) === name);
+      const entry = entries.find((candidate) => candidate.kind === "tool" && nameOf(candidate) === name);
       if (!entry) return fail(-32602, `Unknown tool: ${name}`);
       const handler = entry.handler as (args: unknown) => unknown;
       return respond(mcpContentResult(await handler(message.params?.arguments ?? {})));
@@ -4551,11 +4615,11 @@ async function handleArcMcpRequest(request: { method: string; url: string; heade
     if (method === "prompts/list") return respond({ prompts: entries.flatMap((entry) => {
       if (entry.kind !== "prompt") return [];
       const definition = mcpExposureDefinition(entry);
-      return [{ name: mcpExposureName(entry), description: definition.description, arguments: definition.arguments }];
+      return [{ name: nameOf(entry), description: definition.description, arguments: definition.arguments }];
     }) });
     if (method === "prompts/get") {
       const name = String(message.params?.name ?? "");
-      const entry = entries.find((candidate) => candidate.kind === "prompt" && mcpExposureName(candidate) === name);
+      const entry = entries.find((candidate) => candidate.kind === "prompt" && nameOf(candidate) === name);
       if (!entry) return fail(-32602, `Unknown prompt: ${name}`);
       const value = await (entry.handler as (args: unknown) => unknown)(message.params?.arguments ?? {});
       const definition = mcpExposureDefinition(entry);
@@ -4574,7 +4638,7 @@ async function ensureArcMcpServer(): Promise<void> {
   if (arcMcpServerStarting) return arcMcpServerStarting;
   arcMcpServerStarting = (async () => {
     try {
-      arcMcpServerHandle = await listenPluginHttp(invoke, "arc-mcp", handleArcMcpRequest, { host: "127.0.0.1", port: 0 });
+      arcMcpServerHandle = await listenPluginHttp(invoke, "arc-mcp", handleArcMcpRequest, { host: "127.0.0.1", port: 0, replyTimeoutSecs: 900 });
       arcMcpServerUrl = `${arcMcpServerHandle.url.replace(/\/$/, "")}/mcp`;
       emitMcpEvent("server", { id: "arc", state: "connected", url: arcMcpServerUrl });
     } catch (error) {

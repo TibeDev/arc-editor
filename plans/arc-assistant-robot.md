@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 updated: 2026-12-07
 ---
 
@@ -215,6 +215,17 @@ Prompt rules:
 
 Done when: each protocol provider either calls the test tool, or the plan records a verified fallback. Do not build the robot before this passes.
 
+### Phase 0 results (2026-12-07)
+
+Run headless against a dummy streamable-HTTP MCP server, without model turns:
+
+- Claude (`@agentclientprotocol/claude-agent-acp` via npx), Cursor (`cursor-agent acp`), and Grok (`grok agent stdio`) report `mcpCapabilities.http: true`, accept `session/new` with `{ type: "http", name, url, headers: [{ name, value }] }`, connect with the bearer header, and call `initialize` and (Claude, Grok) `tools/list` at session start. Per-session injection is the primary path for every ACP driver.
+- OpenCode 2.4.3 ignores a `mcp.<name>` entry in `OPENCODE_CONFIG_CONTENT` (2.x expects `mcp.servers`). It accepts a runtime add instead: `PUT /api/experimental/mcp/{name}?location[directory]=<project>` with `{ config: { type: "remote", url, headers } }` connects immediately and lists tools. This is per server process and directory, not per session, and needs no restart. 1.x uses the documented `POST /mcp` with `{ name, config }` (not verified locally).
+- Codex is not installed on this machine. `thread/start` and `thread/resume` get a `config` override (`mcp_servers.<name>` with `url`, `http_headers`, `tool_timeout_sec`). If the app-server rejects it, Arc retries without it and records an info item, so the chat still works without Arc tools. Unverified.
+- Tool names with `:` are invalid for the Anthropic and OpenAI tool-name pattern, so providers get a per-plugin endpoint `/mcp/plugin/<pluginId>` that lists only that plugin's tools with the `<pluginId>:` prefix removed. Providers then namespace by server name (`arc`).
+- Not proven: an actual `tools/call` from a model turn (it spends the user's subscription). Manual check 8 in Verification covers it.
+- The plugin HTTP bridge times out a reply after 30 s. Approval cards wait for the user, so the Arc MCP server opts into a longer reply timeout.
+
 ### Phase 1 — Plugin API bridges
 
 - Add `api.agents` to `pluginRuntime.ts`: providers, models, create, send, interrupt, detail, subscribe, approvals, questions, provider start, MCP-server set, open Agents.
@@ -371,4 +382,35 @@ Never put tokens, headers, prompts, or private user data in the handoff file. Th
 
 ## Outcome
 
-Filled in when the work lands: what shipped, what changed from the plan, follow-ups.
+Implemented on `feature/arc-assistant-robot` (2026-12-07), not yet committed or manually checked.
+
+Shipped:
+
+- Rust: `AgentThread.owner` and `instructions`; `manager/mcp.rs` with `agent_thread_create_owned`, `agent_thread_set_instructions`, `agent_thread_mcp_set`, `agent_thread_mcp_clear` (desktop-only, plugin-denylisted); memory-only per-chat MCP servers injected into ACP `session/new`, Codex `thread/start`/`thread/resume` config, and OpenCode's runtime MCP endpoint; instructions prepended in all three runtimes; optional `replyTimeoutSecs` on `plugin_http_server_start`.
+- Frontend: `api.agents`, `api.speech`, `api.app.openAgents`, `api.editor.getContext(path?)`, `pluginServerUrl` in `api.mcp.getExposure()`, and the per-plugin MCP endpoint `/mcp/plugin/<id>`.
+- `plugins/arc-assistant/`: overlay robot (eyes, moods, blink, look-at-cursor, drag, snap, persisted position, recenter), chat with streaming transcript, provider approvals and questions, Arc tool approval and diff cards, audit rows, speech with confirm mode, 24 Arc tools, commands with `Ctrl+Alt+A` and `Ctrl+Alt+S`, configuration schema, and a settings panel.
+
+Changed from the plan:
+
+- Owned chats skip the empty-chat rule and the worktree, so the assistant acts on the open project instead of a detached copy.
+- Providers reach a per-plugin MCP endpoint with unprefixed tool names, because `:` is invalid in provider tool names.
+- OpenCode uses its runtime MCP add instead of process config plus restart, so no provider restart is needed.
+- No Monaco context-menu API: selection flows ship as commands.
+- Two pre-existing failures fixed so `npm run verify` passes on Rust 1.99: two clippy lints in `stt/audio.rs` and a wrong sample count in its `prepares_stereo_48k_as_mono_16k` test (9600 frames at 48 kHz are 3200 samples at 16 kHz).
+
+Revision after user review (2026-12-07):
+
+- The assistant keeps its own chats (per workspace, in plugin storage) and never shows them in the Agents tab. Provider chats behind it are hidden and memory-only: not listed, not broadcast, not written to disk, no notifications. A chat continued after a restart replays a short recap of earlier messages.
+- New chats are created and chats deleted ("memory") only in the Assistant tab, opened from a toolbar icon. The tab follows the editor-tab panel and settings-row patterns and uses Arc's `action-button` and `icon-button` markup.
+- `Ctrl+Alt+A` opens a plain chat box at the mouse with the active file and selection attached (shown in the placeholder). `Ctrl+Alt+S` is push-to-talk: hold to talk while the robot listens, release to send; the reply appears in the chat box beside the robot.
+- The robot is redrawn in a simpler style inspired by Grok Bot's "simple shapes and expressive eyes": a monochrome rounded square with two rounded-square eyes that morphs shape per state (listen, think, speak, happy, error, sleep).
+
+Second revision (2026-12-07): Arc's own Select, color picker, and shortcut recorder are mounted into the plugin through `api.ui.controls`, and the Assistant tab uses Settings row classes. The robot has a shape (rounded square, round, blob, capsule) and a color (match theme, theme accent, or custom from the color picker). The chat history shows only when the robot is clicked; sending (typed or spoken) closes the box and the reply appears in a speech bubble beside the robot. Optional follow-selection makes the robot glide after the mouse while selecting text. Both shortcuts are recordable. Auto mode allows every action without asking, applies edits without a diff, sets the provider chat to `yolo`, and approves provider requests.
+
+Third revision (2026-12-07): no stop button on the bubble (a palette command stops an answer); bubble and chat box redrawn in the robot's colors with round shapes and spring motion; dragging eases the robot after the pointer with a tilt; a size slider (60–200%); robot colors come from the selected editor color theme and update when it changes; the color picker is no longer clipped by the settings card.
+
+Follow-ups:
+
+- Manual desktop checks 1-15 and the security checks are still owed, including one real `tools/call` per provider and a live Codex check of the config override.
+- Arc Mobile parity for the new optional `AgentThread` fields (display only; no new remote RPC).
+- Recordable shortcuts in the robot settings (v1 keeps them fixed).

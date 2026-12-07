@@ -284,6 +284,26 @@
   box-shadow: var(--app-shadow-md);
 }
 
+/* Bridges the gap to the swatch so moving the pointer onto the popover does not close it. */
+.theme-color-popover::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 0;
+  top: calc(-1 * var(--space-sm));
+  height: var(--space-sm);
+}
+
+.theme-color-anchor.opens-above .theme-color-popover {
+  top: auto;
+  bottom: 24px;
+}
+
+.theme-color-anchor.opens-above .theme-color-popover::before {
+  top: auto;
+  bottom: calc(-1 * var(--space-sm));
+}
+
 .theme-color-popover > strong {
   display: block;
   margin-bottom: var(--space-sm);

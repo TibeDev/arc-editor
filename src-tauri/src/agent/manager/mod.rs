@@ -40,6 +40,7 @@ mod golden;
 mod items;
 mod ledger;
 mod lifecycle;
+mod mcp;
 mod models;
 mod questions;
 mod repair;
@@ -52,7 +53,7 @@ mod terminal;
 mod test_support;
 mod worktree;
 
-pub(crate) use self::{commands::*, lifecycle::*, models::*, terminal::*};
+pub(crate) use self::{commands::*, lifecycle::*, mcp::*, models::*, terminal::*};
 use self::{
     items::*, ledger::*, questions::*, repair::*, runs::*, runtime::*, state::*, subagents::*,
     worktree::*,
@@ -100,6 +101,8 @@ pub(crate) struct AgentState {
     acp_segments: HashMap<String, (String, String)>,
     availability: Option<(Instant, Vec<catalog::Availability>)>,
     model_cache: HashMap<String, ModelCacheEntry>,
+    thread_mcp: HashMap<String, Vec<McpServerConfig>>,
+    opencode_mcp_applied: HashMap<String, String>,
 }
 
 pub(super) struct RuntimeCommon {
@@ -273,6 +276,8 @@ impl AgentState {
             acp_segments: HashMap::new(),
             availability: None,
             model_cache: HashMap::new(),
+            thread_mcp: HashMap::new(),
+            opencode_mcp_applied: HashMap::new(),
         }
     }
 }

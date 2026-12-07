@@ -120,6 +120,11 @@ pub fn request(
     let response = match method {
         "GET" => agent.get(&target).set("Authorization", &auth).call(),
         "DELETE" => agent.delete(&target).set("Authorization", &auth).call(),
+        "PUT" => agent
+            .put(&target)
+            .set("Authorization", &auth)
+            .set("Content-Type", "application/json")
+            .send_string(&body),
         "PATCH" => agent
             .patch(&target)
             .set("Authorization", &auth)
