@@ -1,18 +1,17 @@
 import { useMemo, useRef, useState } from "react";
-import { AlignLeft, ArrowLeft, ArrowRight, Check, Copy, Download, FolderOpen, Layers, LayoutPanelTop, ListChecks, LoaderCircle, MessageSquareText, Moon, Network, Palette, PanelRight, PanelsTopLeft, PlugZap, Puzzle, Rocket, Settings2, Sparkles, StickyNote, Sun, SwatchBook, Terminal, Type, WandSparkles } from 'lucide-react';
+import { AlignLeft, ArrowLeft, ArrowRight, Bot, Check, Copy, Download, FolderOpen, Info, Layers, LayoutPanelTop, ListChecks, LoaderCircle, MessageSquareText, Moon, Network, Palette, PanelRight, PanelsTopLeft, PlugZap, Puzzle, Rocket, Sparkles, StickyNote, Sun, SwatchBook, Terminal, Type, WandSparkles } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import ThemeColorPicker from "./ThemeColorPicker";
 import {
-  AGENT_LABELS,
   freeAiPrompt,
   freeAiPromptFile,
 } from "../lib/agent/kit";
 import { APP_THEME_BASES, APP_THEME_TRAITS, PLUGIN_NEEDS, PLUGIN_SURFACES, THEME_BASES, THEME_SEED_KEYS, appThemeBrief, artifactPath, emptyAppThemeAnswers, emptyPluginAnswers, emptyThemeAnswers, pluginBrief, slug, themeBrief, themeSeed } from '../lib/agent/builders';
 import type { AppThemeAnswers, BuilderTarget, PluginAnswers, ThemeAnswers } from '../lib/agent/builders';
-import type { AppSettings, ThemeColors } from "../lib/settings";
-import { Button, IconButton, Input } from "../ui";
+import type { ThemeColors } from "../lib/settings";
+import { Button, Input } from "../ui";
 import "./SettingsPanel.css";
 import "./BuildWizard.css";
 
@@ -89,15 +88,11 @@ const TARGETS = {
 } satisfies Record<BuilderTarget, { label: string; icon: LucideIcon; namePlaceholder: string; empty: () => unknown }>;
 
 export default function BuildWizard({
-  settings,
   initialTarget,
   onLaunch,
-  onOpenSettings,
 }: {
-  settings: AppSettings;
   initialTarget?: BuilderTarget;
   onLaunch: (launch: BuilderLaunch) => Promise<void> | void;
-  onOpenSettings: () => void;
 }) {
   const [target, setTarget] = useState<BuilderTarget | null>(initialTarget ?? null);
   const [step, setStep] = useState(initialTarget ? 1 : 0);
@@ -117,7 +112,6 @@ export default function BuildWizard({
   const id = useMemo(() => slug(name || target || "item"), [name, target]);
   const output = target ? artifactPath(target, id) : "";
 
-  const agentReady = settings.agentCli !== "custom" || Boolean(settings.agentCommand.trim());
 
   const questions = useMemo<QuestionId[]>(() => {
     const list: QuestionId[] = ["target"];
@@ -631,9 +625,13 @@ export default function BuildWizard({
                 <code>{output}</code>
               </div>
               <div>
-                <Terminal size={15} />
-                <span>{AGENT_LABELS[settings.agentCli]}</span>
+                <Bot size={15} />
+                <span>Agents chat</span>
               </div>
+            </div>
+            <div className="bw-note">
+              <Info size={15} />
+              <span>Launch opens a chat in Agents with these instructions in the composer. Pick a provider and model first, then send.</span>
             </div>
             <textarea
               className="bw-input bw-brief"
@@ -663,13 +661,10 @@ export default function BuildWizard({
                 {savedPrompt ? "Saved" : "Save prompt"}
               </Button>
             </div>
-            {!agentReady && (
-              <div className="bw-error">Set a custom agent command in Settings first.</div>
-            )}
             {launched && (
               <div className="bw-success">
                 <Check size={15} />
-                <span>Agent launched.</span>
+                <span>Chat opened in Agents.</span>
               </div>
             )}
           </div>
@@ -685,17 +680,6 @@ export default function BuildWizard({
       <header className="bw-header">
         <Sparkles size={14} />
         <span>Build</span>
-        <span className="bw-dot">·</span>
-        <Terminal size={15} />
-        <span>{AGENT_LABELS[settings.agentCli]}</span>
-        <IconButton
-          label="Change default terminal agent"
-          className="bw-icon"
-          onClick={onOpenSettings}
-          title="Change default terminal agent"
-        >
-          <Settings2 size={14} />
-        </IconButton>
       </header>
 
       <div className="bw-scroll">
@@ -729,7 +713,7 @@ export default function BuildWizard({
           {current === "review" ? (
             <Button
               className="bw-btn bw-btn-primary"
-              disabled={!agentReady || launching}
+              disabled={launching}
               onClick={() => void launch()}
             >
               {launching ? <LoaderCircle size={14} className="bw-spin" /> : <Rocket size={14} />}

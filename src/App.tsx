@@ -100,7 +100,7 @@ import type { DiskFile, TreeNode } from './lib/files';
 import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor, EDITOR_TAB_DRAG_TYPE, FILE_DRAG_TYPE, TREE_DIR_DRAG_TYPE, soleTabDragType } from './lib/splitLayout';
 import type { GroupId, LayoutNode, SplitDirection, SplitPlacement } from './lib/splitLayout';
 import { matchesShortcut } from './lib/shortcuts';
-import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
+import { AGENT_KIT_FILES, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
 import type { IssueChatSeed } from './lib/agents/types';
@@ -2706,7 +2706,7 @@ function App() {
   };
 
   const launchBuilderAgent = async ({ target, id, brief }: BuilderLaunch) => {
-    if (!isTauri()) throw new Error('Terminal sessions are available in Arc desktop.');
+    if (!isTauri()) throw new Error('Build chats are available in Arc desktop.');
     const buildDir = await join(await homeDir(), 'Arc Builds', `${target}-${id}`);
     await mkdir(buildDir, { recursive: true });
     await writeTextFile(await join(buildDir, 'brief.md'), brief);
@@ -2715,15 +2715,12 @@ function App() {
         writeTextFile(await join(buildDir, name), content),
       ),
     );
-    const command = agentCommand(
-      settings.agentCli,
-      settings.agentCommand,
-      launchPrompt(target),
-    );
-    if (!openTerminal(command, 'Arc Agent', buildDir)) {
-      throw new Error('Terminal sessions are available in Arc desktop.');
-    }
-    setMessage(`Building in ${buildDir}`);
+    await store.ensureLoaded();
+    const project = await store.addProject(buildDir);
+    if (!project) throw new Error(store.getSnapshot().error || 'Could not add the build folder to Agents.');
+    store.queueChatSeed({ projectId: project.id, prompt: launchPrompt(target), autoSend: false });
+    openAgentsPanel();
+    setMessage('Build instructions are ready in Agents. Pick a provider and model, then send.');
   };
 
   const resizeSplit = (splitId: string, ratio: number) => {
@@ -5419,9 +5416,7 @@ function App() {
           <BuildWizard
             key={builderIntentKey}
             initialTarget={builderInitialTarget}
-            settings={settings}
             onLaunch={launchBuilderAgent}
-            onOpenSettings={() => setSettingsOpen(true)}
           />
         </Suspense>
       }
@@ -5498,7 +5493,6 @@ function App() {
         initialTheme={activeTheme}
         themes={themes}
         customThemeIds={customThemeIds}
-        settings={settings}
         onPreview={handleThemePreview}
         onSave={(theme) =>
           void persistTheme(theme, customThemeIds.has(theme.id))

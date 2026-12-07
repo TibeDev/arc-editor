@@ -1,4 +1,3 @@
-import type { AgentCli } from "./agent/kit";
 
 export type UpdateChannel = "stable" | "beta";
 
@@ -103,8 +102,6 @@ export type AppSettings = {
   updateChannel: UpdateChannel;
   autoCheckUpdates: boolean;
   autoInstallUpdates: boolean;
-  agentCli: AgentCli;
-  agentCommand: string;
   agentEnabledProviderIds: string[];
   agentSidebarWidth: number;
   agentSidebarHidden: boolean;
@@ -247,8 +244,6 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   updateChannel: oneOf(["stable", "beta"]),
   autoCheckUpdates: bool(),
   autoInstallUpdates: bool(),
-  agentCli: oneOf(["opencode", "claude", "codex", "custom"]),
-  agentCommand: str(500),
   agentEnabledProviderIds: strArray(),
   agentSidebarWidth: num(SETTINGS_LIMITS.agentSidebarWidth.min, SETTINGS_LIMITS.agentSidebarWidth.max),
   agentSidebarHidden: bool(),
@@ -310,8 +305,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateChannel: "stable",
   autoCheckUpdates: true,
   autoInstallUpdates: false,
-  agentCli: "opencode",
-  agentCommand: "",
   agentEnabledProviderIds: ["opencode-default"],
   agentSidebarWidth: 258,
   agentOpenInEditor: "arc",

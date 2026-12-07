@@ -109,14 +109,12 @@ describe("loadSettings", () => {
     storeSettings({
       version: 12,
       updateChannel: "nightly",
-      agentCli: "other",
       terminalCursorStyle: "beam",
       agentOpenInEditor: "emacs",
       tabSize: 3,
     });
     const settings = loadSettings();
     expect(settings.updateChannel).toBe(DEFAULT_SETTINGS.updateChannel);
-    expect(settings.agentCli).toBe(DEFAULT_SETTINGS.agentCli);
     expect(settings.terminalCursorStyle).toBe(DEFAULT_SETTINGS.terminalCursorStyle);
     expect(settings.agentOpenInEditor).toBe(DEFAULT_SETTINGS.agentOpenInEditor);
     expect(settings.tabSize).toBe(DEFAULT_SETTINGS.tabSize);
@@ -127,7 +125,7 @@ describe("loadSettings", () => {
       version: 12,
       fontSize: "14",
       wordWrap: "yes",
-      agentCommand: 42,
+      terminalFontFamily: 42,
       agentEnabledProviderIds: ["a", 3, "", "b"],
       agentSidebarWidth: "300",
       editorBackgroundImage: null,
@@ -136,7 +134,7 @@ describe("loadSettings", () => {
     const settings = loadSettings();
     expect(settings.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
     expect(settings.wordWrap).toBe(DEFAULT_SETTINGS.wordWrap);
-    expect(settings.agentCommand).toBe(DEFAULT_SETTINGS.agentCommand);
+    expect(settings.terminalFontFamily).toBe(DEFAULT_SETTINGS.terminalFontFamily);
     expect(settings.agentEnabledProviderIds).toEqual(["a", "b"]);
     expect(settings.agentSidebarWidth).toBe(DEFAULT_SETTINGS.agentSidebarWidth);
     expect(settings.editorBackgroundImage).toBe("");
@@ -150,17 +148,21 @@ describe("loadSettings", () => {
       frameRateMode: "limited",
       frameRateLimit: 60,
       panelZoom: 2,
+      agentCli: "claude",
+      agentCommand: "x",
     });
     const settings = loadSettings() as Record<string, unknown>;
     expect(settings.editorGlassSaturation).toBeUndefined();
     expect(settings.frameRateMode).toBeUndefined();
     expect(settings.frameRateLimit).toBeUndefined();
     expect(settings.panelZoom).toBeUndefined();
+    expect(settings.agentCli).toBeUndefined();
+    expect(settings.agentCommand).toBeUndefined();
   });
 
   it("truncates over-long strings", () => {
-    storeSettings({ version: 12, agentCommand: "x".repeat(600) });
-    expect(loadSettings().agentCommand).toHaveLength(500);
+    storeSettings({ version: 12, terminalSelectionColor: "x".repeat(600) });
+    expect(loadSettings().terminalSelectionColor).toHaveLength(64);
   });
 });
 

@@ -207,8 +207,6 @@ const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "agentSpeechToTextModel", label: "Speech model", category: "ai", section: "Speech to text", keywords: ["speech", "model", "whisper", "zipformer", "download"] },
   { id: "agentSpeechToTextActivation", label: "Mic button and shortcut", description: "Hold the button or shortcut while you speak, or press once to start and again to stop.", category: "ai", section: "Speech to text", keywords: ["push to talk", "toggle", "dictation", "mic", "shortcut"] },
   { id: "agentSpeechToTextShortcut", label: "Dictation shortcut", description: "Starts dictation while the Agents composer is open. Follows the mic button setting. Press Escape to cancel recording a shortcut.", category: "ai", section: "Speech to text", keywords: ["shortcut", "keybinding", "hotkey", "key", "dictation", "push to talk"] },
-  { id: "agentCli", label: "Default agent", description: "The Build tab opens this agent in a terminal. The command must be installed and available on PATH.", category: "ai", section: "Terminal agent", keywords: ["agent", "cli", "terminal", "build"] },
-  { id: "agentCommand", label: "Command template", description: "Use {prompt} where the prompt should go. Without it, Arc appends the prompt.", category: "ai", section: "Terminal agent", keywords: ["agent", "command", "prompt", "custom"], when: (settings) => settings.agentCli === "custom" },
   { id: "showHiddenFiles", label: "Show hidden files", description: "Include dotfiles and hidden folders in workspace tree.", category: "files", section: "Explorer", keywords: ["hidden files", "dotfiles", "hidden", "explorer"] },
   { id: "remotePort", label: "Port", description: "Port used by the remote server.", category: "remote", section: "Server", keywords: ["port", "remote server", "server", "network"] },
   { id: "remoteAutoStart", label: "Start automatically", description: "Start the remote server whenever Arc opens.", category: "remote", section: "Server", keywords: ["auto start", "remote server", "startup"] },
@@ -1092,19 +1090,6 @@ export default function SettingsPanel({
                 </SettingRow>
               </SettingsSection>
               <SpeechToTextSettings settings={settings} onChange={onChange} />
-              <SettingsSection title="Terminal agent">
-                <SettingRow id="agentCli">
-                  <Select value={settings.agentCli} ariaLabel="Default agent" onChange={(next) => onChange({ agentCli: next as AppSettings["agentCli"] })} options={[
-                    { value: "opencode", label: "OpenCode" },
-                    { value: "claude", label: "Claude Code" },
-                    { value: "codex", label: "Codex" },
-                    { value: "custom", label: "Custom command" },
-                  ]} />
-                </SettingRow>
-                {settings.agentCli === "custom" && <SettingRow id="agentCommand">
-                  <Input type="text" aria-label="Command template" value={settings.agentCommand} placeholder={'my-agent --prompt "{prompt}"'} onChange={(event) => onChange({ agentCommand: event.target.value })} />
-                </SettingRow>}
-              </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Files" description="File viewer behavior." hidden={activeCategory !== "files"}>
               <SettingsSection title="Explorer">

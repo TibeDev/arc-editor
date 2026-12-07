@@ -151,7 +151,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
       return (
         <section className="editor-pane">
           <div className="builder-host active">
-            <BuildWizard settings={settings} onLaunch={noop} onOpenSettings={noop} />
+            <BuildWizard onLaunch={noop} />
           </div>
         </section>
       );

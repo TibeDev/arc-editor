@@ -9,11 +9,10 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { AGENT_LABELS } from "../lib/agent/kit";
 import { DEFAULT_GENERATE_OPTIONS, generateThemeColors } from '../lib/themeGenerator';
 import type { ThemeBackgroundStyle, ThemeColorfulness, ThemeContrast, ThemeGenerateOptions, ThemeSyntaxIntensity } from '../lib/themeGenerator';
 import { THEME_COLOR_GROUPS } from '../lib/settings';
-import type { AppSettings, ThemeColors, ThemeDefinition } from '../lib/settings';
+import type { ThemeColors, ThemeDefinition } from '../lib/settings';
 import ThemeColorPicker from "./ThemeColorPicker";
 import { Button, Field, IconButton, Input, Select } from "../ui";
 import "./ThemeMaker.css";
@@ -69,7 +68,6 @@ export default function ThemeMaker({
   initialTheme,
   themes,
   customThemeIds,
-  settings,
   onPreview,
   onSave,
   onCreate,
@@ -81,7 +79,6 @@ export default function ThemeMaker({
   initialTheme: ThemeDefinition;
   themes: ThemeDefinition[];
   customThemeIds: Set<string>;
-  settings: AppSettings;
   onPreview: (theme: ThemeDefinition | null) => void;
   onSave: (theme: ThemeDefinition) => void;
   onCreate: (theme: ThemeDefinition, name: string) => void;
@@ -402,7 +399,7 @@ export default function ThemeMaker({
             <Button
               className="theme-maker-build"
               onClick={onOpenBuilder}
-              title={`Build a theme with ${AGENT_LABELS[settings.agentCli]}`}
+              title="Build a theme in an Agents chat"
             >
               <Sparkles size={14} />
               Build with agent
