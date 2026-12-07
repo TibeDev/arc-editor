@@ -77,13 +77,20 @@ Workspace file paths use paths relative to current workspace, such as `src/main.
 const state = api.app.getState();
 console.log(state.workspace, state.activeFile, state.openFiles, state.terminals);
 
-await api.app.openWorkspace();
+await api.app.openWorkspace();                 // folder picker
+await api.app.openWorkspace("/home/me/project"); // opens the folder directly
 api.app.openSettings();
 api.app.openGithub();
 api.app.openPlugins();
 api.app.openPanel("my-panel");
 api.app.setTitle("Arc — My Plugin");
+
+const views = api.app.views();          // { explorer: true, search: false, agents: true, ... }
+api.app.setView("explorer", false);     // hide the file tree
+api.app.setView("agents");              // toggle the Agents tab
 ```
+
+`setView(view, open?)` opens or closes a built-in view; leaving `open` out toggles it. Views: `explorer` (file tree), `search`, `settings`, `themeMaker`, `preview`, `agents`, `github`, `issues`, `plugins`, `builder`, and `remote`. Closing `preview` closes every preview tab.
 
 `getState()` returns workspace path, active file, open files and dirty flags, terminal sessions, settings, and active theme.
 
@@ -121,7 +128,12 @@ await api.editor.open("src/main.js");
 api.editor.setText("console.log('Hello');\n");
 api.editor.focus();
 await api.editor.format();
+const saved = await api.editor.saveAll();    // number of files saved
+await api.editor.close("src/main.js");       // false when the file is not open
+api.editor.split("down");                    // "right" (default) or "down"
 ```
+
+`close` saves a file with unsaved changes first, like closing its tab.
 
 Editor methods accept optional workspace-relative file path. Without a path, methods use active editor. `getActive()` returns `null` when no file editor is active.
 
@@ -148,9 +160,12 @@ api.settings.update({ wordWrap: true, tabSize: 4 });
 
 const themes = api.themes.list();
 api.themes.set(themes[0].id);
+
+const described = api.settings.describe();
+// [{ id: "wordWrap", label: "Word wrap", section: "Display", description: "...", value: false }, ...]
 ```
 
-`settings.update` accepts partial app settings. `themes.set(id)` returns `false` when theme ID does not exist.
+`settings.update` accepts partial app settings. `themes.set(id)` returns `false` when theme ID does not exist. Theme changes through `themes.set` or `settings.update` (`selectedTheme`, `appTheme`) play the theme switch animation when the user has it on. `settings.describe()` returns each setting from the Settings panel with its label, section, description, and current value; `selectedTheme` and `appTheme` also list their `options`.
 
 ## Dialogs and clipboard
 
@@ -275,7 +290,7 @@ api.ui.registerCommand({
 await api.commands.execute("format-active");
 ```
 
-Use `api.commands.execute("plugin-id:command-id")` to execute another enabled plugin's command.
+Use `api.commands.execute("plugin-id:command-id")` to execute another enabled plugin's command. `api.commands.list()` also returns Arc's built-in command palette commands with ids that start with `arc:`, such as `arc:toggle-file-explorer`, `arc:save-all`, or `arc:split-editor-right`; `execute` runs them the same way.
 
 ## Events
 
@@ -750,6 +765,7 @@ const installed = api.plugins.list();
 const plugin = api.plugins.get("other-plugin");
 const stopWatchingPlugins = api.plugins.onChanged(() => console.log("plugins changed"));
 await api.plugins.whenAvailable("other-plugin");
+await api.plugins.setEnabled("other-plugin", false); // same as the Plugins tab toggle
 
 const colors = api.themes.getColors();
 api.themes.onChanged((theme) => console.log(theme.name));
@@ -875,6 +891,7 @@ await api.agents.startProvider(providerId);              // one provider process
 const models = await api.agents.models(providerId);
 const project = await api.agents.project(api.workspace); // adds the folder; asks the user to trust it, or null
 const chats = await api.agents.threads(project.id);
+const projects = await api.agents.projects();          // every project in the Agents tab
 
 const thread = await api.agents.create({
   projectId: project.id,
@@ -896,7 +913,11 @@ await api.agents.respondQuestion(question.id, { [promptId]: "answer" });
 await api.agents.rejectQuestion(question.id);
 await api.agents.setInstructions(thread.id, "New role text");
 await api.app.openAgents(thread.id);
+await api.app.openAgents({ projectId: project.id });   // show a project
+const newChatId = await api.app.openAgents({ projectId: project.id, newChat: true, prompt: "Review src/", send: false });
 ```
+
+`openAgents` with `newChat: true` creates a normal chat in the Agents tab and puts `prompt` in its composer; `send: true` sends it. `providerId` picks the provider; the active one is the default.
 
 `subscribe` delivers only that chat's events. `send`, `interrupt`, and approval or question answers refuse chats the plugin did not create or open. Owned chats carry `owner: "<plugin-id>"`, live in memory only, and stay out of the Agents tab: they are not listed, their thread updates are not broadcast, nothing is written to disk, and they raise no completion notifications. They end when Arc quits, so a plugin that keeps history stores it itself and replays what the provider needs. Pass `owned: false` to create a normal chat that appears in the Agents tab. Terminal providers (FreePi, Freebuff) cannot be used.
 
@@ -922,6 +943,6 @@ await session.cancel();     // discards
 
 ## Publishing a plugin
 
-The community marketplace reads from [github.com/TibeDev/arc-plugins](https://github.com/TibeDev/arc-plugins). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
+The community marketplace reads from [github.com/TibeDev/arc-marketplace](https://github.com/TibeDev/arc-marketplace). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
 
 The same marketplace lists themes. A theme entry uses `"type": "theme"`, lives under `themes/<id>/theme.json`, and has no `plugin.json` or `main.js`. Registry entries may include `"type": "plugin"` (default) or `"type": "theme"`, plus optional `icon`, `iconGlyph`, `iconColor`, and `tags`.

@@ -37,7 +37,7 @@ Changing anything plugins can call or see: load `.claude/skills/arc-plugin-api/S
 - ZIP import uses JSZip, accepts `plugin.json` and `main.js` at the ZIP root or inside one folder, and must reject imports missing either file. Startup loading also rejects installed plugins with no `main.js`. Preserve both checks.
 - Installing, importing, or updating a non-built-in plugin shows an Arc consent dialog first.
 - `pluginInvoke.ts` blocks `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, the owned-chat and chat MCP commands, and every `plugin_secret_*`, `remote_*`, `push_*`, and `stt_*` command with `Command <name> is not available to plugins.` Plugins share the main window's JS realm, so this is a mitigation, not a sandbox. Keep `PLUGIN_API.md` in sync.
-- Built-in plugins under `plugins/*/main.js` are self-contained ES modules with no bare package imports, read as strings at build time. `plugins/arc-assistant/` (the robot assistant, with its own per-workspace chat history in plugin storage and hidden memory-only provider chats) is the one built-in; `src/lib/plugin/arcAssistant.test.ts` tests its exported helpers.
+- Built-in plugins under `plugins/*/main.js` are self-contained ES modules with no bare package imports, read as strings at build time. There are none today. Arc Assistant lives in the marketplace repo, github.com/TibeDev/arc-marketplace, with its helper tests in that repo. A built-in removed from Arc stays installed on disk as a normal plugin, so the marketplace can update it.
 - The Arc MCP server serves `/mcp/plugin/<id>` with only that plugin's entries and unprefixed names, and allows 15-minute replies so tool handlers can wait for the user.
 
 ## Settings and themes

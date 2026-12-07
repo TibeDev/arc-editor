@@ -23,6 +23,7 @@ import JSZip from "jszip";
 import type * as Monaco from "monaco-editor";
 import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
+import { SETTINGS_INDEX } from "./settingsIndex";
 import { compareVersions, fetchPluginFiles } from './marketplace';
 import type { MarketplaceEntry } from './marketplace';
 import { showArcDialog } from "./dialog";
@@ -210,6 +211,25 @@ export type PluginAppSnapshot = {
   terminals: { id: string; title: string; cwd: string }[];
   settings: AppSettings;
   theme: ThemeDefinition;
+};
+
+export const PLUGIN_APP_VIEWS = ["explorer", "search", "settings", "themeMaker", "preview", "agents", "github", "issues", "plugins", "builder", "remote"] as const;
+export type PluginAppView = (typeof PLUGIN_APP_VIEWS)[number];
+export type PluginAgentsTarget = {
+  projectId?: string;
+  threadId?: string;
+  newChat?: boolean;
+  prompt?: string;
+  send?: boolean;
+  providerId?: string;
+};
+export type PluginSettingDescription = {
+  id: string;
+  label: string;
+  description?: string;
+  section: string;
+  value: unknown;
+  options?: { id: string; name: string }[];
 };
 
 export type PluginDisposable = { dispose: () => void };
@@ -447,12 +467,14 @@ export type PluginApi = {
   monaco: { load: () => Promise<typeof Monaco> };
   app: {
     getState: () => PluginAppSnapshot;
-    openWorkspace: () => Promise<void>;
+    openWorkspace: (path?: string) => Promise<void>;
     openSettings: () => void;
     openGithub: () => void;
     openPlugins: () => void;
     openPanel: (id: string) => void;
-    openAgents: (threadId?: string) => Promise<void>;
+    openAgents: (target?: string | PluginAgentsTarget) => Promise<string | void>;
+    views: () => Record<PluginAppView, boolean>;
+    setView: (view: PluginAppView, open?: boolean) => void;
     setTitle: (title: string) => void;
   };
   agents: PluginAgentsApi;
@@ -530,7 +552,10 @@ export type PluginApi = {
     focus: (path?: string) => void;
     open: (path: string) => Promise<void>;
     save: (path?: string) => Promise<boolean>;
+    saveAll: () => Promise<number>;
     format: (path?: string) => Promise<void>;
+    close: (path?: string) => Promise<boolean>;
+    split: (direction?: "right" | "down") => void;
   };
   languages: {
     register: (definition: PluginLanguageDefinition) => () => void;
@@ -559,7 +584,7 @@ export type PluginApi = {
     resize: (id: string, cols: number, rows: number) => Promise<void>;
     close: (id: string) => Promise<void>;
   };
-  settings: { get: () => AppSettings; update: (patch: Partial<AppSettings>) => void };
+  settings: { get: () => AppSettings; update: (patch: Partial<AppSettings>) => void; describe: () => PluginSettingDescription[] };
   themes: {
     list: () => { id: string; name: string }[];
     set: (id: string) => boolean;
@@ -677,6 +702,7 @@ export type PluginApi = {
     get: (id: string) => { id: string; name: string; version: string; description: string; enabled: boolean; builtin: boolean } | null;
     whenAvailable: (id: string) => Promise<void>;
     onChanged: (handler: () => void) => () => void;
+    setEnabled: (id: string, enabled: boolean) => Promise<void>;
   };
   services: {
     register: (name: string, implementation: unknown) => () => void;
@@ -780,16 +806,33 @@ export type PluginApi = {
   registerContextMenuItem: (item: PluginContextMenuDefinition) => void;
 };
 
+const ARC_COMMAND_PREFIX = "arc:";
+
+/** Settings with their labels from the Settings panel index, current values, and theme choices. */
+export function describeSettings(host: Pick<PluginHostActions, "getAppState" | "getThemes" | "getAppThemes">): PluginSettingDescription[] {
+  const settings = host.getAppState().settings;
+  const themeOptions = { selectedTheme: host.getThemes(), appTheme: host.getAppThemes() };
+  return SETTINGS_INDEX.filter((entry) => entry.id in settings).map(({ id, label, description, section }) => {
+    const entry: PluginSettingDescription = { id, label, description, section, value: settings[id as keyof AppSettings] };
+    if (id === "selectedTheme" || id === "appTheme") entry.options = themeOptions[id];
+    return entry;
+  });
+}
+
 type PluginHostActions = {
   getAppState: () => PluginAppSnapshot;
   getThemes: () => { id: string; name: string }[];
-  openWorkspace: () => Promise<void>;
+  getAppThemes: () => { id: string; name: string }[];
+  getAppCommands: () => PluginCommandDefinition[];
+  getViews: () => Record<PluginAppView, boolean>;
+  setView: (view: PluginAppView, open?: boolean) => void;
+  openWorkspace: (path?: string) => Promise<void>;
   openSettings: () => void;
   openGithub: () => void;
   openPlugins: () => void;
   openPreview: (url?: string) => void;
   openPluginPanel: (id: string) => void;
-  openAgents: (target?: { projectId: string; threadId: string }) => void;
+  openAgents: (target?: PluginAgentsTarget) => Promise<string | void>;
   setTitle: (title: string) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
   setTheme: (id: string) => boolean;
@@ -798,7 +841,10 @@ type PluginHostActions = {
   deleteFile: (path: string) => Promise<void>;
   renameFile: (path: string, name: string) => Promise<void>;
   saveFile: (path: string) => Promise<boolean>;
+  saveAll: () => Promise<number>;
   formatFile: (path: string) => Promise<void>;
+  closeEditor: (path?: string) => Promise<boolean>;
+  splitEditor: (direction: "right" | "down") => void;
   getEditor: (path?: string) => Monaco.editor.IStandaloneCodeEditor | null;
   getEditorSnapshot: (path?: string) => PluginEditorSnapshot | null;
   getEditorContext: (path?: string) => PluginEditorContext | null;
@@ -1045,6 +1091,7 @@ export function usePluginRuntime(
   }, [hostActions, workspace, plugins, languages, commands]);
   const pluginsChangedListeners = useRef(new Set<() => void>());
   const toggleTokens = useRef(new Map<string, number>());
+  const setEnabledRef = useRef<(id: string, enabled: boolean) => Promise<void>>(async () => undefined);
   const configurationListeners = useRef(new Map<string, Set<(event: { key: string; value: unknown }) => void>>());
 
   useEffect(() => {
@@ -1548,18 +1595,23 @@ export function usePluginRuntime(
             },
             app: {
               getState: () => hostActionsRef.current.getAppState(),
-              openWorkspace: () => hostActionsRef.current.openWorkspace(),
+              openWorkspace: (path) => hostActionsRef.current.openWorkspace(path),
               openSettings: () => hostActionsRef.current.openSettings(),
               openGithub: () => hostActionsRef.current.openGithub(),
               openPlugins: () => hostActionsRef.current.openPlugins(),
               openPanel: (id) => hostActionsRef.current.openPluginPanel(id.includes(":") ? id : `${plugin.id}:${id}`),
-              openAgents: async (threadId) => {
-                if (!threadId) {
-                  hostActionsRef.current.openAgents();
-                  return;
+              openAgents: async (target) => {
+                const options = typeof target === "string" ? { threadId: target } : target;
+                if (options?.threadId) {
+                  const detail = await agentsApi.openThread(options.threadId);
+                  return hostActionsRef.current.openAgents({ projectId: detail.thread.projectId, threadId: options.threadId });
                 }
-                const detail = await agentsApi.openThread(threadId);
-                hostActionsRef.current.openAgents({ projectId: detail.thread.projectId, threadId });
+                return hostActionsRef.current.openAgents(options);
+              },
+              views: () => hostActionsRef.current.getViews(),
+              setView: (view, open) => {
+                if (!PLUGIN_APP_VIEWS.includes(view)) throw new Error(`Unknown view: ${view}`);
+                hostActionsRef.current.setView(view, open);
               },
               setTitle: (title) => hostActionsRef.current.setTitle(title),
             },
@@ -1975,10 +2027,16 @@ export function usePluginRuntime(
                 const active = hostActionsRef.current.getEditorSnapshot(path);
                 return active ? hostActionsRef.current.saveFile(active.path) : false;
               },
+              saveAll: () => hostActionsRef.current.saveAll(),
               format: async (path) => {
                 const active = hostActionsRef.current.getEditorSnapshot(path);
                 if (active) await hostActionsRef.current.formatFile(active.path);
               },
+              close: (path) => {
+                if (path) resolveFilePath(path);
+                return hostActionsRef.current.closeEditor(path);
+              },
+              split: (direction = "right") => hostActionsRef.current.splitEditor(direction === "down" ? "down" : "right"),
             },
             languages: {
               register: registerLanguage,
@@ -2014,6 +2072,7 @@ export function usePluginRuntime(
             settings: {
               get: () => hostActionsRef.current.getAppState().settings,
               update: (patch) => hostActionsRef.current.updateSettings(patch),
+              describe: () => describeSettings(hostActionsRef.current),
             },
             themes: {
               list: () => hostActionsRef.current.getThemes(),
@@ -2200,8 +2259,16 @@ export function usePluginRuntime(
               controls: createPluginControlsApi((dispose) => { track(active, dispose); }),
             },
             commands: {
-              list: () => [...commandRef.current.values()].map(({ id, title, description, pluginName }) => ({ id, title, description, pluginName })),
-              execute: runCommand,
+              list: () => [
+                ...hostActionsRef.current.getAppCommands().map(({ id, title, description }) => ({ id: `${ARC_COMMAND_PREFIX}${id}`, title, description, pluginName: "Arc" })),
+                ...[...commandRef.current.values()].map(({ id, title, description, pluginName }) => ({ id, title, description, pluginName })),
+              ],
+              execute: async (id) => {
+                if (!id.startsWith(ARC_COMMAND_PREFIX)) return runCommand(id);
+                const command = hostActionsRef.current.getAppCommands().find((entry) => `${ARC_COMMAND_PREFIX}${entry.id}` === id);
+                if (!command) throw new Error(`Unknown Arc command: ${id}`);
+                await command.run();
+              },
               onExecuted: (handler) => subscribeRawEvent("command:executed", handler as (payload: unknown) => void, active),
             },
             keybindings: {
@@ -2376,6 +2443,10 @@ export function usePluginRuntime(
               get: (id) => {
                 const entry = pluginsRef.current.find((candidate) => candidate.id === id);
                 return entry ? (({ name, version, description, enabled, builtin }) => ({ id, name, version, description, enabled, builtin }))(entry) : null;
+              },
+              setEnabled: async (id, enabled) => {
+                if (!pluginsRef.current.some((candidate) => candidate.id === id)) throw new Error(`Unknown plugin: ${id}`);
+                await setEnabledRef.current(id, Boolean(enabled));
               },
               whenAvailable: (id) => waitFor(() => Boolean(pluginsRef.current.find((candidate) => candidate.id === id && candidate.enabled)), pluginsChangedListeners.current),
               onChanged: (handler) => {
@@ -3029,6 +3100,9 @@ export function usePluginRuntime(
       ? { ...entry, enabled, source: enabled ? source : undefined }
       : entry));
   }, [notify]);
+  useLayoutEffect(() => {
+    setEnabledRef.current = setEnabled;
+  }, [setEnabled]);
 
   const uninstall = useCallback(async (id: string) => {
     const folder = await join(await appDataDir(), "plugins", id);
