@@ -896,12 +896,9 @@ export default function SettingsPanel({
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Effects" description="Transparency, blur, and the app background." hidden={activeCategory !== "effects"}>
-              <SettingsSection title="Performance">
-                {toggle("performanceMode")}
-              </SettingsSection>
               <SettingsSection title="Transparency">
                 {toggle("editorGlassEnabled")}
-                {settings.editorGlassEnabled && !settings.performanceMode && <>
+                {settings.editorGlassEnabled && <>
                   {toggle("nativeBackgroundBlurEnabled")}
                   {transparency("glassAppTransparency")}
                   {transparency("glassSidebarTransparency")}

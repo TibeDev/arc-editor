@@ -58,7 +58,7 @@ Run `npm run verify` before saying a change is done. CI runs the same script (`n
 - `src-tauri/capabilities/default.json` scopes are security-relevant. Widen them only deliberately.
 - Plugin-facing class names are public API: `.action-button`, `.icon-button`, `.arc-plugin-*`, `.arc-dialog*`, `.arc-select*`.
 - Versions stay in sync across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. `@tauri-apps/*` JS packages use `~` ranges to match the Rust crates' minor. Workflow actions are pinned to commit SHAs.
-- New settings bump `APP_SETTINGS_VERSION` in `src/lib/settings.ts` (currently `14`).
+- New settings bump `APP_SETTINGS_VERSION` in `src/lib/settings.ts` (currently `13`).
 - Never put prompts, passwords, tokens, or environment values in logs, JSON files, or docs.
 - Do not edit build output: `dist/`, `src-tauri/remote-dist/`, `src-tauri/target/`, `src-tauri/gen/`.
 - UI uses `src/ui` primitives and `--app-*` tokens only. Interface text uses `--font-ui` (Allo); code surfaces use `--font-code`.
