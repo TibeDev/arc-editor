@@ -465,13 +465,16 @@
 
 .settings-slider-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
 }
 
 .settings-slider-value {
+  min-width: 4ch;
   color: var(--app-muted);
+  line-height: 1;
+  text-align: center;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
