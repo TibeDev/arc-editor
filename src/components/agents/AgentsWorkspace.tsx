@@ -16,6 +16,7 @@ import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
 import { errorMessage } from "../../lib/errors";
 import { SETTINGS_LIMITS } from "../../lib/settings";
+import { createResizeSmoother, setResizeCursor } from "../../lib/resizeSmoother";
 import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor } from "../../lib/splitLayout";
 import type { LayoutNode, SplitPlacement } from "../../lib/splitLayout";
 import { Button, IconButton } from "../../ui";
@@ -66,37 +67,39 @@ function AgentPaneSplit({ node, first, second, onResize }: {
     event.preventDefault();
     event.stopPropagation();
     dragging.current = true;
-    let frame: number | null = null;
+    const size = vertical ? box.width : box.height;
     let moved = false;
-    let pendingRatio = node.ratio;
-    const applyRatio = () => {
-      frame = null;
+    let targetRatio = node.ratio;
+    const smoother = createResizeSmoother((px) => {
+      const ratio = px / size;
+      liveRatio.current = ratio;
       const element = ref.current;
       if (!element) return;
-      const next = splitTemplate(pendingRatio);
+      const next = splitTemplate(ratio);
       if (vertical) element.style.gridTemplateColumns = next;
       else element.style.gridTemplateRows = next;
-    };
+    });
+    smoother.reset(node.ratio * size);
+    setResizeCursor(vertical ? "col-resize" : "row-resize");
     const onMove = (moveEvent: PointerEvent | MouseEvent) => {
       moved = true;
-      pendingRatio = clampPaneRatio(vertical
+      targetRatio = clampPaneRatio(vertical
         ? (moveEvent.clientX - box.left) / box.width
         : (moveEvent.clientY - box.top) / box.height);
-      liveRatio.current = pendingRatio;
-      if (frame === null) frame = window.requestAnimationFrame(applyRatio);
+      smoother.setTarget(targetRatio * size);
     };
     const finish = () => {
       dragging.current = false;
+      smoother.finish();
       liveRatio.current = null;
+      setResizeCursor(null);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("mouseup", finish);
       window.removeEventListener("pointercancel", finish);
       window.removeEventListener("blur", finish);
-      if (frame !== null) window.cancelAnimationFrame(frame);
-      frame = null;
-      if (moved) onResize(pendingRatio);
+      if (moved) onResize(targetRatio);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("mousemove", onMove);
@@ -180,6 +183,19 @@ export default function AgentsWorkspace({
   const pageRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const liveSidebarWidth = useRef<number | null>(null);
+  const sidebarSmoother = useRef<ReturnType<typeof createResizeSmoother> | null>(null);
+  useEffect(() => {
+    const smoother = createResizeSmoother((width) => {
+      liveSidebarWidth.current = width;
+      bodyRef.current?.style.setProperty("--agents-sidebar-width", `${width}px`);
+    });
+    sidebarSmoother.current = smoother;
+    return () => {
+      smoother.cancel();
+      sidebarSmoother.current = null;
+      setResizeCursor(null);
+    };
+  }, []);
   const activeThreadRef = useRef(state.activeThreadId);
   useEffect(() => {
     activeThreadRef.current = state.activeThreadId;
@@ -193,6 +209,7 @@ export default function AgentsWorkspace({
     startX: 0,
     startWidth: 0,
     pending: 0,
+    target: 0,
     collapsed: false,
   });
   const currentSidebarWidth = sidebarWidth;
@@ -220,38 +237,33 @@ export default function AgentsWorkspace({
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = sidebarHidden ? MIN_SIDEBAR_WIDTH : currentSidebarWidth;
-    drag.current = { startX, startWidth, pending: startWidth, collapsed: false };
-    let frame: number | null = null;
+    drag.current = { startX, startWidth, pending: startWidth, target: startWidth, collapsed: false };
+    sidebarSmoother.current?.reset(startWidth);
+    setResizeCursor("col-resize");
     let collapsedNow = collapsedDuringDrag;
-    const applyWidth = () => {
-      frame = null;
-      bodyRef.current?.style.setProperty(
-        "--agents-sidebar-width",
-        `${drag.current.pending}px`,
-      );
-    };
     const onMove = (moveEvent: PointerEvent) => {
       const width = startWidth + moveEvent.clientX - startX;
       const collapsed = width < MIN_SIDEBAR_WIDTH;
       drag.current.collapsed = collapsed;
       drag.current.pending = collapsed
-        ? 0
+        ? MIN_SIDEBAR_WIDTH
         : Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
-      liveSidebarWidth.current = drag.current.pending;
+      drag.current.target = collapsed ? 0 : drag.current.pending;
+      sidebarSmoother.current?.setTarget(drag.current.target);
       if (collapsed !== collapsedNow) {
         collapsedNow = collapsed;
         setCollapsedDuringDrag(collapsed);
       }
-      if (frame === null) frame = window.requestAnimationFrame(applyWidth);
     };
     const finish = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
-      if (frame !== null) window.cancelAnimationFrame(frame);
-      frame = null;
+      window.removeEventListener("blur", finish);
+      sidebarSmoother.current?.finish();
       liveSidebarWidth.current = null;
       bodyRef.current?.style.removeProperty("--agents-sidebar-width");
+      setResizeCursor(null);
       const { collapsed, pending } = drag.current;
       setCollapsedDuringDrag(false);
       if (collapsed) {
@@ -264,6 +276,7 @@ export default function AgentsWorkspace({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", finish);
   };
   const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;

@@ -1246,3 +1246,11 @@ a {
 .app-shell.has-editor-background .github-header {
   background: transparent;
 }
+html.arc-resizing-col,
+html.arc-resizing-col * {
+  cursor: col-resize !important;
+}
+html.arc-resizing-row,
+html.arc-resizing-row * {
+  cursor: row-resize !important;
+}

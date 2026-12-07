@@ -83,6 +83,8 @@ import {
 import { applyMonacoTheme } from './lib/monacoTheme';
 import { basename } from './lib/paths';
 import { showArcDialog } from './lib/dialog';
+import { createResizeSmoother, setResizeCursor } from './lib/resizeSmoother';
+import type { ResizeSmoother } from './lib/resizeSmoother';
 import { usePluginRuntime } from './lib/pluginRuntime';
 import type { PluginAppSnapshot, PluginAppView, PluginCommandDefinition, PluginContextMenuItem, PluginEditorContext, PluginPanelContribution, PluginStatusItem, PluginToolbarAction } from './lib/pluginRuntime';
 import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, DEFAULT_SETTINGS, DEFAULT_THEME, normalizeThemeDefinition, resolveEditorFont, resolveInterfaceFont, loadSettings, SETTINGS_LIMITS, themeCss } from './lib/settings';
@@ -1173,12 +1175,11 @@ function SplitContainer({
     start: number;
     size: number;
     ratio: number;
-    pending: number;
+    targetRatio: number;
     direction: SplitDirection;
     id: string;
     commit: (id: string, ratio: number) => void;
   } | null>(null);
-  const frame = useRef<number | null>(null);
   const applyRatio = (direction: SplitDirection, ratio: number) => {
     const element = container.current;
     if (!element) return;
@@ -1186,30 +1187,28 @@ function SplitContainer({
     if (direction === 'vertical') element.style.gridTemplateColumns = template;
     else element.style.gridTemplateRows = template;
   };
+  const smoother = useRef<ResizeSmoother | null>(null);
   useEffect(() => {
+    const resizeSmoother = createResizeSmoother((px) => {
+      const current = drag.current;
+      if (current) applyRatio(current.direction, px / current.size);
+    });
+    smoother.current = resizeSmoother;
     const move = (clientX: number, clientY: number) => {
       const current = drag.current;
       if (!current) return;
       const coordinate = current.direction === 'vertical' ? clientX : clientY;
       const delta = (coordinate - current.start) / current.size;
-      current.pending = Math.max(0.12, Math.min(0.88, current.ratio + delta));
-      if (frame.current !== null) return;
-      frame.current = requestAnimationFrame(() => {
-        frame.current = null;
-        if (drag.current)
-          applyRatio(drag.current.direction, drag.current.pending);
-      });
+      current.targetRatio = Math.max(0.12, Math.min(0.88, current.ratio + delta));
+      resizeSmoother.setTarget(current.targetRatio * current.size);
     };
     const finishResize = () => {
-      if (frame.current !== null) {
-        cancelAnimationFrame(frame.current);
-        frame.current = null;
-      }
       const current = drag.current;
-      drag.current = null;
       if (!current) return;
-      applyRatio(current.direction, current.pending);
-      current.commit(current.id, current.pending);
+      resizeSmoother.finish();
+      drag.current = null;
+      setResizeCursor(null);
+      current.commit(current.id, current.targetRatio);
     };
     const onPointerMove = (event: PointerEvent) =>
       move(event.clientX, event.clientY);
@@ -1222,7 +1221,9 @@ function SplitContainer({
     window.addEventListener('pointercancel', finishResize);
     window.addEventListener('blur', finishResize);
     return () => {
-      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      resizeSmoother.cancel();
+      smoother.current = null;
+      setResizeCursor(null);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('pointerup', finishResize);
@@ -1235,15 +1236,20 @@ function SplitContainer({
     if (drag.current) return;
     const bounds = container.current?.getBoundingClientRect();
     if (!bounds) return;
+    const size = node.direction === 'vertical' ? bounds.width : bounds.height;
     drag.current = {
       start: node.direction === 'vertical' ? clientX : clientY,
-      size: node.direction === 'vertical' ? bounds.width : bounds.height,
+      size,
       ratio: node.ratio,
-      pending: node.ratio,
+      targetRatio: node.ratio,
       direction: node.direction,
       id: node.id,
       commit: onResize,
     };
+    smoother.current?.reset(node.ratio * size);
+    setResizeCursor(
+      node.direction === 'vertical' ? 'col-resize' : 'row-resize',
+    );
   };
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -1441,10 +1447,18 @@ function App() {
     startWidth: number;
     pointerId: number;
     pendingWidth: number;
+    targetWidth: number;
     collapsed: boolean;
   } | null>(null);
-  const viewerDragFrame = useRef<number | null>(null);
   const fileExplorerRef = useRef<HTMLElement>(null);
+  const applyViewerWidth = (width: number) => {
+    const element = fileExplorerRef.current;
+    if (!element) return;
+    element.style.width = `${width}px`;
+    element.style.flexBasis = `${width}px`;
+    element.style.minWidth = width < MIN_VIEWER_WIDTH ? '0px' : '';
+  };
+  const viewerSmoother = useRef<ResizeSmoother | null>(null);
   const selectionAnchor = useRef('');
   const trashCounter = useRef(0);
   const scanGeneration = useRef(0);
@@ -1898,24 +1912,22 @@ function App() {
 
   const beginViewerResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    const startWidth = viewerOpen ? settings.sidebarWidth : MIN_VIEWER_WIDTH;
     viewerDrag.current = {
       startX: event.clientX,
-      startWidth: viewerOpen ? settings.sidebarWidth : MIN_VIEWER_WIDTH,
+      startWidth,
       pointerId: event.pointerId,
-      pendingWidth: viewerOpen ? settings.sidebarWidth : MIN_VIEWER_WIDTH,
+      pendingWidth: startWidth,
+      targetWidth: startWidth,
       collapsed: false,
     };
-  };
-
-  const applyViewerWidth = (width: number) => {
-    const element = fileExplorerRef.current;
-    if (!element) return;
-    element.style.width = `${width}px`;
-    element.style.flexBasis = `${width}px`;
-    element.style.minWidth = width < MIN_VIEWER_WIDTH ? '0px' : '';
+    viewerSmoother.current?.reset(startWidth);
+    setResizeCursor('col-resize');
   };
 
   useEffect(() => {
+    const resizeSmoother = createResizeSmoother(applyViewerWidth);
+    viewerSmoother.current = resizeSmoother;
     const handlePointerMove = (event: PointerEvent) => {
       const drag = viewerDrag.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
@@ -1923,34 +1935,32 @@ function App() {
       const width = Math.round(drag.startWidth + event.clientX - drag.startX);
       drag.collapsed = width < MIN_VIEWER_WIDTH;
       drag.pendingWidth = Math.max(MIN_VIEWER_WIDTH, Math.min(480, width));
-      if (viewerDragFrame.current !== null) return;
-      viewerDragFrame.current = window.requestAnimationFrame(() => {
-        viewerDragFrame.current = null;
-        if (viewerDrag.current)
-          applyViewerWidth(
-            viewerDrag.current.collapsed ? 0 : viewerDrag.current.pendingWidth,
-          );
-      });
+      drag.targetWidth = drag.collapsed ? 0 : drag.pendingWidth;
+      resizeSmoother.setTarget(drag.targetWidth);
     };
-    const finishResize = (event: PointerEvent) => {
+    const finishResize = (event?: Event) => {
       const drag = viewerDrag.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (!drag) return;
+      if (event instanceof PointerEvent && drag.pointerId !== event.pointerId)
+        return;
+      resizeSmoother.finish();
       viewerDrag.current = null;
-      if (viewerDragFrame.current !== null) {
-        window.cancelAnimationFrame(viewerDragFrame.current);
-        viewerDragFrame.current = null;
-      }
-      applyViewerWidth(drag.collapsed ? 0 : drag.pendingWidth);
+      setResizeCursor(null);
       setViewerOpen(!drag.collapsed);
       if (!drag.collapsed) updateSettings({ sidebarWidth: drag.pendingWidth });
     };
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', finishResize);
     window.addEventListener('pointercancel', finishResize);
+    window.addEventListener('blur', finishResize);
     return () => {
+      resizeSmoother.cancel();
+      viewerSmoother.current = null;
+      setResizeCursor(null);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', finishResize);
       window.removeEventListener('pointercancel', finishResize);
+      window.removeEventListener('blur', finishResize);
     };
   }, []);
 
