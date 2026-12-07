@@ -1,4 +1,3 @@
-const TIME_CONSTANT_MS = 45;
 const SETTLE_PX = 0.5;
 
 export type ResizeSmoother = {
@@ -8,7 +7,11 @@ export type ResizeSmoother = {
   cancel: () => void;
 };
 
-export function createResizeSmoother(apply: (value: number) => void): ResizeSmoother {
+export function createResizeSmoother(
+  apply: (value: number) => void,
+  smoothness = 0.3,
+): ResizeSmoother {
+  const timeConstantMs = 15 + Math.min(1, Math.max(0, smoothness)) * 100;
   let current = 0;
   let target = 0;
   let frame: number | null = null;
@@ -23,7 +26,7 @@ export function createResizeSmoother(apply: (value: number) => void): ResizeSmoo
     frame = null;
     const elapsed = last ? Math.min(64, time - last) : 16;
     last = time;
-    current += (target - current) * (1 - Math.exp(-elapsed / TIME_CONSTANT_MS));
+    current += (target - current) * (1 - Math.exp(-elapsed / timeConstantMs));
     if (Math.abs(target - current) <= SETTLE_PX) {
       current = target;
       apply(current);

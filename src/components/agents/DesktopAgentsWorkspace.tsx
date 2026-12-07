@@ -146,5 +146,5 @@ export default function DesktopAgentsWorkspace({
   onOpenTerminal: (path: string) => void;
 }) {
   const host = useDesktopAgentsHost(theme, terminalSettings, onOpenTerminal);
-  return <AgentsWorkspace {...props} host={host} />;
+  return <AgentsWorkspace {...props} resizeSmoothness={terminalSettings.resizeSmoothness} host={host} />;
 }

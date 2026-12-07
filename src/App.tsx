@@ -1164,11 +1164,13 @@ function SplitContainer({
   first,
   second,
   onResize,
+  smoothness,
 }: {
   node: Extract<LayoutNode, { type: 'split' }>;
   first: ReactNode;
   second: ReactNode;
   onResize: (id: string, ratio: number) => void;
+  smoothness: number;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const drag = useRef<{
@@ -1192,7 +1194,7 @@ function SplitContainer({
     const resizeSmoother = createResizeSmoother((px) => {
       const current = drag.current;
       if (current) applyRatio(current.direction, px / current.size);
-    });
+    }, smoothness / 100);
     smoother.current = resizeSmoother;
     const move = (clientX: number, clientY: number) => {
       const current = drag.current;
@@ -1231,7 +1233,7 @@ function SplitContainer({
       window.removeEventListener('pointercancel', finishResize);
       window.removeEventListener('blur', finishResize);
     };
-  }, []);
+  }, [smoothness]);
   const beginDrag = (clientX: number, clientY: number) => {
     if (drag.current) return;
     const bounds = container.current?.getBoundingClientRect();
@@ -1926,7 +1928,10 @@ function App() {
   };
 
   useEffect(() => {
-    const resizeSmoother = createResizeSmoother(applyViewerWidth);
+    const resizeSmoother = createResizeSmoother(
+      applyViewerWidth,
+      settings.resizeSmoothness / 100,
+    );
     viewerSmoother.current = resizeSmoother;
     const handlePointerMove = (event: PointerEvent) => {
       const drag = viewerDrag.current;
@@ -1962,7 +1967,7 @@ function App() {
       window.removeEventListener('pointercancel', finishResize);
       window.removeEventListener('blur', finishResize);
     };
-  }, []);
+  }, [settings.resizeSmoothness]);
 
   const saveThemeFile = async (theme: ThemeDefinition, custom: boolean) => {
     if (isTauri()) {
@@ -5655,6 +5660,7 @@ function App() {
           key={node.id}
           node={node}
           onResize={resizeSplit}
+          smoothness={settings.resizeSmoothness}
           first={renderLayout(node.first)}
           second={renderLayout(node.second)}
         />

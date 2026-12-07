@@ -15,7 +15,7 @@ import type { IssueChatSeed, OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
 import { errorMessage } from "../../lib/errors";
-import { SETTINGS_LIMITS } from "../../lib/settings";
+import { DEFAULT_SETTINGS, SETTINGS_LIMITS } from "../../lib/settings";
 import { createResizeSmoother, setResizeCursor } from "../../lib/resizeSmoother";
 import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor } from "../../lib/splitLayout";
 import type { LayoutNode, SplitPlacement } from "../../lib/splitLayout";
@@ -40,11 +40,12 @@ function splitTemplate(ratio: number) {
   return `minmax(0, ${ratio}fr) 1px minmax(0, ${1 - ratio}fr)`;
 }
 
-function AgentPaneSplit({ node, first, second, onResize }: {
+function AgentPaneSplit({ node, first, second, onResize, smoothness }: {
   node: Extract<LayoutNode, { type: "split" }>;
   first: ReactNode;
   second: ReactNode;
   onResize: (ratio: number) => void;
+  smoothness: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
@@ -78,7 +79,7 @@ function AgentPaneSplit({ node, first, second, onResize }: {
       const next = splitTemplate(ratio);
       if (vertical) element.style.gridTemplateColumns = next;
       else element.style.gridTemplateRows = next;
-    });
+    }, smoothness);
     smoother.reset(node.ratio * size);
     setResizeCursor(vertical ? "col-resize" : "row-resize");
     const onMove = (moveEvent: PointerEvent | MouseEvent) => {
@@ -150,6 +151,7 @@ export default function AgentsWorkspace({
   sidebarHidden,
   onSidebarWidthChange,
   onSidebarHiddenChange,
+  resizeSmoothness = DEFAULT_SETTINGS.resizeSmoothness,
   visible,
   allowOpenInEditor = true,
   allowWorktreeOpen = true,
@@ -168,6 +170,7 @@ export default function AgentsWorkspace({
   enabledProviderIds: string[];
   sidebarWidth: number;
   sidebarHidden: boolean;
+  resizeSmoothness?: number;
   onSidebarWidthChange: (width: number) => void;
   onSidebarHiddenChange: (hidden: boolean) => void;
   visible?: boolean;
@@ -188,14 +191,14 @@ export default function AgentsWorkspace({
     const smoother = createResizeSmoother((width) => {
       liveSidebarWidth.current = width;
       bodyRef.current?.style.setProperty("--agents-sidebar-width", `${width}px`);
-    });
+    }, resizeSmoothness / 100);
     sidebarSmoother.current = smoother;
     return () => {
       smoother.cancel();
       sidebarSmoother.current = null;
       setResizeCursor(null);
     };
-  }, []);
+  }, [resizeSmoothness]);
   const activeThreadRef = useRef(state.activeThreadId);
   useEffect(() => {
     activeThreadRef.current = state.activeThreadId;
@@ -573,6 +576,7 @@ export default function AgentsWorkspace({
         <AgentPaneSplit
           key={node.id}
           node={node}
+          smoothness={resizeSmoothness / 100}
           first={renderPane(node.first, first)}
           second={renderPane(node.second, false)}
           onResize={(ratio) => setActivePaneLayout((layout) => resizeLayout(layout, node.id, ratio))}

@@ -66,6 +66,7 @@ export type AppSettings = {
   autoIndent: boolean;
   showHiddenFiles: boolean;
   sidebarWidth: number;
+  resizeSmoothness: number;
   notificationsEnabled: boolean;
   notificationAutoDismiss: boolean;
   notificationDuration: number;
@@ -177,6 +178,7 @@ export const SETTINGS_LIMITS = {
   transparency: { min: 0, max: 100, step: 1 },
   notificationDuration: { min: 1, max: 30, step: 1 },
   sidebarWidth: { min: 140, max: 480 },
+  resizeSmoothness: { min: 0, max: 100, step: 5 },
   agentSidebarWidth: { min: 200, max: 520 },
 } as const;
 
@@ -208,6 +210,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   autoIndent: bool(),
   showHiddenFiles: bool(),
   sidebarWidth: num(SETTINGS_LIMITS.sidebarWidth.min, SETTINGS_LIMITS.sidebarWidth.max),
+  resizeSmoothness: num(SETTINGS_LIMITS.resizeSmoothness.min, SETTINGS_LIMITS.resizeSmoothness.max),
   notificationsEnabled: bool(),
   notificationAutoDismiss: bool(),
   notificationDuration: num(SETTINGS_LIMITS.notificationDuration.min, SETTINGS_LIMITS.notificationDuration.max),
@@ -269,6 +272,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoIndent: true,
   showHiddenFiles: false,
   sidebarWidth: 244,
+  resizeSmoothness: 30,
   notificationsEnabled: true,
   notificationAutoDismiss: true,
   notificationDuration: 6,
