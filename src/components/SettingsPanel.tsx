@@ -2,7 +2,7 @@ import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "luc
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
-import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
+import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, FPS_CAPS, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
 import type { AppSettings, AppThemeDefinition, SpeechToTextModelId, ThemeDefinition } from '../lib/settings';
 import { formatModelSize } from "../lib/stt";
 import ShortcutRecorder from "./ShortcutRecorder";
@@ -898,6 +898,10 @@ export default function SettingsPanel({
             <SettingsPage title="Effects" description="Transparency, blur, and the app background." hidden={activeCategory !== "effects"}>
               <SettingsSection title="Performance">
                 {toggle("performanceMode")}
+                {toggle("showFps")}
+                <SettingRow id="fpsCap">
+                  <Select value={String(settings.fpsCap)} ariaLabel="Frame rate cap" onChange={(next) => onChange({ fpsCap: Number(next) })} options={FPS_CAPS.map((cap) => ({ value: String(cap), label: cap === 0 ? "Unlimited" : `${cap} FPS` }))} />
+                </SettingRow>
               </SettingsSection>
               <SettingsSection title="Transparency">
                 {toggle("editorGlassEnabled")}

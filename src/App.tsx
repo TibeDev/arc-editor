@@ -63,6 +63,7 @@ import {
 } from 'react-icons/si';
 import { appDataDir, homeDir, join } from '@tauri-apps/api/path';
 import TitleBar from './components/TitleBar';
+import FpsCounter from './components/FpsCounter';
 import { IconButton, Input } from './ui';
 import './styles/pluginExtensions.css';
 import './styles/layout-overrides.css';
@@ -83,6 +84,7 @@ import {
 import { applyMonacoTheme } from './lib/monacoTheme';
 import { basename } from './lib/paths';
 import { showArcDialog } from './lib/dialog';
+import { installFrameRateCap } from './lib/frameRate';
 import { usePluginRuntime } from './lib/pluginRuntime';
 import type { PluginAppSnapshot, PluginAppView, PluginCommandDefinition, PluginContextMenuItem, PluginEditorContext, PluginPanelContribution, PluginStatusItem, PluginToolbarAction } from './lib/pluginRuntime';
 import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, DEFAULT_SETTINGS, DEFAULT_THEME, normalizeThemeDefinition, resolveEditorFont, resolveInterfaceFont, loadSettings, SETTINGS_LIMITS, themeCss } from './lib/settings';
@@ -1720,6 +1722,8 @@ function App() {
       }
     })();
   }, []);
+
+  useEffect(() => installFrameRateCap(settings.fpsCap), [settings.fpsCap]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -5910,6 +5914,7 @@ function App() {
         </aside>
       )}
       {settings.titleBarEnabled && <TitleBar />}
+      <FpsCounter enabled={settings.showFps} />
       <div className="app-body">
       {!workspace &&
       terminals.length === 0 &&
