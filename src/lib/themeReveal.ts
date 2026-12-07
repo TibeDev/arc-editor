@@ -18,8 +18,8 @@ const SPARKLE_COUNT = 70;
 // shortcut: core count is a rough proxy for weak hardware; add frame-time sampling if it misfires.
 const LOW_POWER = (navigator.hardwareConcurrency ?? 8) <= 4;
 const QUALITY = LOW_POWER
-  ? { rings: 2, points: 96, sparkles: 16 }
-  : { rings: 4, points: 160, sparkles: SPARKLE_COUNT };
+  ? { rings: 2, points: 80, sparkles: 16 }
+  : { rings: 4, points: 120, sparkles: SPARKLE_COUNT };
 
 const root = document.documentElement;
 root.style.setProperty("--reveal-duration", `${REVEAL_MS}ms`);
@@ -32,7 +32,9 @@ const nextFrame = () =>
   });
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
-const round = (value: number) => Math.round(value * 10) / 10;
+const round = (value: number) => Math.round(value);
+// Samples for the snapshot clip animation; the browser interpolates between them.
+const CLIP_STEPS = 48;
 
 export async function revealThemeChange(apply: () => void, colors: ThemeColors): Promise<void> {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -109,9 +111,7 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
   }));
   const screen = `M-64 -64H${width + 64}V${height + 64}H-64Z`;
 
-  // Returns true once the new page edge covers every corner of the screen.
-  const frame = (t: number): boolean => {
-    const spin = SPIN * easeOutQuart(t);
+  const radiiAt = (t: number): Float64Array[] => {
     const radii: Float64Array[] = [];
     for (let edge = 0; edge < edgeCount; edge++) {
       const progress = easeOutQuart(clamp01((t - edge * STAGGER) / SPAN));
@@ -131,6 +131,32 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
       }
       radii.push(ring);
     }
+    return radii;
+  };
+  const holeClip = (hole: Float64Array) => {
+    let holeRadius = 1;
+    for (let i = 0; i < points; i++) holeRadius = Math.max(holeRadius, hole[i]);
+    const r = round(holeRadius);
+    return `path(evenodd, "${screen}M${round(origin.x - r)} ${round(origin.y)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z")`;
+  };
+
+  // The old snapshot's clip is one Web Animation on the view-transition pseudo element, so only
+  // that pseudo element restyles. Setting it every frame through a custom property on <html>
+  // restyled the whole app every frame, which made the reveal stutter.
+  let clipAnimation: Animation | null = null;
+  try {
+    clipAnimation = root.animate(
+      { clipPath: Array.from({ length: CLIP_STEPS + 1 }, (_, step) => holeClip(radiiAt(step / CLIP_STEPS)[edgeCount - 1])) },
+      { duration: REVEAL_MS, easing: "linear", fill: "forwards", pseudoElement: "::view-transition-old(root)" },
+    );
+  } catch {
+    clipAnimation = null;
+  }
+
+  // Returns true once the new page edge covers every corner of the screen.
+  const frame = (t: number): boolean => {
+    const spin = SPIN * easeOutQuart(t);
+    const radii = radiiAt(t);
     const shape = (ring: Float64Array) => {
       let d = "";
       for (let i = 0; i < points; i++) {
@@ -144,13 +170,8 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
     // so this looks the same as filling every ring to the center but rasterizes far fewer pixels.
     bands.rings.forEach((path, index) => path.setAttribute("d", `${shapes[index]}${shapes[index + 1]}`));
     // A plain circular hole clips the snapshot; the opaque rings cover everything between it
-    // and the old edge, so a few path commands replace the wobbly ring outline every frame.
-    const hole = radii[edgeCount - 1];
-    let holeRadius = 1;
-    for (let i = 0; i < points; i++) holeRadius = Math.max(holeRadius, hole[i]);
-    const r = round(holeRadius);
-    const circle = `M${round(origin.x - r)} ${round(origin.y)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
-    root.style.setProperty("--reveal-clip", `path(evenodd, "${screen}${circle}")`);
+    // and the old edge. Without Web Animations on the pseudo element, fall back to per-frame updates.
+    if (!clipAnimation) root.style.setProperty("--reveal-clip", holeClip(radii[edgeCount - 1]));
 
     // Sparkles pop just ahead of the leading ring and shrink as it passes them.
     const lead = radii[0];
