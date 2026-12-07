@@ -14,8 +14,13 @@ describe("plugin invoke denylist", () => {
       "remote_link_reset",
       "push_web_subscribe",
       "stt_start",
+      "stt_stop",
       "stt_model_install",
       "agent_provider_detect",
+      "agent_thread_create_owned",
+      "agent_thread_set_instructions",
+      "agent_thread_mcp_set",
+      "agent_thread_mcp_clear",
     ])
       expect(isPluginCommandBlocked(command)).toBe(true);
     expect(() => assertPluginCommandAllowed("workspace_grant_access")).toThrow(

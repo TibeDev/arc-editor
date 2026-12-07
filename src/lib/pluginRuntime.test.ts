@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLive, subscribeHostHandler, track } from "./plugin/api";
-import { teardownActivePlugin } from './pluginRuntime';
+import { mcpScopeFromUrl, teardownActivePlugin } from './pluginRuntime';
 import type { ActivePlugin } from './pluginRuntime';
 
 function activePlugin(): ActivePlugin {
@@ -109,5 +109,14 @@ describe("plugin activation seams", () => {
     expect(handlers.size).toBe(1);
     teardownActivePlugin(active, { shutdown: false });
     expect(handlers.size).toBe(0);
+  });
+});
+
+describe("mcpScopeFromUrl", () => {
+  it("reads the plugin scope from the request path", () => {
+    expect(mcpScopeFromUrl("/mcp/plugin/arc-assistant")).toBe("arc-assistant");
+    expect(mcpScopeFromUrl("/mcp/plugin/arc-assistant/?x=1")).toBe("arc-assistant");
+    expect(mcpScopeFromUrl("/mcp")).toBeUndefined();
+    expect(mcpScopeFromUrl("/mcp/plugin/a/b")).toBeUndefined();
   });
 });

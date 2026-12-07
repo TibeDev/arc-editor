@@ -234,6 +234,12 @@ pub struct AgentThread {
     pub pinned_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_usage: Option<AgentContextUsage>,
+    /// Plugin id that created the chat through the plugin API.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Role text prepended to every provider payload; never shown in the transcript.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]

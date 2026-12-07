@@ -565,7 +565,7 @@ pub(super) fn end_active_runs(
         return;
     };
     for thread in &ended.threads {
-        if !ended.runs.iter().any(|run| run.thread_id == thread.id) {
+        if thread.owner.is_some() || !ended.runs.iter().any(|run| run.thread_id == thread.id) {
             continue;
         }
         let title = if thread.title.trim().is_empty() {

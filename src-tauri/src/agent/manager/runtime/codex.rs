@@ -711,6 +711,41 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
     }
 }
 
+// shortcut: Codex gets MCP servers as a thread config override (unverified
+// against a live app-server); a rejected override retries without it, so the
+// chat runs without Arc tools instead of failing.
+#[allow(clippy::too_many_arguments)]
+fn request_with_mcp(
+    app: &AppHandle,
+    manager: &AgentManager,
+    client: &CodexClient,
+    method: &str,
+    body: Value,
+    mcp: Option<&Value>,
+    thread_id: &str,
+    run_id: &str,
+) -> Result<Value, String> {
+    let Some(config) = mcp else {
+        return client.request(method, body);
+    };
+    let mut with_config = body.clone();
+    with_config["config"] = config.clone();
+    match client.request(method, with_config) {
+        Ok(response) => Ok(response),
+        Err(_) => {
+            let response = client.request(method, body)?;
+            let mut state = manager.lock();
+            append_item(
+                app,
+                &mut state,
+                thread_id,
+                mcp_unavailable_item(run_id, "Codex"),
+            );
+            Ok(response)
+        }
+    }
+}
+
 pub(in crate::agent::manager) fn codex_send(
     app: &AppHandle,
     manager: &AgentManager,
@@ -718,7 +753,7 @@ pub(in crate::agent::manager) fn codex_send(
     text: String,
     model: Option<AgentModelRef>,
 ) -> Result<String, String> {
-    let (run_id, thread, project, client, native, loaded, seed) = {
+    let (run_id, thread, project, client, native, loaded, seed, mcp) = {
         let mut state = manager.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -766,12 +801,29 @@ pub(in crate::agent::manager) fn codex_send(
             state.threads[index].native_session_id.clone(),
             loaded,
             seed,
+            codex_mcp_config(
+                &state
+                    .thread_mcp
+                    .get(&thread_id)
+                    .cloned()
+                    .unwrap_or_default(),
+            ),
         )
     };
     let native = match native {
         Some(native) if loaded => native,
         Some(native) => {
-            if let Err(error) = client.request("thread/resume", json!({ "threadId": native })) {
+            let resumed = request_with_mcp(
+                app,
+                manager,
+                &client,
+                "thread/resume",
+                json!({ "threadId": native }),
+                mcp.as_ref(),
+                &thread_id,
+                &run_id,
+            );
+            if let Err(error) = resumed {
                 fail_run(
                     app,
                     &manager.inner,
@@ -794,7 +846,16 @@ pub(in crate::agent::manager) fn codex_send(
             if let Some(model) = thread.model.as_ref() {
                 body["model"] = json!(model.model_id);
             }
-            match client.request("thread/start", body) {
+            match request_with_mcp(
+                app,
+                manager,
+                &client,
+                "thread/start",
+                body,
+                mcp.as_ref(),
+                &thread_id,
+                &run_id,
+            ) {
                 Ok(response) => {
                     let id = response
                         .get("thread")
@@ -819,7 +880,10 @@ pub(in crate::agent::manager) fn codex_send(
             }
         }
     };
-    let outgoing = handoff::compose(seed.as_ref(), &text);
+    let outgoing = with_instructions(
+        thread.instructions.as_deref(),
+        handoff::compose(seed.as_ref(), &text),
+    );
     let response = match client.request(
         "turn/start",
         json!({

@@ -33,12 +33,13 @@ pub(crate) fn check_size(bytes: &[u8]) -> Result<(), String> {
 
 pub(crate) fn decode_pcm16(bytes: &[u8]) -> Result<Vec<f32>, String> {
     check_size(bytes)?;
-    if bytes.len() % 2 != 0 {
+    let (pairs, rest) = bytes.as_chunks::<2>();
+    if !rest.is_empty() {
         return Err("The audio data is malformed.".to_string());
     }
-    Ok(bytes
-        .chunks_exact(2)
-        .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32768.0)
+    Ok(pairs
+        .iter()
+        .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.0)
         .collect())
 }
 
@@ -170,7 +171,7 @@ mod tests {
     fn prepares_stereo_48k_as_mono_16k() {
         let stereo: Vec<f32> = (0..9600).flat_map(|_| [0.5, -0.5]).collect();
         let output = prepare(&stereo, 48_000, 2);
-        assert!((output.len() as i64 - 1600).abs() <= 1, "{}", output.len());
+        assert!((output.len() as i64 - 3200).abs() <= 1, "{}", output.len());
         assert!(output.iter().all(|sample| sample.abs() < 1e-6));
         assert_eq!(prepare(&[0.25, 0.5], TARGET_RATE, 1), vec![0.25, 0.5]);
     }

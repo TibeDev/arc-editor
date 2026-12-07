@@ -67,6 +67,8 @@ pub(super) fn terminal_test_state(label: &str) -> (AgentState, std::path::PathBu
         archived_at: None,
         pinned_at: None,
         context_usage: None,
+        owner: None,
+        instructions: None,
     };
     let state = AgentState::new(store, vec![project], providers, vec![thread], Vec::new());
     (state, root)

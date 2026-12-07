@@ -162,7 +162,12 @@ pub(super) fn save_threads(state: &AgentState) -> Result<(), String> {
         "threads.json",
         &ThreadsIndex {
             version: INDEX_VERSION,
-            threads: state.threads.clone(),
+            threads: state
+                .threads
+                .iter()
+                .filter(|thread| thread.owner.is_none())
+                .cloned()
+                .collect(),
         },
     )
 }
@@ -349,6 +354,8 @@ mod tests {
             archived_at: None,
             pinned_at: None,
             context_usage: None,
+            owner: None,
+            instructions: None,
         };
         let summary = AgentThreadSummary::from(&thread);
         assert_eq!(summary.id, "thread-1");

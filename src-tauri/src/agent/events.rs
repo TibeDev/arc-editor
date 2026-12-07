@@ -63,8 +63,14 @@ pub fn emit_item<T: Serialize>(sink: &dyn EventSink, thread_id: &str, item: &T) 
     }
 }
 
+/// Plugin-owned chats stay out of chat lists, so their thread updates are not broadcast.
+fn hidden(event: &str, payload: &Value) -> bool {
+    event == THREAD_UPDATED && payload.get("owner").is_some_and(|owner| !owner.is_null())
+}
+
 pub fn emit<T: Serialize>(sink: &dyn EventSink, event: &str, payload: T) {
     match serde_json::to_value(payload) {
+        Ok(payload) if hidden(event, &payload) => {}
         Ok(payload) => sink.emit(event, payload),
         Err(error) => eprintln!("[agent] event=serialize_failed name={event} error={error}"),
     }

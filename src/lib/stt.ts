@@ -28,6 +28,7 @@ export type SttEvent =
   | { kind: "partial"; text: string }
   | { kind: "final"; text: string }
   | { kind: "state"; recording: boolean }
+  | { kind: "level"; level: number }
   | { kind: "error"; message: string };
 
 export type SpeechToTextAdapter = {

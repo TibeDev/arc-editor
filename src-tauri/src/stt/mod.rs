@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 use tauri::{ipc::Channel, Manager, State};
 
 #[derive(Default)]
@@ -78,10 +79,33 @@ pub(crate) enum SttInstallEvent {
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum SttEvent {
-    Partial { text: String },
-    Final { text: String },
-    State { recording: bool },
-    Error { message: String },
+    Partial {
+        text: String,
+    },
+    Final {
+        text: String,
+    },
+    State {
+        recording: bool,
+    },
+    /// Microphone loudness from 0 to 1, about every 60 ms while recording.
+    Level {
+        level: f32,
+    },
+    Error {
+        message: String,
+    },
+}
+
+const LEVEL_INTERVAL: Duration = Duration::from_millis(60);
+
+/// Loudness of a block of samples on a 0..1 scale (-50 dBFS to -10 dBFS).
+fn loudness(sum_squares: f64, count: usize) -> f32 {
+    if count == 0 {
+        return 0.0;
+    }
+    let rms = (sum_squares / count as f64).sqrt().max(1e-9);
+    ((20.0 * rms.log10() + 50.0) / 40.0).clamp(0.0, 1.0) as f32
 }
 
 fn model_dir(app: &tauri::AppHandle, model: &SttModel) -> Result<PathBuf, String> {
@@ -225,17 +249,34 @@ fn run_worker(
     };
     engine.begin();
     let mut failed = false;
+    let mut level_sum = 0.0_f64;
+    let mut level_count = 0_usize;
+    let mut level_at = Instant::now();
     let text = loop {
         match messages.recv() {
-            Ok(WorkerMessage::Audio(samples)) if !failed => match engine.accept(&samples) {
-                Some(EngineUpdate::Partial(text)) => {
-                    let _ = events.send(SttEvent::Partial { text });
+            Ok(WorkerMessage::Audio(samples)) if !failed => {
+                level_sum += samples
+                    .iter()
+                    .map(|sample| f64::from(*sample).powi(2))
+                    .sum::<f64>();
+                level_count += samples.len();
+                if level_at.elapsed() >= LEVEL_INTERVAL {
+                    let level = loudness(level_sum, level_count);
+                    let _ = events.send(SttEvent::Level { level });
+                    level_sum = 0.0;
+                    level_count = 0;
+                    level_at = Instant::now();
                 }
-                Some(EngineUpdate::Final(text)) => {
-                    let _ = events.send(SttEvent::Final { text });
+                match engine.accept(&samples) {
+                    Some(EngineUpdate::Partial(text)) => {
+                        let _ = events.send(SttEvent::Partial { text });
+                    }
+                    Some(EngineUpdate::Final(text)) => {
+                        let _ = events.send(SttEvent::Final { text });
+                    }
+                    None => {}
                 }
-                None => {}
-            },
+            }
             Ok(WorkerMessage::Audio(_)) => {}
             Ok(WorkerMessage::DeviceError(message)) => {
                 if !failed {
@@ -344,6 +385,18 @@ pub(crate) async fn stt_cancel(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loudness_maps_rms_to_unit_range() {
+        assert_eq!(loudness(0.0, 0), 0.0);
+        assert_eq!(loudness(0.0, 100), 0.0);
+        assert!((loudness(0.01 * 100.0, 100) - 0.75).abs() < 0.01);
+        assert_eq!(loudness(1.0 * 100.0, 100), 1.0);
+        assert_eq!(
+            serde_json::to_value(SttEvent::Level { level: 0.5 }).unwrap(),
+            serde_json::json!({ "kind": "level", "level": 0.5 })
+        );
+    }
 
     #[test]
     fn events_use_kind_tags_and_camel_case() {

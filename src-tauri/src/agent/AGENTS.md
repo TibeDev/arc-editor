@@ -53,6 +53,13 @@ Rust owns all Agents state. Read this before changing anything in this folder. A
 - `agent_terminal_launch` returns the session id (`agent-terminal:<thread-id>`, plus `:<n>` after a restart), cwd, and shell-quoted command (`--continue` once the chat has items), and records a first-launch `info` item. `agent_terminal_session` reads or advances the generation because closed terminal ids cannot be reused.
 - Both commands are desktop-only and must stay out of the remote RPC allowlist.
 
+## Plugin-owned chats and MCP servers
+
+- `manager/mcp.rs` owns `agent_thread_create_owned`, `agent_thread_set_instructions`, `agent_thread_mcp_set`, and `agent_thread_mcp_clear`. All four are desktop-only, stay out of the remote RPC allowlist, and are in the plugin `api.invoke` denylist (plugins use `api.agents`).
+- Owned chats (`AgentThread.owner`) are memory-only: the threads index skips them, `AgentStore::set_ephemeral` drops their transcript writes, `agent_thread_list` hides them, `events::emit` does not broadcast their thread updates, and they raise no notifications. They skip the empty-chat rule and the worktree and do not count toward either. `AgentThread.instructions` is prepended to every provider payload by `with_instructions`, never to the transcript.
+- `AgentState.thread_mcp` holds per-chat MCP servers with their bearer headers in memory only; nothing writes them to thread JSON or logs. At most 8 http servers per chat.
+- ACP sends them with the new session; Codex as a `config` override when a thread starts or resumes; OpenCode through its runtime MCP add endpoint (2.x experimental PUT, 1.x POST) per directory, tracked in `opencode_mcp_applied` and reset on provider start. A provider that rejects them still runs the chat and gets an `info` item.
+
 ## Model cache
 
 - `models.json` under the agent data dir (mode `0600`) stores each provider's last model list with its version and binary. Written when a running provider returns models, dropped when the provider starts with a different version.

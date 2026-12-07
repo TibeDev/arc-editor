@@ -63,6 +63,8 @@ Install the folder from **Plugins → Install from folder**. `activate(api)` run
 | `api.keybindings`, `api.plugins`, `api.services` | Shortcuts, installed-plugin metadata, and cross-plugin services |
 | `api.git`, `api.tasks`, `api.tests`, `api.debug`, `api.auth`, `api.links` | Git, tasks, test controllers, debugging, authentication, and URI links |
 | `api.mcp` | MCP stdio/HTTP client, tools, resources, prompts, and exposure |
+| `api.agents` | Create, message, and follow Agents chats the plugin owns |
+| `api.speech` | Local speech to text with the user's speech settings |
 | `api.lifecycle`, `api.timers`, `api.disposables` | Automatic plugin cleanup lifecycle |
 | `api.invoke` | Invoke a Tauri command directly |
 | `api.openUrl`, `api.openPreview`, `api.openTerminal`, `api.notify` | Convenience aliases for common UI actions |
@@ -319,7 +321,7 @@ The local HTTP server is scoped to your plugin ID and stops when plugin deactiva
 - Contributions, event subscriptions, and styles disappear when plugin disables.
 - Plugin JavaScript runs with broad access to Arc and Tauri APIs. Install plugins only from trusted sources. Arc asks for confirmation before it installs, imports, or updates a plugin. Built-in plugins skip that prompt.
 - Prefer public `api.*` methods over direct `api.invoke` calls. Native command names may change.
-- `api.invoke` refuses host-only commands and throws `Command <name> is not available to plugins.` The blocked commands are `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, and every command that starts with `plugin_secret_`, `remote_`, `push_`, or `stt_` (local speech to text uses the microphone). Use `api.secrets` for plugin secrets.
+- `api.invoke` refuses host-only commands and throws `Command <name> is not available to plugins.` The blocked commands are `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, `agent_thread_create_owned`, `agent_thread_set_instructions`, `agent_thread_mcp_set`, `agent_thread_mcp_clear` (use `api.agents`), and every command that starts with `plugin_secret_`, `remote_`, `push_`, or `stt_` (local speech to text uses the microphone). Use `api.secrets` for plugin secrets.
 - Plugin IDs and contribution IDs use lowercase letters, numbers, dots, underscores, and hyphens.
 
 ## Extended API
@@ -684,6 +686,25 @@ api.ui.showNotification("Deploy complete", {
 
 ```
 
+### Arc controls
+
+Mount Arc's own controls into plugin DOM so plugin panels match Arc. Each call returns `{ update(props), dispose() }` and is removed when the plugin disables.
+
+```js
+const model = api.ui.controls.select(holder, {
+  value: "fast",
+  options: [{ value: "fast", label: "Fast" }, { value: "smart", label: "Smart" }],
+  ariaLabel: "Model",
+  onChange: (value) => model.update({ value }),
+});
+api.ui.controls.colorPicker(holder, { label: "Accent", value: "#7c9cff", onChange: (hex) => {} });
+api.ui.controls.shortcut(holder, { value: "ctrl+alt+a", ariaLabel: "Ask shortcut", onChange: (shortcut) => {} });
+```
+
+Arc's settings row classes (`settings-section`, `settings-section-title`, `settings-card`, `settings-row`, `settings-row--toggle`, `settings-row-label`, `settings-row-title`, `settings-row-description`, `settings-row-control`) are available to plugin panels. Put `arc-plugin-scroll` on a plugin panel's scrolling element so color pickers open upward near its bottom edge.
+
+`api.keybindings.matches(event, shortcut)`, `api.keybindings.releases(event, shortcut)` (true when a key of a held shortcut is let go, for push-to-talk), and `api.keybindings.format(shortcut)` work with the same shortcut strings as `api.keybindings.register`.
+
 ### Configuration, storage, secrets, and services
 
 ```js
@@ -841,7 +862,63 @@ disposeTool();
 
 Remote MCP servers use Streamable HTTP when `type: "http"` and a `url` are supplied. Local servers use stdio with the configured executable, arguments, working directory, and environment. Connections, notifications, cancellation, timeouts, tools, resources, prompts, completion, roots, sampling/elicitation handlers, and exposure registration are routed through Arc's plugin lifecycle.
 
-Arc starts a loopback MCP streamable-HTTP endpoint when the first exposure is registered. `api.mcp.getExposure()` returns the exposed definitions plus `serverUrl` and the required `authorization` header value. The endpoint supports `initialize`, `ping`, tools, resources, resource templates, prompts, and the corresponding list/read/call/get methods. It deliberately does not expose every editor command, file, or secret. Resource-update notifications are delivered locally through `notifyResourceChanged`; external HTTP clients must re-read resources because the HTTP bridge is request/response only.
+Arc starts a loopback MCP streamable-HTTP endpoint when the first exposure is registered. `api.mcp.getExposure()` returns the exposed definitions plus `serverUrl`, `pluginServerUrl`, and the required `authorization` header value. `pluginServerUrl` (`<serverUrl>/plugin/<plugin-id>`) lists only this plugin's entries and drops the `<plugin-id>:` prefix from their names, because model providers reject `:` in tool names. Tool calls on that endpoint may wait up to 15 minutes, so a handler can ask the user before it answers. The endpoint supports `initialize`, `ping`, tools, resources, resource templates, prompts, and the corresponding list/read/call/get methods. It deliberately does not expose every editor command, file, or secret. Resource-update notifications are delivered locally through `notifyResourceChanged`; external HTTP clients must re-read resources because the HTTP bridge is request/response only.
+
+### Agents
+
+`api.agents` reaches the Agents chats a plugin creates or opens explicitly. Provider login, models, approvals, and questions stay with the Agents provider the user already runs.
+
+```js
+const providers = await api.agents.providers();         // protocol and terminal providers
+const status = await api.agents.providerStatus();
+await api.agents.startProvider(providerId);              // one provider process runs at a time
+const models = await api.agents.models(providerId);
+const project = await api.agents.project(api.workspace); // adds the folder; asks the user to trust it, or null
+const chats = await api.agents.threads(project.id);
+
+const thread = await api.agents.create({
+  projectId: project.id,
+  providerInstanceId: providerId,
+  model,                       // optional { providerID, modelID }
+  instructions: "You are...",  // sent ahead of every message, never shown in the transcript
+  permissionMode: "supervised",
+  owned: true,                 // default: hidden, unsaved, no worktree
+});
+const stop = api.agents.subscribe(thread.id, { onItem, onRun, onApproval, onQuestion, onThread, onDeleted });
+await api.agents.send(thread.id, "Explain this file");
+await api.agents.interrupt(thread.id);
+await api.agents.delete(thread.id);
+await api.agents.setPermissionMode(thread.id, "yolo");  // "supervised" | "smart" | "yolo"
+const detail = await api.agents.detail(thread.id);       // own chats only
+await api.agents.open(otherThreadId);                    // explicitly reach a user chat
+await api.agents.respondApproval(approval.id, "once");   // "once" | "always" | "reject"
+await api.agents.respondQuestion(question.id, { [promptId]: "answer" });
+await api.agents.rejectQuestion(question.id);
+await api.agents.setInstructions(thread.id, "New role text");
+await api.app.openAgents(thread.id);
+```
+
+`subscribe` delivers only that chat's events. `send`, `interrupt`, and approval or question answers refuse chats the plugin did not create or open. Owned chats carry `owner: "<plugin-id>"`, live in memory only, and stay out of the Agents tab: they are not listed, their thread updates are not broadcast, nothing is written to disk, and they raise no completion notifications. They end when Arc quits, so a plugin that keeps history stores it itself and replays what the provider needs. Pass `owned: false` to create a normal chat that appears in the Agents tab. Terminal providers (FreePi, Freebuff) cannot be used.
+
+Give a chat Arc tools with `api.agents.setMcpServers(thread.id, [{ name, type: "http", url, headers }])`, usually with `pluginServerUrl` and `authorization` from `api.mcp.getExposure()`. Servers live in memory only, are never written to chat files, and are removed when the plugin disables; set them again after each app start. ACP providers (Claude, Cursor, Grok, Antigravity, Muse Code, Pi) get them per chat session. Codex receives them as a thread config override. OpenCode attaches them to the provider process for the project folder, so other OpenCode chats in that folder can call the same tools while the plugin is active. A provider that rejects the servers still runs the chat without them and records a note in the transcript.
+
+### Speech
+
+```js
+const status = await api.speech.status();
+// { enabled, model, installed, recording, activation: "push-to-talk" | "toggle", reason }
+const session = await api.speech.start({
+  onPartial: (text) => {},  // live text for the current segment
+  onFinal: (text) => {},    // each finished segment; segments add up to the transcript
+  onError: (message) => {},
+  onLevel: (level) => {},   // microphone loudness 0..1, about every 60 ms
+  onEnd: () => {},
+});
+await session.stop();       // finishes and delivers the last segment
+await session.cancel();     // discards
+```
+
+`api.speech` uses the model and activation mode from **Settings → Agents → Speech to text**. It refuses with a readable `reason` when speech is off, no model is installed, or the microphone is busy. Arc never writes audio or transcripts to disk. Plugins cannot install or choose speech models.
 
 ## Publishing a plugin
 

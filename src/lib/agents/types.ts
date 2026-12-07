@@ -49,6 +49,18 @@ export type AgentThread = {
   lastVisitedAt?: string;
   archivedAt?: string;
   contextUsage?: AgentContextUsage;
+  /** Plugin id when a plugin created the chat. */
+  owner?: string;
+  /** Role text sent to the provider ahead of each message, never shown in the transcript. */
+  instructions?: string;
+};
+
+/** Per-chat MCP server. Desktop memory only; never persisted. */
+export type McpServerConfig = {
+  name: string;
+  type: "http";
+  url: string;
+  headers?: Record<string, string>;
 };
 
 export type AgentThreadSummary = Pick<

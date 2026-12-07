@@ -679,7 +679,7 @@ pub(in crate::agent::manager) fn acp_send(
     text: String,
     model: Option<AgentModelRef>,
 ) -> Result<String, String> {
-    let (run_id, thread, project, client, session, seed) = {
+    let (run_id, thread, project, client, session, seed, servers, label) = {
         let mut state = manager.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -723,19 +723,49 @@ pub(in crate::agent::manager) fn acp_send(
         let opened = open_run(app, &mut state, &thread_id, &text, "user")?;
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
         let session = state.acp_sessions.get(&thread_id).cloned();
-        (opened.run.id, opened.thread, project, client, session, seed)
+        let servers = state
+            .thread_mcp
+            .get(&thread_id)
+            .cloned()
+            .unwrap_or_default();
+        (
+            opened.run.id,
+            opened.thread,
+            project,
+            client,
+            session,
+            seed,
+            servers,
+            provider.label,
+        )
     };
     let session = match session {
         Some(session) => session,
         None => {
-            let response =
-                match client.request("session/new", json!({ "cwd": project, "mcpServers": [] })) {
-                    Ok(response) => response,
-                    Err(error) => {
-                        fail_run(app, &manager.inner, &thread_id, &run_id, &error);
-                        return Err(error);
-                    }
-                };
+            let mut response = client.request(
+                "session/new",
+                json!({ "cwd": project, "mcpServers": acp_mcp_servers(&servers) }),
+            );
+            if response.is_err() && !servers.is_empty() {
+                response =
+                    client.request("session/new", json!({ "cwd": project, "mcpServers": [] }));
+                if response.is_ok() {
+                    let mut state = manager.lock();
+                    append_item(
+                        app,
+                        &mut state,
+                        &thread_id,
+                        mcp_unavailable_item(&run_id, &label),
+                    );
+                }
+            }
+            let response = match response {
+                Ok(response) => response,
+                Err(error) => {
+                    fail_run(app, &manager.inner, &thread_id, &run_id, &error);
+                    return Err(error);
+                }
+            };
             let Some(session) = response
                 .get("sessionId")
                 .and_then(Value::as_str)
@@ -777,7 +807,10 @@ pub(in crate::agent::manager) fn acp_send(
     let prompt_thread = thread_id.clone();
     let prompt_run = run_id.clone();
     let prompt_session = session.clone();
-    let outgoing = handoff::compose(seed.as_ref(), &text);
+    let outgoing = with_instructions(
+        thread.instructions.as_deref(),
+        handoff::compose(seed.as_ref(), &text),
+    );
     thread::spawn(move || {
         let result = prompt_client.request_wait(
             "session/prompt",

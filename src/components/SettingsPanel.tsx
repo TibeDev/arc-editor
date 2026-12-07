@@ -5,7 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
 import type { AppSettings, AppThemeDefinition, SpeechToTextModelId, ThemeDefinition } from '../lib/settings';
 import { formatModelSize } from "../lib/stt";
-import { formatShortcut, isModifierKey, shortcutFromEvent } from "../lib/shortcuts";
+import ShortcutRecorder from "./ShortcutRecorder";
 import type { SttModelInfo } from "../lib/stt";
 import { sttApi } from "../lib/sttCommands";
 import type { UpdateInfo } from "../lib/updater";
@@ -412,39 +412,6 @@ function PluginConfigField({ id, label, property, value, onChange }: {
   return <SettingRow id={id} label={label} description={property.description}>
     <Input type="text" aria-label={label} value={typeof value === "string" ? value : value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value)} />
   </SettingRow>;
-}
-
-function ShortcutRecorder({ value, ariaLabel, onChange }: {
-  value: string;
-  ariaLabel: string;
-  onChange: (next: string) => void;
-}) {
-  const [recording, setRecording] = useState(false);
-  const [hint, setHint] = useState("");
-  return <>
-    <Button
-      size="sm"
-      aria-label={ariaLabel}
-      aria-pressed={recording}
-      onClick={() => { setRecording(true); setHint(""); }}
-      onBlur={() => setRecording(false)}
-      onKeyDown={(event) => {
-        if (!recording) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.key === "Escape") { setRecording(false); return; }
-        if (isModifierKey(event.nativeEvent)) return;
-        const next = shortcutFromEvent(event.nativeEvent);
-        if (!next) { setHint("Add Ctrl or Alt, or use F1 to F24."); return; }
-        onChange(next);
-        setRecording(false);
-        setHint("");
-      }}
-    >
-      {recording ? hint || "Press keys…" : value ? formatShortcut(value) : "Set shortcut"}
-    </Button>
-    {value && !recording && <Button size="sm" variant="ghost" onClick={() => onChange("")}>Clear</Button>}
-  </>;
 }
 
 function SpeechToTextSettings({ settings, onChange }: {
