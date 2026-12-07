@@ -3,6 +3,7 @@ import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react";
@@ -41,24 +42,37 @@ function AgentPaneSplit({ node, first, second, onResize }: {
   onResize: (ratio: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
   const vertical = node.direction === "vertical";
-  const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+  // WebKit skips pointerdown for the first press after a drag and drop, so
+  // mouse events are the fallback that start and track the resize.
+  const beginResize = (event: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || dragging.current) return;
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
     event.preventDefault();
-    const onMove = (moveEvent: PointerEvent) => {
+    event.stopPropagation();
+    dragging.current = true;
+    const onMove = (moveEvent: PointerEvent | MouseEvent) => {
       onResize(clampPaneRatio(vertical
         ? (moveEvent.clientX - box.left) / box.width
         : (moveEvent.clientY - box.top) / box.height));
     };
     const finish = () => {
+      dragging.current = false;
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("mousemove", onMove);
       window.removeEventListener("pointerup", finish);
+      window.removeEventListener("mouseup", finish);
       window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", finish);
     };
     window.addEventListener("pointermove", onMove);
+    window.addEventListener("mousemove", onMove);
     window.addEventListener("pointerup", finish);
+    window.addEventListener("mouseup", finish);
     window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", finish);
   };
   const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const back = vertical ? "ArrowLeft" : "ArrowUp";
@@ -82,6 +96,7 @@ function AgentPaneSplit({ node, first, second, onResize }: {
         aria-label="Resize chats"
         aria-orientation={vertical ? "vertical" : "horizontal"}
         onPointerDown={beginResize}
+        onMouseDown={beginResize}
         onKeyDown={resizeWithKeyboard}
       />
       <div className="agents-pane-slot">{second}</div>
