@@ -110,3 +110,5 @@ Changed from the plan:
 - `arc_close_file` refuses files with unsaved changes, because closing a dirty tab saves it.
 - `npm run verify` passes.
 
+
+Follow-up (2026-12-07): Arc Assistant moved out of the Arc bundle into the marketplace repo, renamed from `TibeDev/arc-plugins` to `TibeDev/arc-marketplace`. Arc now reads the registry from the new name; older builds reach it through GitHub's rename redirect. Existing installs keep their on-disk copy as a normal plugin that the marketplace can update.

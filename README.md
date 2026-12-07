@@ -12,7 +12,7 @@ Arc is a desktop workspace for web development. It puts your project files, code
 - Use the GitHub panel to create or connect a repository, change branches, stage and commit files, and pull or push changes.
 - Open the Issues tab to browse open issues across your repositories, filter by repository, and start an Agents chat from an issue.
 - Adjust editor, terminal, and interface settings. Choose a built-in theme, create a custom theme, or use transparency and an app background image.
-- Import JavaScript plugins from ZIP archives or browse the community marketplace at [github.com/TibeDev/arc-plugins](https://github.com/TibeDev/arc-plugins).
+- Import JavaScript plugins from ZIP archives or browse the community marketplace at [github.com/TibeDev/arc-marketplace](https://github.com/TibeDev/arc-marketplace).
 - Build a plugin or theme with the Build tab wizard, which can launch a local AI agent or produce a prompt for any chat AI.
 - Chat with OpenCode in the Agents workspace, with project trust, saved transcripts, approvals, and questions.
 - Update from signed GitHub releases, on the Stable or Beta channel.

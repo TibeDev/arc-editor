@@ -943,6 +943,6 @@ await session.cancel();     // discards
 
 ## Publishing a plugin
 
-The community marketplace reads from [github.com/TibeDev/arc-plugins](https://github.com/TibeDev/arc-plugins). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
+The community marketplace reads from [github.com/TibeDev/arc-marketplace](https://github.com/TibeDev/arc-marketplace). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
 
 The same marketplace lists themes. A theme entry uses `"type": "theme"`, lives under `themes/<id>/theme.json`, and has no `plugin.json` or `main.js`. Registry entries may include `"type": "plugin"` (default) or `"type": "theme"`, plus optional `icon`, `iconGlyph`, `iconColor`, and `tags`.
