@@ -248,7 +248,7 @@ describe("agents store reducers", () => {
     expect(store.getSnapshot().paneDetails[other.id]?.items).toHaveLength(1);
     expect(store.getSnapshot().detail?.items).toHaveLength(0);
 
-    api.openThread.mockReturnValueOnce(new Promise(() => undefined));
+    api.openThread.mockReturnValueOnce(new Promise(() => {}));
     void store.focusPane(other.id);
     const snapshot = store.getSnapshot();
     expect(snapshot.activeThreadId).toBe(other.id);
