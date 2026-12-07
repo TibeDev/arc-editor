@@ -89,8 +89,6 @@ export type AppSettings = {
   nativeBackgroundBlurEnabled: boolean;
   themeTransitionEnabled: boolean;
   performanceMode: boolean;
-  fpsCap: number;
-  showFps: boolean;
   editorGlassTransparency: number;
   editorBackgroundImage: string;
   editorBackgroundTransparency: number;
@@ -122,7 +120,7 @@ export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whispe
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 15;
+export const APP_SETTINGS_VERSION = 14;
 
 const GLASS_BLUR = 18;
 
@@ -185,8 +183,6 @@ export const SETTINGS_LIMITS = {
 
 export const TAB_SIZES = [2, 4, 8] as const;
 
-export const FPS_CAPS = [0, 30, 60, 90, 120, 144, 240] as const;
-
 type SettingRule =
   | { kind: "bool" }
   | { kind: "num"; min: number; max: number }
@@ -236,8 +232,6 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   nativeBackgroundBlurEnabled: bool(),
   themeTransitionEnabled: bool(),
   performanceMode: bool(),
-  fpsCap: oneOf(FPS_CAPS),
-  showFps: bool(),
   editorGlassTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
   editorBackgroundImage: str(4096),
   editorBackgroundTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
@@ -300,8 +294,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   nativeBackgroundBlurEnabled: true,
   themeTransitionEnabled: true,
   performanceMode: false,
-  fpsCap: 0,
-  showFps: true,
   editorGlassTransparency: 100,
   editorBackgroundImage: "",
   editorBackgroundTransparency: 55,

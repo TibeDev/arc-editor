@@ -1252,17 +1252,3 @@ a {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
-.fps-counter {
-  position: fixed;
-  top: calc(var(--titlebar-height) + 6px);
-  right: 8px;
-  z-index: var(--z-popover);
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--app-raised);
-  color: var(--app-muted);
-  font-family: var(--font-code);
-  font-size: var(--font-xs);
-  line-height: 1.4;
-  pointer-events: none;
-}
