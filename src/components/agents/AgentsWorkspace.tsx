@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -35,6 +35,10 @@ const MIN_PANE_RATIO = 0.15;
 const clampPaneRatio = (ratio: number) =>
   Math.min(1 - MIN_PANE_RATIO, Math.max(MIN_PANE_RATIO, ratio));
 
+function splitTemplate(ratio: number) {
+  return `minmax(0, ${ratio}fr) 1px minmax(0, ${1 - ratio}fr)`;
+}
+
 function AgentPaneSplit({ node, first, second, onResize }: {
   node: Extract<LayoutNode, { type: "split" }>;
   first: ReactNode;
@@ -43,7 +47,16 @@ function AgentPaneSplit({ node, first, second, onResize }: {
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
+  const liveRatio = useRef<number | null>(null);
   const vertical = node.direction === "vertical";
+  useLayoutEffect(() => {
+    const ratio = liveRatio.current;
+    const element = ref.current;
+    if (ratio === null || !element) return;
+    const next = splitTemplate(ratio);
+    if (vertical) element.style.gridTemplateColumns = next;
+    else element.style.gridTemplateRows = next;
+  });
   // WebKit skips pointerdown for the first press after a drag and drop, so
   // mouse events are the fallback that start and track the resize.
   const beginResize = (event: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
@@ -53,19 +66,37 @@ function AgentPaneSplit({ node, first, second, onResize }: {
     event.preventDefault();
     event.stopPropagation();
     dragging.current = true;
+    let frame: number | null = null;
+    let moved = false;
+    let pendingRatio = node.ratio;
+    const applyRatio = () => {
+      frame = null;
+      const element = ref.current;
+      if (!element) return;
+      const next = splitTemplate(pendingRatio);
+      if (vertical) element.style.gridTemplateColumns = next;
+      else element.style.gridTemplateRows = next;
+    };
     const onMove = (moveEvent: PointerEvent | MouseEvent) => {
-      onResize(clampPaneRatio(vertical
+      moved = true;
+      pendingRatio = clampPaneRatio(vertical
         ? (moveEvent.clientX - box.left) / box.width
-        : (moveEvent.clientY - box.top) / box.height));
+        : (moveEvent.clientY - box.top) / box.height);
+      liveRatio.current = pendingRatio;
+      if (frame === null) frame = window.requestAnimationFrame(applyRatio);
     };
     const finish = () => {
       dragging.current = false;
+      liveRatio.current = null;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("mouseup", finish);
       window.removeEventListener("pointercancel", finish);
       window.removeEventListener("blur", finish);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = null;
+      if (moved) onResize(pendingRatio);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("mousemove", onMove);
@@ -81,7 +112,7 @@ function AgentPaneSplit({ node, first, second, onResize }: {
     event.preventDefault();
     onResize(clampPaneRatio(node.ratio + (event.key === forward ? 0.05 : -0.05)));
   };
-  const template = `minmax(0, ${node.ratio}fr) 1px minmax(0, ${1 - node.ratio}fr)`;
+  const template = splitTemplate(node.ratio);
   return (
     <div
       ref={ref}
@@ -147,13 +178,15 @@ export default function AgentsWorkspace({
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const liveSidebarWidth = useRef<number | null>(null);
   const activeThreadRef = useRef(state.activeThreadId);
   useEffect(() => {
     activeThreadRef.current = state.activeThreadId;
   }, [state.activeThreadId]);
   const [narrow, setNarrow] = useState(false);
   const [narrowSidebarOpen, setNarrowSidebarOpen] = useState(false);
-  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [collapsedDuringDrag, setCollapsedDuringDrag] = useState(false);
   const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
   const [cloneDialogOpen, setCloneDialogOpen] = useState(false);
   const drag = useRef({
@@ -162,8 +195,12 @@ export default function AgentsWorkspace({
     pending: 0,
     collapsed: false,
   });
-  const currentSidebarWidth = dragWidth ?? sidebarWidth;
-  const collapsedDuringDrag = dragWidth === 0;
+  const currentSidebarWidth = sidebarWidth;
+  useLayoutEffect(() => {
+    const width = liveSidebarWidth.current;
+    if (width === null) return;
+    bodyRef.current?.style.setProperty("--agents-sidebar-width", `${width}px`);
+  });
   const sidebarOpen =
     narrow && showSidebarToggle ? narrowSidebarOpen : !sidebarHidden;
   const hideSidebar = () => {
@@ -184,21 +221,39 @@ export default function AgentsWorkspace({
     const startX = event.clientX;
     const startWidth = sidebarHidden ? MIN_SIDEBAR_WIDTH : currentSidebarWidth;
     drag.current = { startX, startWidth, pending: startWidth, collapsed: false };
+    let frame: number | null = null;
+    let collapsedNow = collapsedDuringDrag;
+    const applyWidth = () => {
+      frame = null;
+      bodyRef.current?.style.setProperty(
+        "--agents-sidebar-width",
+        `${drag.current.pending}px`,
+      );
+    };
     const onMove = (moveEvent: PointerEvent) => {
       const width = startWidth + moveEvent.clientX - startX;
-      drag.current.collapsed = width < MIN_SIDEBAR_WIDTH;
-      drag.current.pending = Math.min(
-        MAX_SIDEBAR_WIDTH,
-        Math.max(MIN_SIDEBAR_WIDTH, width),
-      );
-      setDragWidth(drag.current.collapsed ? 0 : drag.current.pending);
+      const collapsed = width < MIN_SIDEBAR_WIDTH;
+      drag.current.collapsed = collapsed;
+      drag.current.pending = collapsed
+        ? 0
+        : Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
+      liveSidebarWidth.current = drag.current.pending;
+      if (collapsed !== collapsedNow) {
+        collapsedNow = collapsed;
+        setCollapsedDuringDrag(collapsed);
+      }
+      if (frame === null) frame = window.requestAnimationFrame(applyWidth);
     };
     const finish = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = null;
+      liveSidebarWidth.current = null;
+      bodyRef.current?.style.removeProperty("--agents-sidebar-width");
       const { collapsed, pending } = drag.current;
-      setDragWidth(null);
+      setCollapsedDuringDrag(false);
       if (collapsed) {
         onSidebarHiddenChange(true);
       } else {
@@ -597,6 +652,7 @@ export default function AgentsWorkspace({
       ) : null}
 
       <div
+        ref={bodyRef}
         className={`agents-workspace-body ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
         style={{ "--agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
       >
