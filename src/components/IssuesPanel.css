@@ -218,7 +218,6 @@
   white-space: nowrap;
 }
 .issues-view-grid .issues-row {
-  border-color: var(--app-border);
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: 1fr auto;
 }
