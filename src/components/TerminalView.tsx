@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { ColorResolver, defaultTheme, open } from 'rioterm';
 import type { RioTermHandle, Theme } from 'rioterm';
 import { subscribeTerminalOutput, terminalOutputReady } from "../lib/terminalOutput";
@@ -165,7 +166,26 @@ export default function TerminalView({ session, active, theme, settings, onTitle
         fitObserver.observe(element);
         fitToSurface();
 
+        const onKeyDownCapture = (event: KeyboardEvent) => {
+          if (event.type !== "keydown" || event.metaKey || event.altKey) return;
+          if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "v") {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            void readText().then((text) => {
+              if (text && !disposed) term.paste(text);
+            }).catch(() => undefined);
+            return;
+          }
+          if (event.shiftKey && !event.ctrlKey && event.key === "Enter" && event.isTrusted && event.target instanceof HTMLTextAreaElement) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            event.target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", ctrlKey: true, repeat: event.repeat }));
+          }
+        };
+        element.addEventListener("keydown", onKeyDownCapture, true);
+
         const disposables = [
+          { dispose: () => element.removeEventListener("keydown", onKeyDownCapture, true) },
           term.onUpdate(() => syncSize()),
           term.onTitleChange((title) => onTitleChange(session.id, title.trim() || "Terminal")),
           term.onData((bytes) => {

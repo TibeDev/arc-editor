@@ -1011,6 +1011,12 @@ export function usePluginRuntime(
   hostActions: PluginHostActions,
 ) {
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
+  const [pluginReloadToken, setPluginReloadToken] = useState(0);
+  const [pluginsLoading, setPluginsLoading] = useState(true);
+  const reloadPlugins = useCallback(() => {
+    setPluginsLoading(true);
+    setPluginReloadToken((token) => token + 1);
+  }, []);
   const [contributions, dispatchContribution] = useReducer(contributionsReducer, EMPTY_CONTRIBUTIONS);
   const { actions, contextMenuItems, commands, statusItems, panels, languages, configurations, keybindings } = contributions;
   const setContribution = <K extends ContributionKind>(kind: K, update: (current: Contributions[K]) => Contributions[K]) => {
@@ -1159,10 +1165,12 @@ export function usePluginRuntime(
         if (!cancelled) setPlugins(loaded);
       } catch (error) {
         if (!cancelled) notify(`Could not load plugins: ${String(error)}`);
+      } finally {
+        if (!cancelled) setPluginsLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [notify]);
+  }, [notify, pluginReloadToken]);
 
   const availableBuiltins = builtinPackages
     .filter((builtin) => !plugins.some((plugin) => plugin.id === builtin.manifest.id))
@@ -3094,6 +3102,8 @@ export function usePluginRuntime(
     pluginDirectory,
     availableBuiltins,
     importFromArchive,
+    reloadPlugins,
+    pluginsLoading,
     installFromMarketplace,
     installBuiltin,
     setEnabled,

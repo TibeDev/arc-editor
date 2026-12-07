@@ -56,6 +56,8 @@ export default function PluginPanel({
   onTogglePlugin,
   onUninstallPlugin,
   onOpenPanel,
+  onReloadPlugins,
+  pluginsLoading,
 }: {
   plugins: InstalledPlugin[];
   pluginDirectory: string;
@@ -74,6 +76,8 @@ export default function PluginPanel({
   onTogglePlugin: (id: string, enabled: boolean) => void;
   onUninstallPlugin: (id: string) => Promise<void>;
   onOpenPanel: (id: string) => void;
+  onReloadPlugins: () => void;
+  pluginsLoading: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -287,6 +291,7 @@ export default function PluginPanel({
         <div className="plugin-section-heading">
           <h2>Installed</h2><span>{visiblePlugins.length + visibleBuiltins.length + visibleThemes.length}</span>
           <div className="plugin-section-tools">
+            <Button variant="secondary" iconOnly title="Refresh installed" aria-label="Refresh installed" disabled={pluginsLoading} onClick={onReloadPlugins}><RefreshCw size={14} className={pluginsLoading ? "spin" : ""} /></Button>
             {searchField("Search installed")}
             {viewSwitch}
           </div>

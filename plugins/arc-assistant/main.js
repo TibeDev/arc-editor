@@ -445,9 +445,9 @@ const CSS = `
 }
 .arc-assistant-box[data-anchor="pointer"] { transform-origin: 0 0; }
 .arc-assistant-box[data-anchor="robot"] { transform-origin: calc(100% - 26px) 100%; }
-.arc-assistant-messages { flex: 1; overflow-y: auto; padding: 16px 16px 4px; display: flex; flex-direction: column; gap: 10px; }
+.arc-assistant-messages { flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: 16px 16px 4px; display: flex; flex-direction: column; gap: 10px; }
 .arc-assistant-messages:empty { display: none; }
-.arc-assistant-msg { line-height: var(--leading-normal); overflow-wrap: anywhere; }
+.arc-assistant-msg { min-width: 0; max-width: 100%; box-sizing: border-box; line-height: var(--leading-normal); overflow-wrap: anywhere; }
 .arc-assistant-msg p { margin: 0 0 var(--space-xs); white-space: pre-wrap; }
 .arc-assistant-msg p:last-child { margin-bottom: 0; }
 .arc-assistant-box .arc-assistant-msg.is-user {
@@ -461,7 +461,7 @@ const CSS = `
 .arc-assistant-msg code { font-family: var(--font-code); font-size: 0.95em; }
 .arc-assistant-row { display: flex; align-items: center; gap: 6px; color: var(--app-muted); font-size: var(--font-sm); }
 .arc-assistant-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; animation: arc-assistant-dot 1s ease-in-out infinite; }
-.arc-assistant-card { border-radius: 16px; background: var(--app-surface); padding: 12px; display: flex; flex-direction: column; gap: var(--space-sm); cursor: default; min-width: 260px; }
+.arc-assistant-card { border-radius: 16px; background: var(--app-surface); padding: 12px; display: flex; flex-direction: column; gap: var(--space-sm); cursor: default; min-width: min(260px, 100%); box-sizing: border-box; }
 .arc-assistant-card-title { font-weight: 600; }
 .arc-assistant-card-detail { color: var(--app-secondary); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-sm); }
 .arc-assistant-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); justify-content: flex-end; align-items: center; }
@@ -472,7 +472,7 @@ const CSS = `
 .arc-assistant-check { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--font-sm); }
 .arc-assistant-composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 16px; }
 .arc-assistant-input {
-  flex: 1; min-height: 34px; max-height: 140px; resize: none; padding: 7px 0;
+  flex: 1; min-width: 0; min-height: 34px; max-height: 140px; resize: none; overflow-x: hidden; padding: 7px 0;
   border: none; background: transparent; color: var(--app-text); font: inherit; line-height: var(--leading-normal); outline: none;
 }
 .arc-assistant-input::placeholder { color: var(--app-muted); }

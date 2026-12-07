@@ -100,7 +100,7 @@ import type { DiskFile, TreeNode } from './lib/files';
 import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor, EDITOR_TAB_DRAG_TYPE, FILE_DRAG_TYPE, TREE_DIR_DRAG_TYPE, soleTabDragType } from './lib/splitLayout';
 import type { GroupId, LayoutNode, SplitDirection, SplitPlacement } from './lib/splitLayout';
 import { matchesShortcut } from './lib/shortcuts';
-import { AGENT_KIT_FILES, agentCommand, launchPrompt } from './lib/agent/kit';
+import { AGENT_KIT_FILES, launchPrompt } from './lib/agent/kit';
 import type { BuilderLaunch } from './components/BuildWizard';
 import type { PreviewTab } from './components/WebPreview';
 import type { IssueChatSeed } from './lib/agents/types';
@@ -2500,14 +2500,14 @@ function App() {
     );
   }, []);
 
-  const openTerminal = (command?: string, title = 'Terminal', cwd = workspace): string | null => {
+  const openTerminal = (command?: string, title = 'Terminal', cwd = workspace, groupId?: GroupId): string | null => {
     if (!isTauri()) {
       setMessage('Terminal sessions are available in Arc desktop.');
       return null;
     }
     // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const id = `terminal-${Date.now()}-${++terminalCounter.current}`;
-    const targetGroupId = activeGroupId;
+    const targetGroupId = groupId ?? activeGroupId;
     const session = {
       id,
       key: `terminal:${id}`,
@@ -2535,6 +2535,19 @@ function App() {
     // eslint-disable-next-line react/immutability
     pluginRuntime.emitEvent('terminal:opened', { id });
     return id;
+  };
+
+  const openProjectTerminal = (path: string) => {
+    if (!isTauri()) {
+      setMessage('Terminal sessions are available in Arc desktop.');
+      return;
+    }
+    const agentsGroup = groups.find((group) => group.activePath === AGENTS_TAB_KEY);
+    const targetGroupId = createSplitGroup(agentsGroup?.id ?? activeGroupId, {
+      direction: 'horizontal',
+      after: true,
+    });
+    openTerminal(undefined, 'Terminal', path, targetGroupId);
   };
 
   const openGithubPanel = () => {
@@ -2706,7 +2719,7 @@ function App() {
   };
 
   const launchBuilderAgent = async ({ target, id, brief }: BuilderLaunch) => {
-    if (!isTauri()) throw new Error('Terminal sessions are available in Arc desktop.');
+    if (!isTauri()) throw new Error('Build chats are available in Arc desktop.');
     const buildDir = await join(await homeDir(), 'Arc Builds', `${target}-${id}`);
     await mkdir(buildDir, { recursive: true });
     await writeTextFile(await join(buildDir, 'brief.md'), brief);
@@ -2715,15 +2728,12 @@ function App() {
         writeTextFile(await join(buildDir, name), content),
       ),
     );
-    const command = agentCommand(
-      settings.agentCli,
-      settings.agentCommand,
-      launchPrompt(target),
-    );
-    if (!openTerminal(command, 'Arc Agent', buildDir)) {
-      throw new Error('Terminal sessions are available in Arc desktop.');
-    }
-    setMessage(`Building in ${buildDir}`);
+    await store.ensureLoaded();
+    const project = await store.addProject(buildDir);
+    if (!project) throw new Error(store.getSnapshot().error || 'Could not add the build folder to Agents.');
+    store.queueChatSeed({ projectId: project.id, prompt: launchPrompt(target), autoSend: false });
+    openAgentsPanel();
+    setMessage('Build instructions are ready in Agents. Pick a provider and model, then send.');
   };
 
   const resizeSplit = (splitId: string, ratio: number) => {
@@ -5365,6 +5375,7 @@ function App() {
         }
         theme={activeTheme}
         terminalSettings={settings}
+        onOpenTerminal={openProjectTerminal}
       />
     </Suspense>
   );
@@ -5419,9 +5430,7 @@ function App() {
           <BuildWizard
             key={builderIntentKey}
             initialTarget={builderInitialTarget}
-            settings={settings}
             onLaunch={launchBuilderAgent}
-            onOpenSettings={() => setSettingsOpen(true)}
           />
         </Suspense>
       }
@@ -5462,6 +5471,8 @@ function App() {
             onTogglePlugin={(id, enabled) => void pluginRuntime.setEnabled(id, enabled)}
             onUninstallPlugin={pluginRuntime.uninstall}
             onOpenPanel={openPluginView}
+            onReloadPlugins={pluginRuntime.reloadPlugins}
+            pluginsLoading={pluginRuntime.pluginsLoading}
           />
         </Suspense>
       }
@@ -5496,7 +5507,6 @@ function App() {
         initialTheme={activeTheme}
         themes={themes}
         customThemeIds={customThemeIds}
-        settings={settings}
         onPreview={handleThemePreview}
         onSave={(theme) =>
           void persistTheme(theme, customThemeIds.has(theme.id))

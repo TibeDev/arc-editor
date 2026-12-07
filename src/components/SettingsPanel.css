@@ -41,6 +41,7 @@
 .settings-dialog .settings-header {
   position: relative;
   z-index: var(--z-popover);
+  transform: translateZ(0);
   flex: 0 0 56px;
   display: flex;
   align-items: center;
@@ -257,10 +258,14 @@
 }
 
 .settings-scroll {
+  position: relative;
+  z-index: 0;
   min-height: 0;
   flex: 1;
   padding: var(--space-2xl) var(--space-3xl) calc(var(--space-3xl) + var(--space-sm));
   overflow-y: auto;
+  contain: paint;
+  will-change: transform;
 }
 
 .settings-page {
@@ -463,15 +468,16 @@
   outline-offset: var(--space-xs);
 }
 
-.settings-slider-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-md);
+.settings-row-control input[type="range"] {
+  flex: 1;
+  min-width: 0;
 }
 
 .settings-slider-value {
+  flex: 0 0 6ch;
   color: var(--app-muted);
+  font-size: var(--font-md);
+  text-align: center;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }

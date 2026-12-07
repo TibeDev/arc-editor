@@ -80,7 +80,7 @@ By default the server listens only on this computer and, when **Show Tailscale l
 
 Treat the access link like a password. Anyone with it can read the current workspace and control agents that run commands as your OS user. Use **Reset link** if it leaks; this revokes every device. Do not port-forward Arc to the public internet.
 
-Dictation in the remote Agents composer uses the speech model installed in Arc on the desktop. Turn on **Settings → AI → Speech to text** and install a model there; the remote site and Arc Mobile then show the mic. Audio is sent to the desktop over the remote connection, transcribed there, and never stored. The remote site can show text after you stop or, with a live model, while you speak (choose this in the remote Settings screen). Arc Mobile transcribes after you stop. Browsers allow the microphone only over HTTPS, so use the Tailscale HTTPS link.
+Dictation in the remote Agents composer uses the speech model installed in Arc on the desktop. Turn on **Settings → Agents → Speech to text** and install a model there; the remote site and Arc Mobile then show the mic. Audio is sent to the desktop over the remote connection, transcribed there, and never stored. The remote site can show text after you stop or, with a live model, while you speak (choose this in the remote Settings screen). Arc Mobile transcribes after you stop. Browsers allow the microphone only over HTTPS, so use the Tailscale HTTPS link.
 
 Home network access uses plain HTTP. Anyone on the network who sees the link can control agents on this computer, and the session cookie cannot be marked `Secure`. Use Tailscale, ideally with Tailscale HTTPS, or a trusted network.
 
@@ -90,7 +90,7 @@ Arc provides HTML-tag and PHP completion. Prettier formatting supports HTML, SVG
 
 Import a plugin from **Plugins → Import plugin ZIP**. The ZIP must contain `plugin.json` and a self-contained `main.js`, either at its root or inside one folder. Arc rejects an import when either file is missing. Plugins can be enabled, disabled, and uninstalled, and can access Arc and workspace APIs, so install them only from sources you trust. See [`PLUGIN_API.md`](PLUGIN_API.md) for the API.
 
-The **Build** tab walks you through a plugin or theme brief, then opens your configured terminal agent or exports a prompt for a free chat AI. Themes can also be created and edited in Theme Maker.
+The **Build** tab walks you through a plugin or theme brief, then opens an Agents chat in `~/Arc Builds` with the instructions ready to send, or exports a prompt for a free chat AI. Themes can also be created and edited in Theme Maker.
 
 ## Credits
 

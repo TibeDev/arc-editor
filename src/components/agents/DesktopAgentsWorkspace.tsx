@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { ComponentProps } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -85,7 +85,12 @@ const desktopAgentsHost: AgentsHost = {
 function useDesktopAgentsHost(
   theme: ThemeDefinition,
   terminalSettings: AppSettings,
+  onOpenTerminal: (path: string) => void,
 ): AgentsHost {
+  const openTerminalRef = useRef(onOpenTerminal);
+  useLayoutEffect(() => {
+    openTerminalRef.current = onOpenTerminal;
+  }, [onOpenTerminal]);
   const {
     agentSpeechToTextEnabled,
     agentSpeechToTextModel,
@@ -95,6 +100,7 @@ function useDesktopAgentsHost(
   return useMemo(
     () => ({
       ...desktopAgentsHost,
+      openTerminal: (path) => openTerminalRef.current(path),
       speechToText: agentSpeechToTextEnabled
         ? {
             activation: agentSpeechToTextActivation,
@@ -132,11 +138,13 @@ export function DesktopIssuesPanel(
 export default function DesktopAgentsWorkspace({
   theme,
   terminalSettings,
+  onOpenTerminal,
   ...props
 }: Omit<ComponentProps<typeof AgentsWorkspace>, "host"> & {
   theme: ThemeDefinition;
   terminalSettings: AppSettings;
+  onOpenTerminal: (path: string) => void;
 }) {
-  const host = useDesktopAgentsHost(theme, terminalSettings);
+  const host = useDesktopAgentsHost(theme, terminalSettings, onOpenTerminal);
   return <AgentsWorkspace {...props} host={host} />;
 }

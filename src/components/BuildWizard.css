@@ -347,7 +347,8 @@
 }
 
 .bw-error,
-.bw-success {
+.bw-success,
+.bw-note {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -359,6 +360,11 @@
   color: var(--ai-danger, var(--app-error));
   background: color-mix(in srgb, var(--app-error) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--app-error) 35%, transparent);
+}
+.bw-note {
+  color: var(--app-secondary);
+  background: color-mix(in srgb, var(--app-text) 5%, transparent);
+  border: 1px solid var(--app-border);
 }
 .bw-success {
   color: var(--ai-success, var(--app-success));

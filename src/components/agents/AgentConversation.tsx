@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, SquareTerminal, X } from "lucide-react";
 import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
@@ -62,6 +62,8 @@ export default function AgentConversation({
   onSaveAllDirty,
   visible = true,
   seed = null,
+  onClosePane,
+  focused = true,
 }: {
   detail: AgentThreadDetail;
   subagentDetail: AgentSubagentDetail | null;
@@ -87,6 +89,8 @@ export default function AgentConversation({
   onSaveAllDirty: () => Promise<boolean>;
   visible?: boolean;
   seed?: ComposerSeed | null;
+  onClosePane?: () => void;
+  focused?: boolean;
 }) {
   const thread = detail.thread;
   const [providerId, setProviderId] = useState(thread.providerInstanceId);
@@ -117,6 +121,7 @@ export default function AgentConversation({
   const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
   const host = useAgentsHost();
+  const openPath = allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath;
   const selectedProvider = providers.find((entry) => entry.id === providerId);
   const terminalProvider =
     selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
@@ -272,15 +277,27 @@ export default function AgentConversation({
           </IconButton>
         ) : null}
         <span className="agents-chat-topbar-title">{projectName}</span>
+        {host.openTerminal ? (
+          <IconButton
+            label="Open terminal in project"
+            title="Open terminal in project"
+            onClick={() => host.openTerminal?.(openPath)}
+          >
+            <SquareTerminal size={16} />
+          </IconButton>
+        ) : null}
         <OpenInEditorButton
           editor={openInEditor}
           editors={editors}
-          targetPath={
-            allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath
-          }
+          targetPath={openPath}
           onOpen={onOpenInEditor}
           onChange={onOpenInEditorChange}
         />
+        {onClosePane ? (
+          <IconButton label="Close split" title="Close split" onClick={onClosePane}>
+            <X size={16} />
+          </IconButton>
+        ) : null}
       </div>
       {child ? (
         <>
@@ -356,6 +373,7 @@ export default function AgentConversation({
           ) : null}
       <AgentComposer
         seedText={composerInsert}
+        shortcutEnabled={focused}
         onSend={(text) => void send(text)}
         onStop={() => void store.interrupt(thread.id)}
         busy={busy}

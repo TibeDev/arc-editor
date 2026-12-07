@@ -117,6 +117,8 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
             onTogglePlugin={noop}
             onUninstallPlugin={resolved}
             onOpenPanel={noop}
+            onReloadPlugins={noop}
+            pluginsLoading={false}
           />
         </section>
       );
@@ -141,6 +143,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
               onOpenInEditorChange={noop}
               theme={theme}
               terminalSettings={settings}
+              onOpenTerminal={noop}
             />
           </div>
         </section>
@@ -149,7 +152,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
       return (
         <section className="editor-pane">
           <div className="builder-host active">
-            <BuildWizard settings={settings} onLaunch={noop} onOpenSettings={noop} />
+            <BuildWizard onLaunch={noop} />
           </div>
         </section>
       );

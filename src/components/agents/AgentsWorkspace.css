@@ -740,6 +740,112 @@
   background: var(--app-canvas, var(--app-canvas));
 }
 
+.agents-panes {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.agents-pane-split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+}
+
+.agents-pane-slot {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.agents-pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.agents-pane .agents-conversation {
+  min-height: 0;
+}
+
+.agents-pane-focused::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: var(--z-split);
+  height: 2px;
+  background: var(--app-accent);
+  pointer-events: none;
+}
+
+.agents-pane-loading {
+  flex: 1;
+  background: var(--app-canvas);
+}
+
+.agents-pane-divider {
+  position: relative;
+  z-index: var(--z-split);
+  background: var(--app-border);
+  touch-action: none;
+  user-select: none;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.agents-pane-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -3.5px;
+}
+
+.agents-pane-divider.vertical {
+  cursor: col-resize;
+}
+
+.agents-pane-divider.horizontal {
+  cursor: row-resize;
+}
+
+.agents-pane-divider.horizontal::before {
+  inset: -3.5px 0;
+}
+
+.agents-pane-divider:hover,
+.agents-pane-divider:active,
+.agents-pane-divider:focus-visible {
+  background: var(--app-accent);
+  outline: none;
+}
+
+.agents-pane-drop {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-drop);
+  border: 2px solid var(--app-muted);
+  background: color-mix(in srgb, var(--app-muted) 8%, transparent);
+  pointer-events: none;
+}
+
+.agents-pane-drop.vertical-after {
+  inset: 0 0 0 50%;
+}
+
+.agents-pane-drop.vertical-before {
+  inset: 0 50% 0 0;
+}
+
+.agents-pane-drop.horizontal-after {
+  inset: 50% 0 0 0;
+}
+
+.agents-pane-drop.horizontal-before {
+  inset: 0 0 50% 0;
+}
+
 .agents-activity {
   display: flex;
   align-items: center;
