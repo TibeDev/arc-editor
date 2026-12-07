@@ -46,8 +46,18 @@
   align-items: center;
   gap: var(--space-lg);
   padding: 0 var(--space-lg) 0 var(--space-xl);
-  border-bottom: 1px solid var(--app-border);
   background: transparent;
+}
+
+.settings-dialog .settings-header::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: var(--app-border);
+  pointer-events: none;
 }
 
 .settings-header-title {
