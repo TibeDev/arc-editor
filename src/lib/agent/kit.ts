@@ -49,3 +49,23 @@ Do not ask to install it yourself. Do not omit the final guide.
 export function freeAiPromptFile(target: BuilderTarget, id: string): string {
   return `arc-${target}-${id}-prompt.md`;
 }
+
+export type CreationKind = "theme" | "app-theme" | "plugin";
+
+const CREATION_SECTIONS: Record<CreationKind, string[]> = {
+  theme: ["Theme anatomy"],
+  "app-theme": ["App theme anatomy"],
+  plugin: ["Hard rules", "Plugin anatomy", "Plugin API map"],
+};
+
+/** The ARC_AGENT_KIT.md sections that describe one kind of artifact, joined in kit order. */
+export function creationGuide(kind: CreationKind): string {
+  const headings = CREATION_SECTIONS[kind];
+  if (!headings) throw new Error(`Unknown creation kind: ${String(kind)}`);
+  return agentKit
+    .split(/^(?=## )/m)
+    .filter((section) => headings.some((heading) => section.startsWith(`## ${heading}\n`)))
+    .map((section) => section.trim())
+    .join("\n\n");
+}
+

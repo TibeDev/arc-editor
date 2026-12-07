@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   APP_THEME_ID_PATTERN,
   normalizeAppThemeDefinition,
+  saveAppTheme,
   setAppThemeRegistry,
   validateAppThemeCss,
 } from "./appThemes";
@@ -202,3 +203,18 @@ describe("appThemeDefinition registry", () => {
     expect(appThemeDefinition("arc-classic").name).toBe("Arc Classic");
   });
 });
+
+describe("saveAppTheme", () => {
+  it("rejects an invalid manifest with the rules", async () => {
+    await expect(saveAppTheme({ id: "Bad Id", name: "x", description: "" }, "")).rejects.toThrow("Invalid app theme manifest");
+  });
+
+  it("rejects built-in ids", async () => {
+    await expect(saveAppTheme({ ...manifest, id: "arc-modern" }, "")).rejects.toThrow("reserved");
+  });
+
+  it("rejects CSS that breaks a rule", async () => {
+    await expect(saveAppTheme(manifest, ".app-theme-square-slate { color: #fff; }")).rejects.toThrow("Invalid app theme CSS");
+  });
+});
+

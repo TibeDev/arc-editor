@@ -1,7 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
-import { exists, readDir, readTextFile, remove } from "@tauri-apps/plugin-fs";
-import { APP_THEME_ID_PATTERN, setAppThemeRegistry } from './settings';
+import { exists, mkdir, readDir, readTextFile, remove, writeTextFile } from "@tauri-apps/plugin-fs";
+import { APP_THEME_ID_PATTERN, APP_THEMES, setAppThemeRegistry } from './settings';
 import type { AppThemeDefinition } from './settings';
 
 export { APP_THEME_ID_PATTERN, setAppThemeRegistry };
@@ -400,6 +400,42 @@ export async function loadAppThemes(): Promise<AppThemeDefinition[]> {
     }
   }
   return loaded;
+}
+
+/** Validates and stores a custom app theme. Throws a readable error when the manifest or CSS breaks a rule. */
+export async function saveAppTheme(manifest: unknown, css: string): Promise<AppThemeDefinition> {
+  const theme = normalizeAppThemeDefinition(manifest, css);
+  if (!theme) {
+    throw new Error(
+      "Invalid app theme manifest: id must match ^[a-z0-9]+(?:-[a-z0-9]+)*$, name is 1-80 characters, description at most 200, at most three tags of up to 32 characters, and fonts contain no ; { or }.",
+    );
+  }
+  if (APP_THEMES.some((builtin) => builtin.id === theme.id)) {
+    throw new Error(`The app theme ID ${theme.id} is reserved by a built-in app theme.`);
+  }
+  const validation = validateAppThemeCss(theme.css ?? "", theme.id);
+  if (!validation.ok) throw new Error(`Invalid app theme CSS: ${validation.reason}.`);
+  const stored = {
+    id: theme.id,
+    name: theme.name,
+    description: theme.description,
+    tags: theme.tags,
+    interfaceFont: theme.interfaceFont,
+    editorFont: theme.editorFont,
+    terminalFont: theme.terminalFont,
+    defaultColorTheme: theme.defaultColorTheme,
+  };
+  if (!isTauri()) {
+    localStorage.setItem(`${STORAGE_PREFIX}${theme.id}`, JSON.stringify({ manifest: stored, css: theme.css ?? "" }));
+    return theme;
+  }
+  const folder = await join(await appDataDir(), "app-themes", theme.id);
+  await mkdir(folder, { recursive: true });
+  await writeTextFile(await join(folder, "app-theme.json"), JSON.stringify(stored, null, 2));
+  const cssPath = await join(folder, "app-theme.css");
+  if (theme.css) await writeTextFile(cssPath, theme.css);
+  else if (await exists(cssPath)) await remove(cssPath);
+  return theme;
 }
 
 export async function deleteAppTheme(id: string): Promise<void> {

@@ -88,7 +88,11 @@ api.app.setTitle("Arc — My Plugin");
 const views = api.app.views();          // { explorer: true, search: false, agents: true, ... }
 api.app.setView("explorer", false);     // hide the file tree
 api.app.setView("agents");              // toggle the Agents tab
+
+const guide = await api.app.creationGuide("theme"); // "theme" | "app-theme" | "plugin"
 ```
+
+`creationGuide(kind)` returns the format rules from Arc's agent kit for a color theme, app theme, or plugin, the same contract the Build tab uses.
 
 `setView(view, open?)` opens or closes a built-in view; leaving `open` out toggles it. Views: `explorer` (file tree), `search`, `settings`, `themeMaker`, `preview`, `agents`, `github`, `issues`, `plugins`, `builder`, and `remote`. Closing `preview` closes every preview tab.
 
@@ -161,11 +165,14 @@ api.settings.update({ wordWrap: true, tabSize: 4 });
 const themes = api.themes.list();
 api.themes.set(themes[0].id);
 
+await api.themes.install({ id: "night-owl", name: "Night Owl", colors: { background: "#011627" /* ... */ } }, { apply: true });
+await api.themes.installAppTheme({ manifest: { id: "square-slate", name: "Square Slate", description: "" }, css: ".app-theme-square-slate { --radius-md: 2px; }" }, { apply: true });
+
 const described = api.settings.describe();
 // [{ id: "wordWrap", label: "Word wrap", section: "Display", description: "...", value: false }, ...]
 ```
 
-`settings.update` accepts partial app settings. `themes.set(id)` returns `false` when theme ID does not exist. Theme changes through `themes.set` or `settings.update` (`selectedTheme`, `appTheme`) play the theme switch animation when the user has it on. `settings.describe()` returns each setting from the Settings panel with its label, section, description, and current value; `selectedTheme` and `appTheme` also list their `options`.
+`settings.update` accepts partial app settings. `themes.set(id)` returns `false` when theme ID does not exist. Theme changes through `themes.set` or `settings.update` (`selectedTheme`, `appTheme`) play the theme switch animation when the user has it on. `themes.install` and `themes.installAppTheme` validate with the same rules as the Theme Maker and app theme loader, save the result, and reload it at once; `apply` switches to it and `replace` overwrites an existing custom theme with the same id. They reject built-in ids and throw a readable error for a broken theme. `settings.describe()` returns each setting from the Settings panel with its label, section, description, and current value; `selectedTheme` and `appTheme` also list their `options`.
 
 ## Dialogs and clipboard
 
@@ -766,6 +773,7 @@ const plugin = api.plugins.get("other-plugin");
 const stopWatchingPlugins = api.plugins.onChanged(() => console.log("plugins changed"));
 await api.plugins.whenAvailable("other-plugin");
 await api.plugins.setEnabled("other-plugin", false); // same as the Plugins tab toggle
+const installed = await api.plugins.install({ files: { "plugin.json": manifestText, "main.js": source } }); // null if the user cancels
 
 const colors = api.themes.getColors();
 api.themes.onChanged((theme) => console.log(theme.name));
@@ -776,6 +784,8 @@ console.log(api.window.getVisibility());
 api.window.onVisibilityChanged((visibility) => console.log(visibility));
 console.log(api.window.getIdleTime()); // milliseconds since last Arc input activity
 ```
+
+`plugins.install` takes text files keyed by relative path, validates `plugin.json` like a ZIP import, always shows Arc's install consent dialog, and enables the plugin.
 
 ### Git, tasks, tests, debugging, auth, and links
 
