@@ -143,6 +143,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
               onOpenInEditorChange={noop}
               theme={theme}
               terminalSettings={settings}
+              onOpenTerminal={noop}
             />
           </div>
         </section>

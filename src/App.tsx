@@ -2500,14 +2500,14 @@ function App() {
     );
   }, []);
 
-  const openTerminal = (command?: string, title = 'Terminal', cwd = workspace): string | null => {
+  const openTerminal = (command?: string, title = 'Terminal', cwd = workspace, groupId?: GroupId): string | null => {
     if (!isTauri()) {
       setMessage('Terminal sessions are available in Arc desktop.');
       return null;
     }
     // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const id = `terminal-${Date.now()}-${++terminalCounter.current}`;
-    const targetGroupId = activeGroupId;
+    const targetGroupId = groupId ?? activeGroupId;
     const session = {
       id,
       key: `terminal:${id}`,
@@ -2535,6 +2535,19 @@ function App() {
     // eslint-disable-next-line react/immutability
     pluginRuntime.emitEvent('terminal:opened', { id });
     return id;
+  };
+
+  const openProjectTerminal = (path: string) => {
+    if (!isTauri()) {
+      setMessage('Terminal sessions are available in Arc desktop.');
+      return;
+    }
+    const agentsGroup = groups.find((group) => group.activePath === AGENTS_TAB_KEY);
+    const targetGroupId = createSplitGroup(agentsGroup?.id ?? activeGroupId, {
+      direction: 'horizontal',
+      after: true,
+    });
+    openTerminal(undefined, 'Terminal', path, targetGroupId);
   };
 
   const openGithubPanel = () => {
@@ -5362,6 +5375,7 @@ function App() {
         }
         theme={activeTheme}
         terminalSettings={settings}
+        onOpenTerminal={openProjectTerminal}
       />
     </Suspense>
   );

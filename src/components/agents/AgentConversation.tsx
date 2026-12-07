@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, SquareTerminal } from "lucide-react";
 import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
@@ -117,6 +117,7 @@ export default function AgentConversation({
   const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
   const host = useAgentsHost();
+  const openPath = allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath;
   const selectedProvider = providers.find((entry) => entry.id === providerId);
   const terminalProvider =
     selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
@@ -272,12 +273,19 @@ export default function AgentConversation({
           </IconButton>
         ) : null}
         <span className="agents-chat-topbar-title">{projectName}</span>
+        {host.openTerminal ? (
+          <IconButton
+            label="Open terminal in project"
+            title="Open terminal in project"
+            onClick={() => host.openTerminal?.(openPath)}
+          >
+            <SquareTerminal size={16} />
+          </IconButton>
+        ) : null}
         <OpenInEditorButton
           editor={openInEditor}
           editors={editors}
-          targetPath={
-            allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath
-          }
+          targetPath={openPath}
           onOpen={onOpenInEditor}
           onChange={onOpenInEditorChange}
         />

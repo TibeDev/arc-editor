@@ -39,6 +39,7 @@ export type AgentsHost = {
   files?: AgentsHostFiles;
   startGithubAuth?: (onCode: (code: string) => void) => Promise<() => void>;
   speechToText?: SpeechToTextAdapter;
+  openTerminal?: (path: string) => void;
 };
 
 export const browserAgentsHost: AgentsHost = {
