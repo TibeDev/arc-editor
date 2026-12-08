@@ -59,6 +59,7 @@ Verified 2026-12-07 against the working tree:
 - Settings can render plugin configuration automatically. `PluginConfigurationSchema` supports booleans, strings, numbers, enums, and JSON, rendered by `SettingsPanel.tsx:1216-1219`. Provider ids are dynamic, so provider and model selection belong in a custom plugin panel, not in a static enum.
 - `openAgentsPanel` exists at `src/App.tsx:2571`, and `AgentsWorkspace` renders at `src/App.tsx:5326`. There is no plugin API to open it on a specific thread.
 - Provider approvals are already modelled as `AgentApproval`, and questions as `AgentQuestion`, in `src/lib/agents/types.ts`. A supervised thread surfaces exactly the confirmations the assistant needs.
+- Body depth options (layered CSS fake vs WebGL vs sprite turntable) are researched in `research/arc-assistant-3d.md`.
 
 ## Decisions
 
@@ -389,6 +390,7 @@ Shipped:
 - Rust: `AgentThread.owner` and `instructions`; `manager/mcp.rs` with `agent_thread_create_owned`, `agent_thread_set_instructions`, `agent_thread_mcp_set`, `agent_thread_mcp_clear` (desktop-only, plugin-denylisted); memory-only per-chat MCP servers injected into ACP `session/new`, Codex `thread/start`/`thread/resume` config, and OpenCode's runtime MCP endpoint; instructions prepended in all three runtimes; optional `replyTimeoutSecs` on `plugin_http_server_start`.
 - Frontend: `api.agents`, `api.speech`, `api.app.openAgents`, `api.editor.getContext(path?)`, `pluginServerUrl` in `api.mcp.getExposure()`, and the per-plugin MCP endpoint `/mcp/plugin/<id>`.
 - `plugins/arc-assistant/`: overlay robot (eyes, moods, blink, look-at-cursor, drag, snap, persisted position, recenter), chat with streaming transcript, provider approvals and questions, Arc tool approval and diff cards, audit rows, speech with confirm mode, 24 Arc tools, commands with `Ctrl+Alt+A` and `Ctrl+Alt+S`, configuration schema, and a settings panel.
+- `plugins/arc-assistant/` marketplace v0.8.12 (2026-12-08): the body reads as a 3D character. A `.arc-assistant-tilt` wrapper rotates the whole shape toward the pointer, six depth layers inherit the live shape and shade the extruded side, the body gradient keeps its light fixed in world space, and a contact shadow follows the yaw. Approach and limits: `research/arc-assistant-3d.md`.
 
 Changed from the plan:
 
