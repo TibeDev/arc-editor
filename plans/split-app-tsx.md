@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 updated: 2026-12-09
 ---
 
@@ -212,4 +212,21 @@ Acceptance criteria:
 
 ## Outcome
 
-Filled in when the work lands.
+Landed on `feature/split-app-tsx` in five commits (phases 1-4 plus a UI baseline refresh).
+
+- Phase 1: `src/app/types.ts`, `constants.ts`, `helpers.ts`, `monacoOptions.ts`.
+- Phase 2: `PluginViewHost`, `FileIcon`, `ImageView`, `SplitContainer`, `EditorPane` under `src/app/`.
+- Phase 3: `UpdateBanner`, `WelcomeScreen`, `CommandPalette`, `ContextMenus`, `FileExplorer`, `EditorArea`. The rendered `#region` is about 225 lines.
+- Phase 4: `useSettings`, `useThemes`, `useUpdater`, `useEditorLayout`, `useTerminalsAndPreviews` under `src/app/hooks/`.
+
+Final sizes: `src/App.tsx` 4,113 lines; hooks 64-400 lines each. `src/main.tsx` is still the only importer of `App`.
+
+Verification: `npx tsc -b`, `npm run lint`, `npx vitest run`, and `npm run verify` all pass. UI and lint baselines were refreshed for the file moves.
+
+Deviations:
+
+- Phase 1 removed about 130 lines from `App.tsx`, not the estimated 200.
+- Phase 2 moved the `TerminalView`, `GithubPanel`, and `WebPreview` lazy declarations into `EditorPane.tsx`, because that component owns their `Suspense` boundaries. `applyingExternalModelEdit` became a shared exported object (`{ active: boolean }`) because both `App` and `EditorPane` mutate it.
+- Phase 3 left the toolbar item construction in `App` and passed the ordered nodes to `EditorArea`.
+- Phase 4 stopped at the plan's clean-hook set. `useWorkspaceFiles`, `useFileTreeActions`, `usePluginHost`, `useKeyboard`, and `useCommandPalette` remain in `App` because they still depend on cross-domain workspace/editor state. `applySettings` lives in `useThemes`, not `useSettings`, to avoid a settings/theme circular dependency.
+- The phase 4 line target (1,200-2,000) is not met; `App.tsx` is 4,113 lines. The remaining follow-up is the deferred hooks above.
