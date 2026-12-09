@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor } from './splitLayout';
+import { collectGroupIds, collectSplitIds, insertSplit, isLayoutNode, pruneLayout, resizeLayout, splitPlacementFor } from './splitLayout';
 import type { LayoutNode } from './splitLayout';
 
 const group = (groupId: string): LayoutNode => ({ type: 'group', groupId });
@@ -102,6 +102,45 @@ describe('collectGroupIds', () => {
       },
     };
     expect(collectGroupIds(layout)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('collectSplitIds', () => {
+  it('walks split nodes first then second', () => {
+    const layout: LayoutNode = {
+      type: 'split',
+      id: 's',
+      direction: 'vertical',
+      ratio: 0.5,
+      first: group('a'),
+      second: {
+        type: 'split',
+        id: 't',
+        direction: 'horizontal',
+        ratio: 0.5,
+        first: group('b'),
+        second: group('c'),
+      },
+    };
+    expect(collectSplitIds(layout)).toEqual(['s', 't']);
+  });
+});
+
+describe('isLayoutNode', () => {
+  it('rejects malformed layouts', () => {
+    expect(isLayoutNode(group('a'))).toBe(true);
+    expect(isLayoutNode(null)).toBe(false);
+    expect(isLayoutNode({ type: 'group', groupId: '' })).toBe(false);
+    expect(
+      isLayoutNode({
+        type: 'split',
+        id: 's',
+        direction: 'vertical',
+        ratio: 1.5,
+        first: group('a'),
+        second: group('b'),
+      }),
+    ).toBe(false);
   });
 });
 

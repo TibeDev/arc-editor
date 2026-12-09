@@ -23,7 +23,14 @@ import { Button, IconButton } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
-import { AGENT_THREAD_DRAG_TYPE, isThreadDragFor, replaceLeaf } from "./agentPanes";
+import {
+  AGENT_THREAD_DRAG_TYPE,
+  isThreadDragFor,
+  loadAgentPaneLayouts,
+  maxAgentSplitCounter,
+  replaceLeaf,
+  saveAgentPaneLayouts,
+} from "./agentPanes";
 import GithubCloneDialog from "./GithubCloneDialog";
 import ProviderInstallDialog from "./ProviderInstallDialog";
 import { AgentsHostProvider, browserAgentsHost } from './host';
@@ -230,10 +237,13 @@ export default function AgentsWorkspace({
     if (showSidebarToggle) setNarrowSidebarOpen(false);
     else onSidebarHiddenChange(true);
   };
-  const [paneLayouts, setPaneLayouts] = useState<Record<string, LayoutNode>>({});
+  const [paneLayouts, setPaneLayouts] = useState<Record<string, LayoutNode>>(loadAgentPaneLayouts);
   const [paneDrop, setPaneDrop] = useState<{ threadId: string; placement: SplitPlacement | null } | null>(null);
   const lastFocusedPane = useRef<Record<string, string>>({});
-  const paneSplitCounter = useRef(0);
+  const paneSplitCounter = useRef(maxAgentSplitCounter(paneLayouts));
+  useEffect(() => {
+    saveAgentPaneLayouts(paneLayouts);
+  }, [paneLayouts]);
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const startX = event.clientX;

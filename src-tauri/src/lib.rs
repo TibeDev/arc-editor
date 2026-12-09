@@ -314,6 +314,7 @@ pub fn run() {
         ])
         .setup(|app| {
             start_tool_path_capture();
+            restore_workspace_access(app.handle());
             #[cfg(target_os = "linux")]
             linux_webview::install(app)?;
             let agent = agent::AgentManager::new(app.handle())

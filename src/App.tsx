@@ -62,6 +62,7 @@ import {
   removeNestedEntries,
 } from "./lib/files";
 import type { DiskFile, TreeNode } from "./lib/files";
+import { collectSplitIds } from "./lib/splitLayout";
 import type { GroupId, LayoutNode, SplitPlacement } from "./lib/splitLayout";
 import { AGENT_KIT_FILES, launchPrompt } from "./lib/agent/kit";
 import type { BuilderLaunch } from "./components/BuildWizard";
@@ -84,6 +85,11 @@ import { useThemes } from "./app/hooks/useThemes";
 import { useUpdater } from "./app/hooks/useUpdater";
 import { useWorkspaceFiles } from "./app/hooks/useWorkspaceFiles";
 import { PluginToolbarIcon } from "./app/FileIcon";
+import {
+  loadEditorSession,
+  restoreEditorSession,
+  saveEditorSession,
+} from "./app/editorSession";
 import { requestWorkspaceAccess } from "./app/PluginViewHost";
 import { SplitContainer } from "./app/SplitContainer";
 import { UpdateBanner } from "./app/UpdateBanner";
@@ -105,7 +111,7 @@ import {
   remapSelectionPath,
   touchesRename,
 } from "./app/fsEvents";
-import { askDirtyChoice, isImageName } from "./app/helpers";
+import { askDirtyChoice, editorFlushDelay, isImageName } from "./app/helpers";
 import type {
   EditorGroup,
   FileClipboard,
@@ -147,7 +153,7 @@ function App() {
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
   const fileContents = useRef(new Map<string, string>());
   const pendingEditorContent = useRef(new Set<string>());
-  const pendingEditorFrame = useRef<number | null>(null);
+  const pendingEditorTimer = useRef<number | null>(null);
   const [diskConflicts, setDiskConflicts] = useState<Set<string>>(new Set());
   const lastDiskWrite = useRef(new Map<string, string>());
   const openFilesRef = useRef<OpenFile[]>([]);
@@ -159,6 +165,7 @@ function App() {
     (matches?: (path: string) => boolean) => Promise<boolean>
   >(async () => true);
   const groupsRef = useRef<EditorGroup[]>([]);
+  const restoredSessionWorkspaceRef = useRef<string | null>(null);
   const processFsEventsRef = useRef<(events: FsEvent[]) => Promise<void>>(
     async () => undefined,
   );
@@ -892,6 +899,60 @@ function App() {
     })();
   }, [refreshWorkspace, setWorkspace]);
 
+  useEffect(() => {
+    if (!workspace) {
+      restoredSessionWorkspaceRef.current = null;
+      return;
+    }
+    restoredSessionWorkspaceRef.current = null;
+    let cancelled = false;
+    void (async () => {
+      const session = loadEditorSession(workspace);
+      const restored = session
+        ? await restoreEditorSession(workspace, session)
+        : null;
+      if (cancelled) return;
+      if (restored) {
+        fileContents.current = restored.contents;
+        setOpenFiles(restored.openFiles);
+        setGroups(restored.groups);
+        setLayout(restored.layout);
+        setActiveGroupId(restored.activeGroupId);
+        groupCounterRef.current = restored.groups.reduce(
+          (max, group) =>
+            group.id.startsWith("group-")
+              ? Math.max(
+                  max,
+                  Number(group.id.slice("group-".length)) || 0,
+                )
+              : max,
+          1,
+        );
+        splitCounterRef.current = collectSplitIds(restored.layout).reduce(
+          (max, id) =>
+            id.startsWith("split-")
+              ? Math.max(max, Number(id.slice("split-".length)) || 0)
+              : max,
+          0,
+        );
+      }
+      restoredSessionWorkspaceRef.current = workspace;
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace, setGroups, setLayout, setActiveGroupId]);
+
+  useEffect(() => {
+    if (!workspace || restoredSessionWorkspaceRef.current !== workspace) return;
+    saveEditorSession(workspace, {
+      version: 1,
+      groups,
+      layout,
+      activeGroupId,
+    });
+  }, [workspace, groups, layout, activeGroupId]);
+
   // #endregion
 
   // #region Open, save, and close files
@@ -1041,7 +1102,7 @@ function App() {
   const flushPendingEditorContent = () => {
     const paths = [...pendingEditorContent.current];
     pendingEditorContent.current.clear();
-    pendingEditorFrame.current = null;
+    pendingEditorTimer.current = null;
     const changed: { path: string; content: string }[] = [];
     for (const path of paths) {
       const model = getModel(path);
@@ -1202,9 +1263,11 @@ function App() {
     (path: string, content?: string, replace = false) => {
       if (content === undefined) {
         pendingEditorContent.current.add(path);
-        if (pendingEditorFrame.current === null) {
-          pendingEditorFrame.current = window.requestAnimationFrame(() =>
-            flushPendingEditorContent(),
+        if (pendingEditorTimer.current === null) {
+          const delay = editorFlushDelay(getModel(path)?.getValueLength() ?? 0);
+          pendingEditorTimer.current = window.setTimeout(
+            () => flushPendingEditorContent(),
+            delay,
           );
         }
         setOpenFiles((current) => {

@@ -48,6 +48,12 @@ export const IMAGE_MIME: Record<string, string> = {
 export const isImageName = (name: string) =>
   extensionOf(name) in IMAGE_MIME;
 
+export function editorFlushDelay(documentLength: number): number {
+  if (documentLength >= 1024 * 1024) return 500;
+  if (documentLength >= 256 * 1024) return 250;
+  return 120;
+}
+
 export async function askDirtyChoice(
   label: string,
 ): Promise<"save" | "discard" | "cancel"> {

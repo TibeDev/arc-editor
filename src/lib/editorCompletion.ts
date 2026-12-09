@@ -325,10 +325,10 @@ export function registerMonacoCompletions(monaco: typeof Monaco): Monaco.IDispos
   completionsRegistered = true;
   const provider: Monaco.languages.CompletionItemProvider = {
     provideCompletionItems(model, position) {
-      const value = model.getValue();
       const offset = model.getOffsetAt(position);
-      const lineStart = value.lastIndexOf('\n', Math.max(0, offset - 1)) + 1;
-      const linePrefix = value.slice(lineStart, offset);
+      const linePrefix = model
+        .getLineContent(position.lineNumber)
+        .slice(0, position.column - 1);
       const languageId = model.getLanguageId();
 
       if (languageId === 'php') {
@@ -339,6 +339,7 @@ export function registerMonacoCompletions(monaco: typeof Monaco): Monaco.IDispos
           const item = phpOpenTagCompletionItem({ from, to: offset });
           return { suggestions: [toMonacoItem(monaco, item, range)] };
         }
+        const value = model.getValue();
         if (isInsidePhpBlock(value, offset)) {
           if (linePrefix.trimEnd() === '?') {
             const range = completionRange(model, offset - 1, offset);

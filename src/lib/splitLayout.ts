@@ -74,6 +74,35 @@ export function collectGroupIds(layout: LayoutNode): GroupId[] {
     : [...collectGroupIds(layout.first), ...collectGroupIds(layout.second)];
 }
 
+export function collectSplitIds(layout: LayoutNode): string[] {
+  return layout.type === 'group'
+    ? []
+    : [
+        layout.id,
+        ...collectSplitIds(layout.first),
+        ...collectSplitIds(layout.second),
+      ];
+}
+
+export function isLayoutNode(value: unknown): value is LayoutNode {
+  if (!value || typeof value !== 'object') return false;
+  const node = value as Record<string, unknown>;
+  if (node.type === 'group')
+    return typeof node.groupId === 'string' && node.groupId.length > 0;
+  if (node.type !== 'split') return false;
+  return (
+    typeof node.id === 'string' &&
+    node.id.length > 0 &&
+    (node.direction === 'vertical' || node.direction === 'horizontal') &&
+    typeof node.ratio === 'number' &&
+    Number.isFinite(node.ratio) &&
+    node.ratio > 0 &&
+    node.ratio < 1 &&
+    isLayoutNode(node.first) &&
+    isLayoutNode(node.second)
+  );
+}
+
 export function splitPlacementFor(
   bounds: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
   clientX: number,
