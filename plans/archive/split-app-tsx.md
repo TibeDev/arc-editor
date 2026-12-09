@@ -219,14 +219,19 @@ Landed on `feature/split-app-tsx` in five commits (phases 1-4 plus a UI baseline
 - Phase 3: `UpdateBanner`, `WelcomeScreen`, `CommandPalette`, `ContextMenus`, `FileExplorer`, `EditorArea`. The rendered `#region` is about 225 lines.
 - Phase 4: `useSettings`, `useThemes`, `useUpdater`, `useEditorLayout`, `useTerminalsAndPreviews` under `src/app/hooks/`.
 
-Final sizes: `src/App.tsx` 4,112 lines; hooks 64-400 lines each. `src/main.tsx` is still the only importer of `App`.
+Final sizes after the phase 4 follow-up: `src/App.tsx` 2,411 lines; hooks 233-573 lines each. `src/main.tsx` is still the only importer of `App`.
 
 Verification: `npx tsc -b`, `npm run lint`, `npx vitest run`, and `npm run verify` all pass. UI and lint baselines were refreshed for the file moves.
+
+Follow-up (same branch):
+
+- Extracted the deferred phase 4 hooks: `useWorkspaceFiles`, `useFileTreeActions`, `useFileClipboard`, `usePluginHost`, `useKeyboard`, and `useCommandPalette`, plus `src/app/fileOps.ts` for the shared `copyTreeEntry` helper.
+- `App.tsx` dropped from 4,112 to 2,411 lines. Cross-domain orchestration (open/save/close, workspace switch, toolbar) stays in `App` behind regions.
 
 Deviations:
 
 - Phase 1 removed about 130 lines from `App.tsx`, not the estimated 200.
 - Phase 2 moved the `TerminalView`, `GithubPanel`, and `WebPreview` lazy declarations into `EditorPane.tsx`, because that component owns their `Suspense` boundaries. `applyingExternalModelEdit` became a shared exported object (`{ active: boolean }`) because both `App` and `EditorPane` mutate it.
 - Phase 3 left the toolbar item construction in `App` and passed the ordered nodes to `EditorArea`.
-- Phase 4 stopped at the plan's clean-hook set. `useWorkspaceFiles`, `useFileTreeActions`, `usePluginHost`, `useKeyboard`, and `useCommandPalette` remain in `App` because they still depend on cross-domain workspace/editor state. `applySettings` lives in `useThemes`, not `useSettings`, to avoid a settings/theme circular dependency.
-- The phase 4 line target (1,200-2,000) is not met; `App.tsx` is 4,113 lines. The remaining follow-up is the deferred hooks above.
+- `applySettings` lives in `useThemes`, not `useSettings`, to avoid a settings/theme circular dependency.
+- The phase 4 line target (1,200-2,000) is not fully met; `App.tsx` is 2,411 lines. `useOpenSaveClose` was not extracted because open/save/close sits on the `pluginRuntime` seam (the runtime is created after the save handlers and the handlers call runtime methods), and moving it would need a runtime getter plus near-40 cross-domain deps with real save/close behavior risk. The remaining follow-up is that hook and the toolbar/viewer-resize renders.
