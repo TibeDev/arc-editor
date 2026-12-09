@@ -35,7 +35,7 @@ import { revealThemeChange } from "../../lib/themeReveal";
 export function useThemes({
   settings,
   setSettings,
-  updateSettings,
+  commitSettings,
   themeMakerOpen,
   setThemeMakerOpen,
   setSettingsOpen,
@@ -43,7 +43,7 @@ export function useThemes({
 }: {
   settings: AppSettings;
   setSettings: (update: (current: AppSettings) => AppSettings) => void;
-  updateSettings: (patch: Partial<AppSettings>) => void;
+  commitSettings: (patch: Partial<AppSettings>) => void;
   themeMakerOpen: boolean;
   setThemeMakerOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -160,14 +160,14 @@ export function useThemes({
     DEFAULT_THEME;
   const activeTheme =
     themeMakerOpen && themePreview ? themePreview : savedActiveTheme;
-  const applySettings = (patch: Partial<AppSettings>) => {
+  const updateSettings = (patch: Partial<AppSettings>) => {
     const themeChanged =
       ("selectedTheme" in patch &&
         patch.selectedTheme !== settings.selectedTheme) ||
       ("appTheme" in patch && patch.appTheme !== settings.appTheme);
     if (settings.themeTransitionEnabled && themeChanged)
       void revealThemeChange(
-        () => updateSettings(patch),
+        () => commitSettings(patch),
         (
           themes.find(
             (theme) =>
@@ -175,7 +175,7 @@ export function useThemes({
           ) ?? DEFAULT_THEME
         ).colors,
       );
-    else updateSettings(patch);
+    else commitSettings(patch);
   };
 
   const handleThemePreview = useCallback(
@@ -198,26 +198,7 @@ export function useThemes({
   );
   const dynamicThemeCss = useMemo(
     () => themeCss(activeTheme, settings),
-    [
-      activeTheme,
-      settings.editorGlassEnabled,
-      settings.editorBackgroundImage,
-      settings.editorBackgroundTransparency,
-      settings.editorBackgroundBlur,
-      settings.glassAppTransparency,
-      settings.glassSidebarTransparency,
-      settings.editorGlassTransparency,
-      settings.glassTerminalTransparency,
-      settings.glassTabsTransparency,
-      settings.glassFloatingTransparency,
-      settings.glassSettingsTransparency,
-      settings.glassControlsTransparency,
-      settings.fontFamily,
-      settings.appTheme,
-      settings.fontSize,
-      settings.lineHeight,
-      settings.tabSize,
-    ],
+    [activeTheme, settings],
   );
 
   const saveThemeFile = async (theme: ThemeDefinition, custom: boolean) => {
@@ -385,7 +366,7 @@ export function useThemes({
     customAppThemeCss,
     dynamicThemeCss,
     handleThemePreview,
-    applySettings,
+    updateSettings,
     refreshThemes,
     persistTheme,
     installMarketplaceTheme,

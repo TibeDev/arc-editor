@@ -152,10 +152,7 @@ export function useFileTreeActions({
     }
   };
 
-  const startCreating = (
-    kind: NewItemKind,
-    directory = selectedDirectory,
-  ) => {
+  const startCreating = (kind: NewItemKind, directory = selectedDirectory) => {
     if (!workspace) {
       setMessage("Open a folder first.");
       return;
@@ -272,6 +269,15 @@ export function useFileTreeActions({
     );
     setSelectedPaths((current) => new Set([...current].map(remap)));
     setExpanded((current) => new Set([...current].map(remap)));
+    const remappedDiskWrites = new Map(
+      [...lastDiskWrite.current].map(([path, content]) => [
+        remap(path),
+        content,
+      ]),
+    );
+    lastDiskWrite.current.clear();
+    for (const [path, content] of remappedDiskWrites)
+      lastDiskWrite.current.set(path, content);
   };
 
   const renameEntry = async (target: DiskFile, input: string) => {

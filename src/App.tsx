@@ -98,6 +98,13 @@ import {
   PREVIEW_PREFIX,
   REMOTE_TAB_KEY,
 } from "./app/constants";
+import {
+  isRemovedPath,
+  planFsEvents,
+  remapPathForRenames,
+  remapSelectionPath,
+  touchesRename,
+} from "./app/fsEvents";
 import { askDirtyChoice, isImageName } from "./app/helpers";
 import type {
   EditorGroup,
@@ -128,7 +135,7 @@ function App() {
     setSettings,
     settingsRef,
     editorBackgroundUrl,
-    updateSettings,
+    updateSettings: commitSettings,
   } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMakerOpen, setThemeMakerOpen] = useState(false);
@@ -192,7 +199,7 @@ function App() {
     customAppThemeCss,
     dynamicThemeCss,
     handleThemePreview,
-    applySettings,
+    updateSettings,
     refreshThemes,
     persistTheme,
     installMarketplaceTheme,
@@ -206,7 +213,7 @@ function App() {
   } = useThemes({
     settings,
     setSettings,
-    updateSettings,
+    commitSettings,
     themeMakerOpen,
     setThemeMakerOpen,
     setSettingsOpen,
@@ -645,60 +652,11 @@ function App() {
     if (!watcherRoot.current) return;
     const root = watcherRoot.current;
     const showHidden = settingsRef.current.showHiddenFiles;
-    const hidden = (relativePath: string) =>
-      !showHidden &&
-      relativePath.split("/").some((part) => part.startsWith("."));
-    const relative = (absolutePath: string) =>
-      absolutePath.startsWith(`${root}/`)
-        ? absolutePath.slice(root.length + 1)
-        : absolutePath === root
-          ? ""
-          : "";
-    const removals: string[] = [];
-    const created: DiskFile[] = [];
-    const renames = new Map<string, string>();
-    const modified: string[] = [];
-    let rootGone = false;
-
-    for (const event of events) {
-      if (event.root !== root) continue;
-      if (event.kind === "modified") {
-        const relativePath = relative(event.paths[0]);
-        if (relativePath) modified.push(relativePath);
-        continue;
-      }
-      if (event.kind === "removed") {
-        const relativePath = relative(event.paths[0]);
-        removals.push(relativePath);
-        if (!relativePath) rootGone = true;
-        continue;
-      }
-      if (event.kind === "created") {
-        const relativePath = relative(event.paths[0]);
-        if (relativePath && !hidden(relativePath)) {
-          created.push({
-            name: relativePath.split("/").at(-1) ?? relativePath,
-            path: relativePath,
-            kind: event.isDir ? "directory" : "file",
-          });
-        }
-        continue;
-      }
-      if (event.kind === "renamed") {
-        const from = relative(event.paths[0]);
-        const to = relative(event.paths[1] ?? "");
-        if (!to) continue;
-        renames.set(from, to);
-        removals.push(from);
-        if (!hidden(to)) {
-          created.push({
-            name: to.split("/").at(-1) ?? to,
-            path: to,
-            kind: event.isDir ? "directory" : "file",
-          });
-        }
-      }
-    }
+    const { removals, created, renames, modified, rootGone } = planFsEvents(
+      events,
+      root,
+      showHidden,
+    );
 
     if (rootGone) {
       setFiles([]);
@@ -732,9 +690,7 @@ function App() {
           (file.path === relativePath ||
             file.path.startsWith(`${relativePath}/`)) &&
           !file.dirty &&
-          ![...renames.keys()].some(
-            (from) => file.path === from || file.path.startsWith(`${from}/`),
-          )
+          !touchesRename(file.path, renames)
         ) {
           doomed.add(file.path);
         }
@@ -762,73 +718,14 @@ function App() {
       );
     }
     if (renames.size > 0) {
-      const remap = (path: string) => {
-        let next = path;
-        for (const [from, to] of renames) {
-          if (next === from) next = to;
-          else if (from && next.startsWith(`${from}/`))
-            next = `${to}${next.slice(from.length)}`;
-        }
-        return next;
-      };
-      const touches = (path: string) =>
-        [...renames.keys()].some(
-          (from) => path === from || path.startsWith(`${from}/`),
-        );
-      if (openFilesRef.current.some((file) => touches(file.path))) {
-        fileContents.current = new Map(
-          [...fileContents.current].map(([path, content]) => [
-            remap(path),
-            content,
-          ]),
-        );
-        lastDiskWrite.current = new Map(
-          [...lastDiskWrite.current].map(([path, content]) => [
-            remap(path),
-            content,
-          ]),
-        );
-        setOpenFiles((current) =>
-          current.map((file) => {
-            const next = remap(file.path);
-            return next === file.path
-              ? file
-              : {
-                  ...file,
-                  path: next,
-                  name: next.split("/").pop() ?? file.name,
-                };
-          }),
-        );
-        setGroups((current) =>
-          current.map((group) => ({
-            ...group,
-            tabs: group.tabs.map(remap),
-            activePath: group.activePath ? remap(group.activePath) : "",
-          })),
-        );
-        setDiskConflicts((current) => new Set([...current].map(remap)));
-        setExpanded((current) => new Set([...current].map(remap)));
-      }
+      const remap = remapPathForRenames(renames);
+      remapPaths(remap);
+      setDiskConflicts((current) => new Set([...current].map(remap)));
     }
 
     if (removals.length > 0 || renames.size > 0) {
-      const remapSelection = (path: string) => {
-        let next = path;
-        for (const [from, to] of renames) {
-          if (next === from) next = to;
-          else if (from && next.startsWith(`${from}/`))
-            next = `${to}${next.slice(from.length)}`;
-        }
-        for (const removedRel of removals) {
-          if (
-            removedRel &&
-            (next === removedRel || next.startsWith(`${removedRel}/`))
-          )
-            return "";
-        }
-        return next;
-      };
+      const remapSelection = (path: string) =>
+        remapSelectionPath(path, renames, removals);
       if (selectedPath) setSelectedPath(remapSelection(selectedPath));
       if (selectedDirectory)
         setSelectedDirectory(remapSelection(selectedDirectory));
@@ -836,8 +733,7 @@ function App() {
         setSelectedPaths((current) => {
           const next = new Set<string>();
           for (const path of current) {
-            const remapped = remapSelection(path);
-            if (remapped) next.add(remapped);
+            if (!isRemovedPath(path, removals)) next.add(path);
           }
           return next;
         });
@@ -1658,7 +1554,7 @@ function App() {
     themes,
     appThemes,
     saveThemeFile,
-    applySettings,
+    applySettings: updateSettings,
     reloadAppThemeList,
     viewerOpen,
     searchOpen,
@@ -2376,7 +2272,7 @@ function App() {
             customThemeIds={customThemeIds}
             appThemes={appThemes}
             customAppThemeIds={customAppThemeIds}
-            onChange={applySettings}
+            onChange={updateSettings}
             onClose={() => setSettingsOpen(false)}
             onOpenThemeMaker={() => {
               setSettingsOpen(false);
