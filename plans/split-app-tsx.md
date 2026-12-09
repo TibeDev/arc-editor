@@ -219,7 +219,7 @@ Landed on `feature/split-app-tsx` in five commits (phases 1-4 plus a UI baseline
 - Phase 3: `UpdateBanner`, `WelcomeScreen`, `CommandPalette`, `ContextMenus`, `FileExplorer`, `EditorArea`. The rendered `#region` is about 225 lines.
 - Phase 4: `useSettings`, `useThemes`, `useUpdater`, `useEditorLayout`, `useTerminalsAndPreviews` under `src/app/hooks/`.
 
-Final sizes: `src/App.tsx` 4,113 lines; hooks 64-400 lines each. `src/main.tsx` is still the only importer of `App`.
+Final sizes: `src/App.tsx` 4,112 lines; hooks 64-400 lines each. `src/main.tsx` is still the only importer of `App`.
 
 Verification: `npx tsc -b`, `npm run lint`, `npx vitest run`, and `npm run verify` all pass. UI and lint baselines were refreshed for the file moves.
 
