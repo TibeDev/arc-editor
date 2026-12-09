@@ -99,7 +99,6 @@ import {
 } from "./lib/monaco";
 import { applyMonacoTheme } from "./lib/monacoTheme";
 import { basename } from "./lib/paths";
-import { showArcDialog } from "./lib/dialog";
 import { createResizeSmoother, setResizeCursor } from "./lib/resizeSmoother";
 import type { ResizeSmoother } from "./lib/resizeSmoother";
 import { usePluginRuntime } from "./lib/pluginRuntime";
@@ -120,7 +119,6 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_THEME,
   normalizeThemeDefinition,
-  resolveEditorFont,
   resolveInterfaceFont,
   loadSettings,
   SETTINGS_LIMITS,
@@ -173,8 +171,43 @@ import type { PreviewTab } from "./components/WebPreview";
 import type { IssueChatSeed } from "./lib/agents/types";
 import { store } from "./lib/agents/store";
 import { revealThemeChange } from "./lib/themeReveal";
-
-const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
+import {
+  AGENTS_TAB_KEY,
+  BUILDER_TAB_KEY,
+  GITHUB_TAB_KEY,
+  ISSUES_TAB_KEY,
+  MIN_VIEWER_WIDTH,
+  PLUGIN_TAB_KEY,
+  PLUGIN_VIEW_PREFIX,
+  PREVIEW_PREFIX,
+  REMOTE_TAB_KEY,
+  THEME_RULES,
+  VIEW_TABS,
+} from "./app/constants";
+import {
+  askDirtyChoice,
+  confirmDialog,
+  focusOnMount,
+  IMAGE_MIME,
+  isImageName,
+  parentDirectory,
+  pathRemap,
+  toolbarDropTarget,
+} from "./app/helpers";
+import { editorOptionsFor } from "./app/monacoOptions";
+import type {
+  ContextMenuState,
+  DeletedEntry,
+  EditorFile,
+  EditorGroup,
+  FileClipboard,
+  FsEvent,
+  ImportResult,
+  NewItemKind,
+  OpenFile,
+  TerminalSession,
+  UndoBatch,
+} from "./app/types";
 
 const TerminalView = lazy(() => import("./components/TerminalView"));
 const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
@@ -192,64 +225,6 @@ const AgentsWorkspace = lazy(
   () => import("./components/agents/DesktopAgentsWorkspace"),
 );
 const WebPreview = lazy(() => import("./components/WebPreview"));
-
-// #region Types and constants
-type ImportResult = {
-  name: string;
-  path: string | null;
-  error: string | null;
-};
-type FsEvent = {
-  root: string;
-  kind: "created" | "removed" | "renamed" | "modified";
-  paths: string[];
-  isDir?: boolean;
-};
-type OpenFile = {
-  path: string;
-  name: string;
-  revision: number;
-  dirty: boolean;
-};
-type EditorFile = OpenFile & { content: string };
-type TerminalSession = {
-  id: string;
-  key: string;
-  cwd: string;
-  title: string;
-  command?: string;
-};
-type EditorGroup = { id: GroupId; activePath: string; tabs: string[] };
-type NewItemKind = "file" | "folder";
-type ContextMenuState = { x: number; y: number; target?: DiskFile };
-type FileClipboard = { entries: DiskFile[]; workspace: string };
-type DeletedEntry = {
-  originalPath: string;
-  trashedPath: string;
-  entry: DiskFile;
-};
-type UndoBatch = { workspace: string; entries: DeletedEntry[] };
-const GITHUB_TAB_KEY = "internal:github";
-const ISSUES_TAB_KEY = "internal:issues";
-const AGENTS_TAB_KEY = "internal:agents";
-const PLUGIN_TAB_KEY = "internal:plugins";
-const REMOTE_TAB_KEY = "internal:remote";
-const PLUGIN_VIEW_PREFIX = "internal:plugin-view:";
-const BUILDER_TAB_KEY = "internal:builder";
-const PREVIEW_PREFIX = "internal:preview:";
-const THEME_RULES =
-  "Invalid theme: it needs an id matching ^[a-z0-9]+(?:-[a-z0-9]+)*$, a name, and colors with at least background, editor, text, border, sidebar, raised, muted, secondaryText, selected, and hover as hex strings.";
-const VIEW_TABS = {
-  agents: AGENTS_TAB_KEY,
-  github: GITHUB_TAB_KEY,
-  issues: ISSUES_TAB_KEY,
-  plugins: PLUGIN_TAB_KEY,
-  builder: BUILDER_TAB_KEY,
-  remote: REMOTE_TAB_KEY,
-} as const;
-const MIN_VIEWER_WIDTH = 140;
-
-// #endregion
 
 // #region Plugin view host
 function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
@@ -280,58 +255,6 @@ async function requestWorkspaceAccess(root: string): Promise<boolean> {
   });
   if (alreadyAllowed) return true;
   return invoke<boolean>("workspace_grant_access", { root });
-}
-
-// #endregion
-
-// #region File and format helpers
-// eslint-disable-next-line quality/no-known-value-widening -- extensions come from arbitrary file names.
-const IMAGE_MIME: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  bmp: "image/bmp",
-  ico: "image/x-icon",
-  avif: "image/avif",
-};
-
-const isImageName = (name: string) => extensionOf(name) in IMAGE_MIME;
-
-async function askDirtyChoice(
-  label: string,
-): Promise<"save" | "discard" | "cancel"> {
-  if (!isTauri()) {
-    if (window.confirm(`Save changes to ${label} before continuing?`))
-      return "save";
-    return window.confirm(`Discard unsaved changes to ${label}?`)
-      ? "discard"
-      : "cancel";
-  }
-  const answer = await showArcDialog({
-    title: "Unsaved changes",
-    message: `Save changes to ${label} before continuing?`,
-    buttons: [
-      { label: "Save", value: "save", primary: true },
-      { label: "Discard", value: "discard", danger: true },
-      { label: "Cancel", value: "cancel" },
-    ],
-  });
-  return answer === "save" || answer === "discard" ? answer : "cancel";
-}
-
-async function confirmDialog(question: string): Promise<boolean> {
-  if (!isTauri()) return window.confirm(question);
-  const answer = await showArcDialog({
-    title: "Arc",
-    message: question,
-    buttons: [
-      { label: "OK", value: "ok", primary: true },
-      { label: "Cancel", value: "cancel" },
-    ],
-  });
-  return answer === "ok";
 }
 
 // #endregion
@@ -572,32 +495,6 @@ function ImageView({
 
 // #region EditorPane
 let applyingExternalModelEdit = false;
-
-const editorOptionsFor = (
-  settings: AppSettings,
-  name: string,
-): Monaco.editor.IEditorOptions => ({
-  fontFamily: resolveEditorFont(settings),
-  fontSize: settings.fontSize,
-  lineHeight: Math.round(settings.fontSize * settings.lineHeight),
-  lineNumbers: settings.lineNumbers ? "on" : "off",
-  wordWrap: settings.wordWrap ? "on" : "off",
-  autoClosingBrackets: settings.autoCloseBrackets ? "languageDefined" : "never",
-  autoClosingQuotes: settings.autoCloseBrackets ? "languageDefined" : "never",
-  matchBrackets: settings.bracketMatching ? "always" : "never",
-  autoIndent: settings.autoIndent ? "full" : "none",
-  renderLineHighlight: settings.activeLine ? "line" : "none",
-  guides: {
-    indentation: settings.indentGuides,
-    bracketPairs: settings.indentGuides,
-  },
-  quickSuggestions: settings.autocomplete
-    ? { other: true, comments: false, strings: false }
-    : false,
-  suggestOnTriggerCharacters: settings.autocomplete,
-  parameterHints: { enabled: settings.autocomplete },
-  colorDecorators: ["css", "scss"].includes(extensionOf(name)),
-});
 
 function EditorPane({
   group,
@@ -1353,35 +1250,6 @@ function SplitContainer({
 }
 
 // #endregion
-
-function parentDirectory(path: string) {
-  return path.split("/").slice(0, -1).join("/");
-}
-
-function pathRemap(from: string, to: string, isDirectory: boolean) {
-  return (path: string) =>
-    path === from
-      ? to
-      : isDirectory && path.startsWith(`${from}/`)
-        ? `${to}${path.slice(from.length)}`
-        : path;
-}
-
-function toolbarDropTarget(footer: HTMLDivElement, clientX: number) {
-  let targetId = "";
-  let after = false;
-  for (const button of footer.querySelectorAll<HTMLElement>(
-    "[data-toolbar-id]",
-  )) {
-    const rect = button.getBoundingClientRect();
-    if (clientX < rect.left + rect.width / 2) {
-      return { targetId: button.dataset.toolbarId ?? "", after: false };
-    }
-    targetId = button.dataset.toolbarId ?? "";
-    after = true;
-  }
-  return { targetId, after };
-}
 
 function App() {
   // #region App state
