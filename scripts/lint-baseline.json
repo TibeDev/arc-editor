@@ -1,54 +1,52 @@
 {
   "warnings": {
     "jsx-a11y/click-events-have-key-events": {
-      "src/App.tsx": 6,
-      "src/components/agents/AgentComposer.tsx": 1,
-      "src/ui/Dialog.tsx": 1,
-      "src/app/EditorPane.tsx": 1
-    },
-    "jsx-a11y/interactive-supports-focus": {
       "src/App.tsx": 1,
+      "src/app/CommandPalette.tsx": 2,
+      "src/app/ContextMenus.tsx": 1,
+      "src/app/EditorArea.tsx": 1,
+      "src/app/EditorPane.tsx": 1,
+      "src/app/FileExplorer.tsx": 1,
       "src/components/agents/AgentComposer.tsx": 1,
-      "src/ui/Select.tsx": 1
+      "src/ui/Dialog.tsx": 1
     },
     "jsx-a11y/label-has-associated-control": {
-      "src/App.tsx": 1,
-      "src/components/agents/AgentModelPicker.tsx": 1,
-      "src/components/agents/GithubCloneDialog.tsx": 1,
+      "src/app/FileExplorer.tsx": 1,
       "src/components/GithubPanel.tsx": 5,
-      "src/components/PluginPanel.tsx": 1
-    },
-    "jsx-a11y/no-autofocus": {
-      "src/App.tsx": 3,
-      "src/components/agents/AgentSidebar.tsx": 1,
-      "src/components/BuildWizard.tsx": 1,
-      "src/remote/RemoteApp.tsx": 1
+      "src/components/PluginPanel.tsx": 1,
+      "src/components/agents/AgentModelPicker.tsx": 1,
+      "src/components/agents/GithubCloneDialog.tsx": 1
     },
     "jsx-a11y/no-noninteractive-element-interactions": {
-      "src/App.tsx": 4,
+      "src/App.tsx": 1,
+      "src/app/CommandPalette.tsx": 1,
+      "src/app/FileExplorer.tsx": 1,
       "src/components/agents/AgentSidebar.tsx": 1,
       "src/ui/Dialog.tsx": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "src/App.tsx": 4,
-      "src/components/agents/AgentApprovalCard.tsx": 1,
-      "src/components/agents/AgentComposer.tsx": 1,
+      "src/app/CommandPalette.tsx": 1,
+      "src/app/ContextMenus.tsx": 1,
+      "src/app/EditorArea.tsx": 1,
+      "src/app/EditorPane.tsx": 2,
+      "src/app/FileExplorer.tsx": 1,
       "src/components/SettingsPanel.tsx": 1,
-      "src/app/EditorPane.tsx": 2
+      "src/components/agents/AgentApprovalCard.tsx": 1,
+      "src/components/agents/AgentComposer.tsx": 1
     },
     "jsx-a11y/role-supports-aria-props": {
       "src/ui/Select.tsx": 2
     },
     "react-hooks/exhaustive-deps": {
       "src/App.tsx": 11,
-      "src/components/agents/AgentBranchPicker.tsx": 1,
-      "src/components/agents/AgentQuestionCard.tsx": 1,
-      "src/components/agents/AgentTerminalPane.tsx": 1,
+      "src/app/EditorPane.tsx": 7,
       "src/components/PluginPanel.tsx": 2,
       "src/components/SettingsPanel.tsx": 1,
       "src/components/TerminalView.tsx": 1,
-      "src/lib/pluginRuntime.ts": 1,
-      "src/app/EditorPane.tsx": 7
+      "src/components/agents/AgentBranchPicker.tsx": 1,
+      "src/components/agents/AgentQuestionCard.tsx": 1,
+      "src/components/agents/AgentTerminalPane.tsx": 1,
+      "src/lib/pluginRuntime.ts": 1
     }
   }
 }

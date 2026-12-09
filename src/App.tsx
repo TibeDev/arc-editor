@@ -1,7 +1,4 @@
-import {
-  Fragment,
-  lazy,
-  Suspense,
+import { lazy, Suspense,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -39,28 +36,19 @@ import {
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
-  ChevronDown,
-  ChevronRight,
   CircleDot,
-  FilePlus2,
-  Folder,
   FolderOpen,
   Github,
-  FolderPlus,
   MessagesSquare,
   MonitorSmartphone,
-  PanelLeftClose,
-  PanelLeftOpen,
   Puzzle,
-  Search,
   Settings as SettingsIcon,
   WandSparkles,
   Terminal as TerminalIcon,
-  X,
 } from "lucide-react";
 import { appDataDir, homeDir, join } from "@tauri-apps/api/path";
 import TitleBar from "./components/TitleBar";
-import { IconButton, Input } from "./ui";
+import { IconButton } from "./ui";
 import "./styles/pluginExtensions.css";
 import "./styles/layout-overrides.css";
 import "./styles/app-themes.css";
@@ -138,9 +126,15 @@ import {
   applyingExternalModelEdit,
   EditorPane,
 } from "./app/EditorPane";
-import { FileIcon, PluginToolbarIcon } from "./app/FileIcon";
+import { CommandPalette } from "./app/CommandPalette";
+import { EditorArea } from "./app/EditorArea";
+import { ContextMenus } from "./app/ContextMenus";
+import { FileExplorer } from "./app/FileExplorer";
+import { PluginToolbarIcon } from "./app/FileIcon";
 import { requestWorkspaceAccess } from "./app/PluginViewHost";
 import { SplitContainer } from "./app/SplitContainer";
+import { UpdateBanner } from "./app/UpdateBanner";
+import { WelcomeScreen } from "./app/WelcomeScreen";
 import {
   AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
@@ -157,12 +151,10 @@ import {
 import {
   askDirtyChoice,
   confirmDialog,
-  focusOnMount,
   IMAGE_MIME,
   isImageName,
   parentDirectory,
   pathRemap,
-  toolbarDropTarget,
 } from "./app/helpers";
 import type {
   ContextMenuState,
@@ -546,7 +538,7 @@ function App() {
       updateInstallingRef.current = false;
       setUpdateInstalling(false);
     }
-  }, []);
+  }, [setMessage]);
 
   const checkForUpdates = useCallback(
     async (
@@ -584,7 +576,7 @@ function App() {
         setUpdateChecking(false);
       }
     },
-    [],
+    [setMessage],
   );
 
   useEffect(() => {
@@ -1493,7 +1485,6 @@ function App() {
       setMessage("Terminal sessions are available in Arc desktop.");
       return null;
     }
-    // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const id = `terminal-${Date.now()}-${++terminalCounter.current}`;
     const targetGroupId = groupId ?? activeGroupId;
     const session = {
@@ -1558,7 +1549,6 @@ function App() {
   };
 
   const openPreview = (url = "") => {
-    // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter.current}`;
     setPreviews((current) => [...current, { key, url, title: "" }]);
     showTab(key);
@@ -2421,7 +2411,7 @@ function App() {
         setMessage(`Could not reload ${file.name}: ${String(error)}`);
       }
     },
-    [workspace],
+    [setMessage, workspace],
   );
 
   const keepBuffer = useCallback((path: string) => {
@@ -2775,8 +2765,7 @@ function App() {
       for (const entry of entries) {
         const trashedPath = await join(
           trashRoot,
-          // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
-          `${Date.now()}-${++trashCounter.current}-${entry.name}`,
+                `${Date.now()}-${++trashCounter.current}-${entry.name}`,
         );
         try {
           await copyTreeEntry(
@@ -3507,126 +3496,6 @@ function App() {
     }
   };
 
-  const renderSearchResults = () => {
-    const start = Math.max(0, Math.floor(treeScrollTop / 24) - 8);
-    const end = Math.min(
-      filteredFiles.length,
-      start + Math.ceil(treeViewportHeight / 24) + 16,
-    );
-    return (
-      <>
-        <div aria-hidden="true" style={{ height: start * 24 }} />
-        {filteredFiles.slice(start, end).map((file) =>
-          renamingPath === file.path ? (
-            <div key={file.path}>{renderRenameInput(file)}</div>
-          ) : (
-            <button
-              type="button"
-              key={file.path}
-              className={`tree-row search-result ${selectedPaths.has(file.path) || selectedPath === file.path ? "selected" : ""}`}
-              data-tree-path={file.path}
-              data-tree-kind={file.kind}
-              draggable
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                selectContextEntry(file);
-                setContextMenu({
-                  x: Math.min(event.clientX, window.innerWidth - 205),
-                  y: Math.min(event.clientY, window.innerHeight - 305),
-                  target: file,
-                });
-              }}
-              onDragStart={(event) => startTreeDrag(event, file)}
-              onDragEnd={() => setDropTargetPath(null)}
-              onDragOver={(event) =>
-                handleTreeDragOver(event, parentDirectory(file.path))
-              }
-              onDrop={(event) =>
-                handleTreeDrop(event, parentDirectory(file.path))
-              }
-              onClick={(event) => {
-                if (selectTreeEntry(event, file)) void openFile(file);
-              }}
-            >
-              <FileIcon name={file.name} />
-              <span className="tree-label">{file.name}</span>
-              <span className="search-path">{file.path}</span>
-            </button>
-          ),
-        )}
-        <div
-          aria-hidden="true"
-          style={{ height: Math.max(0, filteredFiles.length - end) * 24 }}
-        />
-      </>
-    );
-  };
-
-  const renderRenameInput = (entry: DiskFile, depth = 0) => (
-    <div
-      className="tree-row rename-row"
-      style={{ paddingLeft: `${10 + depth * 13}px` }}
-    >
-      {entry.kind === "directory" ? (
-        <Folder size={14} className="folder-icon" />
-      ) : (
-        <FileIcon name={entry.name} />
-      )}
-      <input
-        ref={focusOnMount}
-        value={renameName}
-        onChange={(event) => setRenameName(event.target.value)}
-        onBlur={() => {
-          setRenamingPath((current) => (current === entry.path ? "" : current));
-          setRenameName("");
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            event.stopPropagation();
-            void renameEntry(entry, renameName);
-          } else if (event.key === "Escape") {
-            setRenamingPath("");
-            setRenameName("");
-          }
-        }}
-      />
-    </div>
-  );
-
-  const renderCreateInput = (kind: NewItemKind, depth = 0) => (
-    <div
-      key={`create-${selectedDirectory}`}
-      className="tree-create-row"
-      style={{ marginLeft: `${21 + depth * 13}px` }}
-    >
-      {kind === "file" ? <FilePlus2 size={14} /> : <FolderPlus size={14} />}
-      <input
-        ref={focusOnMount}
-        aria-label={`New ${kind} name`}
-        placeholder={kind === "file" ? "filename.ext" : "folder name"}
-        value={newItemName}
-        onChange={(event) => setNewItemName(event.target.value)}
-        onBlur={() => {
-          setNewItemKind(null);
-          setNewItemName("");
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            void (kind === "file"
-              ? createFile(newItemName)
-              : createFolder(newItemName));
-          } else if (event.key === "Escape") {
-            setNewItemKind(null);
-            setNewItemName("");
-          }
-        }}
-      />
-    </div>
-  );
-
   const createAnchorVisible = useMemo(
     () =>
       Boolean(selectedDirectory) &&
@@ -3635,114 +3504,6 @@ function App() {
           node.kind === "directory" && node.path === selectedDirectory,
       ),
     [selectedDirectory, visibleTreeNodes],
-  );
-
-  const renderTree = () => (
-    <>
-      <div aria-hidden="true" style={{ height: treeWindowStart * 24 }} />
-      {visibleTreeNodes
-        .slice(treeWindowStart, treeWindowEnd)
-        .map(({ node, depth }) => {
-          const isOpen = expanded.has(node.path);
-          const isActive =
-            selectedPaths.has(node.path) || selectedPath === node.path;
-          const isDropTarget =
-            node.kind === "directory" && dropTargetPath === node.path;
-          const icon =
-            node.kind === "directory" ? (
-              <Folder
-                size={14}
-                className={isOpen ? "folder-open" : "folder-icon"}
-              />
-            ) : (
-              <FileIcon name={node.name} />
-            );
-          const row =
-            renamingPath === node.path ? (
-              <div key={node.path}>{renderRenameInput(node, depth)}</div>
-            ) : (
-              <button
-                type="button"
-                key={node.path}
-                className={`tree-row ${isActive ? "selected" : ""} ${isDropTarget ? "drop-target-row" : ""}`}
-                style={{ paddingLeft: `${10 + depth * 13}px` }}
-                data-tree-path={node.path}
-                data-tree-kind={node.kind}
-                draggable
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  selectContextEntry(node);
-                  if (node.kind === "directory")
-                    setSelectedDirectory(node.path);
-                  setContextMenu({
-                    x: Math.min(event.clientX, window.innerWidth - 205),
-                    y: Math.min(event.clientY, window.innerHeight - 305),
-                    target: node,
-                  });
-                }}
-                onDragStart={(event) => startTreeDrag(event, node)}
-                onDragEnd={() => setDropTargetPath(null)}
-                onDragOver={(event) =>
-                  handleTreeDragOver(
-                    event,
-                    node.kind === "directory"
-                      ? node.path
-                      : parentDirectory(node.path),
-                  )
-                }
-                onDrop={(event) =>
-                  handleTreeDrop(
-                    event,
-                    node.kind === "directory"
-                      ? node.path
-                      : parentDirectory(node.path),
-                  )
-                }
-                onClick={(event) => {
-                  const openSingle = selectTreeEntry(event, node);
-                  if (!openSingle) return;
-                  if (node.kind === "directory") {
-                    setSelectedDirectory(node.path);
-                    setExpanded((current) => {
-                      const next = new Set(current);
-                      if (next.has(node.path)) next.delete(node.path);
-                      else next.add(node.path);
-                      return next;
-                    });
-                  } else {
-                    void openFile(node);
-                  }
-                }}
-              >
-                {node.kind === "directory" ? (
-                  isOpen ? (
-                    <ChevronDown size={14} />
-                  ) : (
-                    <ChevronRight size={14} />
-                  )
-                ) : (
-                  <span className="tree-spacer" />
-                )}
-                {icon}
-                <span className="tree-label">{node.name}</span>
-              </button>
-            );
-          return newItemKind &&
-            node.kind === "directory" &&
-            node.path === selectedDirectory
-            ? [row, renderCreateInput(newItemKind, depth + 1)]
-            : row;
-        })}
-      <div
-        aria-hidden="true"
-        style={{
-          height:
-            Math.max(0, visibleTreeNodes.length - treeWindowEnd) * 24 +
-            (newItemKind && selectedDirectory ? 24 : 0),
-        }}
-      />
-    </>
   );
 
   // #endregion
@@ -4737,54 +4498,15 @@ function App() {
     >
       <style>{dynamicThemeCss}</style>
       {customAppThemeCss && <style>{customAppThemeCss}</style>}
-      {availableUpdate &&
-        availableUpdate.version !== dismissedUpdateVersion && (
-          <aside className="update-banner" aria-label="Update available">
-            <div
-              className="update-banner-copy"
-              role="status"
-              aria-live="polite"
-            >
-              <strong>Arc {availableUpdate.version} is available</strong>
-              <span>You have {availableUpdate.currentVersion}.</span>
-            </div>
-            {updateInstalling ? (
-              <div className="update-banner-progress">
-                <span>
-                  {updatePercent === null
-                    ? "Downloading update…"
-                    : `Downloading update… ${updatePercent}%`}
-                </span>
-                <div>
-                  <i
-                    style={{
-                      width: `${updatePercent === null ? 15 : updatePercent}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="update-banner-actions">
-                <button
-                  type="button"
-                  disabled={updateChecking}
-                  onClick={() => void installUpdate()}
-                >
-                  Install
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() =>
-                    setDismissedUpdateVersion(availableUpdate.version)
-                  }
-                >
-                  Later
-                </button>
-              </div>
-            )}
-          </aside>
-        )}
+      <UpdateBanner
+        availableUpdate={availableUpdate}
+        dismissedUpdateVersion={dismissedUpdateVersion}
+        updateInstalling={updateInstalling}
+        updatePercent={updatePercent}
+        updateChecking={updateChecking}
+        onInstall={() => void installUpdate()}
+        onDismiss={setDismissedUpdateVersion}
+      />
       {settings.titleBarEnabled && <TitleBar />}
       <div className="app-body">
         {!workspace &&
@@ -4795,307 +4517,74 @@ function App() {
             group.tabs.includes(BUILDER_TAB_KEY) ||
             group.tabs.includes(AGENTS_TAB_KEY),
         ) ? (
-          <section className="welcome-screen">
-            <div className="welcome-tools">
-              <IconButton
-                className="settings-launch"
-                label="New terminal (Ctrl+T)"
-                title="New terminal (Ctrl+T)"
-                onClick={() => openTerminal()}
-              >
-                <TerminalIcon size={15} />
-              </IconButton>
-              <IconButton
-                className="settings-launch"
-                label="Open plugins"
-                title="Open plugins"
-                onClick={openPluginPanel}
-              >
-                <Puzzle size={15} />
-              </IconButton>
-              <IconButton
-                className="settings-launch"
-                label="Open settings (Ctrl+,)"
-                title="Settings (Ctrl+,)"
-                onClick={() => setSettingsOpen(true)}
-              >
-                <SettingsIcon size={15} />
-              </IconButton>
-            </div>
-            <div className="welcome-content">
-              <div className="welcome-name">Arc</div>
-              <button
-                type="button"
-                className="welcome-open"
-                onClick={() => void openWorkspace()}
-              >
-                Open Folder
-              </button>
-              <div className="welcome-shortcuts">
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>K</kbd> <kbd>Ctrl</kbd> <kbd>O</kbd>
-                  </span>
-                  <span>Open folder</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>T</kbd>
-                  </span>
-                  <span>New terminal</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>B</kbd>
-                  </span>
-                  <span>Show file viewer</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>W</kbd>
-                  </span>
-                  <span>Close editor</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>S</kbd>
-                  </span>
-                  <span>Save file</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Shift</kbd> <kbd>Alt</kbd> <kbd>F</kbd>
-                  </span>
-                  <span>Format document</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>\</kbd>
-                  </span>
-                  <span>Split editor</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>\</kbd>
-                  </span>
-                  <span>Horizontal split</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>,</kbd>
-                  </span>
-                  <span>Settings</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>N</kbd>
-                  </span>
-                  <span>New file</span>
-                </div>
-                <div>
-                  <span>
-                    <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>
-                  </span>
-                  <span>New folder</span>
-                </div>
-              </div>
-              {message && settings.notificationsEnabled && (
-                <div
-                  className={`welcome-message ${message.startsWith("Could not") ? "error" : ""}`}
-                >
-                  {message}
-                </div>
-              )}
-            </div>
-          </section>
+          <WelcomeScreen
+            message={message}
+            notificationsEnabled={settings.notificationsEnabled}
+            onOpenTerminal={() => openTerminal()}
+            onOpenPlugins={openPluginPanel}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenWorkspace={() => void openWorkspace()}
+          />
         ) : (
           <>
-            {workspace && viewerOpen && (
-              <aside
-                ref={fileExplorerRef}
-                className="file-explorer"
-                style={{
-                  width: settings.sidebarWidth,
-                  flexBasis: settings.sidebarWidth,
-                }}
-                onContextMenu={(event) => {
-                  if ((event.target as HTMLElement).closest(".tree-row"))
-                    return;
-                  event.preventDefault();
-                  setSelectedDirectory("");
-                  setContextMenu({
-                    x: Math.min(event.clientX, window.innerWidth - 205),
-                    y: Math.min(event.clientY, window.innerHeight - 230),
-                  });
-                }}
-              >
-                <div className="explorer-heading">
-                  <div className="explorer-actions">
-                    <IconButton
-                      label="Settings (Ctrl+,)"
-                      onClick={() => setSettingsOpen(true)}
-                    >
-                      <SettingsIcon size={14} />
-                    </IconButton>
-                  </div>
-                  <div className="explorer-actions">
-                    <IconButton
-                      label="Search files"
-                      onClick={() => {
-                        setSearchOpen((value) => !value);
-                        setFilter("");
-                      }}
-                    >
-                      <Search size={14} />
-                    </IconButton>
-                    <IconButton
-                      label="Open another folder"
-                      onClick={() => void openWorkspace()}
-                    >
-                      <FolderOpen size={14} />
-                    </IconButton>
-                    <IconButton
-                      label="New file (Ctrl+N)"
-                      onClick={() => startCreating("file")}
-                    >
-                      <FilePlus2 size={14} />
-                    </IconButton>
-                    <IconButton
-                      label="New folder (Ctrl+Shift+N)"
-                      onClick={() => startCreating("folder")}
-                    >
-                      <FolderPlus size={14} />
-                    </IconButton>
-                    <IconButton
-                      label="Hide file viewer (Ctrl+B)"
-                      onClick={() => setViewerOpen(false)}
-                    >
-                      <PanelLeftClose size={14} />
-                    </IconButton>
-                  </div>
-                </div>
-                {searchOpen && (
-                  <label className="search-row">
-                    <Search size={15} />
-                    <Input
-                      value={filter}
-                      onChange={(event) => setFilter(event.target.value)}
-                      placeholder="Find file"
-                    />
-                    <IconButton
-                      label="Close search"
-                      onClick={() => {
-                        setSearchOpen(false);
-                        setFilter("");
-                      }}
-                    >
-                      <X size={15} />
-                    </IconButton>
-                  </label>
-                )}
-                <div
-                  ref={treeScrollRef}
-                  className="tree-scroll"
-                  data-file-tree
-                  onScroll={(event) => {
-                    pendingTreeScrollTop.current =
-                      Math.floor(event.currentTarget.scrollTop / 24) * 24;
-                    if (treeScrollFrame.current !== null) return;
-                    treeScrollFrame.current = window.requestAnimationFrame(
-                      () => {
-                        treeScrollFrame.current = null;
-                        setTreeScrollTop(pendingTreeScrollTop.current);
-                      },
-                    );
-                  }}
-                  onDragOver={(event) => {
-                    if ((event.target as HTMLElement).closest(".tree-row"))
-                      return;
-                    handleTreeDragOver(event, "");
-                  }}
-                  onDragLeave={(event) => {
-                    if (
-                      !event.currentTarget.contains(
-                        event.relatedTarget as Node | null,
-                      )
-                    )
-                      setDropTargetPath(null);
-                  }}
-                  onDrop={(event) => {
-                    if ((event.target as HTMLElement).closest(".tree-row"))
-                      return;
-                    handleTreeDrop(event, "");
-                  }}
-                  onClick={(event) => {
-                    if (
-                      (event.target as HTMLElement).closest(
-                        ".tree-row, .tree-create-row, input",
-                      )
-                    )
-                      return;
-                    setSelectedPaths(new Set());
-                    setSelectedPath("");
-                    setSelectedDirectory("");
-                    selectionAnchor.current = "";
-                  }}
-                >
-                  {newItemKind &&
-                    (deferredFilter.trim() ||
-                      !selectedDirectory ||
-                      !createAnchorVisible) &&
-                    renderCreateInput(newItemKind)}
-                  {deferredFilter.trim() ? (
-                    filteredFiles.length ? (
-                      renderSearchResults()
-                    ) : (
-                      <div className="empty-hint">No files found.</div>
-                    )
-                  ) : tree.length ? (
-                    renderTree()
-                  ) : (
-                    <div className="empty-hint">No visible files.</div>
-                  )}
-                </div>
-              </aside>
-            )}
-            {workspace && (
-              <div
-                className={`file-explorer-resizer ${viewerOpen ? "" : "collapsed"}`}
-                role="separator"
-                tabIndex={0}
-                aria-label="Resize file viewer"
-                aria-orientation="vertical"
-                aria-valuemin={MIN_VIEWER_WIDTH}
-                aria-valuemax={480}
-                aria-valuenow={settings.sidebarWidth}
-                onPointerDown={beginViewerResize}
-                onKeyDown={(event) => {
-                  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
-                    return;
-                  event.preventDefault();
-                  const nextWidth =
-                    settings.sidebarWidth +
-                    (event.key === "ArrowRight" ? 10 : -10);
-                  if (nextWidth < MIN_VIEWER_WIDTH) setViewerOpen(false);
-                  else {
-                    setViewerOpen(true);
-                    updateSettings({ sidebarWidth: Math.min(480, nextWidth) });
-                  }
-                }}
-              >
-                <span />
-              </div>
-            )}
-            {workspace && !viewerOpen && (
-              <button
-                type="button"
-                className="show-file-explorer"
-                title="Show file viewer (Ctrl+B)"
-                onClick={() => setViewerOpen(true)}
-              >
-                <PanelLeftOpen size={15} />
-              </button>
-            )}
+            <FileExplorer
+              workspace={workspace}
+              viewerOpen={viewerOpen}
+              openWorkspace={openWorkspace}
+              settings={settings}
+              fileExplorerRef={fileExplorerRef}
+              treeScrollRef={treeScrollRef}
+              treeScrollTop={treeScrollTop}
+              treeViewportHeight={treeViewportHeight}
+              tree={tree}
+              visibleTreeNodes={visibleTreeNodes}
+              treeWindowStart={treeWindowStart}
+              treeWindowEnd={treeWindowEnd}
+              expanded={expanded}
+              selectedPaths={selectedPaths}
+              selectedPath={selectedPath}
+              selectedDirectory={selectedDirectory}
+              dropTargetPath={dropTargetPath}
+              newItemKind={newItemKind}
+              renamingPath={renamingPath}
+              renameName={renameName}
+              newItemName={newItemName}
+              filter={filter}
+              deferredFilter={deferredFilter}
+              searchOpen={searchOpen}
+              filteredFiles={filteredFiles}
+              createAnchorVisible={createAnchorVisible}
+              pendingTreeScrollTopRef={pendingTreeScrollTop}
+              treeScrollFrameRef={treeScrollFrame}
+              selectionAnchorRef={selectionAnchor}
+              setSettingsOpen={setSettingsOpen}
+              setSearchOpen={setSearchOpen}
+              setFilter={setFilter}
+              startCreating={startCreating}
+              setViewerOpen={setViewerOpen}
+              beginViewerResize={beginViewerResize}
+              updateSettings={updateSettings}
+              handleTreeDragOver={handleTreeDragOver}
+              handleTreeDrop={handleTreeDrop}
+              startTreeDrag={startTreeDrag}
+              setDropTargetPath={setDropTargetPath}
+              selectContextEntry={selectContextEntry}
+              setContextMenu={setContextMenu}
+              selectTreeEntry={selectTreeEntry}
+              openFile={openFile}
+              setSelectedDirectory={setSelectedDirectory}
+              setExpanded={setExpanded}
+              renameEntry={renameEntry}
+              setRenamingPath={setRenamingPath}
+              setRenameName={setRenameName}
+              setNewItemKind={setNewItemKind}
+              setNewItemName={setNewItemName}
+              createFile={createFile}
+              createFolder={createFolder}
+              setSelectedPaths={setSelectedPaths}
+              setSelectedPath={setSelectedPath}
+              setTreeScrollTop={setTreeScrollTop}
+            />
             {!workspace && (
               <div className="terminal-global-tools">
                 <IconButton
@@ -5132,337 +4621,54 @@ function App() {
                 </IconButton>
               </div>
             )}
-            <section className="editor-root">
-              {/* eslint-disable-next-line react/refs -- Layout reads editor refs only to build props. */}
-              <div className="editor-content">{renderLayout(layout)}</div>
-              {pluginRuntime.statusItems.length > 0 && (
-                <div className="plugin-status-bar">
-                  {pluginRuntime.statusItems
-                    .filter((item) => item.position !== "right")
-                    .map((item) => (
-                      <button
-                        type="button"
-                        key={item.id}
-                        title={item.tooltip ?? item.pluginName}
-                        onClick={() => void runPluginStatusItem(item)}
-                      >
-                        {item.text}
-                      </button>
-                    ))}
-                  <span />
-                  {pluginRuntime.statusItems
-                    .filter((item) => item.position === "right")
-                    .map((item) => (
-                      <button
-                        type="button"
-                        key={item.id}
-                        title={item.tooltip ?? item.pluginName}
-                        onClick={() => void runPluginStatusItem(item)}
-                      >
-                        {item.text}
-                      </button>
-                    ))}
-                </div>
-              )}
-              <div
-                className="editor-footer"
-                onDragOver={(event) => {
-                  if (!toolbarDrag) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "move";
-                  const { targetId, after } = toolbarDropTarget(
-                    event.currentTarget,
-                    event.clientX,
-                  );
-                  setToolbarDrag((current) =>
-                    current &&
-                    (current.targetId !== targetId || current.after !== after)
-                      ? { ...current, targetId, after }
-                      : current,
-                  );
-                }}
-                onDragLeave={(event) => {
-                  if (
-                    event.currentTarget.contains(
-                      event.relatedTarget as Node | null,
-                    )
-                  ) {
-                    return;
-                  }
-                  setToolbarDrag((current) =>
-                    current ? { ...current, targetId: "" } : current,
-                  );
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const sourceId =
-                    event.dataTransfer.getData("text/plain") ||
-                    toolbarDrag?.sourceId;
-                  const { targetId, after } = toolbarDropTarget(
-                    event.currentTarget,
-                    event.clientX,
-                  );
-                  if (sourceId && targetId) {
-                    reorderToolbar(sourceId, targetId, after);
-                  }
-                  setToolbarDrag(null);
-                }}
-              >
-                {orderedToolbarItems.map((item) => (
-                  <Fragment key={item.id}>{item.node}</Fragment>
-                ))}
-              </div>
-              {message && settings.notificationsEnabled && (
-                <div
-                  className={`message ${message.startsWith("Could not") ? "error" : ""}`}
-                  role={message.startsWith("Could not") ? "alert" : "status"}
-                  onMouseDown={(event) => {
-                    event.currentTarget.style.cursor = "default";
-                  }}
-                  onClick={() => {
-                    messageHovered.current = false;
-                    setMessage("");
-                  }}
-                  onMouseEnter={() => {
-                    messageHovered.current = true;
-                  }}
-                  onMouseLeave={() => {
-                    messageHovered.current = false;
-                    const leaving = message;
-                    window.setTimeout(
-                      () =>
-                        setMessage((current) =>
-                          current === leaving ? "" : current,
-                        ),
-                      900,
-                    );
-                  }}
-                >
-                  <span className="message-dot" aria-hidden="true" />
-                  <span className="message-text">{message}</span>
-                  <IconButton
-                    className="message-dismiss"
-                    label="Dismiss notification"
-                    size="sm"
-                  >
-                    <X size={13} />
-                  </IconButton>
-                </div>
-              )}
-            </section>
+            <EditorArea
+              layout={layout}
+              renderLayout={renderLayout}
+              pluginStatusItems={pluginRuntime.statusItems}
+              runPluginStatusItem={runPluginStatusItem}
+              toolbarDrag={toolbarDrag}
+              setToolbarDrag={setToolbarDrag}
+              orderedToolbarItems={orderedToolbarItems}
+              reorderToolbar={reorderToolbar}
+              message={message}
+              notificationsEnabled={settings.notificationsEnabled}
+              messageHoveredRef={messageHovered}
+              setMessage={setMessage}
+            />
             {contextMenu && (
-              <div
-                className="context-menu ui-menu"
-                style={{ left: contextMenu.x, top: contextMenu.y }}
-                onMouseLeave={() => setContextMenu(null)}
-                onClick={(event) => event.stopPropagation()}
-              >
-                {contextMenu.target ? (
-                  (() => {
-                    const target = contextMenu.target;
-                    return (
-                      <>
-                        {pluginRuntime.contextMenuItems.map((item) => (
-                          <button
-                            type="button"
-                            key={item.id}
-                            onClick={() =>
-                              void runPluginContextMenuItem(item, target)
-                            }
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                        {pluginRuntime.contextMenuItems.length > 0 && (
-                          <div className="menu-divider" />
-                        )}
-                        {pluginRuntime.contextMenuItems.length === 0 && (
-                          <div className="menu-divider" />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const directory =
-                              target.kind === "directory"
-                                ? target.path
-                                : parentDirectory(target.path);
-                            setSelectedDirectory(directory);
-                            startCreating("file", directory);
-                          }}
-                        >
-                          Create File
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const directory =
-                              target.kind === "directory"
-                                ? target.path
-                                : parentDirectory(target.path);
-                            setSelectedDirectory(directory);
-                            startCreating("folder", directory);
-                          }}
-                        >
-                          Create Folder
-                        </button>
-                        <div className="menu-divider" />
-                        <button
-                          type="button"
-                          onClick={() => startRename(target)}
-                        >
-                          Rename <kbd>F2</kbd>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void duplicateEntry(target)}
-                        >
-                          Duplicate
-                        </button>
-                        <button type="button" onClick={() => copyEntry(target)}>
-                          Copy <kbd>Ctrl+C</kbd>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!fileClipboard}
-                          onClick={() =>
-                            void pasteEntry(
-                              target.kind === "directory"
-                                ? target.path
-                                : parentDirectory(target.path),
-                            )
-                          }
-                        >
-                          Paste{" "}
-                          {target.kind === "directory"
-                            ? "into Folder"
-                            : "Beside"}{" "}
-                          <kbd>Ctrl+V</kbd>
-                        </button>
-                        <div className="menu-divider" />
-                        <button
-                          type="button"
-                          className="danger-item"
-                          onClick={() => void deleteEntries(currentSelection())}
-                        >
-                          Delete <kbd>Del</kbd>
-                        </button>
-                        <div className="menu-divider" />
-                        <button
-                          type="button"
-                          onClick={() => void openContainingFolder(target)}
-                        >
-                          Open Containing Folder
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void copyPath(target, false)}
-                        >
-                          Copy Path
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void copyPath(target, true)}
-                        >
-                          Copy Relative Path
-                        </button>
-                      </>
-                    );
-                  })()
-                ) : (
-                  <>
-                    {pluginRuntime.contextMenuItems.map((item) => (
-                      <button
-                        type="button"
-                        key={item.id}
-                        onClick={() => void runPluginContextMenuItem(item)}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                    {pluginRuntime.contextMenuItems.length > 0 && (
-                      <div className="menu-divider" />
-                    )}
-                    {pluginRuntime.contextMenuItems.length === 0 && (
-                      <div className="menu-divider" />
-                    )}
-                    <button
-                      type="button"
-                      disabled={!fileClipboard}
-                      onClick={() => void pasteEntry("")}
-                    >
-                      Paste here <kbd>Ctrl+V</kbd>
-                    </button>
-                    <div className="menu-divider" />
-                    <button
-                      type="button"
-                      onClick={() => void openContainingFolder()}
-                    >
-                      Open Containing Folder
-                    </button>
-                    <div className="menu-divider" />
-                    <button type="button" onClick={() => startCreating("file")}>
-                      Create File
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => startCreating("folder")}
-                    >
-                      Create Folder
-                    </button>
-                  </>
-                )}
-              </div>
+              <ContextMenus
+                contextMenu={contextMenu}
+                pluginContextMenuItems={pluginRuntime.contextMenuItems}
+                fileClipboard={fileClipboard}
+                onRunPluginContextMenuItem={(item, target) =>
+                  void runPluginContextMenuItem(item, target)
+                }
+                onClose={() => setContextMenu(null)}
+                onStartCreating={(kind, directory) => {
+                  if (directory) setSelectedDirectory(directory);
+                  startCreating(kind, directory);
+                }}
+                onStartRename={startRename}
+                onDuplicate={(target) => void duplicateEntry(target)}
+                onCopy={copyEntry}
+                onPaste={(directory) => void pasteEntry(directory)}
+                onDeleteSelection={() => void deleteEntries(currentSelection())}
+                onOpenContainingFolder={(target) =>
+                  void openContainingFolder(target)
+                }
+                onCopyPath={(target, relative) => void copyPath(target, relative)}
+              />
             )}
           </>
         )}
-        {commandPaletteOpen && (
-          <div
-            className="command-palette-backdrop"
-            onClick={() => setCommandPaletteOpen(false)}
-          >
-            <section
-              className="command-palette-dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Command palette"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <input
-                autoFocus
-                value={commandQuery}
-                placeholder="Search commands and plugin actions…"
-                onChange={(event) => setCommandQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") setCommandPaletteOpen(false);
-                  else if (event.key === "Enter" && commandItems[0])
-                    void runPaletteCommand(commandItems[0]);
-                }}
-              />
-              <div>
-                {commandItems.map((command) => (
-                  <button
-                    type="button"
-                    key={command.id}
-                    onClick={() => void runPaletteCommand(command)}
-                  >
-                    <span>
-                      {command.title}
-                      <small>{command.description}</small>
-                    </span>
-                    <small>
-                      {command.shortcut ? (
-                        <kbd>{command.shortcut}</kbd>
-                      ) : (
-                        command.pluginName
-                      )}
-                    </small>
-                  </button>
-                ))}
-                {commandItems.length === 0 && <p>No matching commands.</p>}
-              </div>
-            </section>
-          </div>
-        )}
+        <CommandPalette
+          open={commandPaletteOpen}
+          query={commandQuery}
+          commandItems={commandItems}
+          onQueryChange={setCommandQuery}
+          onClose={() => setCommandPaletteOpen(false)}
+          onRun={(command) => void runPaletteCommand(command)}
+        />
       </div>
       {settingsOpen && (
         <Suspense fallback={null}>
