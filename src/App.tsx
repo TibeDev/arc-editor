@@ -19,19 +19,14 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  copyFile,
   exists,
   mkdir,
-  open as openFs,
-  readDir,
   readTextFile,
   remove,
-  rename,
   stat,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPath } from "@tauri-apps/plugin-opener";
 import {
   CircleDot,
   FolderOpen,
@@ -59,7 +54,6 @@ import type {
   PluginAppSnapshot,
   PluginAppView,
   PluginCommandDefinition,
-  PluginContextMenuItem,
   PluginEditorContext,
   PluginStatusItem,
   PluginToolbarAction,
@@ -79,11 +73,7 @@ import {
   removeNestedEntries,
 } from "./lib/files";
 import type { DiskFile, TreeNode } from "./lib/files";
-import {
-  collectGroupIds,
-  FILE_DRAG_TYPE,
-  TREE_DIR_DRAG_TYPE,
-} from "./lib/splitLayout";
+import { collectGroupIds } from "./lib/splitLayout";
 import type {
   GroupId,
   LayoutNode,
@@ -103,6 +93,8 @@ import { EditorArea } from "./app/EditorArea";
 import { ContextMenus } from "./app/ContextMenus";
 import { FileExplorer } from "./app/FileExplorer";
 import { useEditorLayout } from "./app/hooks/useEditorLayout";
+import { useFileClipboard } from "./app/hooks/useFileClipboard";
+import { useFileTreeActions } from "./app/hooks/useFileTreeActions";
 import { useSettings } from "./app/hooks/useSettings";
 import { useTerminalsAndPreviews } from "./app/hooks/useTerminalsAndPreviews";
 import { useThemes } from "./app/hooks/useThemes";
@@ -128,21 +120,14 @@ import {
 } from "./app/constants";
 import {
   askDirtyChoice,
-  confirmDialog,
   isImageName,
   parentDirectory,
-  pathRemap,
 } from "./app/helpers";
 import type {
-  ContextMenuState,
-  DeletedEntry,
   EditorGroup,
   FileClipboard,
   FsEvent,
-  ImportResult,
-  NewItemKind,
   OpenFile,
-  UndoBatch,
 } from "./app/types";
 
 const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
@@ -202,18 +187,9 @@ function App() {
     Record<string, string>
   >({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selectedDirectory, setSelectedDirectory] = useState("");
-  const [selectedPath, setSelectedPath] = useState("");
-  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
-  const [newItemKind, setNewItemKind] = useState<NewItemKind | null>(null);
-  const [newItemName, setNewItemName] = useState("");
-  const [renamingPath, setRenamingPath] = useState("");
-  const [renameName, setRenameName] = useState("");
-  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [fileClipboard, setFileClipboard] = useState<FileClipboard | null>(
     null,
   );
-  const [undoStack, setUndoStack] = useState<UndoBatch[]>([]);
   const [viewerOpen, setViewerOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [filter, setFilter] = useState("");
@@ -354,11 +330,84 @@ function App() {
     settings.notificationAutoDismiss,
     settings.notificationDuration,
   ]);
+  const {
+    selectedDirectory,
+    setSelectedDirectory,
+    selectedPath,
+    setSelectedPath,
+    selectedPaths,
+    setSelectedPaths,
+    selectionAnchor,
+    setSelectionAnchor,
+    newItemKind,
+    setNewItemKind,
+    newItemName,
+    setNewItemName,
+    renamingPath,
+    setRenamingPath,
+    renameName,
+    setRenameName,
+    contextMenu,
+    setContextMenu,
+    undoStack,
+    setUndoStack,
+    createFile,
+    createFolder,
+    startCreating,
+    openContainingFolder,
+    runPluginContextMenuItem,
+    copyPath,
+    startRename,
+    renameEntry,
+    deleteEntries,
+    undoDeletion,
+    remapPaths,
+  } = useFileTreeActions({
+    workspace,
+    refreshWorkspace,
+    setMessage,
+    messageHovered,
+    fileContents,
+    lastDiskWrite,
+    setOpenFiles,
+    saveDirtyRef,
+    groups,
+    setGroups,
+    normalizeGroups,
+    activeGroupId,
+    setExpanded,
+    setViewerOpen,
+    setFileClipboard,
+  });
+  const {
+    dropTargetPath,
+    setDropTargetPath,
+    copyEntry,
+    pasteEntry,
+    duplicateEntry,
+    startTreeDrag,
+    handleTreeDragOver,
+    handleTreeDrop,
+  } = useFileClipboard({
+    workspace,
+    files,
+    refreshWorkspace,
+    setMessage,
+    messageHovered,
+    fileClipboard,
+    setFileClipboard,
+    selectedPaths,
+    setSelectedPaths,
+    setSelectedPath,
+    setSelectedDirectory,
+    setSelectionAnchor,
+    setExpanded,
+    setContextMenu,
+    remapPaths,
+    zoomLevel: settings.zoomLevel,
+  });
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
-  const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
-  const osDropTimer = useRef<number | undefined>(undefined);
-  const osDropPath = useRef<string | null>(null);
   const [treeScrollTop, setTreeScrollTop] = useState(0);
   const [treeViewportHeight, setTreeViewportHeight] = useState(480);
   const folderChord = useRef(false);
@@ -382,8 +431,6 @@ function App() {
     element.style.minWidth = width < MIN_VIEWER_WIDTH ? "0px" : "";
   };
   const viewerSmoother = useRef<ResizeSmoother | null>(null);
-  const selectionAnchor = useRef("");
-  const trashCounter = useRef(0);
   const treeScrollRef = useRef<HTMLDivElement>(null);
   const treeScrollFrame = useRef<number | null>(null);
   const pendingTreeScrollTop = useRef(0);
@@ -824,7 +871,7 @@ function App() {
           }
           return next;
         });
-      selectionAnchor.current = remapSelection(selectionAnchor.current);
+      setSelectionAnchor(remapSelection(selectionAnchor.current));
     }
 
     for (const relativePath of modified) {
@@ -957,239 +1004,6 @@ function App() {
   // #endregion
 
   // #region File copy and move
-  const copyTreeEntry = async (
-    source: string,
-    destination: string,
-    kind: DiskFile["kind"],
-  ) => {
-    if (kind === "directory") {
-      await mkdir(destination);
-      for (const child of await readDir(source)) {
-        await copyTreeEntry(
-          `${source}/${child.name}`,
-          `${destination}/${child.name}`,
-          child.isDirectory ? "directory" : "file",
-        );
-      }
-    } else {
-      await copyFile(source, destination);
-    }
-  };
-
-  const copyEntryToDirectory = async (
-    entry: DiskFile,
-    sourceWorkspace: string,
-    destinationDirectory: string,
-    verb: "Copied" | "Duplicated" = "Copied",
-    refresh = true,
-  ) => {
-    if (!workspace) return;
-    if (
-      entry.kind === "directory" &&
-      sourceWorkspace === workspace &&
-      (destinationDirectory === entry.path ||
-        destinationDirectory.startsWith(`${entry.path}/`))
-    ) {
-      setMessage("Cannot copy a folder into itself or one of its subfolders.");
-      return;
-    }
-    const dot = entry.kind === "file" ? entry.name.lastIndexOf(".") : -1;
-    const extension = dot > 0 ? entry.name.slice(dot) : "";
-    const base = extension ? entry.name.slice(0, dot) : entry.name;
-    let name = entry.name;
-    let destination = destinationDirectory
-      ? `${destinationDirectory}/${name}`
-      : name;
-    const mustRename =
-      verb === "Duplicated" ||
-      (sourceWorkspace === workspace &&
-        parentDirectory(entry.path) === destinationDirectory);
-    if (mustRename || (await exists(`${workspace}/${destination}`))) {
-      let index = 1;
-      do {
-        const suffix = index === 1 ? " copy" : ` copy ${index}`;
-        name = `${base}${suffix}${extension}`;
-        destination = destinationDirectory
-          ? `${destinationDirectory}/${name}`
-          : name;
-        index += 1;
-      } while (await exists(`${workspace}/${destination}`));
-    }
-
-    const source = `${sourceWorkspace}/${entry.path}`;
-    const absoluteDestination = `${workspace}/${destination}`;
-    try {
-      await copyTreeEntry(source, absoluteDestination, entry.kind);
-      if (refresh) await refreshWorkspace(workspace);
-      setSelectedPath(destination);
-      setSelectedPaths(new Set([destination]));
-      selectionAnchor.current = destination;
-      if (entry.kind === "directory")
-        setExpanded(
-          (current) => new Set([...current, destinationDirectory, destination]),
-        );
-      setMessage(`${verb} ${entry.name} as ${name}`);
-      window.setTimeout(
-        () =>
-          setMessage((current) =>
-            !messageHovered.current && current.startsWith(`${verb} `)
-              ? ""
-              : current,
-          ),
-        1800,
-      );
-    } catch (error) {
-      if (await exists(absoluteDestination).catch(() => false)) {
-        await remove(absoluteDestination, {
-          recursive: entry.kind === "directory",
-        }).catch(() => undefined);
-      }
-      setMessage(`Could not copy ${entry.name}: ${String(error)}`);
-    }
-  };
-
-  const copyEntry = (entry: DiskFile) => {
-    const selected = files.filter((file) => selectedPaths.has(file.path));
-    const entries = removeNestedEntries(
-      selected.some((file) => file.path === entry.path) ? selected : [entry],
-    );
-    setFileClipboard({ entries, workspace });
-    setSelectedPath(entry.path);
-    if (!selectedPaths.has(entry.path)) setSelectedPaths(new Set([entry.path]));
-    setContextMenu(null);
-    setMessage(
-      entries.length === 1
-        ? `Copied ${entry.name}. Paste it with Ctrl+V.`
-        : `Copied ${entries.length} items. Paste with Ctrl+V.`,
-    );
-  };
-
-  const pasteEntry = async (destinationDirectory: string) => {
-    if (!fileClipboard) return;
-    for (const entry of fileClipboard.entries)
-      await copyEntryToDirectory(
-        entry,
-        fileClipboard.workspace,
-        destinationDirectory,
-        "Copied",
-        false,
-      );
-    if (workspace) await refreshWorkspace(workspace);
-    setContextMenu(null);
-  };
-
-  const duplicateEntry = async (entry: DiskFile) => {
-    const selected = files.filter((file) => selectedPaths.has(file.path));
-    const entries = removeNestedEntries(
-      selected.some((file) => file.path === entry.path) ? selected : [entry],
-    );
-    for (const selectedEntry of entries)
-      await copyEntryToDirectory(
-        selectedEntry,
-        workspace,
-        parentDirectory(selectedEntry.path),
-        "Duplicated",
-        false,
-      );
-    if (workspace) await refreshWorkspace(workspace);
-    setContextMenu(null);
-  };
-
-  const remapPaths = (remap: (path: string) => string) => {
-    fileContents.current = new Map(
-      [...fileContents.current].map(([path, content]) => [
-        remap(path),
-        content,
-      ]),
-    );
-    setOpenFiles((current) =>
-      current.map((file) => {
-        const path = remap(file.path);
-        return path === file.path
-          ? file
-          : { ...file, path, name: path.split("/").pop() ?? file.name };
-      }),
-    );
-    setGroups((current) =>
-      current.map((group) => ({
-        ...group,
-        tabs: group.tabs.map(remap),
-        activePath: group.activePath ? remap(group.activePath) : "",
-      })),
-    );
-    setFileClipboard((current) =>
-      current?.workspace === workspace
-        ? {
-            ...current,
-            entries: current.entries.map((copied) => ({
-              ...copied,
-              path: remap(copied.path),
-              name: remap(copied.path).split("/").pop() ?? copied.name,
-            })),
-          }
-        : current,
-    );
-    setSelectedPaths((current) => new Set([...current].map(remap)));
-    setExpanded((current) => new Set([...current].map(remap)));
-  };
-
-  const moveEntry = async (
-    path: string,
-    destinationDirectory: string,
-    refresh = true,
-  ) => {
-    const entry = files.find((file) => file.path === path);
-    if (!entry || !workspace) return;
-    if (
-      entry.kind === "directory" &&
-      (destinationDirectory === entry.path ||
-        destinationDirectory.startsWith(`${entry.path}/`))
-    ) {
-      setMessage("Cannot move a folder into itself or one of its subfolders.");
-      return;
-    }
-    if (parentDirectory(entry.path) === destinationDirectory) return;
-    const destination = destinationDirectory
-      ? `${destinationDirectory}/${entry.name}`
-      : entry.name;
-    try {
-      if (await exists(`${workspace}/${destination}`)) {
-        setMessage(`${entry.name} already exists in that folder.`);
-        return;
-      }
-      await rename(`${workspace}/${entry.path}`, `${workspace}/${destination}`);
-      const remap = pathRemap(
-        entry.path,
-        destination,
-        entry.kind === "directory",
-      );
-      remapPaths(remap);
-      setSelectedPath((current) => (current ? remap(current) : destination));
-      setSelectedDirectory((current) =>
-        current ? remap(current) : destinationDirectory,
-      );
-      if (destinationDirectory)
-        setExpanded((current) => new Set([...current, destinationDirectory]));
-      setDropTargetPath(null);
-      setContextMenu(null);
-      if (refresh) await refreshWorkspace(workspace);
-      setMessage(`Moved ${entry.name}`);
-    } catch (error) {
-      setDropTargetPath(null);
-      setMessage(`Could not move ${entry.name}: ${String(error)}`);
-    }
-  };
-
-  const moveEntries = async (paths: string[], destinationDirectory: string) => {
-    const requested = new Set(paths);
-    const entries = removeNestedEntries(
-      files.filter((entry) => requested.has(entry.path)),
-    );
-    for (const entry of entries)
-      await moveEntry(entry.path, destinationDirectory, false);
-    if (workspace) await refreshWorkspace(workspace);
-  };
-
   useEffect(() => {
     if (historyRestoreStarted.current) return;
     historyRestoreStarted.current = true;
@@ -1273,7 +1087,7 @@ function App() {
       setSelectedDirectory("");
       setSelectedPaths(new Set());
       setSelectedPath("");
-      selectionAnchor.current = "";
+      setSelectionAnchor("");
       setNewItemKind(null);
       setNewItemName("");
       setRenamingPath("");
@@ -1705,82 +1519,6 @@ function App() {
   // #endregion
 
   // #region File tree create, rename, and delete
-  const createFile = async (input: string) => {
-    if (!workspace) {
-      setMessage("Open a folder first.");
-      return;
-    }
-    const name = input?.trim();
-    if (!name) return;
-    if (name === "." || name === ".." || /[\\/]/.test(name)) {
-      setMessage("Enter a file name without a path.");
-      return;
-    }
-    const path = selectedDirectory ? `${selectedDirectory}/${name}` : name;
-    try {
-      const handle = await openFs(`${workspace}/${path}`, {
-        write: true,
-        create: true,
-        createNew: true,
-      });
-      await handle.close();
-      await refreshWorkspace(workspace);
-      fileContents.current.set(path, "");
-      const newFile = { path, name, revision: 0, dirty: false };
-      setOpenFiles((current) => [...current, newFile]);
-      setSelectedPath(path);
-      setSelectedPaths(new Set([path]));
-      selectionAnchor.current = path;
-      const targetGroupId = activeGroupId;
-      setGroups((current) =>
-        current.map((group) =>
-          group.id === targetGroupId
-            ? {
-                ...group,
-                activePath: path,
-                tabs: group.tabs.includes(path)
-                  ? group.tabs
-                  : [...group.tabs, path],
-              }
-            : group,
-        ),
-      );
-      setNewItemKind(null);
-      setNewItemName("");
-      setMessage("");
-    } catch (error) {
-      setMessage(`Could not create ${name}: ${String(error)}`);
-    }
-  };
-
-  const createFolder = async (input: string) => {
-    if (!workspace) {
-      setMessage("Open a folder first.");
-      return;
-    }
-    const name = input?.trim();
-    if (!name) return;
-    if (name === "." || name === ".." || /[\\/]/.test(name)) {
-      setMessage("Enter a folder name without a path.");
-      return;
-    }
-    const path = selectedDirectory ? `${selectedDirectory}/${name}` : name;
-    try {
-      await mkdir(`${workspace}/${path}`);
-      await refreshWorkspace(workspace);
-      setExpanded((current) => new Set([...current, selectedDirectory, path]));
-      setSelectedDirectory(path);
-      setSelectedPath(path);
-      setSelectedPaths(new Set([path]));
-      selectionAnchor.current = path;
-      setNewItemKind(null);
-      setNewItemName("");
-      setMessage("");
-    } catch (error) {
-      setMessage(`Could not create folder ${name}: ${String(error)}`);
-    }
-  };
-
   const openDroppedFile = (
     groupId: GroupId,
     path: string,
@@ -1838,309 +1576,6 @@ function App() {
     void openFile(file, targetGroup);
   };
 
-  const startCreating = (kind: NewItemKind, directory = selectedDirectory) => {
-    if (!workspace) {
-      setMessage("Open a folder first.");
-      return;
-    }
-    setViewerOpen(true);
-    if (directory) {
-      setExpanded((current) => {
-        const next = new Set(current);
-        let ancestor = "";
-        for (const segment of directory.split("/")) {
-          ancestor = ancestor ? `${ancestor}/${segment}` : segment;
-          next.add(ancestor);
-        }
-        return next;
-      });
-    }
-    setNewItemKind(kind);
-    setNewItemName("");
-    setContextMenu(null);
-    setMessage("");
-  };
-
-  const openContainingFolder = async (target?: DiskFile) => {
-    if (!workspace) return;
-    try {
-      if (target) await revealItemInDir(`${workspace}/${target.path}`);
-      else await openPath(workspace);
-      setContextMenu(null);
-    } catch (error) {
-      setMessage(`Could not open containing folder: ${String(error)}`);
-    }
-  };
-
-  const runPluginContextMenuItem = async (
-    item: PluginContextMenuItem,
-    target?: DiskFile,
-  ) => {
-    setContextMenu(null);
-    try {
-      await item.onClick({
-        workspace,
-        target: target && {
-          name: target.name,
-          path: target.path,
-          kind: target.kind,
-        },
-      });
-    } catch (error) {
-      setMessage(`Plugin ${item.pluginName} failed: ${String(error)}`);
-    }
-  };
-
-  const copyPath = async (target: DiskFile, relative: boolean) => {
-    try {
-      await writeText(relative ? target.path : `${workspace}/${target.path}`);
-      setContextMenu(null);
-      setMessage(relative ? "Copied relative path" : "Copied path");
-      window.setTimeout(
-        () =>
-          setMessage((current) =>
-            !messageHovered.current && current.startsWith("Copied ")
-              ? ""
-              : current,
-          ),
-        1400,
-      );
-    } catch (error) {
-      setMessage(`Could not copy path: ${String(error)}`);
-    }
-  };
-
-  const startRename = (target: DiskFile) => {
-    setContextMenu(null);
-    setRenamingPath(target.path);
-    setRenameName(target.name);
-  };
-
-  const renameEntry = async (target: DiskFile, input: string) => {
-    const name = input.trim();
-    if (!name || name === target.name) {
-      setRenamingPath("");
-      setRenameName("");
-      return;
-    }
-    if (name === "." || name === ".." || /[\\/]/.test(name)) {
-      setMessage("Enter a name without a path.");
-      return;
-    }
-    const parent = target.path.split("/").slice(0, -1).join("/");
-    const nextPath = parent ? `${parent}/${name}` : name;
-    const oldAbsolute = `${workspace}/${target.path}`;
-    const newAbsolute = `${workspace}/${nextPath}`;
-    try {
-      if (await exists(newAbsolute)) {
-        setMessage(`${name} already exists.`);
-        return;
-      }
-      await rename(oldAbsolute, newAbsolute);
-      const remap = pathRemap(
-        target.path,
-        nextPath,
-        target.kind === "directory",
-      );
-      remapPaths(remap);
-      setSelectedPath(nextPath);
-      selectionAnchor.current = nextPath;
-      setSelectedDirectory((current) => (current ? remap(current) : ""));
-      setRenamingPath("");
-      setRenameName("");
-      await refreshWorkspace(workspace);
-      setMessage("");
-    } catch (error) {
-      setMessage(`Could not rename ${target.name}: ${String(error)}`);
-    }
-  };
-
-  const deleteEntries = async (requestedEntries: DiskFile[]) => {
-    if (!workspace || !requestedEntries.length) return;
-    const entries = removeNestedEntries(requestedEntries);
-    const selected = (path: string) =>
-      entries.some(
-        (entry) =>
-          path === entry.path ||
-          (entry.kind === "directory" && path.startsWith(`${entry.path}/`)),
-      );
-    if (!(await saveDirtyRef.current(selected))) return;
-    const directoryCount = entries.filter(
-      (entry) => entry.kind === "directory",
-    ).length;
-    if (
-      directoryCount &&
-      !(await confirmDialog(
-        `Delete ${directoryCount === 1 ? "this folder" : `${directoryCount} folders`} and everything inside?`,
-      ))
-    )
-      return;
-    const batch: DeletedEntry[] = [];
-    let failure = "";
-    try {
-      const trashRoot = await join(await appDataDir(), "undo-trash");
-      await mkdir(trashRoot, { recursive: true });
-      for (const entry of entries) {
-        const trashedPath = await join(
-          trashRoot,
-                `${Date.now()}-${++trashCounter.current}-${entry.name}`,
-        );
-        try {
-          await copyTreeEntry(
-            `${workspace}/${entry.path}`,
-            trashedPath,
-            entry.kind,
-          );
-          await remove(`${workspace}/${entry.path}`, {
-            recursive: entry.kind === "directory",
-          });
-          batch.push({ originalPath: entry.path, trashedPath, entry });
-        } catch (error) {
-          if (await exists(trashedPath).catch(() => false))
-            await remove(trashedPath, {
-              recursive: entry.kind === "directory",
-            }).catch(() => undefined);
-          failure = `${entry.name}: ${String(error)}`;
-        }
-      }
-    } catch (error) {
-      setMessage(`Could not delete items: ${String(error)}`);
-      return;
-    }
-    if (!batch.length) {
-      if (failure) setMessage(`Could not delete ${failure}`);
-      return;
-    }
-    const affected = (path: string) =>
-      batch.some(
-        ({ entry }) =>
-          path === entry.path ||
-          (entry.kind === "directory" && path.startsWith(`${entry.path}/`)),
-      );
-    setUndoStack((current) => [...current, { workspace, entries: batch }]);
-    for (const path of fileContents.current.keys())
-      if (affected(path)) {
-        fileContents.current.delete(path);
-        lastDiskWrite.current.delete(path);
-      }
-    setOpenFiles((current) => current.filter((file) => !affected(file.path)));
-    const nextGroups = groups.map((group) => {
-      const tabs = group.tabs.filter((path) => !affected(path));
-      return {
-        ...group,
-        tabs,
-        activePath: affected(group.activePath)
-          ? (tabs.at(-1) ?? "")
-          : group.activePath,
-      };
-    });
-    normalizeGroups(nextGroups);
-    setSelectedPaths(
-      (current) => new Set([...current].filter((path) => !affected(path))),
-    );
-    setSelectedPath((current) => (affected(current) ? "" : current));
-    setSelectedDirectory((current) => (affected(current) ? "" : current));
-    setExpanded(
-      (current) => new Set([...current].filter((path) => !affected(path))),
-    );
-    setFileClipboard((current) => {
-      if (current?.workspace !== workspace) return current;
-      const remaining = current.entries.filter(
-        (entry) => !affected(entry.path),
-      );
-      return remaining.length ? { ...current, entries: remaining } : null;
-    });
-    if (affected(selectionAnchor.current)) selectionAnchor.current = "";
-    setContextMenu(null);
-    await refreshWorkspace(workspace);
-    setMessage(
-      failure
-        ? `Deleted ${batch.length} items. Some items failed: ${failure}`
-        : `Deleted ${batch.length} items. Press Ctrl+Z to undo.`,
-    );
-  };
-
-  const undoDeletion = async () => {
-    if (!workspace) return;
-    let batchIndex = -1;
-    for (let index = undoStack.length - 1; index >= 0; index -= 1) {
-      if (undoStack[index].workspace === workspace) {
-        batchIndex = index;
-        break;
-      }
-    }
-    if (batchIndex < 0) return;
-    const batch = undoStack[batchIndex];
-    const collision = await Promise.all(
-      batch.entries.map(async (entry) =>
-        (await exists(`${workspace}/${entry.originalPath}`))
-          ? entry.originalPath
-          : "",
-      ),
-    );
-    const collidingPath = collision.find(Boolean);
-    if (collidingPath) {
-      setMessage(`Cannot undo: ${collidingPath} already exists.`);
-      return;
-    }
-    const restored: DeletedEntry[] = [];
-    let failure = "";
-    for (const entry of batch.entries) {
-      try {
-        const parent = parentDirectory(entry.originalPath);
-        if (parent) await mkdir(`${workspace}/${parent}`, { recursive: true });
-        const destination = `${workspace}/${entry.originalPath}`;
-        await copyTreeEntry(entry.trashedPath, destination, entry.entry.kind);
-        restored.push(entry);
-        await remove(entry.trashedPath, {
-          recursive: entry.entry.kind === "directory",
-        }).catch(() => undefined);
-      } catch (error) {
-        const destination = `${workspace}/${entry.originalPath}`;
-        if (await exists(destination).catch(() => false))
-          await remove(destination, {
-            recursive: entry.entry.kind === "directory",
-          }).catch(() => undefined);
-        failure = String(error);
-        break;
-      }
-    }
-    if (!restored.length) {
-      setMessage(`Could not undo deletion: ${failure}`);
-      return;
-    }
-    const restoredPaths = new Set(restored.map((entry) => entry.originalPath));
-    setUndoStack((current) =>
-      current.flatMap((item, index) =>
-        index !== batchIndex
-          ? [item]
-          : (() => {
-              const remaining = item.entries.filter(
-                (entry) => !restoredPaths.has(entry.originalPath),
-              );
-              return remaining.length ? [{ ...item, entries: remaining }] : [];
-            })(),
-      ),
-    );
-    await refreshWorkspace(workspace);
-    setSelectedPaths(restoredPaths);
-    setSelectedPath(restored.at(-1)?.originalPath ?? "");
-    selectionAnchor.current = restored.at(-1)?.originalPath ?? "";
-    setSelectedDirectory("");
-    setExpanded((current) => {
-      const next = new Set(current);
-      for (const entry of restored) {
-        const parent = parentDirectory(entry.originalPath);
-        if (parent) next.add(parent);
-      }
-      return next;
-    });
-    setMessage(
-      failure
-        ? `Restored ${restored.length} items; undo incomplete: ${failure}`
-        : `Restored ${restored.length} items.`,
-    );
-  };
 
   // #endregion
 
@@ -2206,7 +1641,7 @@ function App() {
           setSelectedPath("");
           setSelectedPaths(new Set());
           setSelectedDirectory("");
-          selectionAnchor.current = "";
+          setSelectionAnchor("");
         }
       }
       return;
@@ -2435,203 +1870,6 @@ function App() {
 
   // #endregion
 
-  // #region File tree drag and drop
-  const startTreeDrag = (
-    event: ReactDragEvent<HTMLElement>,
-    entry: DiskFile,
-  ) => {
-    const selected = selectedPaths.has(entry.path)
-      ? files.filter((file) => selectedPaths.has(file.path))
-      : [entry];
-    const entries = removeNestedEntries(selected);
-    if (!selectedPaths.has(entry.path)) {
-      setSelectedPaths(new Set([entry.path]));
-      setSelectedPath(entry.path);
-      selectionAnchor.current = entry.path;
-    }
-    event.dataTransfer.setData(
-      "application/x-arc-tree-entries",
-      JSON.stringify(entries.map((item) => item.path)),
-    );
-    event.dataTransfer.setData("application/x-arc-tree-entry", entry.path);
-    event.dataTransfer.setData(FILE_DRAG_TYPE, entry.path);
-    if (entry.kind === "directory")
-      event.dataTransfer.setData(TREE_DIR_DRAG_TYPE, entry.path);
-    event.dataTransfer.effectAllowed = "copyMove";
-  };
-
-  const handleTreeDragOver = (
-    event: ReactDragEvent<HTMLElement>,
-    destination: string,
-  ) => {
-    if (
-      !Array.from(event.dataTransfer.types).includes(
-        "application/x-arc-tree-entries",
-      ) &&
-      !Array.from(event.dataTransfer.types).includes(
-        "application/x-arc-tree-entry",
-      )
-    )
-      return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    setDropTargetPath(destination);
-  };
-
-  const handleTreeDrop = (
-    event: ReactDragEvent<HTMLElement>,
-    destination: string,
-  ) => {
-    const encoded = event.dataTransfer.getData(
-      "application/x-arc-tree-entries",
-    );
-    const single = event.dataTransfer.getData("application/x-arc-tree-entry");
-    let paths: string[] = single ? [single] : [];
-    try {
-      if (encoded) paths = JSON.parse(encoded) as string[];
-    } catch {
-      paths = single ? [single] : [];
-    }
-    if (!paths.length) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setDropTargetPath(null);
-    void moveEntries(paths, destination);
-  };
-
-  useEffect(() => {
-    if (!isTauri() || !workspace) return;
-    let unlisten: (() => void) | undefined;
-    let disposed = false;
-    const stopTimer = () => {
-      window.clearTimeout(osDropTimer.current);
-      osDropTimer.current = undefined;
-      osDropPath.current = null;
-    };
-    const targetAt = (x: number, y: number) => {
-      const element = document.elementFromPoint(x, y) as HTMLElement | null;
-      if (!element?.closest("[data-file-tree]")) return null;
-      const row = element.closest<HTMLElement>("[data-tree-path]");
-      if (!row) return { destination: "", expand: null };
-      const path = row.dataset.treePath ?? "";
-      if (row.dataset.treeKind === "directory") {
-        return { destination: path, expand: path };
-      }
-      return {
-        destination: path.split("/").slice(0, -1).join("/"),
-        expand: null,
-      };
-    };
-    const hover = (target: { destination: string; expand: string | null }) => {
-      setDropTargetPath(target.destination);
-      if (!target.expand) {
-        stopTimer();
-        return;
-      }
-      if (
-        osDropPath.current === target.expand &&
-        osDropTimer.current !== undefined
-      )
-        return;
-      stopTimer();
-      const path = target.expand;
-      osDropPath.current = path;
-      osDropTimer.current = window.setTimeout(() => {
-        osDropTimer.current = undefined;
-        setExpanded((current) =>
-          current.has(path) ? current : new Set([...current, path]),
-        );
-      }, 700);
-    };
-    void getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type === "leave") {
-          stopTimer();
-          setDropTargetPath(null);
-          return;
-        }
-        const scale = /linux/i.test(navigator.platform)
-          ? settings.zoomLevel || 1
-          : window.devicePixelRatio || 1;
-        const target = targetAt(
-          event.payload.position.x / scale,
-          event.payload.position.y / scale,
-        );
-        if (!target) {
-          stopTimer();
-          setDropTargetPath(null);
-          return;
-        }
-        if (event.payload.type === "enter" || event.payload.type === "over") {
-          hover(target);
-          return;
-        }
-        stopTimer();
-        setDropTargetPath(null);
-        const paths = event.payload.paths;
-        if (!paths.length) return;
-        setMessage(
-          `Importing ${paths.length} item${paths.length === 1 ? "" : "s"}...`,
-        );
-        void invoke<ImportResult[]>("workspace_import_paths", {
-          workspace,
-          destination: target.destination,
-          sources: paths,
-        })
-          .then(async (results) => {
-            await refreshWorkspace(workspace);
-            if (target.destination) {
-              setExpanded(
-                (current) => new Set([...current, target.destination]),
-              );
-            }
-            const imported = results.filter((result) => result.path);
-            const failed = results.filter((result) => !result.path);
-            const first = imported[0]?.path;
-            if (first) {
-              setSelectedPath(first);
-              setSelectedPaths(new Set([first]));
-              selectionAnchor.current = first;
-            }
-            const warnings = imported.filter((result) => result.error);
-            if (failed.length) {
-              setMessage(
-                `Could not import ${failed
-                  .map(
-                    (result) =>
-                      `${result.name}: ${result.error ?? "Unknown error"}`,
-                  )
-                  .join("; ")}`,
-              );
-            } else if (warnings.length) {
-              setMessage(
-                `Imported ${imported.length} item${imported.length === 1 ? "" : "s"}. ${warnings
-                  .map((result) => `${result.name}: ${result.error}`)
-                  .join("; ")}`,
-              );
-            } else {
-              setMessage(
-                `Imported ${imported.length} item${imported.length === 1 ? "" : "s"}.`,
-              );
-            }
-          })
-          .catch((error: unknown) => {
-            setMessage(`Could not import: ${String(error)}`);
-          });
-      })
-      .then((stop) => {
-        if (disposed) stop();
-        else unlisten = stop;
-      });
-    return () => {
-      disposed = true;
-      unlisten?.();
-      stopTimer();
-    };
-  }, [refreshWorkspace, settings.zoomLevel, workspace]);
-
-  // #endregion
-
   // #region Search and file tree rendering
   const deferredFilter = useDeferredValue(filter);
   const normalizedFilter = deferredFilter.trim().toLowerCase();
@@ -2686,12 +1924,12 @@ function App() {
         next.has(entry.path) ? entry.path : ([...next].at(-1) ?? ""),
       );
       if (!next.size) setSelectedDirectory("");
-      if (!selectionAnchor.current) selectionAnchor.current = entry.path;
+      if (!selectionAnchor.current) setSelectionAnchor(entry.path);
       return false;
     }
     setSelectedPaths(new Set([entry.path]));
     setSelectedPath(entry.path);
-    selectionAnchor.current = entry.path;
+    setSelectionAnchor(entry.path);
     return true;
   };
 
@@ -2699,7 +1937,7 @@ function App() {
     if (!selectedPaths.has(entry.path)) {
       setSelectedPaths(new Set([entry.path]));
       setSelectedPath(entry.path);
-      selectionAnchor.current = entry.path;
+      setSelectionAnchor(entry.path);
     } else {
       setSelectedPath(entry.path);
     }
