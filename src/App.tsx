@@ -1,4 +1,7 @@
-import { lazy, Suspense,
+//#region Import stuff
+import {
+  lazy,
+  Suspense,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -59,19 +62,12 @@ import {
   removeNestedEntries,
 } from "./lib/files";
 import type { DiskFile, TreeNode } from "./lib/files";
-import type {
-  GroupId,
-  LayoutNode,
-  SplitPlacement,
-} from "./lib/splitLayout";
+import type { GroupId, LayoutNode, SplitPlacement } from "./lib/splitLayout";
 import { AGENT_KIT_FILES, launchPrompt } from "./lib/agent/kit";
 import type { BuilderLaunch } from "./components/BuildWizard";
 import type { IssueChatSeed } from "./lib/agents/types";
 import { store } from "./lib/agents/store";
-import {
-  applyingExternalModelEdit,
-  EditorPane,
-} from "./app/EditorPane";
+import { applyingExternalModelEdit, EditorPane } from "./app/EditorPane";
 import { CommandPalette } from "./app/CommandPalette";
 import { EditorArea } from "./app/EditorArea";
 import { ContextMenus } from "./app/ContextMenus";
@@ -109,6 +105,7 @@ import type {
   FsEvent,
   OpenFile,
 } from "./app/types";
+// #endregion
 
 const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
 const IssuesPanel = lazy(() =>
@@ -1158,8 +1155,7 @@ function App() {
       fileContents.current.set(path, content);
       changed.push({ path, content });
     }
-    for (const entry of changed)
-      pluginEmitRef.current("editor:changed", entry);
+    for (const entry of changed) pluginEmitRef.current("editor:changed", entry);
   };
 
   const saveFile = useCallback(
@@ -1172,7 +1168,7 @@ function App() {
       let content: string;
       let formatFailed = false;
       try {
-      // eslint-disable-next-line react/immutability -- Plugin runtime is initialized below; this handler runs after render.
+        // eslint-disable-next-line react/immutability -- Plugin runtime is initialized below; this handler runs after render.
         const willSaveContent = await pluginRuntime.applyWillSave(
           path,
           currentContent,
@@ -1549,7 +1545,6 @@ function App() {
     void openFile(file, targetGroup);
   };
 
-
   // #endregion
 
   // #region Search and file tree rendering
@@ -1637,7 +1632,7 @@ function App() {
 
   // #endregion
 
-// #region Plugin host
+  // #region Plugin host
   const {
     pluginRuntime,
     openPluginView,
@@ -1724,7 +1719,7 @@ function App() {
 
   // #endregion
 
-// #region Command palette
+  // #region Command palette
   const {
     appCommands,
     commandPaletteOpen,
@@ -2357,7 +2352,9 @@ function App() {
                 onOpenContainingFolder={(target) =>
                   void openContainingFolder(target)
                 }
-                onCopyPath={(target, relative) => void copyPath(target, relative)}
+                onCopyPath={(target, relative) =>
+                  void copyPath(target, relative)
+                }
               />
             )}
           </>
