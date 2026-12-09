@@ -43,8 +43,6 @@ pub fn run_finished(
     if !should_notify_status(event.status) {
         return;
     }
-    // Subagents never reach finish_run, so this is main-chat only. Window queries
-    // run off the caller's AgentState lock; Tauri sync commands share the main thread.
     let thread_id = event.thread_id.to_string();
     let status = event.status.to_string();
     let error = event.error.map(str::to_string);

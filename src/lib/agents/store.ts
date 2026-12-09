@@ -37,7 +37,6 @@ export type AgentsState = {
   activeThreadId: string | null;
   activeSubagentId: string | null;
   detail: AgentThreadDetail | null;
-  // Live details of chats shown in other split panes, keyed by thread id.
   paneDetails: Record<string, AgentThreadDetail>;
   subagentDetail: AgentSubagentDetail | null;
   status: ProviderStatus | null;
@@ -135,8 +134,6 @@ function upsertById<T extends { id: string }>(list: T[], value: T): T[] {
     : [...list, value];
 }
 
-// Applies a change to every loaded detail of one chat: the open chat and any
-// split pane showing it.
 function patchDetails(
   threadId: string,
   change: (detail: AgentThreadDetail) => AgentThreadDetail,
@@ -226,7 +223,6 @@ function markHasMessages(threadId: string): AgentThreadSummary[] {
 }
 
 function upsertItem(item: AgentItem) {
-  // Older hosts send items without a thread id; treat those as the open chat.
   const threadId = item.threadId ?? state.detail?.thread.id;
   if (!threadId) return;
   if (item.subagentId) {
@@ -315,8 +311,6 @@ function latestThreadIn(
     )[0];
 }
 
-// The open chat no longer exists. Clear it so the screen and activeThreadId
-// agree, then open the project's latest chat.
 function leaveMissingThread(threadId: string, next: string | null) {
   const notice = pendingDeletes.has(threadId) ? null : DELETED_ELSEWHERE;
   const patch: Partial<AgentsState> = {
@@ -328,7 +322,6 @@ function leaveMissingThread(threadId: string, next: string | null) {
   if (notice) patch.error = notice;
   setState(patch);
   if (!next) return;
-  // openThread clears the error on success, so show the notice again after it.
   void store.openThread(next).then(() => {
     if (notice && state.activeThreadId === next && !state.error) {
       setState({ error: notice });
@@ -377,7 +370,6 @@ async function startListeners() {
         }
       },
     });
-    // Intentionally keep the subscription for the lifetime of the module.
     void unsubscribe;
   })();
   return listenersStarted;
@@ -632,7 +624,6 @@ export const store = {
     });
     try {
       const detail = await agentsApi.openThread(threadId);
-      // A newer open, delete, or switch won the race; drop this response.
       if (state.activeThreadId !== threadId) return;
       setState({
         activeProjectId: detail.thread.projectId,
@@ -672,8 +663,6 @@ export const store = {
   closeSubagent() {
     setState({ activeSubagentId: null, subagentDetail: null });
   },
-  // Keeps live details for the chats shown in split panes other than the
-  // open chat. Loads missing ones and drops ones no longer shown.
   async syncPanes(threadIds: string[]) {
     const wanted = new Set(threadIds.filter((id) => id !== state.activeThreadId));
     const kept = Object.fromEntries(
@@ -703,8 +692,6 @@ export const store = {
       }),
     );
   },
-  // Moves focus to another split pane. The pane's live detail becomes the open
-  // chat right away; openThread then refreshes it.
   async focusPane(threadId: string) {
     if (state.activeThreadId === threadId) return;
     const paneDetails = { ...state.paneDetails };
@@ -998,9 +985,6 @@ export const store = {
   setError(error: string) {
     setState({ error });
   },
-  // Queues a chat request from outside Agents (the Issues panel). The workspace
-  // takes it once, creates the chat, then hands the text to that thread's
-  // conversation through composerSeed.
   queueChatSeed(seed: IssueChatSeed) {
     setState({ chatSeed: seed });
   },

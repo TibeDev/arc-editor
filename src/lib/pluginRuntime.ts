@@ -1148,7 +1148,6 @@ export function usePluginRuntime(
     if (refreshTimer.current !== null) return;
     refreshTimer.current = window.setTimeout(() => {
       refreshTimer.current = null;
-      // The closure drains waiters owned by this hook instance.
       // eslint-disable-next-line unicorn/consistent-function-scoping
       const finish = () => {
         const waiters = refreshWaiters.current;
@@ -2693,7 +2692,6 @@ export function usePluginRuntime(
                 const id = `debug-${Date.now()}-${++debugCounter}`;
                 const adapter = await factory(configuration);
                 const candidate = (adapter ?? {}) as { start?: (configuration: unknown) => unknown; stop?: () => unknown; command?: string; executable?: string; args?: string[]; cwd?: string; env?: Record<string, string> };
-                // The stop closure captures this session's process and id.
                 // eslint-disable-next-line unicorn/consistent-function-scoping
                 let stop: () => Promise<void> = async () => undefined;
                 if (typeof candidate.start === "function") {

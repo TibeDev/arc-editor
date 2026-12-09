@@ -78,7 +78,6 @@ describe("plugin activation seams", () => {
     const contributions = new Set<string>();
     const disposeContributions = () => contributions.clear();
 
-    // What a plugin's activate() does: register work, then rely on disable to undo it.
     contributions.add("toolbar:run");
     active.timers.add(window.setInterval(() => undefined, 10));
     track(active, disposeContributions);

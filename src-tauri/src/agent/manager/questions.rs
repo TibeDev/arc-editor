@@ -1,8 +1,5 @@
 use super::*;
 
-/// Provider frames differ in field names, but every parser produces the same
-/// prompt model. Keep the wire details in the parse functions and the shape in
-/// one place.
 pub(super) struct QuestionDraft {
     pub(super) id: String,
     pub(super) header: String,

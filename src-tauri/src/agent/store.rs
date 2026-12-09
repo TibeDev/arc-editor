@@ -117,7 +117,6 @@ pub struct AgentStore {
     root: PathBuf,
     threads_dir: PathBuf,
     streaming: Mutex<HashMap<StreamKey, StreamingItem>>,
-    /// Plugin-owned chats live in memory only; their records are never written.
     ephemeral: Mutex<HashSet<String>>,
 }
 

@@ -1,8 +1,6 @@
 import cloudflare from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 
-// jsx-a11y recommended (eslint-plugin-jsx-a11y 6.x) as warnings, ratcheted by scripts/lint-baseline.json.
-// alt-text stays an error because the preset makes it one.
 const a11yWarnings = Object.fromEntries(
   [
     "anchor-has-content",
@@ -57,30 +55,24 @@ export default defineConfig({
     ...a11yWarnings,
     "arc/icon-button-name": "error",
 
-    // Preset rules kept off after Phase 6. Style rules stay off by project choice; the boundary
-    // rules stay off because renderer code parses Tauri, plugin and provider payloads dynamically
-    // and validates each value where it is consumed.
-    "@nkzw/no-instanceof": "off", // 5
-    "curly": "off", // 1328
+    "@nkzw/no-instanceof": "off",
+    "curly": "off",
     "eqeqeq": ["error", "smart"],
-    "import/no-namespace": "off", // 7
+    "import/no-namespace": "off",
     "no-console": ["error", { allow: ["warn", "error", "info"] }],
-    "quality/no-unknown-returns": "off", // 72
-    "quality/no-unsafe-dictionary-type": "off", // 40
-    "typescript/array-type": "off", // 437
-    "typescript/no-unsafe-type-assertion": "off", // 155
-    "unicorn/numeric-separators-style": "off", // 28
-    "unicorn/prefer-string-raw": "off", // 27
+    "quality/no-unknown-returns": "off",
+    "quality/no-unsafe-dictionary-type": "off",
+    "typescript/array-type": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "unicorn/numeric-separators-style": "off",
+    "unicorn/prefer-string-raw": "off",
   },
   overrides: [
     {
-      // These scripts are CLIs; console output is their interface.
       files: ["scripts/**/*.mjs"],
       rules: { "no-console": "off" },
     },
     {
-      // Oxlint matches `@tauri-apps/*` against one path segment only, so the groups use `**` to also
-      // cover deep imports such as `@tauri-apps/api/core` (ESLint's gitignore-style `*` matched those).
       files: ["src/components/agents/**/*.{ts,tsx}"],
       excludeFiles: ["src/components/agents/DesktopAgentsWorkspace.tsx", "src/components/agents/host.tsx"],
       rules: {
@@ -128,7 +120,6 @@ export default defineConfig({
       },
     },
     {
-      // The preset re-enables this for TypeScript files; keep it off with the baseline above.
       files: ["**/*.{ts,tsx,mts,cts}"],
     },
   ],

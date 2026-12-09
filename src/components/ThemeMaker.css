@@ -204,7 +204,6 @@
   width: 100%;
 }
 
-/* Theme colors */
 .theme-color-group {
   padding: var(--space-sm) 0 var(--space-lg);
   border-bottom: 1px solid var(--app-border);
@@ -284,7 +283,6 @@
   box-shadow: var(--app-shadow-md);
 }
 
-/* Bridges the gap to the swatch so moving the pointer onto the popover does not close it. */
 .theme-color-popover::before {
   content: "";
   position: absolute;

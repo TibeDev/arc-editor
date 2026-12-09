@@ -436,7 +436,6 @@ const APPIMAGE_PATH_LISTS: &[&str] = &[
     "GST_PLUGIN_SYSTEM_PATH_1_0",
 ];
 
-/// Remove AppImage-only paths from env vars so child processes use the host system.
 #[cfg(target_os = "linux")]
 fn appimage_env_edits(
     appdir: &Path,
@@ -509,15 +508,11 @@ pub(crate) fn external_command(program: &str) -> Command {
     command
 }
 
-/// Why [`run_with_deadline`] returned no output.
 pub(crate) enum RunError {
     Io(std::io::Error),
     TimedOut,
 }
 
-/// Runs `command` with stdin closed and reads stdout and stderr while it runs, so
-/// a chatty child cannot fill a pipe and stall. Kills the process tree when
-/// `timeout` passes.
 pub(crate) fn run_with_deadline(
     mut command: Command,
     timeout: Duration,
@@ -587,7 +582,6 @@ pub(crate) fn run_with_timeout(command: Command, timeout: Duration) -> Result<Ou
     })
 }
 
-/// Kills the child and, on Unix, its process group (see [`prepare_command`]).
 pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     unsafe {

@@ -1,6 +1,4 @@
-/* Experiment: theme switch reveal. Durations come from src/lib/themeReveal.ts. */
 
-/* Old snapshot stays on top, clipped to the area outside the leading ring. */
 html[data-theme-reveal]::view-transition-group(root),
 html[data-theme-reveal]::view-transition-image-pair(root),
 html[data-theme-reveal]::view-transition-new(root) {
@@ -10,11 +8,9 @@ html[data-theme-reveal]::view-transition-new(root) {
 html[data-theme-reveal]::view-transition-old(root) {
   z-index: var(--z-content);
   clip-path: var(--reveal-clip, none);
-  /* Keeps the transition alive while script drives the rings. */
   animation: theme-reveal-hold var(--reveal-duration) linear both;
 }
 
-/* Rings render live above both snapshots. */
 html[data-theme-reveal]::view-transition-group(theme-reveal-bands),
 html[data-theme-reveal]::view-transition-new(theme-reveal-bands) {
   z-index: var(--z-split);

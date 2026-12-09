@@ -16,7 +16,6 @@ const SUPERVISED_ACTIONS: [&str; 9] = [
     "question",
 ];
 
-/// Native OpenCode v1 permission ruleset: `{ permission, pattern, action }`.
 pub fn supervised_ruleset() -> Value {
     Value::Array(
         SUPERVISED_ACTIONS
@@ -32,7 +31,6 @@ pub fn supervised_ruleset() -> Value {
     )
 }
 
-/// OpenCode 2.x permission ruleset: `{ action, resource, effect }`.
 pub fn supervised_ruleset_v2() -> Value {
     Value::Array(
         SUPERVISED_ACTIONS
@@ -60,8 +58,6 @@ fn has_token(text: &str, token: &str) -> bool {
         .any(|part| part == token)
 }
 
-/// Smart mode runs normal file/read/search work and asks for shell, network,
-/// delete, and unknown tools. YOLO approves everything.
 pub fn should_auto_approve(mode: &str, action: &str, detail: &str) -> bool {
     match mode {
         PERMISSION_MODE_YOLO => true,

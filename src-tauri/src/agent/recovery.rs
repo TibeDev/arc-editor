@@ -3,8 +3,6 @@ use std::collections::HashMap;
 use super::store::AgentRecord;
 use super::types::{AgentApproval, AgentRun, AgentThread, RunStatus, UiStatus};
 
-/// Repairs state left behind by a previous Arc process. Returns records that
-/// must be appended to the thread transcript.
 pub fn repair_thread(
     thread: &mut AgentThread,
     runs: &mut HashMap<String, AgentRun>,

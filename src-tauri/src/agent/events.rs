@@ -50,8 +50,6 @@ impl EventSink for AppHandle {
     }
 }
 
-// Item payloads carry no thread id of their own, so clients could not tell
-// which chat a live item belongs to. Every item event goes through here.
 pub fn emit_item<T: Serialize>(sink: &dyn EventSink, thread_id: &str, item: &T) {
     match serde_json::to_value(item) {
         Ok(Value::Object(mut fields)) => {
@@ -63,7 +61,6 @@ pub fn emit_item<T: Serialize>(sink: &dyn EventSink, thread_id: &str, item: &T) 
     }
 }
 
-/// Plugin-owned chats stay out of chat lists, so their thread updates are not broadcast.
 fn hidden(event: &str, payload: &Value) -> bool {
     event == THREAD_UPDATED && payload.get("owner").is_some_and(|owner| !owner.is_null())
 }

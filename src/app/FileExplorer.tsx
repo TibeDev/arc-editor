@@ -1,0 +1,557 @@
+import type {
+  DragEvent as ReactDragEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  RefObject,
+} from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  FilePlus2,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Settings as SettingsIcon,
+  X,
+} from "lucide-react";
+import { IconButton, Input } from "../ui";
+import type { DiskFile, TreeNode } from "../lib/files";
+import type { AppSettings } from "../lib/settings";
+import { FileIcon } from "./FileIcon";
+import { focusOnMount, parentDirectory } from "./helpers";
+import { MIN_VIEWER_WIDTH } from "./constants";
+import type { ContextMenuState, NewItemKind } from "./types";
+
+export function FileExplorer({
+  workspace,
+  viewerOpen,
+  settings,
+  fileExplorerRef,
+  treeScrollRef,
+  treeScrollTop,
+  treeViewportHeight,
+  tree,
+  visibleTreeNodes,
+  treeWindowStart,
+  treeWindowEnd,
+  expanded,
+  selectedPaths,
+  selectedPath,
+  selectedDirectory,
+  dropTargetPath,
+  newItemKind,
+  renamingPath,
+  renameName,
+  newItemName,
+  filter,
+  deferredFilter,
+  searchOpen,
+  filteredFiles,
+  createAnchorVisible,
+  pendingTreeScrollTopRef,
+  treeScrollFrameRef,
+  selectionAnchorRef,
+  openWorkspace,
+  setSettingsOpen,
+  setSearchOpen,
+  setFilter,
+  startCreating,
+  setViewerOpen,
+  beginViewerResize,
+  updateSettings,
+  handleTreeDragOver,
+  handleTreeDrop,
+  startTreeDrag,
+  setDropTargetPath,
+  selectContextEntry,
+  setContextMenu,
+  selectTreeEntry,
+  openFile,
+  setSelectedDirectory,
+  setExpanded,
+  renameEntry,
+  setRenamingPath,
+  setRenameName,
+  setNewItemKind,
+  setNewItemName,
+  createFile,
+  createFolder,
+  setSelectedPaths,
+  setSelectedPath,
+  setTreeScrollTop,
+}: {
+  workspace: string;
+  viewerOpen: boolean;
+  openWorkspace: () => Promise<void>;
+  settings: AppSettings;
+  fileExplorerRef: RefObject<HTMLElement | null>;
+  treeScrollRef: RefObject<HTMLDivElement | null>;
+  treeScrollTop: number;
+  treeViewportHeight: number;
+  tree: TreeNode[];
+  visibleTreeNodes: { node: TreeNode; depth: number }[];
+  treeWindowStart: number;
+  treeWindowEnd: number;
+  expanded: Set<string>;
+  selectedPaths: Set<string>;
+  selectedPath: string;
+  selectedDirectory: string;
+  dropTargetPath: string | null;
+  newItemKind: NewItemKind | null;
+  renamingPath: string;
+  renameName: string;
+  newItemName: string;
+  filter: string;
+  deferredFilter: string;
+  searchOpen: boolean;
+  filteredFiles: DiskFile[];
+  createAnchorVisible: boolean;
+  pendingTreeScrollTopRef: RefObject<number>;
+  treeScrollFrameRef: RefObject<number | null>;
+  selectionAnchorRef: RefObject<string>;
+  setSettingsOpen: (open: boolean) => void;
+  setSearchOpen: (update: boolean | ((current: boolean) => boolean)) => void;
+  setFilter: (filter: string) => void;
+  startCreating: (kind: NewItemKind) => void;
+  setViewerOpen: (open: boolean) => void;
+  beginViewerResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  handleTreeDragOver: (
+    event: ReactDragEvent<HTMLElement>,
+    destination: string,
+  ) => void;
+  handleTreeDrop: (
+    event: ReactDragEvent<HTMLElement>,
+    destination: string,
+  ) => void;
+  startTreeDrag: (event: ReactDragEvent<HTMLElement>, entry: DiskFile) => void;
+  setDropTargetPath: (path: string | null) => void;
+  selectContextEntry: (entry: DiskFile) => void;
+  setContextMenu: (menu: ContextMenuState | null) => void;
+  selectTreeEntry: (event: ReactMouseEvent, entry: DiskFile) => boolean;
+  openFile: (entry: DiskFile) => Promise<void>;
+  setSelectedDirectory: (path: string) => void;
+  setExpanded: (update: (current: Set<string>) => Set<string>) => void;
+  renameEntry: (target: DiskFile, input: string) => Promise<void>;
+  setRenamingPath: (update: string | ((current: string) => string)) => void;
+  setRenameName: (name: string) => void;
+  setNewItemKind: (kind: NewItemKind | null) => void;
+  setNewItemName: (name: string) => void;
+  createFile: (input: string) => Promise<void>;
+  createFolder: (input: string) => Promise<void>;
+  setSelectedPaths: (paths: Set<string>) => void;
+  setSelectedPath: (path: string) => void;
+  setTreeScrollTop: (top: number) => void;
+}) {
+  const renderSearchResults = () => {
+    const start = Math.max(0, Math.floor(treeScrollTop / 24) - 8);
+    const end = Math.min(
+      filteredFiles.length,
+      start + Math.ceil(treeViewportHeight / 24) + 16,
+    );
+    return (
+      <>
+        <div aria-hidden="true" style={{ height: start * 24 }} />
+        {filteredFiles.slice(start, end).map((file) =>
+          renamingPath === file.path ? (
+            <div key={file.path}>{renderRenameInput(file)}</div>
+          ) : (
+            <button
+              type="button"
+              key={file.path}
+              className={`tree-row search-result ${selectedPaths.has(file.path) || selectedPath === file.path ? "selected" : ""}`}
+              data-tree-path={file.path}
+              data-tree-kind={file.kind}
+              draggable
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                selectContextEntry(file);
+                setContextMenu({
+                  x: Math.min(event.clientX, window.innerWidth - 205),
+                  y: Math.min(event.clientY, window.innerHeight - 305),
+                  target: file,
+                });
+              }}
+              onDragStart={(event) => startTreeDrag(event, file)}
+              onDragEnd={() => setDropTargetPath(null)}
+              onDragOver={(event) =>
+                handleTreeDragOver(event, parentDirectory(file.path))
+              }
+              onDrop={(event) =>
+                handleTreeDrop(event, parentDirectory(file.path))
+              }
+              onClick={(event) => {
+                if (selectTreeEntry(event, file)) void openFile(file);
+              }}
+            >
+              <FileIcon name={file.name} />
+              <span className="tree-label">{file.name}</span>
+              <span className="search-path">{file.path}</span>
+            </button>
+          ),
+        )}
+        <div
+          aria-hidden="true"
+          style={{ height: Math.max(0, filteredFiles.length - end) * 24 }}
+        />
+      </>
+    );
+  };
+
+  const renderRenameInput = (entry: DiskFile, depth = 0) => (
+    <div
+      className="tree-row rename-row"
+      style={{ paddingLeft: `${10 + depth * 13}px` }}
+    >
+      {entry.kind === "directory" ? (
+        <Folder size={14} className="folder-icon" />
+      ) : (
+        <FileIcon name={entry.name} />
+      )}
+      <input
+        ref={focusOnMount}
+        value={renameName}
+        onChange={(event) => setRenameName(event.target.value)}
+        onBlur={() => {
+          setRenamingPath((current) => (current === entry.path ? "" : current));
+          setRenameName("");
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            void renameEntry(entry, renameName);
+          } else if (event.key === "Escape") {
+            setRenamingPath("");
+            setRenameName("");
+          }
+        }}
+      />
+    </div>
+  );
+
+  const renderCreateInput = (kind: NewItemKind, depth = 0) => (
+    <div
+      key={`create-${selectedDirectory}`}
+      className="tree-create-row"
+      style={{ marginLeft: `${21 + depth * 13}px` }}
+    >
+      {kind === "file" ? <FilePlus2 size={14} /> : <FolderPlus size={14} />}
+      <input
+        ref={focusOnMount}
+        aria-label={`New ${kind} name`}
+        placeholder={kind === "file" ? "filename.ext" : "folder name"}
+        value={newItemName}
+        onChange={(event) => setNewItemName(event.target.value)}
+        onBlur={() => {
+          setNewItemKind(null);
+          setNewItemName("");
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void (kind === "file"
+              ? createFile(newItemName)
+              : createFolder(newItemName));
+          } else if (event.key === "Escape") {
+            setNewItemKind(null);
+            setNewItemName("");
+          }
+        }}
+      />
+    </div>
+  );
+
+  const renderTree = () => (
+    <>
+      <div aria-hidden="true" style={{ height: treeWindowStart * 24 }} />
+      {visibleTreeNodes
+        .slice(treeWindowStart, treeWindowEnd)
+        .map(({ node, depth }) => {
+          const isOpen = expanded.has(node.path);
+          const isActive =
+            selectedPaths.has(node.path) || selectedPath === node.path;
+          const isDropTarget =
+            node.kind === "directory" && dropTargetPath === node.path;
+          const icon =
+            node.kind === "directory" ? (
+              <Folder
+                size={14}
+                className={isOpen ? "folder-open" : "folder-icon"}
+              />
+            ) : (
+              <FileIcon name={node.name} />
+            );
+          const row =
+            renamingPath === node.path ? (
+              <div key={node.path}>{renderRenameInput(node, depth)}</div>
+            ) : (
+              <button
+                type="button"
+                key={node.path}
+                className={`tree-row ${isActive ? "selected" : ""} ${isDropTarget ? "drop-target-row" : ""}`}
+                style={{ paddingLeft: `${10 + depth * 13}px` }}
+                data-tree-path={node.path}
+                data-tree-kind={node.kind}
+                draggable
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  selectContextEntry(node);
+                  if (node.kind === "directory")
+                    setSelectedDirectory(node.path);
+                  setContextMenu({
+                    x: Math.min(event.clientX, window.innerWidth - 205),
+                    y: Math.min(event.clientY, window.innerHeight - 305),
+                    target: node,
+                  });
+                }}
+                onDragStart={(event) => startTreeDrag(event, node)}
+                onDragEnd={() => setDropTargetPath(null)}
+                onDragOver={(event) =>
+                  handleTreeDragOver(
+                    event,
+                    node.kind === "directory"
+                      ? node.path
+                      : parentDirectory(node.path),
+                  )
+                }
+                onDrop={(event) =>
+                  handleTreeDrop(
+                    event,
+                    node.kind === "directory"
+                      ? node.path
+                      : parentDirectory(node.path),
+                  )
+                }
+                onClick={(event) => {
+                  const openSingle = selectTreeEntry(event, node);
+                  if (!openSingle) return;
+                  if (node.kind === "directory") {
+                    setSelectedDirectory(node.path);
+                    setExpanded((current) => {
+                      const next = new Set(current);
+                      if (next.has(node.path)) next.delete(node.path);
+                      else next.add(node.path);
+                      return next;
+                    });
+                  } else {
+                    void openFile(node);
+                  }
+                }}
+              >
+                {node.kind === "directory" ? (
+                  isOpen ? (
+                    <ChevronDown size={14} />
+                  ) : (
+                    <ChevronRight size={14} />
+                  )
+                ) : (
+                  <span className="tree-spacer" />
+                )}
+                {icon}
+                <span className="tree-label">{node.name}</span>
+              </button>
+            );
+          return newItemKind &&
+            node.kind === "directory" &&
+            node.path === selectedDirectory
+            ? [row, renderCreateInput(newItemKind, depth + 1)]
+            : row;
+        })}
+      <div
+        aria-hidden="true"
+        style={{
+          height:
+            Math.max(0, visibleTreeNodes.length - treeWindowEnd) * 24 +
+            (newItemKind && selectedDirectory ? 24 : 0),
+        }}
+      />
+    </>
+  );
+
+  return (
+    <>
+      {workspace && viewerOpen && (
+        <aside
+          ref={fileExplorerRef}
+          className="file-explorer"
+          style={{
+            width: settings.sidebarWidth,
+            flexBasis: settings.sidebarWidth,
+          }}
+          onContextMenu={(event) => {
+            if ((event.target as HTMLElement).closest(".tree-row")) return;
+            event.preventDefault();
+            setSelectedDirectory("");
+            setContextMenu({
+              x: Math.min(event.clientX, window.innerWidth - 205),
+              y: Math.min(event.clientY, window.innerHeight - 230),
+            });
+          }}
+        >
+          <div className="explorer-heading">
+            <div className="explorer-actions">
+              <IconButton
+                label="Settings (Ctrl+,)"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <SettingsIcon size={14} />
+              </IconButton>
+            </div>
+            <div className="explorer-actions">
+              <IconButton
+                label="Search files"
+                onClick={() => {
+                  setSearchOpen((value) => !value);
+                  setFilter("");
+                }}
+              >
+                <Search size={14} />
+              </IconButton>
+              <IconButton
+                label="Open another folder"
+                onClick={() => void openWorkspace()}
+              >
+                <FolderOpen size={14} />
+              </IconButton>
+              <IconButton
+                label="New file (Ctrl+N)"
+                onClick={() => startCreating("file")}
+              >
+                <FilePlus2 size={14} />
+              </IconButton>
+              <IconButton
+                label="New folder (Ctrl+Shift+N)"
+                onClick={() => startCreating("folder")}
+              >
+                <FolderPlus size={14} />
+              </IconButton>
+              <IconButton
+                label="Hide file viewer (Ctrl+B)"
+                onClick={() => setViewerOpen(false)}
+              >
+                <PanelLeftClose size={14} />
+              </IconButton>
+            </div>
+          </div>
+          {searchOpen && (
+            <label className="search-row">
+              <Search size={15} />
+              <Input
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+                placeholder="Find file"
+              />
+              <IconButton
+                label="Close search"
+                onClick={() => {
+                  setSearchOpen(false);
+                  setFilter("");
+                }}
+              >
+                <X size={15} />
+              </IconButton>
+            </label>
+          )}
+          <div
+            ref={treeScrollRef}
+            className="tree-scroll"
+            data-file-tree
+            onScroll={(event) => {
+              pendingTreeScrollTopRef.current = Math.floor(
+                event.currentTarget.scrollTop / 24,
+              ) * 24;
+              if (treeScrollFrameRef.current !== null) return;
+              treeScrollFrameRef.current = window.requestAnimationFrame(() => {
+                treeScrollFrameRef.current = null;
+                setTreeScrollTop(pendingTreeScrollTopRef.current);
+              });
+            }}
+            onDragOver={(event) => {
+              if ((event.target as HTMLElement).closest(".tree-row")) return;
+              handleTreeDragOver(event, "");
+            }}
+            onDragLeave={(event) => {
+              if (
+                !event.currentTarget.contains(event.relatedTarget as Node | null)
+              )
+                setDropTargetPath(null);
+            }}
+            onDrop={(event) => {
+              if ((event.target as HTMLElement).closest(".tree-row")) return;
+              handleTreeDrop(event, "");
+            }}
+            onClick={(event) => {
+              if (
+                (event.target as HTMLElement).closest(
+                  ".tree-row, .tree-create-row, input",
+                )
+              )
+                return;
+              setSelectedPaths(new Set());
+              setSelectedPath("");
+              setSelectedDirectory("");
+              selectionAnchorRef.current = "";
+            }}
+          >
+            {newItemKind &&
+              (deferredFilter.trim() || !selectedDirectory || !createAnchorVisible) &&
+              renderCreateInput(newItemKind)}
+            {deferredFilter.trim() ? (
+              filteredFiles.length ? (
+                renderSearchResults()
+              ) : (
+                <div className="empty-hint">No files found.</div>
+              )
+            ) : tree.length ? (
+              renderTree()
+            ) : (
+              <div className="empty-hint">No visible files.</div>
+            )}
+          </div>
+        </aside>
+      )}
+      {workspace && (
+        <div
+          className={`file-explorer-resizer ${viewerOpen ? "" : "collapsed"}`}
+          role="separator"
+          tabIndex={0}
+          aria-label="Resize file viewer"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_VIEWER_WIDTH}
+          aria-valuemax={480}
+          aria-valuenow={settings.sidebarWidth}
+          onPointerDown={beginViewerResize}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+            event.preventDefault();
+            const nextWidth =
+              settings.sidebarWidth + (event.key === "ArrowRight" ? 10 : -10);
+            if (nextWidth < MIN_VIEWER_WIDTH) setViewerOpen(false);
+            else {
+              setViewerOpen(true);
+              updateSettings({ sidebarWidth: Math.min(480, nextWidth) });
+            }
+          }}
+        >
+          <span />
+        </div>
+      )}
+      {workspace && !viewerOpen && (
+        <button
+          type="button"
+          className="show-file-explorer"
+          title="Show file viewer (Ctrl+B)"
+          onClick={() => setViewerOpen(true)}
+        >
+          <PanelLeftOpen size={15} />
+        </button>
+      )}
+    </>
+  );
+}

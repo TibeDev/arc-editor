@@ -2,7 +2,6 @@ use serde_json::Value;
 
 use super::types::AgentItem;
 
-// Approximate char budget: Arc has no per-model context-window data, so this is not a token budget.
 const HANDOFF_MAX_CHARS: usize = 32_000;
 const FIRST_MESSAGE_MAX_CHARS: usize = 4_000;
 const TOOL_PREVIEW_MAX_CHARS: usize = 240;

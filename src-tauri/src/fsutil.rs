@@ -18,14 +18,10 @@ fn temp_path(path: &Path) -> PathBuf {
     ))
 }
 
-/// Atomically replaces `path` with `body`. The file is owner-only (`0600`) on Unix.
 pub(crate) fn write_private_file(path: &Path, body: &[u8]) -> io::Result<()> {
     write_private_file_with(path, |file| file.write_all(body))
 }
 
-/// Streaming form of [`write_private_file`]: `write` fills a fresh temp file in the
-/// target folder, which is synced and renamed over `path`. The temp file is
-/// removed on any error.
 pub(crate) fn write_private_file_with(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,

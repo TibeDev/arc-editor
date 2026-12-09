@@ -1,4 +1,3 @@
-// Arc's project lint rules, loaded by oxlint.config.ts through Oxlint JS plugins.
 
 const nameAttributes = new Set(["aria-label", "aria-labelledby", "title", "label"]);
 

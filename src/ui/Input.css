@@ -51,7 +51,6 @@
 }
 
 .ui-input-wrap .ui-input-affix:first-child + .ui-input {
-  /* Leading icon is 14px; start text just after the glyph. */
   padding-left: calc(var(--space-md) + 14px);
 }
 

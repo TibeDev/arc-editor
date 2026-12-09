@@ -218,8 +218,6 @@ pub async fn agent_thread_create(
     create_thread(&app, &state, project_id, provider_instance_id, model, None)
 }
 
-/// Owner chats (created by a plugin) skip the empty-chat rule and the worktree:
-/// they act on the open project, not a detached copy.
 pub(super) struct ThreadOwner {
     pub(super) plugin_id: String,
     pub(super) instructions: Option<String>,
@@ -1144,9 +1142,6 @@ pub async fn agent_question_reject(
     Ok(())
 }
 
-/// Re-emits the current thread list after a remote client reconnects or the
-/// window regains focus. Never repairs runs: repair is only valid at process
-/// start, and doing it here would mark live runs as stopped.
 #[tauri::command(async)]
 pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> Result<(), String> {
     let threads = state.lock().threads.clone();

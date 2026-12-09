@@ -44,8 +44,6 @@ pub(super) struct OpenedRun {
     pub(super) thread: AgentThread,
 }
 
-/// Starts a run, stores the user message and emits the three update events in
-/// the order the frontend expects.
 pub(super) fn open_run(
     sink: &dyn events::EventSink,
     state: &mut AgentState,
@@ -476,9 +474,6 @@ pub(super) struct EndedRuns {
     pub(super) threads: Vec<AgentThread>,
 }
 
-/// Ends the active runs of one thread (or of every thread) and sets the UI
-/// status of each thread that had one. A single-thread call always updates
-/// that thread's UI status.
 pub(super) fn end_runs(
     state: &mut AgentState,
     thread_id: Option<&str>,

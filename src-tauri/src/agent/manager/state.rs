@@ -98,8 +98,6 @@ pub(super) struct Purged {
     pub(super) native_session: Option<String>,
 }
 
-/// Drops a thread and everything keyed to it from memory. The caller saves the
-/// indexes and then deletes the transcript file.
 pub(super) fn purge_thread(state: &mut AgentState, thread_id: &str) -> Purged {
     let thread = thread_index(state, thread_id).map(|index| state.threads.remove(index));
     state.runs.retain(|_, run| run.thread_id != thread_id);

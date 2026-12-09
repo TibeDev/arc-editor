@@ -104,9 +104,6 @@ export default function AgentSidebar({
     }
   }, [activeProjectId]);
 
-  // The menu is position: fixed, but a glass ancestor with backdrop-filter
-  // becomes its containing block. Measure where it landed and shift it so it
-  // sits at the pointer, clamped to the viewport.
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!contextMenu || !menu) return;

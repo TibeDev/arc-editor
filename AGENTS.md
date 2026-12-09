@@ -14,7 +14,9 @@ Brief for AI coding agents working on Arc. Subsystem detail lives in nested `AGE
 ## Repository map
 
 ```
-src/App.tsx              Monolith app shell: file tree, tabs, splits, editor, palette, menus, keybindings
+src/App.tsx              Composition root: state wiring plus a small render tree
+src/app/                 App shell modules: types, constants, helpers, leaf components, render blocks
+src/app/hooks/           App domain hooks (settings, themes, updater, editor layout, terminals and previews)
 src/components/          Panels (Settings, GitHub, Plugins, Build, Remote, WebPreview, ThemeMaker) + colocated CSS
 src/components/agents/   The one Agents UI, shared by desktop and remote
 src/lib/                 Plugin runtime, settings and themes, transport, Monaco, terminal buffers
@@ -52,7 +54,7 @@ Run `npm run verify` before saying a change is done. CI runs the same script (`n
 ## Invariants that apply everywhere
 
 - TypeScript is strict (`noUnusedLocals`, `noUnusedParameters`, `verbatimModuleSyntax`): use `import type` for types.
-- `App.tsx` stays a monolith. Find code with `grep -n "#region" src/App.tsx`. Do not split it or add a state library.
+- `App.tsx` is the composition root. App-specific code lives in `src/app/`: `types.ts`/`constants.ts` -> `helpers.ts`/`monacoOptions.ts` -> leaf components -> render components -> hooks -> `App.tsx`. No module imports from `App.tsx` and no import cycles. Do not add a state library. Find the remaining regions with `grep -n "#region" src/App.tsx`.
 - The frontend reads and writes files through `@tauri-apps/plugin-fs`. Custom Rust commands exist only for what plugin-fs cannot do.
 - Rust canonicalizes paths with `dunce::canonicalize`, never `std::fs::canonicalize`.
 - `src-tauri/capabilities/default.json` scopes are security-relevant. Widen them only deliberately.
@@ -65,7 +67,7 @@ Run `npm run verify` before saying a change is done. CI runs the same script (`n
 
 ## App.tsx regions
 
-Types and constants, Plugin view host, File and format helpers, File icons and image viewer, EditorPane, SplitContainer, then inside `App`: App state, Themes and updates, Plugin toolbar and status actions, Settings, viewer resize, and theme files, Editor groups and splits, Workspace watcher events, Terminals, panels, and previews, Workspace refresh, File copy and move, Open, save, and close files, File tree create, rename, and delete, Tabs and keybindings, File tree drag and drop, Search and file tree rendering, Plugin host, Command palette, Editor layout rendering, Toolbar, Render.
+Inside `App`: App state, Themes and updates, Plugin toolbar and status actions, Settings, viewer resize, and theme files, Workspace watcher events, Terminals, panels, and previews, Workspace refresh, File copy and move, Open, save, and close files, File tree create, rename, and delete, Tabs and keybindings, File tree drag and drop, Search and file tree rendering, Plugin host, Command palette, Editor layout rendering, Toolbar, Render. Module-scope code lives in `src/app/`.
 
 ## Before you change X, load Y
 

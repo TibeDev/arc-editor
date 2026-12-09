@@ -7,7 +7,6 @@ const root = path.resolve(import.meta.dirname, "..");
 const baselinePath = path.join(root, "scripts/lint-baseline.json");
 const update = process.argv.includes("--update");
 
-// oxlint.config.ts turns on type-aware rules (tsrs) through the preset's options.typeAware.
 const run = spawnSync(process.execPath, [path.join(root, "node_modules/oxlint/bin/oxlint"), "-f", "json", "."], {
   cwd: root,
   encoding: "utf8",
@@ -21,7 +20,6 @@ try {
   process.exit(1);
 }
 
-// "react-hooks(exhaustive-deps)" -> "react-hooks/exhaustive-deps", "eslint(curly)" -> "curly".
 function ruleId(code) {
   const match = /^(.+)\((.+)\)$/.exec(code ?? "");
   if (!match) return code || "parse";
