@@ -14,8 +14,7 @@ import type {
   CSSProperties,
   ReactNode,
 } from "react";
-import type * as Monaco from "monaco-editor";
-import { invoke, isTauri, Channel } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -26,7 +25,6 @@ import {
   mkdir,
   open as openFs,
   readDir,
-  readFile,
   readTextFile,
   remove,
   rename,
@@ -68,32 +66,13 @@ import type {
   PluginToolbarAction,
 } from "./lib/pluginRuntime";
 import {
-  APP_SETTINGS_VERSION,
-  APP_THEMES,
   BUILTIN_THEMES,
   DEFAULT_SETTINGS,
-  DEFAULT_THEME,
   normalizeThemeDefinition,
   resolveInterfaceFont,
-  loadSettings,
   SETTINGS_LIMITS,
-  themeCss,
 } from "./lib/settings";
-import type {
-  AppSettings,
-  AppThemeDefinition,
-  ThemeDefinition,
-  UpdateChannel,
-} from "./lib/settings";
-import {
-  deleteAppTheme as deleteAppThemeFiles,
-  loadAppThemes,
-  saveAppTheme,
-  setAppThemeRegistry,
-} from "./lib/appThemes";
-import type { UpdateDownloadEvent, UpdateInfo } from "./lib/updater";
-import { fetchPluginFiles } from "./lib/marketplace";
-import type { MarketplaceEntry } from "./lib/marketplace";
+import { saveAppTheme } from "./lib/appThemes";
 import {
   contentFingerprint,
   extensionOf,
@@ -104,9 +83,6 @@ import {
 import type { DiskFile, TreeNode } from "./lib/files";
 import {
   collectGroupIds,
-  insertSplit,
-  pruneLayout,
-  resizeLayout,
   FILE_DRAG_TYPE,
   TREE_DIR_DRAG_TYPE,
 } from "./lib/splitLayout";
@@ -118,10 +94,8 @@ import type {
 import { matchesShortcut } from "./lib/shortcuts";
 import { AGENT_KIT_FILES, launchPrompt } from "./lib/agent/kit";
 import type { BuilderLaunch } from "./components/BuildWizard";
-import type { PreviewTab } from "./components/WebPreview";
 import type { IssueChatSeed } from "./lib/agents/types";
 import { store } from "./lib/agents/store";
-import { revealThemeChange } from "./lib/themeReveal";
 import {
   applyingExternalModelEdit,
   EditorPane,
@@ -130,6 +104,11 @@ import { CommandPalette } from "./app/CommandPalette";
 import { EditorArea } from "./app/EditorArea";
 import { ContextMenus } from "./app/ContextMenus";
 import { FileExplorer } from "./app/FileExplorer";
+import { useEditorLayout } from "./app/hooks/useEditorLayout";
+import { useSettings } from "./app/hooks/useSettings";
+import { useTerminalsAndPreviews } from "./app/hooks/useTerminalsAndPreviews";
+import { useThemes } from "./app/hooks/useThemes";
+import { useUpdater } from "./app/hooks/useUpdater";
 import { PluginToolbarIcon } from "./app/FileIcon";
 import { requestWorkspaceAccess } from "./app/PluginViewHost";
 import { SplitContainer } from "./app/SplitContainer";
@@ -151,7 +130,6 @@ import {
 import {
   askDirtyChoice,
   confirmDialog,
-  IMAGE_MIME,
   isImageName,
   parentDirectory,
   pathRemap,
@@ -165,7 +143,6 @@ import type {
   ImportResult,
   NewItemKind,
   OpenFile,
-  TerminalSession,
   UndoBatch,
 } from "./app/types";
 
@@ -185,46 +162,26 @@ const AgentsWorkspace = lazy(
 
 function App() {
   // #region App state
-  const [settings, setSettings] = useState<AppSettings>(loadSettings);
-  const [editorBackgroundUrl, setEditorBackgroundUrl] = useState("");
-  const [themes, setThemes] = useState<ThemeDefinition[]>(BUILTIN_THEMES);
-  const [customThemeIds, setCustomThemeIds] = useState<Set<string>>(new Set());
-  const [appThemes, setAppThemes] = useState<AppThemeDefinition[]>(APP_THEMES);
-  const [customAppThemeIds, setCustomAppThemeIds] = useState<Set<string>>(
-    new Set(),
-  );
+  const {
+    settings,
+    setSettings,
+    settingsRef,
+    editorBackgroundUrl,
+    updateSettings,
+  } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMakerOpen, setThemeMakerOpen] = useState(false);
-  const [themePreview, setThemePreview] = useState<ThemeDefinition | null>(
-    null,
-  );
   const [builderInitialTarget, setBuilderInitialTarget] = useState<
     "plugin" | "theme" | "app-theme" | undefined
   >(undefined);
   const [builderIntentKey, setBuilderIntentKey] = useState(0);
   const [appVersion, setAppVersion] = useState(() => (isTauri() ? "" : "dev"));
-  const [availableUpdate, setAvailableUpdate] = useState<
-    (UpdateInfo & { channel: UpdateChannel; manual: boolean }) | null
-  >(null);
-  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState("");
-  const [updateChecking, setUpdateChecking] = useState(false);
-  const [updateInstalling, setUpdateInstalling] = useState(false);
-  const [updateProgress, setUpdateProgress] = useState<{
-    downloaded: number;
-    total: number | null;
-  }>({ downloaded: 0, total: null });
-  const [updateError, setUpdateError] = useState("");
-  const updateCheckInFlight = useRef(false);
-  const updateInstallingRef = useRef(false);
   const [workspace, setWorkspace] = useState("");
   const [files, setFiles] = useState<DiskFile[]>([]);
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
   const fileContents = useRef(new Map<string, string>());
   const pendingEditorContent = useRef(new Set<string>());
   const pendingEditorFrame = useRef<number | null>(null);
-  const [groups, setGroups] = useState<EditorGroup[]>([
-    { id: "group-1", activePath: "", tabs: [] },
-  ]);
   const [diskConflicts, setDiskConflicts] = useState<Set<string>>(new Set());
   const watcherRoot = useRef("");
   const activeWatchRoot = useRef("");
@@ -233,7 +190,6 @@ function App() {
   const fsApplyScheduled = useRef(false);
   const lastDiskWrite = useRef(new Map<string, string>());
   const allowedHiddenPaths = useRef(new Set<string>());
-  const settingsRef = useRef<AppSettings>(settings);
   const openFilesRef = useRef<OpenFile[]>([]);
   const openingPaths = useRef(new Set<string>());
   const dirtyGuardRef = useRef<
@@ -246,22 +202,14 @@ function App() {
   const processFsEventsRef = useRef<(events: FsEvent[]) => Promise<void>>(
     async () => undefined,
   );
-  const [terminals, setTerminals] = useState<TerminalSession[]>([]);
-  const [previews, setPreviews] = useState<PreviewTab[]>([]);
-  const previewCounter = useRef(0);
-  const editorViews = useRef(
-    new Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>(),
-  );
   const lastActiveEditorPath = useRef("");
   const selectionEventAt = useRef(0);
+  const pluginEmitRef = useRef<(event: string, payload: unknown) => void>(
+    () => undefined,
+  );
   const [pluginLanguageOverrides, setPluginLanguageOverrides] = useState<
     Record<string, string>
   >({});
-  const [layout, setLayout] = useState<LayoutNode>({
-    type: "group",
-    groupId: "group-1",
-  });
-  const [activeGroupId, setActiveGroupId] = useState<GroupId>("group-1");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedDirectory, setSelectedDirectory] = useState("");
   const [selectedPath, setSelectedPath] = useState("");
@@ -279,6 +227,89 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [message, setMessage] = useState("");
+  const {
+    themes,
+    customThemeIds,
+    appThemes,
+    customAppThemeIds,
+    activeTheme,
+    activeAppTheme,
+    customAppThemeCss,
+    dynamicThemeCss,
+    handleThemePreview,
+    applySettings,
+    refreshThemes,
+    persistTheme,
+    installMarketplaceTheme,
+    createTheme,
+    deleteTheme,
+    deleteAppTheme,
+    openThemeFolder,
+    saveThemeFile,
+    reloadAppThemeList,
+    setThemePreview,
+  } = useThemes({
+    settings,
+    setSettings,
+    updateSettings,
+    themeMakerOpen,
+    setThemeMakerOpen,
+    setSettingsOpen,
+    setMessage,
+  });
+  const {
+    groups,
+    setGroups,
+    layout,
+    setLayout,
+    activeGroupId,
+    setActiveGroupId,
+    editorViews,
+    normalizeGroups,
+    createSplitGroup,
+    setActiveTab,
+    showTab,
+    resizeSplit,
+    groupCounter: groupCounterRef,
+    splitCounter: splitCounterRef,
+  } = useEditorLayout({ setSettingsOpen, setThemeMakerOpen, setMessage });
+  const {
+    terminals,
+    setTerminals,
+    previews,
+    setPreviews,
+    updateTerminalTitle,
+    openTerminal,
+    openProjectTerminal,
+    openPreview,
+    updatePreview,
+  } = useTerminalsAndPreviews({
+    workspace,
+    activeGroupId,
+    groups,
+    showTab,
+    createSplitGroup,
+    emitEvent: (event, payload) => pluginEmitRef.current(event, payload),
+    setMessage,
+  });
+  const {
+    availableUpdate,
+    dismissedUpdateVersion,
+    setDismissedUpdateVersion,
+    updateChecking,
+    updateInstalling,
+    updateProgress,
+    updatePercent,
+    updateError,
+    checkForUpdates,
+    installUpdate,
+  } = useUpdater({
+    settings,
+    settingsRef,
+    openFilesRef,
+    dirtyGuardRef,
+    setMessage,
+  });
   const [toolbarOrder, setToolbarOrder] = useState<string[]>(() => {
     try {
       const value: unknown = JSON.parse(
@@ -353,9 +384,6 @@ function App() {
   const treeScrollRef = useRef<HTMLDivElement>(null);
   const treeScrollFrame = useRef<number | null>(null);
   const pendingTreeScrollTop = useRef(0);
-  const groupCounter = useRef(1);
-  const splitCounter = useRef(0);
-  const terminalCounter = useRef(0);
   const tree = useMemo(() => makeTree(files), [files]);
   const visibleTreeNodes = useMemo(() => {
     const visible: { node: TreeNode; depth: number }[] = [];
@@ -397,72 +425,6 @@ function App() {
   // #endregion
 
   // #region Themes and updates
-  const savedActiveTheme =
-    themes.find((entry) => entry.id === settings.selectedTheme) ??
-    DEFAULT_THEME;
-  const activeTheme =
-    themeMakerOpen && themePreview ? themePreview : savedActiveTheme;
-  const handleThemePreview = useCallback(
-    (theme: ThemeDefinition | null) => setThemePreview(theme),
-    [],
-  );
-  useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect -- Clears the theme preview when the editor closes.
-    if (!themeMakerOpen) setThemePreview(null);
-  }, [themeMakerOpen]);
-  const activeAppTheme =
-    appThemes.find((theme) => theme.id === settings.appTheme) ?? APP_THEMES[0];
-  const customAppThemeCss = useMemo(
-    () =>
-      appThemes
-        .filter((theme) => theme.source === "custom" && theme.css)
-        .map((theme) => theme.css)
-        .join("\n"),
-    [appThemes],
-  );
-  const dynamicThemeCss = useMemo(
-    () => themeCss(activeTheme, settings),
-    [
-      activeTheme,
-      settings.editorGlassEnabled,
-      settings.editorBackgroundImage,
-      settings.editorBackgroundTransparency,
-      settings.editorBackgroundBlur,
-      settings.glassAppTransparency,
-      settings.glassSidebarTransparency,
-      settings.editorGlassTransparency,
-      settings.glassTerminalTransparency,
-      settings.glassTabsTransparency,
-      settings.glassFloatingTransparency,
-      settings.glassSettingsTransparency,
-      settings.glassControlsTransparency,
-      settings.fontFamily,
-      settings.appTheme,
-      settings.fontSize,
-      settings.lineHeight,
-      settings.tabSize,
-    ],
-  );
-  const updatePercent = updateProgress.total
-    ? Math.min(
-        100,
-        Math.round((updateProgress.downloaded / updateProgress.total) * 100),
-      )
-    : null;
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      localStorage.setItem(
-        "arc.settings",
-        JSON.stringify({
-          ...settingsRef.current,
-          version: APP_SETTINGS_VERSION,
-        }),
-      );
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [settings]);
-
   useEffect(() => {
     if (!isTauri()) return;
     void invoke("agent_notification_prefs_set", {
@@ -471,156 +433,11 @@ function App() {
   }, [settings.agentNotifications]);
 
   useEffect(() => {
-    let cancelled = false;
-    let objectUrl = "";
-    // eslint-disable-next-line react/set-state-in-effect -- Clears the previous editor background before loading a new one.
-    setEditorBackgroundUrl("");
-    if (!settings.editorBackgroundImage || settings.editorGlassEnabled) return;
-    void (async () => {
-      try {
-        const bytes = await readFile(settings.editorBackgroundImage);
-        const mime =
-          IMAGE_MIME[extensionOf(settings.editorBackgroundImage)] ??
-          "application/octet-stream";
-        objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
-        if (!cancelled) setEditorBackgroundUrl(objectUrl);
-      } catch {
-        // Unreadable or missing image falls back to the theme background.
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [settings.editorBackgroundImage, settings.editorGlassEnabled]);
-
-  useEffect(() => {
     if (!isTauri()) return;
     void getVersion()
       .then(setAppVersion)
       .catch(() => setAppVersion(""));
   }, []);
-
-  const installUpdate = useCallback(async (automatic = false) => {
-    if (!isTauri() || updateInstallingRef.current) return;
-    if (openFilesRef.current.some((file) => file.dirty)) {
-      if (automatic) return;
-      if (!(await dirtyGuardRef.current())) return;
-    }
-    updateInstallingRef.current = true;
-    setUpdateInstalling(true);
-    setUpdateError("");
-    setUpdateProgress({ downloaded: 0, total: null });
-    try {
-      const onEvent = new Channel<UpdateDownloadEvent>();
-      onEvent.onmessage = (event) => {
-        if (event.event === "started") {
-          setUpdateProgress({
-            downloaded: 0,
-            total: event.data.contentLength ?? null,
-          });
-        } else if (event.event === "progress") {
-          setUpdateProgress((current) => ({
-            ...current,
-            downloaded: current.downloaded + event.data.chunkLength,
-          }));
-        }
-      };
-      await invoke("updater_install", { onEvent });
-      setAvailableUpdate(null);
-      setMessage("Update installed. Restart Arc to finish.");
-    } catch (error) {
-      const reason = String(error);
-      setUpdateError(reason);
-      setMessage(`Could not install update: ${reason}`);
-      setAvailableUpdate(null);
-    } finally {
-      updateInstallingRef.current = false;
-      setUpdateInstalling(false);
-    }
-  }, [setMessage]);
-
-  const checkForUpdates = useCallback(
-    async (
-      manual = false,
-      allowDowngrade = false,
-      channelOverride?: UpdateChannel,
-    ) => {
-      if (!isTauri()) {
-        if (manual)
-          setMessage("Updates are only available in the desktop app.");
-        return;
-      }
-      const channel = channelOverride ?? settingsRef.current.updateChannel;
-      if (!manual && import.meta.env.DEV) return;
-      if (updateCheckInFlight.current || updateInstallingRef.current) return;
-      updateCheckInFlight.current = true;
-      setUpdateChecking(true);
-      setUpdateError("");
-      if (manual) setDismissedUpdateVersion("");
-      try {
-        const info = await invoke<UpdateInfo | null>("updater_check", {
-          channel,
-          allowDowngrade: manual || allowDowngrade,
-        });
-        if (settingsRef.current.updateChannel !== channel) return;
-        setAvailableUpdate(info ? { ...info, channel, manual } : null);
-        return info ?? null;
-      } catch (error) {
-        const reason = String(error);
-        if (settingsRef.current.updateChannel !== channel) return;
-        setUpdateError(reason);
-        if (manual) setMessage(`Could not check for updates: ${reason}`);
-      } finally {
-        updateCheckInFlight.current = false;
-        setUpdateChecking(false);
-      }
-    },
-    [setMessage],
-  );
-
-  useEffect(() => {
-    if (!isTauri() || import.meta.env.DEV) return;
-    if (!settings.autoCheckUpdates) return;
-    const initial = window.setTimeout(() => void checkForUpdates(), 5000);
-    const interval = window.setInterval(
-      () => void checkForUpdates(),
-      6 * 60 * 60 * 1000,
-    );
-    return () => {
-      window.clearTimeout(initial);
-      window.clearInterval(interval);
-    };
-  }, [checkForUpdates, settings.autoCheckUpdates, settings.updateChannel]);
-
-  const previousUpdateChannel = useRef(settings.updateChannel);
-  useEffect(() => {
-    if (previousUpdateChannel.current === settings.updateChannel) return;
-    previousUpdateChannel.current = settings.updateChannel;
-    setAvailableUpdate(null);
-    setDismissedUpdateVersion("");
-    setUpdateError("");
-    void (async () => {
-      const info = await checkForUpdates(false, true, settings.updateChannel);
-      if (!info || settingsRef.current.updateChannel !== settings.updateChannel)
-        return;
-      await installUpdate();
-    })();
-  }, [checkForUpdates, installUpdate, settings.updateChannel]);
-
-  useEffect(() => {
-    if (import.meta.env.DEV) return;
-    if (!availableUpdate || !settings.autoInstallUpdates) return;
-    if (availableUpdate.channel !== settings.updateChannel) return;
-    if (availableUpdate.manual) return;
-    // eslint-disable-next-line react/set-state-in-effect -- Auto-installs a downloaded update.
-    void installUpdate(true);
-  }, [
-    availableUpdate,
-    settings.autoInstallUpdates,
-    settings.updateChannel,
-    installUpdate,
-  ]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -682,102 +499,6 @@ function App() {
     }
   };
 
-  const reloadColorThemes = useCallback(async () => {
-    if (!isTauri()) {
-      const saved = Object.keys(localStorage)
-        .filter((key) => key.startsWith("arc.theme."))
-        .flatMap((key) => {
-          try {
-            const value: unknown = JSON.parse(
-              localStorage.getItem(key) ?? "null",
-            );
-            const theme = normalizeThemeDefinition(value);
-            return theme ? [theme] : [];
-          } catch {
-            return [];
-          }
-        });
-      const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
-      saved.forEach((theme) => merged.set(theme.id, theme));
-      setThemes([...merged.values()]);
-      setCustomThemeIds(
-        new Set(
-          saved
-            .filter(
-              (theme) =>
-                !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id),
-            )
-            .map((theme) => theme.id),
-        ),
-      );
-      return;
-    }
-    const themesPath = await join(await appDataDir(), "themes");
-    const entries = await readDir(themesPath).catch(() => []);
-    const loaded = (
-      await Promise.all(
-        entries.map(async (entry): Promise<ThemeDefinition | null> => {
-          if (!entry.isDirectory) return null;
-          try {
-            const path = await join(themesPath, entry.name, "theme.json");
-            const value: unknown = JSON.parse(await readTextFile(path));
-            return normalizeThemeDefinition(value);
-          } catch {
-            return null;
-          }
-        }),
-      )
-    ).filter((theme): theme is ThemeDefinition => theme !== null);
-    const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
-    loaded.forEach((theme) => merged.set(theme.id, theme));
-    setThemes([...merged.values()]);
-    setCustomThemeIds(
-      new Set(
-        loaded
-          .filter(
-            (theme) =>
-              !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id),
-          )
-          .map((theme) => theme.id),
-      ),
-    );
-  }, []);
-
-  const reloadAppThemeList = useCallback(async () => {
-    const loaded = await loadAppThemes();
-    const custom = loaded.filter(
-      (theme) => !APP_THEMES.some((builtin) => builtin.id === theme.id),
-    );
-    const merged = [...APP_THEMES, ...custom];
-    setAppThemes(merged);
-    setCustomAppThemeIds(new Set(custom.map((theme) => theme.id)));
-    setAppThemeRegistry(merged);
-    setSettings((current) =>
-      merged.some((theme) => theme.id === current.appTheme)
-        ? current
-        : { ...current, appTheme: DEFAULT_SETTINGS.appTheme },
-    );
-  }, []);
-
-  const refreshThemes = async () => {
-    try {
-      await Promise.all([reloadColorThemes(), reloadAppThemeList()]);
-      setMessage("Themes refreshed.");
-    } catch (error) {
-      setMessage(`Could not refresh themes: ${String(error)}`);
-    }
-  };
-
-  useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect -- Loads saved themes on mount.
-    void reloadColorThemes().catch(() => undefined);
-  }, [reloadColorThemes]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect -- Loads saved app themes on mount.
-    void reloadAppThemeList().catch(() => undefined);
-  }, [reloadAppThemeList]);
-
   useEffect(() => {
     if (isTauri()) {
       void getCurrentWebview()
@@ -793,27 +514,6 @@ function App() {
   // #endregion
 
   // #region Settings, viewer resize, and theme files
-  const updateSettings = (patch: Partial<AppSettings>) =>
-    setSettings((current) => ({ ...current, ...patch }));
-
-  const applySettings = (patch: Partial<AppSettings>) => {
-    const themeChanged =
-      ("selectedTheme" in patch &&
-        patch.selectedTheme !== settings.selectedTheme) ||
-      ("appTheme" in patch && patch.appTheme !== settings.appTheme);
-    if (settings.themeTransitionEnabled && themeChanged)
-      void revealThemeChange(
-        () => updateSettings(patch),
-        (
-          themes.find(
-            (theme) =>
-              theme.id === (patch.selectedTheme ?? settings.selectedTheme),
-          ) ?? DEFAULT_THEME
-        ).colors,
-      );
-    else updateSettings(patch);
-  };
-
   const {
     agentSpeechToTextEnabled,
     agentSpeechToTextModel,
@@ -890,159 +590,6 @@ function App() {
     };
   }, [settings.resizeSmoothness]);
 
-  const saveThemeFile = async (theme: ThemeDefinition, custom: boolean) => {
-    if (isTauri()) {
-      const themePath = await join(await appDataDir(), "themes", theme.id);
-      await mkdir(themePath, { recursive: true });
-      await writeTextFile(
-        await join(themePath, "theme.json"),
-        JSON.stringify(theme, null, 2),
-      );
-    } else {
-      localStorage.setItem(`arc.theme.${theme.id}`, JSON.stringify(theme));
-    }
-    setThemes((current) =>
-      current.some((entry) => entry.id === theme.id)
-        ? current.map((entry) => (entry.id === theme.id ? theme : entry))
-        : [...current, theme],
-    );
-    if (custom) setCustomThemeIds((current) => new Set([...current, theme.id]));
-  };
-
-  const persistTheme = async (theme: ThemeDefinition, custom: boolean) => {
-    const saved = { ...theme, name: theme.name.trim() };
-    try {
-      await saveThemeFile(saved, custom);
-      updateSettings({ selectedTheme: saved.id });
-      setThemeMakerOpen(false);
-      setSettingsOpen(false);
-      setThemePreview(null);
-      setMessage(`Saved theme: ${saved.name}`);
-    } catch (error) {
-      setMessage(`Could not save theme: ${String(error)}`);
-    }
-  };
-
-  const installMarketplaceTheme = async (entry: MarketplaceEntry) => {
-    const files = await fetchPluginFiles(entry);
-    const themeBytes = files.get("theme.json");
-    if (!themeBytes) throw new Error("Theme package is missing theme.json.");
-    const theme = normalizeThemeDefinition(
-      JSON.parse(new TextDecoder().decode(themeBytes)),
-    );
-    if (!theme)
-      throw new Error("Theme package contains an invalid theme.json.");
-    if (theme.id !== entry.id)
-      throw new Error("Theme ID does not match the marketplace entry.");
-    if (BUILTIN_THEMES.some((builtin) => builtin.id === theme.id)) {
-      throw new Error(
-        `“${theme.name}” uses an ID reserved by a built-in theme.`,
-      );
-    }
-    const replacing = themes.some((existing) => existing.id === theme.id);
-    if (
-      !window.confirm(
-        `${replacing ? "Replace" : "Install"} theme “${theme.name}”?`,
-      )
-    )
-      return;
-    await saveThemeFile(theme, true);
-    updateSettings({ selectedTheme: theme.id });
-    setMessage(`Installed and enabled theme: ${theme.name}`);
-  };
-
-  const createTheme = async (theme: ThemeDefinition, name: string) => {
-    if (
-      themes.some(
-        (entry) =>
-          entry.name.trim().toLowerCase() === name.trim().toLowerCase(),
-      )
-    ) {
-      setMessage(`A theme named “${name}” already exists.`);
-      return;
-    }
-    const baseId =
-      name
-        .toLowerCase()
-        .replaceAll(/[^a-z0-9]+/g, "-")
-        .replaceAll(/^-|-$/g, "") || "custom-theme";
-    let id = baseId;
-    let suffix = 2;
-    while (
-      themes.some((entry) => entry.id === id) ||
-      BUILTIN_THEMES.some((entry) => entry.id === id)
-    )
-      id = `${baseId}-${suffix++}`;
-    await persistTheme({ ...theme, id, name: name.trim() }, true);
-  };
-
-  const deleteTheme = async (id: string) => {
-    const theme = themes.find((entry) => entry.id === id);
-    if (
-      !theme ||
-      !customThemeIds.has(id) ||
-      !window.confirm(`Remove theme “${theme.name}”? This cannot be undone.`)
-    )
-      return;
-    try {
-      if (isTauri())
-        await remove(await join(await appDataDir(), "themes", id), {
-          recursive: true,
-        });
-      else localStorage.removeItem(`arc.theme.${id}`);
-      setThemes((current) => current.filter((entry) => entry.id !== id));
-      setCustomThemeIds(
-        (current) => new Set([...current].filter((entry) => entry !== id)),
-      );
-      if (settings.selectedTheme === id)
-        updateSettings({ selectedTheme: DEFAULT_THEME.id });
-    } catch (error) {
-      setMessage(`Could not remove theme: ${String(error)}`);
-    }
-  };
-
-  const deleteAppTheme = async (id: string) => {
-    const theme = appThemes.find((entry) => entry.id === id);
-    if (
-      !theme ||
-      !customAppThemeIds.has(id) ||
-      !window.confirm(
-        `Remove app theme “${theme.name}”? This cannot be undone.`,
-      )
-    )
-      return;
-    try {
-      await deleteAppThemeFiles(id);
-      const next = appThemes.filter((entry) => entry.id !== id);
-      setAppThemes(next);
-      setCustomAppThemeIds(
-        (current) => new Set([...current].filter((entry) => entry !== id)),
-      );
-      setAppThemeRegistry(next);
-      if (settings.appTheme === id)
-        updateSettings({ appTheme: DEFAULT_SETTINGS.appTheme });
-    } catch (error) {
-      setMessage(`Could not remove app theme: ${String(error)}`);
-    }
-  };
-
-  const openThemeFolder = async (theme: ThemeDefinition) => {
-    if (!isTauri()) {
-      setMessage("Theme folders are available in Arc desktop.");
-      return;
-    }
-    try {
-      const folder = await join(await appDataDir(), "themes", theme.id);
-      await mkdir(folder, { recursive: true });
-      const file = await join(folder, "theme.json");
-      if (!(await exists(file)))
-        await writeTextFile(file, JSON.stringify(theme, null, 2));
-      await openPath(folder);
-    } catch (error) {
-      setMessage(`Could not open theme folder: ${String(error)}`);
-    }
-  };
-
   useEffect(() => {
     const preventWheelZoom = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey) event.preventDefault();
@@ -1071,55 +618,6 @@ function App() {
       window.removeEventListener("gestureend", preventGestureZoom, true);
     };
   }, []);
-
-  // #endregion
-
-  // #region Editor groups and splits
-  const normalizeGroups = (
-    nextGroups: EditorGroup[],
-    preferredId?: GroupId,
-  ) => {
-    const populated = nextGroups.filter((group) => group.tabs.length > 0);
-    const emptyFallback = nextGroups.find(
-      (group) => group.id === preferredId,
-    ) ??
-      nextGroups.find((group) => group.id === activeGroupId) ??
-      nextGroups[0] ?? {
-        id: `group-${++groupCounter.current}`,
-        activePath: "",
-        tabs: [],
-      };
-    const kept = populated.length ? populated : [emptyFallback];
-    const keptIds = new Set(kept.map((group) => group.id));
-    setGroups(kept);
-    setLayout(
-      (current) =>
-        pruneLayout(current, keptIds) ?? { type: "group", groupId: kept[0].id },
-    );
-    setActiveGroupId(
-      preferredId && keptIds.has(preferredId)
-        ? preferredId
-        : keptIds.has(activeGroupId)
-          ? activeGroupId
-          : kept[0].id,
-    );
-  };
-
-  const createSplitGroup = (targetId: GroupId, placement: SplitPlacement) => {
-    const newGroupId = `group-${++groupCounter.current}`;
-    const splitId = `split-${++splitCounter.current}`;
-    setGroups((current) =>
-      current.some((group) => group.id === newGroupId)
-        ? current
-        : [...current, { id: newGroupId, activePath: "", tabs: [] }],
-    );
-    setLayout((current) =>
-      insertSplit(current, targetId, newGroupId, placement, splitId),
-    );
-    setActiveGroupId(newGroupId);
-    return newGroupId;
-  };
-
 
   // #endregion
 
@@ -1367,10 +865,9 @@ function App() {
   });
 
   useEffect(() => {
-    settingsRef.current = settings;
     openFilesRef.current = openFiles;
     groupsRef.current = groups;
-  }, [settings, openFiles, groups]);
+  }, [openFiles, groups]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -1447,75 +944,6 @@ function App() {
   // #endregion
 
   // #region Terminals, panels, and previews
-  const updateTerminalTitle = useCallback((id: string, title: string) => {
-    setTerminals((current) =>
-      current.map((terminal) =>
-        terminal.id === id ? { ...terminal, title } : terminal,
-      ),
-    );
-  }, []);
-
-  const showTab = (key: string, groupId = activeGroupId) => {
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === groupId
-          ? {
-              ...group,
-              activePath: key,
-              tabs: group.tabs.includes(key)
-                ? group.tabs
-                : [...group.tabs, key],
-            }
-          : group,
-      ),
-    );
-    setActiveGroupId(groupId);
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage("");
-  };
-
-  const openTerminal = (
-    command?: string,
-    title = "Terminal",
-    cwd = workspace,
-    groupId?: GroupId,
-  ): string | null => {
-    if (!isTauri()) {
-      setMessage("Terminal sessions are available in Arc desktop.");
-      return null;
-    }
-    const id = `terminal-${Date.now()}-${++terminalCounter.current}`;
-    const targetGroupId = groupId ?? activeGroupId;
-    const session = {
-      id,
-      key: `terminal:${id}`,
-      cwd,
-      title,
-      command,
-    };
-    setTerminals((current) => [...current, session]);
-    showTab(session.key, targetGroupId);
-    // eslint-disable-next-line react/immutability
-    pluginRuntime.emitEvent("terminal:opened", { id });
-    return id;
-  };
-
-  const openProjectTerminal = (path: string) => {
-    if (!isTauri()) {
-      setMessage("Terminal sessions are available in Arc desktop.");
-      return;
-    }
-    const agentsGroup = groups.find(
-      (group) => group.activePath === AGENTS_TAB_KEY,
-    );
-    const targetGroupId = createSplitGroup(agentsGroup?.id ?? activeGroupId, {
-      direction: "horizontal",
-      after: true,
-    });
-    openTerminal(undefined, "Terminal", path, targetGroupId);
-  };
-
   const openGithubPanel = () => {
     if (!workspace) {
       setMessage("Open a folder first.");
@@ -1546,23 +974,6 @@ function App() {
     openBuilderPanel();
     setBuilderInitialTarget("theme");
     setBuilderIntentKey((value) => value + 1);
-  };
-
-  const openPreview = (url = "") => {
-    const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter.current}`;
-    setPreviews((current) => [...current, { key, url, title: "" }]);
-    showTab(key);
-  };
-
-  const updatePreview = (
-    key: string,
-    patch: Partial<Pick<PreviewTab, "url" | "title">>,
-  ) => {
-    setPreviews((current) =>
-      current.map((preview) =>
-        preview.key === key ? { ...preview, ...patch } : preview,
-      ),
-    );
   };
 
   const launchBuilderAgent = async ({ target, id, brief }: BuilderLaunch) => {
@@ -1596,10 +1007,6 @@ function App() {
     setMessage(
       "Build instructions are ready in Agents. Pick a provider and model, then send.",
     );
-  };
-
-  const resizeSplit = (splitId: string, ratio: number) => {
-    setLayout((current) => resizeLayout(current, splitId, ratio));
   };
 
   // #endregion
@@ -2050,8 +1457,8 @@ function App() {
       ]);
       setLayout({ type: "group", groupId: "group-1" });
       setActiveGroupId("group-1");
-      groupCounter.current = 1;
-      splitCounter.current = 0;
+      groupCounterRef.current = 1;
+      splitCounterRef.current = 0;
       setExpanded(new Set());
       setSelectedDirectory("");
       setSelectedPaths(new Set());
@@ -2155,7 +1562,7 @@ function App() {
       changed.push({ path, content });
     }
     for (const entry of changed)
-      pluginRuntime.emitEvent("editor:changed", entry);
+      pluginEmitRef.current("editor:changed", entry);
   };
 
   const saveFile = useCallback(
@@ -2168,6 +1575,7 @@ function App() {
       let content: string;
       let formatFailed = false;
       try {
+      // eslint-disable-next-line react/immutability -- Plugin runtime is initialized below; this handler runs after render.
         const willSaveContent = await pluginRuntime.applyWillSave(
           path,
           currentContent,
@@ -2927,15 +2335,6 @@ function App() {
   // #endregion
 
   // #region Tabs and keybindings
-  const setActiveTab = (groupId: GroupId, path: string) => {
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === groupId ? { ...group, activePath: path } : group,
-      ),
-    );
-    setActiveGroupId(groupId);
-  };
-
   const handleKey = (event: KeyboardEvent) => {
     const key = event.key.toLowerCase();
     const target = event.target as HTMLElement;
@@ -3889,6 +3288,9 @@ function App() {
       if (group) await closeTab(group.id, terminal.key);
     },
   });
+  useEffect(() => {
+    pluginEmitRef.current = pluginRuntime.emitEvent;
+  }, [pluginRuntime]);
 
   useEffect(() => {
     pluginRuntime.emitEvent("workspace:changed", { path: workspace });
