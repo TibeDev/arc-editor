@@ -59,8 +59,6 @@ function AgentPaneSplit({ node, first, second, onResize, smoothness }: {
     if (vertical) element.style.gridTemplateColumns = next;
     else element.style.gridTemplateRows = next;
   });
-  // WebKit skips pointerdown for the first press after a drag and drop, so
-  // mouse events are the fallback that start and track the resize.
   const beginResize = (event: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
     if (event.button !== 0 || dragging.current) return;
     const box = ref.current?.getBoundingClientRect();

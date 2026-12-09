@@ -9,24 +9,19 @@ use serde_json::{json, Value};
 
 use crate::sync::MutexExt;
 
-/// How request ids look on the wire. Codex expects numbers, ACP strings.
 #[derive(Clone, Copy)]
 pub enum IdStyle {
     Number,
     String,
 }
 
-/// Newline-delimited JSON-RPC 2.0 over a child's stdin. Responses come back
-/// through [`read_loop`], which resolves the matching pending request.
 #[derive(Clone)]
 pub struct StdioClient {
     stdin: Arc<Mutex<Box<dyn Write + Send>>>,
     pending: Arc<Mutex<HashMap<String, Sender<Value>>>>,
     next_id: Arc<AtomicU64>,
     ids: IdStyle,
-    /// Protocol name used in error messages ("Codex", "ACP").
     name: &'static str,
-    /// What a failed write could not reach ("Codex", "the ACP provider").
     peer: &'static str,
 }
 
@@ -47,9 +42,6 @@ impl StdioClient {
         }
     }
 
-    /// Sends a request and returns the whole response frame. With a timeout the
-    /// request is dropped from the pending table when it expires; without one it
-    /// waits until the response arrives or the connection closes.
     pub fn request(
         &self,
         method: &str,
@@ -128,7 +120,6 @@ impl StdioClient {
         }
     }
 
-    /// Answers every waiting request with a disconnect error.
     pub fn fail_pending(&self) {
         fail_all(&self.pending, self.name);
     }
@@ -169,9 +160,6 @@ fn fail_all(pending: &Mutex<HashMap<String, Sender<Value>>>, name: &str) {
     }
 }
 
-/// Reads frames from `stdout` until EOF, skipping lines that are not JSON.
-/// Responses resolve `client`'s pending requests; requests (with an id) and
-/// notifications go to their handlers. Pending requests fail at EOF.
 pub fn read_loop(
     client: &StdioClient,
     stdout: impl Read,

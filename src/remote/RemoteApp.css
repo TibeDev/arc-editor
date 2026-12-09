@@ -1,6 +1,5 @@
 :root {
   color-scheme: dark;
-  /* Arc Modern app theme + Modern color theme */
   --app-canvas: #08090a;
   --app-surface: #08090a;
   --app-raised: #0f1011;
@@ -11,7 +10,6 @@
   --app-hover: #141516;
   --app-selected: #232326;
   --app-accent: #5e6ad2;
-  /* Accent as text/icon on dark surfaces: #8a94ec clears 4.5:1 everywhere. */
   --app-accent-strong: #8a94ec;
   --app-accent-text: #ffffff;
   --app-input: #1c1c1f;
@@ -33,7 +31,6 @@
   --space-sm: 8px;
   --space-md: 12px;
   --space-lg: 16px;
-  /* One safe-area owner: Capacitor SystemBars vars win, env() is the fallback. */
   --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
   --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));

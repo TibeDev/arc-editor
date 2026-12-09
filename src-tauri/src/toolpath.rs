@@ -54,9 +54,6 @@ fn has_known_extension(path: &Path, extensions: &[String]) -> bool {
         .any(|known| known[1..].eq_ignore_ascii_case(&extension))
 }
 
-// Windows can return a .cmd or .bat shim here. Rust std refuses batch-file arguments it
-// cannot escape safely, so arguments passed to these programs must stay simple; pass
-// anything richer through a config file or an environment variable.
 fn resolve_with_extensions(base: &Path, extensions: Option<&[String]>) -> Option<PathBuf> {
     match extensions {
         Some(extensions) if !has_known_extension(base, extensions) => {

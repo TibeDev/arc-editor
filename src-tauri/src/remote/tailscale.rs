@@ -74,7 +74,6 @@ fn fallback() -> TailscaleInfo {
     }
 }
 
-/// Parse `tailscale status --json`. Pure so tests can drive it.
 pub fn parse_status(body: &str) -> TailscaleInfo {
     let value: Value = serde_json::from_str(body).unwrap_or(Value::Null);
     let backend = value
@@ -144,7 +143,6 @@ pub fn enable_serve(port: u16) -> Result<(), String> {
 }
 
 pub fn disable_serve() -> Result<(), String> {
-    // `serve reset` is the current form; older CLIs only accept the https flag.
     let mut last = String::new();
     for args in [
         &["serve", "reset"][..],

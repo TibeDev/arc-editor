@@ -2,20 +2,13 @@ import { flushSync } from "react-dom";
 import type { ThemeColors } from "./settings";
 import "../styles/theme-reveal.css";
 
-// Experiment: theme switch reveal. A View Transition freezes the old look of the whole app,
-// Settings included, and wobbly rings in the new theme's palette grow from the screen center
-// to uncover the new theme. Falls back to an instant switch when the webview lacks View Transitions or
-// the system asks for reduced motion.
 
 const REVEAL_MS = 1300;
-// Each layer grows over SPAN of the timeline and starts STAGGER after the one before it.
-// A smaller stagger ends the reveal sooner without making any layer move faster.
 const SPAN = 0.68;
 const STAGGER = 0.055;
 const SPIN = -Math.PI / 4;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SPARKLE_COUNT = 70;
-// shortcut: core count is a rough proxy for weak hardware; add frame-time sampling if it misfires.
 const LOW_POWER = (navigator.hardwareConcurrency ?? 8) <= 4;
 const QUALITY = LOW_POWER
   ? { rings: 2, points: 80, sparkles: 16 }
@@ -33,7 +26,6 @@ const nextFrame = () =>
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
 const round = (value: number) => Math.round(value);
-// Samples for the snapshot clip animation; the browser interpolates between them.
 const CLIP_STEPS = 48;
 
 export async function revealThemeChange(apply: () => void, colors: ThemeColors): Promise<void> {
@@ -59,7 +51,6 @@ export async function revealThemeChange(apply: () => void, colors: ThemeColors):
       return;
     }
     if (bands) await play(bands, origin);
-    // The new theme covers the screen now: end the transition so input works again at once.
     transition.skipTransition();
     await transition.finished.catch(() => undefined);
   } finally {
@@ -72,13 +63,10 @@ export async function revealThemeChange(apply: () => void, colors: ThemeColors):
 
 type Bands = { svg: SVGSVGElement; rings: SVGPathElement[]; sparkles: SVGPathElement };
 
-// Ring colors come from the theme being switched to, mostly its syntax colors, so each
-// theme gets its own reveal palette.
 function createBands(colors: ThemeColors): Bands {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "theme-reveal-bands");
   svg.setAttribute("aria-hidden", "true");
-  // A sweep across three syntax colors, so this layer shifts hue as it travels outward.
   svg.innerHTML = `<defs><linearGradient id="theme-reveal-sweep" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors.function}"/><stop offset="0.5" stop-color="${colors.type}"/><stop offset="1" stop-color="${colors.number}"/></linearGradient></defs>`;
   const fills = [colors.accent, colors.keyword, "url(#theme-reveal-sweep)", colors.string].slice(0, QUALITY.rings);
   const rings = fills.map((fill) => {
@@ -125,7 +113,6 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
           0.55 * Math.sin(3 * angle + seed + t * 5) +
           0.3 * Math.sin(7 * angle - seed * 1.7 - t * 8) +
           0.15 * Math.sin(13 * angle + seed * 2.3 + t * 11);
-        // Inner edges never pass the edge outside them, so rings keep their order.
         ring[i] = Math.max(0, radius + amp * wobble);
         if (edge > 0) ring[i] = Math.min(ring[i], radii[edge - 1][i]);
       }
@@ -140,9 +127,6 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
     return `path(evenodd, "${screen}M${round(origin.x - r)} ${round(origin.y)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z")`;
   };
 
-  // The old snapshot's clip is one Web Animation on the view-transition pseudo element, so only
-  // that pseudo element restyles. Setting it every frame through a custom property on <html>
-  // restyled the whole app every frame, which made the reveal stutter.
   let clipAnimation: Animation | null = null;
   try {
     clipAnimation = root.animate(
@@ -153,7 +137,6 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
     clipAnimation = null;
   }
 
-  // Returns true once the new page edge covers every corner of the screen.
   const frame = (t: number): boolean => {
     const spin = SPIN * easeOutQuart(t);
     const radii = radiiAt(t);
@@ -166,14 +149,9 @@ function play(bands: Bands, origin: { x: number; y: number }): Promise<void> {
       return `${d}Z`;
     };
     const shapes = radii.map(shape);
-    // Each ring covers only the band between it and the next one in. The colors are opaque,
-    // so this looks the same as filling every ring to the center but rasterizes far fewer pixels.
     bands.rings.forEach((path, index) => path.setAttribute("d", `${shapes[index]}${shapes[index + 1]}`));
-    // A plain circular hole clips the snapshot; the opaque rings cover everything between it
-    // and the old edge. Without Web Animations on the pseudo element, fall back to per-frame updates.
     if (!clipAnimation) root.style.setProperty("--reveal-clip", holeClip(radii[edgeCount - 1]));
 
-    // Sparkles pop just ahead of the leading ring and shrink as it passes them.
     const lead = radii[0];
     const zone = height * 0.06;
     let dots = "";

@@ -711,9 +711,6 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
     }
 }
 
-// shortcut: Codex gets MCP servers as a thread config override (unverified
-// against a live app-server); a rejected override retries without it, so the
-// chat runs without Arc tools instead of failing.
 #[allow(clippy::too_many_arguments)]
 fn request_with_mcp(
     app: &AppHandle,

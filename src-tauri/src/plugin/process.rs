@@ -501,9 +501,6 @@ pub(crate) fn plugin_process_exec(
     let reader_timeout = Duration::from_millis(500);
     let stdout = stdout_rx.recv_timeout(reader_timeout);
     let stderr = stderr_rx.recv_timeout(reader_timeout);
-    // A grandchild can inherit stdout/stderr and keep the pipe open after the
-    // child exits. Kill the process group so the pipes close instead of
-    // blocking this command past its deadline.
     if (stdout.is_err() || stderr.is_err()) && !timed_out {
         if let Some(managed) = managed {
             processes.stop(managed, Duration::from_millis(200));

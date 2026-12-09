@@ -2,8 +2,6 @@ import type { DragEvent as ReactDragEvent } from "react";
 import type { LayoutNode } from "../../lib/splitLayout";
 
 export const AGENT_THREAD_DRAG_TYPE = "application/x-arc-agent-thread";
-// Drag data is unreadable during dragover, so the project id lives in the
-// type name itself. That keeps drops limited to chats of the same project.
 const projectDragType = (projectId: string) =>
   `application/x-arc-agent-project-${projectId.toLowerCase()}`;
 

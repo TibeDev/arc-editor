@@ -245,9 +245,6 @@ mod tests {
         assert!(error.contains("Download it in Settings"), "{error}");
     }
 
-    /// Smoke test against a real model. Run with
-    /// `ARC_STT_MODEL_DIR=<dir with model files> ARC_STT_MODEL=<id> ARC_STT_WAV=<16 kHz wav>
-    /// cargo test stt::engine -- --ignored`.
     #[test]
     #[ignore]
     fn decodes_wav_with_installed_model() {

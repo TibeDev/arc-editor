@@ -511,11 +511,9 @@ export function loadSettings(): AppSettings {
         ),
       });
     }
-    // App theme was not user-selectable before version 3; adopt the new default.
     if ((stored.version ?? 0) < 3) {
       settings.appTheme = "arc-modern";
     }
-    // The pre-versioned default made the entire app background fully transparent.
     if ((stored.version ?? 0) < 1 && stored.glassAppTransparency === 100) {
       settings.glassAppTransparency = DEFAULT_SETTINGS.glassAppTransparency;
     }

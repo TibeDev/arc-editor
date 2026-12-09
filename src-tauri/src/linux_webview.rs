@@ -65,8 +65,6 @@ fn disable_damage_compositing(settings: *mut c_void) {
     }
 }
 
-/// Disables WebKit damage compositing and forwards touchpad pinch and
-/// Ctrl+scroll to the frontend as `pinch-zoom` events.
 pub(crate) fn install(app: &tauri::App) -> tauri::Result<()> {
     use gtk::prelude::*;
     use webkit2gtk::{glib::object::ObjectType, WebViewExt};

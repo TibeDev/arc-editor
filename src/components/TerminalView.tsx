@@ -39,15 +39,12 @@ function isDark(color: string): boolean {
   return channels !== undefined && Math.max(...channels) < 96;
 }
 
-// The prototype method is intentionally rebound for the patched resolver below.
 // eslint-disable-next-line typescript/unbound-method
 const resolveCellColor = ColorResolver.prototype.resolve;
 ColorResolver.prototype.resolve = function (this: ColorResolver, packed: number, isForeground: boolean) {
   const color = resolveCellColor.call(this, packed, isForeground);
   const alpha = backgroundAlpha(this.theme.background);
   if (alpha >= 1) return color;
-  // Default cells already carry the theme alpha. Backgrounds a TUI paints itself
-  // (OpenCode's input box, panels) keep a third of the transparency so they stay readable.
   if (!isForeground) return color === this.theme.background ? color : withCellAlpha(color, 1 - (1 - alpha) / 3);
   return isDark(this.theme.background) && isDark(color) ? withCellAlpha(color, alpha) : color;
 };

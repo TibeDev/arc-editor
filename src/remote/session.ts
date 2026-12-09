@@ -34,13 +34,10 @@ async function fetchBootstrap(): Promise<Response> {
 
 const DEVICE_KEY = "arc.remote.device-id";
 
-// Kept across pairings so Arc replaces this browser's old session instead of
-// listing it again under Trusted devices.
 function deviceId(): string | undefined {
   try {
     const existing = localStorage.getItem(DEVICE_KEY);
     if (existing) return existing;
-    // getRandomValues also works on plain-HTTP LAN pages, unlike randomUUID.
     const created = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");

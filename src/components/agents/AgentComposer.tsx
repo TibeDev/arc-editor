@@ -296,8 +296,6 @@ export default function AgentComposer({
     shortcutActionsRef.current = { startDictation, speech, dictating };
   });
 
-  // The dictation shortcut works while this composer is on screen. Hold to talk
-  // stops when any key of the shortcut is released or the window loses focus.
   useEffect(() => {
     if (!shortcut || !shortcutEnabled) return;
     let held = false;
@@ -492,7 +490,6 @@ export default function AgentComposer({
     );
   };
 
-  // Keep the latest handler in a ref; the handler is updated on every render.
   // eslint-disable-next-line @nkzw/require-use-effect-arguments
   useEffect(() => {
     insertFilesRef.current = insertFiles;

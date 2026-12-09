@@ -49,7 +49,6 @@ pub enum StreamMessage {
     Disconnected,
 }
 
-/// Connection to a running OpenCode server plus the API generation it speaks.
 #[derive(Clone)]
 pub struct Api {
     pub port: u16,
@@ -77,7 +76,6 @@ impl Api {
         self.major >= 2
     }
 
-    /// 1.x routes sit at the root, 2.x moved them under `/api`.
     fn path(&self, path: &str) -> String {
         if self.v2() {
             format!("/api{path}")
@@ -215,8 +213,6 @@ pub fn create_session(
         .ok_or_else(|| "OpenCode did not return a session id.".to_string())
 }
 
-/// 2.x keeps the model on the session, so a model switch has to be pushed to
-/// the server before the next prompt.
 pub fn switch_model(
     api: &Api,
     directory: &str,
@@ -435,9 +431,6 @@ pub fn models_settled(api: &Api) -> Result<Vec<AgentModel>, String> {
 
 fn models_until(api: &Api, settle: bool) -> Result<Vec<AgentModel>, String> {
     if api.v2() {
-        // 2.x fills its model registry shortly after the server listens and the
-        // providers appear one at a time. The first non-empty list is returned
-        // right away unless the caller waits for the list to stop growing.
         let providers = request(api, "GET", "/api/provider", None, None).ok();
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut previous = 0;

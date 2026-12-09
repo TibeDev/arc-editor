@@ -15,8 +15,6 @@ export type LayoutNode =
 export const EDITOR_TAB_DRAG_TYPE = 'application/x-arc-editor-tab';
 export const FILE_DRAG_TYPE = 'application/x-arc-file';
 export const TREE_DIR_DRAG_TYPE = 'application/x-arc-tree-dir';
-// Marks a drag of a group's only tab. Data is unreadable during dragover,
-// so the source group id lives in the type name itself.
 export const soleTabDragType = (groupId: GroupId) =>
   `application/x-arc-sole-tab-${groupId}`;
 

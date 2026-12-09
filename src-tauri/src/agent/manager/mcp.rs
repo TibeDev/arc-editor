@@ -1,8 +1,3 @@
-//! Per-chat MCP servers and assistant instructions for plugin-owned chats.
-//!
-//! Server configs carry bearer headers, so they live only in `AgentState`
-//! memory and are never written to thread JSON or logged.
-
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -85,7 +80,6 @@ pub(super) fn normalize_instructions(instructions: Option<String>) -> Option<Str
         .filter(|text| !text.is_empty())
 }
 
-/// Wraps the user's text with the chat's instructions for the provider only.
 pub(super) fn with_instructions(instructions: Option<&str>, text: String) -> String {
     match instructions {
         Some(instructions) if !instructions.is_empty() => {
@@ -115,7 +109,6 @@ pub(super) fn acp_mcp_servers(servers: &[McpServerConfig]) -> Value {
     )
 }
 
-/// Codex app-server config overrides, keyed by dotted path so user servers stay.
 pub(super) fn codex_mcp_config(servers: &[McpServerConfig]) -> Option<Value> {
     if servers.is_empty() {
         return None;
@@ -203,10 +196,6 @@ fn opencode_remove(api: &opencode::Api, directory: &str, name: &str) {
     }
 }
 
-// shortcut: OpenCode has no per-session MCP list, so servers attach to the
-// provider process for one directory and other OpenCode chats there can call
-// them too; move to a per-session list if OpenCode adds one. Re-applied after
-// a provider restart.
 pub(super) fn sync_opencode_mcp(
     manager: &AgentManager,
     api: &opencode::Api,

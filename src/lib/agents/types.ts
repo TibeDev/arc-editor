@@ -133,7 +133,6 @@ export type AgentItem = {
   message?: string;
   subagentId?: string;
   createdAt: string;
-  // Set on live item events only, so clients can route them to their chat.
   threadId?: string;
 };
 

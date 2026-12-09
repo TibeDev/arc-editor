@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 use crate::agent::ids::now_millis;
 use crate::fsutil::write_private_file;
 
-// Every session receives all scopes, so a paired device has full access.
-// The scope checks stay in place for a future per-device permission model.
 pub const ALL_SCOPES: [&str; 4] = [
     "files:read",
     "agents:read",
@@ -99,8 +97,6 @@ pub fn constant_time_eq(left: &str, right: &str) -> bool {
     diff == 0
 }
 
-// A random id the device keeps across pairings, so re-pairing replaces its
-// old session instead of adding another trusted device.
 pub fn valid_device_id(value: &str) -> bool {
     (16..=128).contains(&value.len())
         && value

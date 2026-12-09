@@ -6,7 +6,6 @@ pub(crate) struct HttpReply {
     pub(crate) body: Vec<u8>,
 }
 
-/// Upper bound on concurrently handled HTTP connections per embedded server.
 pub(crate) const MAX_SERVER_CONNECTIONS: usize = 64;
 
 pub(crate) struct ConnectionSlot(pub(crate) Arc<AtomicUsize>);
@@ -143,7 +142,6 @@ pub(crate) fn allowed_local_host(value: &str) -> bool {
     matches!(name, "127.0.0.1" | "localhost" | "[::1]")
 }
 
-/// Content type for a static file served by the preview and remote servers.
 pub(crate) fn mime_type(path: &Path) -> &'static str {
     match path
         .extension()

@@ -146,7 +146,6 @@ fn host_is_allowed(host: &str, config: &RemoteConfig, tailscale: &TailscaleInfo)
     {
         return true;
     }
-    // Other *.ts.net names are never trusted; only the detected tailnet node is.
     tailscale
         .ips
         .iter()
@@ -259,7 +258,6 @@ async fn access(
         .auth
         .lock_or_recover()
         .create_session(&label, device_id);
-    // Re-pairing may have replaced this device's old session.
     crate::remote::sync_push_sessions(&state.ctx);
     let csrf = auth::csrf_for(&session);
     (
@@ -287,8 +285,6 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
-    // CSRF guards the ambient cookie. A bearer token is never sent by the
-    // browser on its own, so the app can log out without a CSRF token.
     if bearer_token(&headers).is_none() {
         let csrf = headers
             .get("x-arc-csrf")

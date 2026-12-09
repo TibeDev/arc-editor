@@ -79,27 +79,15 @@ pub(crate) enum SttInstallEvent {
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum SttEvent {
-    Partial {
-        text: String,
-    },
-    Final {
-        text: String,
-    },
-    State {
-        recording: bool,
-    },
-    /// Microphone loudness from 0 to 1, about every 60 ms while recording.
-    Level {
-        level: f32,
-    },
-    Error {
-        message: String,
-    },
+    Partial { text: String },
+    Final { text: String },
+    State { recording: bool },
+    Level { level: f32 },
+    Error { message: String },
 }
 
 const LEVEL_INTERVAL: Duration = Duration::from_millis(60);
 
-/// Loudness of a block of samples on a 0..1 scale (-50 dBFS to -10 dBFS).
 fn loudness(sum_squares: f64, count: usize) -> f32 {
     if count == 0 {
         return 0.0;

@@ -1,11 +1,28 @@
-import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, CSSProperties, ReactNode } from 'react';
-import type * as Monaco from 'monaco-editor';
-import { invoke, isTauri, Channel } from '@tauri-apps/api/core';
-import { getVersion } from '@tauri-apps/api/app';
-import { listen } from '@tauri-apps/api/event';
-import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  CSSProperties,
+  ReactNode,
+} from "react";
+import type * as Monaco from "monaco-editor";
+import { invoke, isTauri, Channel } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   copyFile,
   exists,
@@ -18,9 +35,9 @@ import {
   rename,
   stat,
   writeTextFile,
-} from '@tauri-apps/plugin-fs';
-import { writeText } from '@tauri-apps/plugin-clipboard-manager';
-import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
+} from "@tauri-apps/plugin-fs";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   ChevronDown,
   ChevronRight,
@@ -47,7 +64,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-} from 'lucide-react';
+} from "lucide-react";
 import {
   SiCss,
   SiHtml5,
@@ -60,70 +77,121 @@ import {
   SiSvg,
   SiTypescript,
   SiYaml,
-} from 'react-icons/si';
-import { appDataDir, homeDir, join } from '@tauri-apps/api/path';
-import TitleBar from './components/TitleBar';
-import { IconButton, Input } from './ui';
-import './styles/pluginExtensions.css';
-import './styles/layout-overrides.css';
-import './styles/app-themes.css';
-import { forgetTerminalOutput } from './lib/terminalOutput';
+} from "react-icons/si";
+import { appDataDir, homeDir, join } from "@tauri-apps/api/path";
+import TitleBar from "./components/TitleBar";
+import { IconButton, Input } from "./ui";
+import "./styles/pluginExtensions.css";
+import "./styles/layout-overrides.css";
+import "./styles/app-themes.css";
+import { forgetTerminalOutput } from "./lib/terminalOutput";
 import {
   documentTemplateFor,
   registerMonacoCompletions,
   shouldExpandDocumentTemplate,
-} from './lib/editorCompletion';
+} from "./lib/editorCompletion";
 import {
   getMonaco,
   getOrCreateModel,
   getModel,
   disposeModel,
   languageIdForPath,
-} from './lib/monaco';
-import { applyMonacoTheme } from './lib/monacoTheme';
-import { basename } from './lib/paths';
-import { showArcDialog } from './lib/dialog';
-import { createResizeSmoother, setResizeCursor } from './lib/resizeSmoother';
-import type { ResizeSmoother } from './lib/resizeSmoother';
-import { usePluginRuntime } from './lib/pluginRuntime';
-import type { PluginAppSnapshot, PluginAppView, PluginCommandDefinition, PluginContextMenuItem, PluginEditorContext, PluginPanelContribution, PluginStatusItem, PluginToolbarAction } from './lib/pluginRuntime';
-import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, DEFAULT_SETTINGS, DEFAULT_THEME, normalizeThemeDefinition, resolveEditorFont, resolveInterfaceFont, loadSettings, SETTINGS_LIMITS, themeCss } from './lib/settings';
-import type { AppSettings, AppThemeDefinition, ThemeDefinition, UpdateChannel } from './lib/settings';
+} from "./lib/monaco";
+import { applyMonacoTheme } from "./lib/monacoTheme";
+import { basename } from "./lib/paths";
+import { showArcDialog } from "./lib/dialog";
+import { createResizeSmoother, setResizeCursor } from "./lib/resizeSmoother";
+import type { ResizeSmoother } from "./lib/resizeSmoother";
+import { usePluginRuntime } from "./lib/pluginRuntime";
+import type {
+  PluginAppSnapshot,
+  PluginAppView,
+  PluginCommandDefinition,
+  PluginContextMenuItem,
+  PluginEditorContext,
+  PluginPanelContribution,
+  PluginStatusItem,
+  PluginToolbarAction,
+} from "./lib/pluginRuntime";
+import {
+  APP_SETTINGS_VERSION,
+  APP_THEMES,
+  BUILTIN_THEMES,
+  DEFAULT_SETTINGS,
+  DEFAULT_THEME,
+  normalizeThemeDefinition,
+  resolveEditorFont,
+  resolveInterfaceFont,
+  loadSettings,
+  SETTINGS_LIMITS,
+  themeCss,
+} from "./lib/settings";
+import type {
+  AppSettings,
+  AppThemeDefinition,
+  ThemeDefinition,
+  UpdateChannel,
+} from "./lib/settings";
 import {
   deleteAppTheme as deleteAppThemeFiles,
   loadAppThemes,
   saveAppTheme,
   setAppThemeRegistry,
-} from './lib/appThemes';
-import type { UpdateDownloadEvent, UpdateInfo } from './lib/updater';
-import { fetchPluginFiles } from './lib/marketplace';
-import type { MarketplaceEntry } from './lib/marketplace';
-import { contentFingerprint, extensionOf, makeTree, prettierFormat, removeNestedEntries } from './lib/files';
-import type { DiskFile, TreeNode } from './lib/files';
-import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor, EDITOR_TAB_DRAG_TYPE, FILE_DRAG_TYPE, TREE_DIR_DRAG_TYPE, soleTabDragType } from './lib/splitLayout';
-import type { GroupId, LayoutNode, SplitDirection, SplitPlacement } from './lib/splitLayout';
-import { matchesShortcut } from './lib/shortcuts';
-import { AGENT_KIT_FILES, launchPrompt } from './lib/agent/kit';
-import type { BuilderLaunch } from './components/BuildWizard';
-import type { PreviewTab } from './components/WebPreview';
-import type { IssueChatSeed } from './lib/agents/types';
-import { store } from './lib/agents/store';
-import { revealThemeChange } from './lib/themeReveal';
+} from "./lib/appThemes";
+import type { UpdateDownloadEvent, UpdateInfo } from "./lib/updater";
+import { fetchPluginFiles } from "./lib/marketplace";
+import type { MarketplaceEntry } from "./lib/marketplace";
+import {
+  contentFingerprint,
+  extensionOf,
+  makeTree,
+  prettierFormat,
+  removeNestedEntries,
+} from "./lib/files";
+import type { DiskFile, TreeNode } from "./lib/files";
+import {
+  collectGroupIds,
+  insertSplit,
+  pruneLayout,
+  resizeLayout,
+  splitPlacementFor,
+  EDITOR_TAB_DRAG_TYPE,
+  FILE_DRAG_TYPE,
+  TREE_DIR_DRAG_TYPE,
+  soleTabDragType,
+} from "./lib/splitLayout";
+import type {
+  GroupId,
+  LayoutNode,
+  SplitDirection,
+  SplitPlacement,
+} from "./lib/splitLayout";
+import { matchesShortcut } from "./lib/shortcuts";
+import { AGENT_KIT_FILES, launchPrompt } from "./lib/agent/kit";
+import type { BuilderLaunch } from "./components/BuildWizard";
+import type { PreviewTab } from "./components/WebPreview";
+import type { IssueChatSeed } from "./lib/agents/types";
+import { store } from "./lib/agents/store";
+import { revealThemeChange } from "./lib/themeReveal";
 
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
-const TerminalView = lazy(() => import('./components/TerminalView'));
-const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
-const GithubPanel = lazy(() => import('./components/GithubPanel'));
+const TerminalView = lazy(() => import("./components/TerminalView"));
+const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
+const GithubPanel = lazy(() => import("./components/GithubPanel"));
 const IssuesPanel = lazy(() =>
-  import('./components/agents/DesktopAgentsWorkspace').then((module) => ({ default: module.DesktopIssuesPanel })),
+  import("./components/agents/DesktopAgentsWorkspace").then((module) => ({
+    default: module.DesktopIssuesPanel,
+  })),
 );
-const PluginPanel = lazy(() => import('./components/PluginPanel'));
-const RemotePanel = lazy(() => import('./components/RemotePanel'));
-const ThemeMaker = lazy(() => import('./components/ThemeMaker'));
-const BuildWizard = lazy(() => import('./components/BuildWizard'));
-const AgentsWorkspace = lazy(() => import('./components/agents/DesktopAgentsWorkspace'));
-const WebPreview = lazy(() => import('./components/WebPreview'));
+const PluginPanel = lazy(() => import("./components/PluginPanel"));
+const RemotePanel = lazy(() => import("./components/RemotePanel"));
+const ThemeMaker = lazy(() => import("./components/ThemeMaker"));
+const BuildWizard = lazy(() => import("./components/BuildWizard"));
+const AgentsWorkspace = lazy(
+  () => import("./components/agents/DesktopAgentsWorkspace"),
+);
+const WebPreview = lazy(() => import("./components/WebPreview"));
 
 // #region Types and constants
 type ImportResult = {
@@ -133,7 +201,7 @@ type ImportResult = {
 };
 type FsEvent = {
   root: string;
-  kind: 'created' | 'removed' | 'renamed' | 'modified';
+  kind: "created" | "removed" | "renamed" | "modified";
   paths: string[];
   isDir?: boolean;
 };
@@ -152,7 +220,7 @@ type TerminalSession = {
   command?: string;
 };
 type EditorGroup = { id: GroupId; activePath: string; tabs: string[] };
-type NewItemKind = 'file' | 'folder';
+type NewItemKind = "file" | "folder";
 type ContextMenuState = { x: number; y: number; target?: DiskFile };
 type FileClipboard = { entries: DiskFile[]; workspace: string };
 type DeletedEntry = {
@@ -161,16 +229,16 @@ type DeletedEntry = {
   entry: DiskFile;
 };
 type UndoBatch = { workspace: string; entries: DeletedEntry[] };
-const GITHUB_TAB_KEY = 'internal:github';
-const ISSUES_TAB_KEY = 'internal:issues';
-const AGENTS_TAB_KEY = 'internal:agents';
-const PLUGIN_TAB_KEY = 'internal:plugins';
-const REMOTE_TAB_KEY = 'internal:remote';
-const PLUGIN_VIEW_PREFIX = 'internal:plugin-view:';
-const BUILDER_TAB_KEY = 'internal:builder';
-const PREVIEW_PREFIX = 'internal:preview:';
+const GITHUB_TAB_KEY = "internal:github";
+const ISSUES_TAB_KEY = "internal:issues";
+const AGENTS_TAB_KEY = "internal:agents";
+const PLUGIN_TAB_KEY = "internal:plugins";
+const REMOTE_TAB_KEY = "internal:remote";
+const PLUGIN_VIEW_PREFIX = "internal:plugin-view:";
+const BUILDER_TAB_KEY = "internal:builder";
+const PREVIEW_PREFIX = "internal:preview:";
 const THEME_RULES =
-  'Invalid theme: it needs an id matching ^[a-z0-9]+(?:-[a-z0-9]+)*$, a name, and colors with at least background, editor, text, border, sidebar, raised, muted, secondaryText, selected, and hover as hex strings.';
+  "Invalid theme: it needs an id matching ^[a-z0-9]+(?:-[a-z0-9]+)*$, a name, and colors with at least background, editor, text, border, sidebar, raised, muted, secondaryText, selected, and hover as hex strings.";
 const VIEW_TABS = {
   agents: AGENTS_TAB_KEY,
   github: GITHUB_TAB_KEY,
@@ -186,14 +254,14 @@ const MIN_VIEWER_WIDTH = 140;
 // #region Plugin view host
 function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
   const container = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
   useEffect(() => {
     if (!container.current) return;
     try {
       const cleanup = panel.mount(container.current);
       return () => cleanup?.();
     } catch (error_) {
-  // eslint-disable-next-line react/set-state-in-effect -- Shows the plugin host error when mounting fails.
+      // eslint-disable-next-line react/set-state-in-effect -- Shows the plugin host error when mounting fails.
       setError(String(error_));
     }
   }, [panel]);
@@ -207,61 +275,63 @@ function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
 }
 
 async function requestWorkspaceAccess(root: string): Promise<boolean> {
-  const alreadyAllowed = await invoke<boolean>('workspace_access_allowed', {
+  const alreadyAllowed = await invoke<boolean>("workspace_access_allowed", {
     root,
   });
   if (alreadyAllowed) return true;
-  return invoke<boolean>('workspace_grant_access', { root });
+  return invoke<boolean>("workspace_grant_access", { root });
 }
 
 // #endregion
 
 // #region File and format helpers
-const IMAGE_MIME: Record<string, string> = { // eslint-disable-line quality/no-known-value-widening -- extensions come from arbitrary file names.
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  bmp: 'image/bmp',
-  ico: 'image/x-icon',
-  avif: 'image/avif',
+// eslint-disable-next-line quality/no-known-value-widening -- extensions come from arbitrary file names.
+const IMAGE_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+  avif: "image/avif",
 };
 
 const isImageName = (name: string) => extensionOf(name) in IMAGE_MIME;
 
-async function askDirtyChoice(label: string): Promise<'save' | 'discard' | 'cancel'> {
+async function askDirtyChoice(
+  label: string,
+): Promise<"save" | "discard" | "cancel"> {
   if (!isTauri()) {
-    if (window.confirm(`Save changes to ${label} before continuing?`)) return 'save';
+    if (window.confirm(`Save changes to ${label} before continuing?`))
+      return "save";
     return window.confirm(`Discard unsaved changes to ${label}?`)
-      ? 'discard'
-      : 'cancel';
+      ? "discard"
+      : "cancel";
   }
   const answer = await showArcDialog({
-    title: 'Unsaved changes',
+    title: "Unsaved changes",
     message: `Save changes to ${label} before continuing?`,
     buttons: [
-      { label: 'Save', value: 'save', primary: true },
-      { label: 'Discard', value: 'discard', danger: true },
-      { label: 'Cancel', value: 'cancel' },
+      { label: "Save", value: "save", primary: true },
+      { label: "Discard", value: "discard", danger: true },
+      { label: "Cancel", value: "cancel" },
     ],
   });
-  if (answer === 'save') return 'save';
-  if (answer === 'discard') return 'discard';
-  return 'cancel';
+  return answer === "save" || answer === "discard" ? answer : "cancel";
 }
 
 async function confirmDialog(question: string): Promise<boolean> {
   if (!isTauri()) return window.confirm(question);
   const answer = await showArcDialog({
-    title: 'Arc',
+    title: "Arc",
     message: question,
     buttons: [
-      { label: 'OK', value: 'ok', primary: true },
-      { label: 'Cancel', value: 'cancel' },
+      { label: "OK", value: "ok", primary: true },
+      { label: "Cancel", value: "cancel" },
     ],
   });
-  return answer === 'ok';
+  return answer === "ok";
 }
 
 // #endregion
@@ -269,24 +339,24 @@ async function confirmDialog(question: string): Promise<boolean> {
 // #region File icons and image viewer
 function FileIcon({ name }: { name: string }) {
   const ext = extensionOf(name);
-  if (['html', 'htm'].includes(ext))
+  if (["html", "htm"].includes(ext))
     return <SiHtml5 className="file-icon icon-html" />;
-  if (ext === 'php') return <SiPhp className="file-icon icon-php" />;
-  if (ext === 'css') return <SiCss className="file-icon icon-css" />;
-  if (ext === 'scss') return <SiSass className="file-icon icon-scss" />;
-  if (['jsx', 'tsx'].includes(ext))
+  if (ext === "php") return <SiPhp className="file-icon icon-php" />;
+  if (ext === "css") return <SiCss className="file-icon icon-css" />;
+  if (ext === "scss") return <SiSass className="file-icon icon-scss" />;
+  if (["jsx", "tsx"].includes(ext))
     return <SiReact className="file-icon icon-react" />;
-  if (['js', 'mjs', 'cjs'].includes(ext))
+  if (["js", "mjs", "cjs"].includes(ext))
     return <SiJavascript className="file-icon icon-js" />;
-  if (['ts', 'mts', 'cts'].includes(ext))
+  if (["ts", "mts", "cts"].includes(ext))
     return <SiTypescript className="file-icon icon-ts" />;
-  if (['json', 'jsonc'].includes(ext))
+  if (["json", "jsonc"].includes(ext))
     return <SiJson className="file-icon icon-json" />;
-  if (['md', 'mdx'].includes(ext))
+  if (["md", "mdx"].includes(ext))
     return <SiMarkdown className="file-icon icon-md" />;
-  if (ext === 'svg') return <SiSvg className="file-icon icon-svg" />;
+  if (ext === "svg") return <SiSvg className="file-icon icon-svg" />;
   if (isImageName(name)) return <FileImage className="file-icon icon-image" />;
-  if (['yaml', 'yml'].includes(ext))
+  if (["yaml", "yml"].includes(ext))
     return <SiYaml className="file-icon icon-yaml" />;
   return <File size={14} className="file-icon" />;
 }
@@ -299,11 +369,10 @@ function PluginToolbarIcon({ name, svg }: { name?: string; svg?: string }) {
         dangerouslySetInnerHTML={{ __html: svg }}
       />
     );
-  if (name === 'server') return <Server size={15} />;
-  if (name === 'globe') return <Globe size={15} />;
+  if (name === "server") return <Server size={15} />;
+  if (name === "globe") return <Globe size={15} />;
   return <Puzzle size={15} />;
 }
-
 
 function ImageView({
   path,
@@ -314,8 +383,8 @@ function ImageView({
   name: string;
   workspace: string;
 }) {
-  const [src, setSrc] = useState('');
-  const [error, setError] = useState('');
+  const [src, setSrc] = useState("");
+  const [error, setError] = useState("");
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const stage = useRef<HTMLDivElement>(null);
@@ -323,15 +392,21 @@ function ImageView({
   useLayoutEffect(() => {
     scaleRef.current = scale;
   }, [scale]);
-  const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null);
+  const drag = useRef<{
+    x: number;
+    y: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    let objectUrl = '';
+    let objectUrl = "";
     void (async () => {
       try {
         const bytes = await readFile(`${workspace}/${path}`);
-        const mime = IMAGE_MIME[extensionOf(name)] ?? 'application/octet-stream';
+        const mime =
+          IMAGE_MIME[extensionOf(name)] ?? "application/octet-stream";
         objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
         if (!cancelled) setSrc(objectUrl);
       } catch (error_) {
@@ -382,42 +457,46 @@ function ImageView({
       event.preventDefault();
       gestureActive = false;
     };
-    node.addEventListener('wheel', onWheel, { passive: false });
-    node.addEventListener('gesturestart', onGestureStart, { passive: false });
-    node.addEventListener('gesturechange', onGestureChange, { passive: false });
-    node.addEventListener('gestureend', onGestureEnd, { passive: false });
+    node.addEventListener("wheel", onWheel, { passive: false });
+    node.addEventListener("gesturestart", onGestureStart, { passive: false });
+    node.addEventListener("gesturechange", onGestureChange, { passive: false });
+    node.addEventListener("gestureend", onGestureEnd, { passive: false });
     return () => {
-      node.removeEventListener('wheel', onWheel);
-      node.removeEventListener('gesturestart', onGestureStart);
-      node.removeEventListener('gesturechange', onGestureChange);
-      node.removeEventListener('gestureend', onGestureEnd);
+      node.removeEventListener("wheel", onWheel);
+      node.removeEventListener("gesturestart", onGestureStart);
+      node.removeEventListener("gesturechange", onGestureChange);
+      node.removeEventListener("gestureend", onGestureEnd);
     };
   }, [zoomBy]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
-      if (event.key === '=' || event.key === '+' || event.code === 'NumpadAdd') {
+      if (
+        event.key === "=" ||
+        event.key === "+" ||
+        event.code === "NumpadAdd"
+      ) {
         event.preventDefault();
         event.stopImmediatePropagation();
         zoomBy(1.25);
-      } else if (event.key === '-' || event.code === 'NumpadSubtract') {
+      } else if (event.key === "-" || event.code === "NumpadSubtract") {
         event.preventDefault();
         event.stopImmediatePropagation();
         zoomBy(1 / 1.25);
-      } else if (event.key === '0' || event.code === 'Numpad0') {
+      } else if (event.key === "0" || event.code === "Numpad0") {
         event.preventDefault();
         event.stopImmediatePropagation();
         reset();
       }
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [reset, zoomBy]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    void listen<number>('pinch-zoom', (event) => {
+    void listen<number>("pinch-zoom", (event) => {
       const factor = event.payload;
       if (Number.isFinite(factor) && factor > 0) zoomBy(factor);
     }).then((stop) => {
@@ -494,6 +573,32 @@ function ImageView({
 // #region EditorPane
 let applyingExternalModelEdit = false;
 
+const editorOptionsFor = (
+  settings: AppSettings,
+  name: string,
+): Monaco.editor.IEditorOptions => ({
+  fontFamily: resolveEditorFont(settings),
+  fontSize: settings.fontSize,
+  lineHeight: Math.round(settings.fontSize * settings.lineHeight),
+  lineNumbers: settings.lineNumbers ? "on" : "off",
+  wordWrap: settings.wordWrap ? "on" : "off",
+  autoClosingBrackets: settings.autoCloseBrackets ? "languageDefined" : "never",
+  autoClosingQuotes: settings.autoCloseBrackets ? "languageDefined" : "never",
+  matchBrackets: settings.bracketMatching ? "always" : "never",
+  autoIndent: settings.autoIndent ? "full" : "none",
+  renderLineHighlight: settings.activeLine ? "line" : "none",
+  guides: {
+    indentation: settings.indentGuides,
+    bracketPairs: settings.indentGuides,
+  },
+  quickSuggestions: settings.autocomplete
+    ? { other: true, comments: false, strings: false }
+    : false,
+  suggestOnTriggerCharacters: settings.autocomplete,
+  parameterHints: { enabled: settings.autocomplete },
+  colorDecorators: ["css", "scss"].includes(extensionOf(name)),
+});
+
 function EditorPane({
   group,
   file,
@@ -552,7 +657,7 @@ function EditorPane({
   previews: PreviewTab[];
   onPreviewChange: (
     key: string,
-    patch: Partial<Pick<PreviewTab, 'url' | 'title'>>,
+    patch: Partial<Pick<PreviewTab, "url" | "title">>,
   ) => void;
   editorViews: {
     current: Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>;
@@ -576,13 +681,11 @@ function EditorPane({
   } | null>(null);
   const [dropHint, setDropHint] = useState<string | null>(null);
 
-  // Returns null when the pane would ignore the drop, so no hint is shown.
   const paneDrop = (event: ReactDragEvent<HTMLElement>) => {
     const { types } = event.dataTransfer;
     const editorTab = types.includes(EDITOR_TAB_DRAG_TYPE);
     if (!editorTab && !types.includes(FILE_DRAG_TYPE)) return null;
     if (types.includes(TREE_DIR_DRAG_TYPE)) return null;
-    // Moving a group's only tab into itself changes nothing.
     if (types.includes(soleTabDragType(group.id))) return null;
     const placement = splitPlacementFor(
       event.currentTarget.getBoundingClientRect(),
@@ -594,15 +697,14 @@ function EditorPane({
     return { placement: placement ?? undefined };
   };
 
-  // dragleave is unreliable on cancel (Esc) in WebKitGTK; clear on drag end.
   useEffect(() => {
     if (!dropHint) return;
     const clear = () => setDropHint(null);
-    window.addEventListener('dragend', clear, true);
-    window.addEventListener('drop', clear, true);
+    window.addEventListener("dragend", clear, true);
+    window.addEventListener("drop", clear, true);
     return () => {
-      window.removeEventListener('dragend', clear, true);
-      window.removeEventListener('drop', clear, true);
+      window.removeEventListener("dragend", clear, true);
+      window.removeEventListener("drop", clear, true);
     };
   }, [dropHint]);
 
@@ -649,32 +751,9 @@ function EditorPane({
         model,
         automaticLayout: true,
         editContext: false,
-        fontFamily: resolveEditorFont(settings),
-        fontSize: settings.fontSize,
-        lineHeight: Math.round(settings.fontSize * settings.lineHeight),
-        lineNumbers: settings.lineNumbers ? 'on' : 'off',
-        wordWrap: settings.wordWrap ? 'on' : 'off',
-        autoClosingBrackets: settings.autoCloseBrackets
-          ? 'languageDefined'
-          : 'never',
-        autoClosingQuotes: settings.autoCloseBrackets
-          ? 'languageDefined'
-          : 'never',
-        matchBrackets: settings.bracketMatching ? 'always' : 'never',
-        autoIndent: settings.autoIndent ? 'full' : 'none',
-        renderLineHighlight: settings.activeLine ? 'line' : 'none',
-        guides: {
-          indentation: settings.indentGuides,
-          bracketPairs: settings.indentGuides,
-        },
-        quickSuggestions: settings.autocomplete
-          ? { other: true, comments: false, strings: false }
-          : false,
-        suggestOnTriggerCharacters: settings.autocomplete,
-        parameterHints: { enabled: settings.autocomplete },
-        wordBasedSuggestions: 'off',
-        colorDecorators: ['css', 'scss'].includes(extensionOf(file.name)),
-        occurrencesHighlight: 'singleFile',
+        ...editorOptionsFor(settings, file.name),
+        wordBasedSuggestions: "off",
+        occurrencesHighlight: "singleFile",
         selectionHighlight: true,
         formatOnPaste: false,
         formatOnType: false,
@@ -686,14 +765,30 @@ function EditorPane({
         insertSpaces: true,
       });
       editorRef.current = editor;
-      editor.addCommand(monaco.KeyCode.F12, () => { void editor?.getAction("editor.action.revealDefinition")?.run(); });
-      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => { void editor?.getAction("editor.action.referenceSearch.trigger")?.run(); });
-      editor.addCommand(monaco.KeyCode.F2, () => { void editor?.getAction("editor.action.rename")?.run(); });
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => { void editor?.getAction("editor.action.quickFix")?.run(); });
-      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.RightArrow, () => {
-        void editor?.getAction("editor.action.smartSelect.expand")?.run();
+      editor.addCommand(monaco.KeyCode.F12, () => {
+        void editor?.getAction("editor.action.revealDefinition")?.run();
       });
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space, () => { void editor?.getAction("editor.action.triggerParameterHints")?.run(); });
+      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => {
+        void editor?.getAction("editor.action.referenceSearch.trigger")?.run();
+      });
+      editor.addCommand(monaco.KeyCode.F2, () => {
+        void editor?.getAction("editor.action.rename")?.run();
+      });
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => {
+        void editor?.getAction("editor.action.quickFix")?.run();
+      });
+      editor.addCommand(
+        monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.RightArrow,
+        () => {
+          void editor?.getAction("editor.action.smartSelect.expand")?.run();
+        },
+      );
+      editor.addCommand(
+        monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space,
+        () => {
+          void editor?.getAction("editor.action.triggerParameterHints")?.run();
+        },
+      );
       const views =
         editorViews.current.get(file.path) ??
         new Map<GroupId, Monaco.editor.IStandaloneCodeEditor>();
@@ -706,10 +801,10 @@ function EditorPane({
       });
       const templateExtension = extensionOf(file.name);
       const templateLanguage =
-        templateExtension === 'php'
-          ? 'php'
-          : templateExtension === 'html' || templateExtension === 'htm'
-            ? 'html'
+        templateExtension === "php"
+          ? "php"
+          : templateExtension === "html" || templateExtension === "htm"
+            ? "html"
             : null;
       const template = templateLanguage
         ? documentTemplateFor(templateLanguage)
@@ -726,12 +821,15 @@ function EditorPane({
         const activeModel = editor?.getModel();
         if (!activeModel || !template || !templateLanguage) return;
         if (
-          !shouldExpandDocumentTemplate(activeModel.getValue(), templateLanguage)
+          !shouldExpandDocumentTemplate(
+            activeModel.getValue(),
+            templateLanguage,
+          )
         )
           return;
         event.preventDefault();
         event.stopPropagation();
-        editor?.executeEdits('arc-template', [
+        editor?.executeEdits("arc-template", [
           { range: activeModel.getFullModelRange(), text: template.text },
         ]);
         const position = activeModel.getPositionAt(template.cursorOffset);
@@ -746,7 +844,9 @@ function EditorPane({
       cursorSubscription = editor.onDidChangeCursorSelection(() =>
         onSelectionChangeRef.current?.(file.path),
       );
-      focusSubscription = editor.onDidFocusEditorText(() => onActivate(group.id));
+      focusSubscription = editor.onDidFocusEditorText(() =>
+        onActivate(group.id),
+      );
       blurSubscription = editor.onDidBlurEditorText(() => {
         onSelectionChangeRef.current?.(file.path);
       });
@@ -772,64 +872,18 @@ function EditorPane({
       editor.dispose();
       if (editorRef.current === editor) editorRef.current = null;
     };
-  }, [
-    editorViews,
-    file?.path,
-    group.id,
-    onActivate,
-    onChange,
-    workspace,
-  ]);
+  }, [editorViews, file?.path, group.id, onActivate, onChange, workspace]);
 
   useEffect(() => {
     const editor = editorRef.current;
     const model = editor?.getModel();
     if (!file || !editor || !model) return;
-    editor.updateOptions({
-      fontFamily: resolveEditorFont(settings),
-      fontSize: settings.fontSize,
-      lineHeight: Math.round(settings.fontSize * settings.lineHeight),
-      lineNumbers: settings.lineNumbers ? 'on' : 'off',
-      wordWrap: settings.wordWrap ? 'on' : 'off',
-      autoClosingBrackets: settings.autoCloseBrackets
-        ? 'languageDefined'
-        : 'never',
-      autoClosingQuotes: settings.autoCloseBrackets ? 'languageDefined' : 'never',
-      matchBrackets: settings.bracketMatching ? 'always' : 'never',
-      autoIndent: settings.autoIndent ? 'full' : 'none',
-      renderLineHighlight: settings.activeLine ? 'line' : 'none',
-      guides: {
-        indentation: settings.indentGuides,
-        bracketPairs: settings.indentGuides,
-      },
-      quickSuggestions: settings.autocomplete
-        ? { other: true, comments: false, strings: false }
-        : false,
-      suggestOnTriggerCharacters: settings.autocomplete,
-      parameterHints: { enabled: settings.autocomplete },
-      colorDecorators: ['css', 'scss'].includes(extensionOf(file.name)),
-    });
+    editor.updateOptions(editorOptionsFor(settings, file.name));
     model.updateOptions({
       tabSize: settings.tabSize,
       insertSpaces: true,
     });
-  }, [
-    file?.path,
-    file?.name,
-    settings.tabSize,
-    settings.lineNumbers,
-    settings.autoCloseBrackets,
-    settings.bracketMatching,
-    settings.autoIndent,
-    settings.activeLine,
-    settings.indentGuides,
-    settings.wordWrap,
-    settings.autocomplete,
-    settings.fontFamily,
-    settings.appTheme,
-    settings.fontSize,
-    settings.lineHeight,
-  ]);
+  }, [file?.path, file?.name, settings]);
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -837,7 +891,8 @@ function EditorPane({
     if (!file || !model || !languageId) return;
     if (model.getLanguageId() === languageId) return;
     void getMonaco().then((monaco) => {
-      if (model.getLanguageId() !== languageId) monaco.editor.setModelLanguage(model, languageId);
+      if (model.getLanguageId() !== languageId)
+        monaco.editor.setModelLanguage(model, languageId);
     });
   }, [file?.path, languageId]);
 
@@ -911,13 +966,7 @@ function EditorPane({
             entry.pluginView ||
             entry.preview,
         ),
-    [
-      filesByPath,
-      group.tabs,
-      pluginViewsByKey,
-      previewsByKey,
-      terminalsByKey,
-    ],
+    [filesByPath, group.tabs, pluginViewsByKey, previewsByKey, terminalsByKey],
   );
   const groupTerminals = tabItems.flatMap((entry) =>
     entry.terminal ? [entry.terminal] : [],
@@ -925,7 +974,7 @@ function EditorPane({
 
   return (
     <section
-      className={`editor-pane ${dropHint ? `drop-target ${dropHint}` : ''}`}
+      className={`editor-pane ${dropHint ? `drop-target ${dropHint}` : ""}`}
       onMouseDown={() => onActivate(group.id)}
       onDragOver={(event) => {
         const drop = paneDrop(event);
@@ -935,8 +984,8 @@ function EditorPane({
         }
         event.preventDefault();
         const hint = drop.placement
-          ? `split-${drop.placement.direction}-${drop.placement.after ? 'after' : 'before'}`
-          : 'center';
+          ? `split-${drop.placement.direction}-${drop.placement.after ? "after" : "before"}`
+          : "center";
         setDropHint((current) => (current === hint ? current : hint));
       }}
       onDragLeave={(event) => {
@@ -985,15 +1034,16 @@ function EditorPane({
             pluginView,
             preview,
           }) => (
-            <button type="button"
+            <button
+              type="button"
               key={key}
-              className={`editor-tab ${key === group.activePath ? 'active' : ''}`}
+              className={`editor-tab ${key === group.activePath ? "active" : ""}`}
               draggable={!pluginView}
               onDragStart={(event) => {
                 event.dataTransfer.setData(EDITOR_TAB_DRAG_TYPE, key);
                 if (group.tabs.length === 1)
                   event.dataTransfer.setData(soleTabDragType(group.id), key);
-                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.effectAllowed = "move";
               }}
               onClick={() => onSelect(group.id, key)}
             >
@@ -1014,30 +1064,30 @@ function EditorPane({
               ) : preview ? (
                 <Globe size={14} className="file-icon" />
               ) : (
-                <FileIcon name={tab?.name ?? ''} />
+                <FileIcon name={tab?.name ?? ""} />
               )}
               <span className="tab-name">
                 {terminal
                   ? settings.terminalShowTitle
                     ? terminal.title
-                    : 'Terminal'
+                    : "Terminal"
                   : github
-                    ? 'GitHub'
+                    ? "GitHub"
                     : issues
-                      ? 'Issues'
+                      ? "Issues"
                       : agents
-                      ? 'Agents'
-                      : plugins
-                        ? 'Plugins'
-                        : remote
-                          ? 'Remote'
-                          : builder
-                          ? 'Build'
-                          : pluginView
-                            ? pluginView.title
-                            : preview
-                              ? preview.title || preview.url || 'Preview'
-                              : tab?.name ?? ''}
+                        ? "Agents"
+                        : plugins
+                          ? "Plugins"
+                          : remote
+                            ? "Remote"
+                            : builder
+                              ? "Build"
+                              : pluginView
+                                ? pluginView.title
+                                : preview
+                                  ? preview.title || preview.url || "Preview"
+                                  : (tab?.name ?? "")}
               </span>
               {tab?.dirty ? (
                 <Circle size={8} className="dirty-dot" fill="currentColor" />
@@ -1060,8 +1110,12 @@ function EditorPane({
       {file && diskConflict && (
         <div className="disk-conflict">
           <span>{file.name} changed on disk.</span>
-          <button type="button" onClick={() => onConflictReload?.(file.path)}>Reload</button>
-          <button type="button" onClick={() => onConflictKeep?.(file.path)}>Keep mine</button>
+          <button type="button" onClick={() => onConflictReload?.(file.path)}>
+            Reload
+          </button>
+          <button type="button" onClick={() => onConflictKeep?.(file.path)}>
+            Keep mine
+          </button>
         </div>
       )}
       {file &&
@@ -1088,7 +1142,7 @@ function EditorPane({
         return (
           <div
             key={key}
-            className={`preview-host ${group.activePath === key ? 'active' : ''}`}
+            className={`preview-host ${group.activePath === key ? "active" : ""}`}
             aria-hidden={group.activePath !== key}
           >
             <Suspense fallback={<div className="editor-empty" />}>
@@ -1103,7 +1157,7 @@ function EditorPane({
       })}
       {group.tabs.includes(BUILDER_TAB_KEY) && (
         <div
-          className={`builder-host ${group.activePath === BUILDER_TAB_KEY ? 'active' : ''}`}
+          className={`builder-host ${group.activePath === BUILDER_TAB_KEY ? "active" : ""}`}
           aria-hidden={group.activePath !== BUILDER_TAB_KEY}
         >
           {builderPanel}
@@ -1111,7 +1165,7 @@ function EditorPane({
       )}
       {group.tabs.includes(AGENTS_TAB_KEY) && (
         <div
-          className={`agents-host ${group.activePath === AGENTS_TAB_KEY ? 'active' : ''}`}
+          className={`agents-host ${group.activePath === AGENTS_TAB_KEY ? "active" : ""}`}
           aria-hidden={group.activePath !== AGENTS_TAB_KEY}
         >
           {agentsPanel(agentsVisible)}
@@ -1133,11 +1187,11 @@ function EditorPane({
           </div>
         )}
       {groupTerminals.length > 0 && (
-        <div className={`terminal-stack ${activeTerminal ? 'active' : ''}`}>
+        <div className={`terminal-stack ${activeTerminal ? "active" : ""}`}>
           {groupTerminals.map((session) => (
             <div
               key={session.id}
-              className={`terminal-host ${activeTerminal?.id === session.id ? 'active' : ''}`}
+              className={`terminal-host ${activeTerminal?.id === session.id ? "active" : ""}`}
             >
               <Suspense fallback={<div className="terminal-view" />}>
                 <TerminalView
@@ -1166,7 +1220,7 @@ function SplitContainer({
   onResize,
   smoothness,
 }: {
-  node: Extract<LayoutNode, { type: 'split' }>;
+  node: Extract<LayoutNode, { type: "split" }>;
   first: ReactNode;
   second: ReactNode;
   onResize: (id: string, ratio: number) => void;
@@ -1186,7 +1240,7 @@ function SplitContainer({
     const element = container.current;
     if (!element) return;
     const template = `${ratio}fr 2px ${1 - ratio}fr`;
-    if (direction === 'vertical') element.style.gridTemplateColumns = template;
+    if (direction === "vertical") element.style.gridTemplateColumns = template;
     else element.style.gridTemplateRows = template;
   };
   const smoother = useRef<ResizeSmoother | null>(null);
@@ -1199,9 +1253,12 @@ function SplitContainer({
     const move = (clientX: number, clientY: number) => {
       const current = drag.current;
       if (!current) return;
-      const coordinate = current.direction === 'vertical' ? clientX : clientY;
+      const coordinate = current.direction === "vertical" ? clientX : clientY;
       const delta = (coordinate - current.start) / current.size;
-      current.targetRatio = Math.max(0.12, Math.min(0.88, current.ratio + delta));
+      current.targetRatio = Math.max(
+        0.12,
+        Math.min(0.88, current.ratio + delta),
+      );
       resizeSmoother.setTarget(current.targetRatio * current.size);
     };
     const finishResize = () => {
@@ -1216,31 +1273,31 @@ function SplitContainer({
       move(event.clientX, event.clientY);
     const onMouseMove = (event: MouseEvent) =>
       move(event.clientX, event.clientY);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('pointerup', finishResize);
-    window.addEventListener('mouseup', finishResize);
-    window.addEventListener('pointercancel', finishResize);
-    window.addEventListener('blur', finishResize);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("pointerup", finishResize);
+    window.addEventListener("mouseup", finishResize);
+    window.addEventListener("pointercancel", finishResize);
+    window.addEventListener("blur", finishResize);
     return () => {
       resizeSmoother.cancel();
       smoother.current = null;
       setResizeCursor(null);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('pointerup', finishResize);
-      window.removeEventListener('mouseup', finishResize);
-      window.removeEventListener('pointercancel', finishResize);
-      window.removeEventListener('blur', finishResize);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("pointerup", finishResize);
+      window.removeEventListener("mouseup", finishResize);
+      window.removeEventListener("pointercancel", finishResize);
+      window.removeEventListener("blur", finishResize);
     };
   }, [smoothness]);
   const beginDrag = (clientX: number, clientY: number) => {
     if (drag.current) return;
     const bounds = container.current?.getBoundingClientRect();
     if (!bounds) return;
-    const size = node.direction === 'vertical' ? bounds.width : bounds.height;
+    const size = node.direction === "vertical" ? bounds.width : bounds.height;
     drag.current = {
-      start: node.direction === 'vertical' ? clientX : clientY,
+      start: node.direction === "vertical" ? clientX : clientY,
       size,
       ratio: node.ratio,
       targetRatio: node.ratio,
@@ -1250,7 +1307,7 @@ function SplitContainer({
     };
     smoother.current?.reset(node.ratio * size);
     setResizeCursor(
-      node.direction === 'vertical' ? 'col-resize' : 'row-resize',
+      node.direction === "vertical" ? "col-resize" : "row-resize",
     );
   };
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1259,35 +1316,31 @@ function SplitContainer({
     event.stopPropagation();
     beginDrag(event.clientX, event.clientY);
   };
-  // WebKit skips pointerdown for the first press after a drag & drop, so
-  // mousedown is the fallback that starts the resize.
   const onMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
     event.stopPropagation();
     if (event.button !== 0) return;
     event.preventDefault();
     beginDrag(event.clientX, event.clientY);
   };
-  const template =
-    node.direction === 'vertical'
-      ? `${node.ratio}fr 2px ${1 - node.ratio}fr`
-      : `${node.ratio}fr 2px ${1 - node.ratio}fr`;
+  const template = `${node.ratio}fr 2px ${1 - node.ratio}fr`;
 
   return (
     <div
       ref={container}
       className={`split-container ${node.direction}`}
       style={
-        node.direction === 'vertical'
+        node.direction === "vertical"
           ? { gridTemplateColumns: template }
           : { gridTemplateRows: template }
       }
     >
       <div className="split-child">{first}</div>
-      <div tabIndex={0}
+      <div
+        tabIndex={0}
         className={`split-divider ${node.direction}`}
         role="separator"
         aria-orientation={
-          node.direction === 'vertical' ? 'vertical' : 'horizontal'
+          node.direction === "vertical" ? "vertical" : "horizontal"
         }
         onPointerDown={onPointerDown}
         onMouseDown={onMouseDown}
@@ -1302,18 +1355,29 @@ function SplitContainer({
 // #endregion
 
 function parentDirectory(path: string) {
-  return path.split('/').slice(0, -1).join('/');
+  return path.split("/").slice(0, -1).join("/");
+}
+
+function pathRemap(from: string, to: string, isDirectory: boolean) {
+  return (path: string) =>
+    path === from
+      ? to
+      : isDirectory && path.startsWith(`${from}/`)
+        ? `${to}${path.slice(from.length)}`
+        : path;
 }
 
 function toolbarDropTarget(footer: HTMLDivElement, clientX: number) {
-  let targetId = '';
+  let targetId = "";
   let after = false;
-  for (const button of footer.querySelectorAll<HTMLElement>('[data-toolbar-id]')) {
+  for (const button of footer.querySelectorAll<HTMLElement>(
+    "[data-toolbar-id]",
+  )) {
     const rect = button.getBoundingClientRect();
     if (clientX < rect.left + rect.width / 2) {
-      return { targetId: button.dataset.toolbarId ?? '', after: false };
+      return { targetId: button.dataset.toolbarId ?? "", after: false };
     }
-    targetId = button.dataset.toolbarId ?? '';
+    targetId = button.dataset.toolbarId ?? "";
     after = true;
   }
   return { targetId, after };
@@ -1326,40 +1390,44 @@ function App() {
   const [themes, setThemes] = useState<ThemeDefinition[]>(BUILTIN_THEMES);
   const [customThemeIds, setCustomThemeIds] = useState<Set<string>>(new Set());
   const [appThemes, setAppThemes] = useState<AppThemeDefinition[]>(APP_THEMES);
-  const [customAppThemeIds, setCustomAppThemeIds] = useState<Set<string>>(new Set());
+  const [customAppThemeIds, setCustomAppThemeIds] = useState<Set<string>>(
+    new Set(),
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMakerOpen, setThemeMakerOpen] = useState(false);
-  const [themePreview, setThemePreview] = useState<ThemeDefinition | null>(null);
+  const [themePreview, setThemePreview] = useState<ThemeDefinition | null>(
+    null,
+  );
   const [builderInitialTarget, setBuilderInitialTarget] = useState<
-    'plugin' | 'theme' | 'app-theme' | undefined
+    "plugin" | "theme" | "app-theme" | undefined
   >(undefined);
   const [builderIntentKey, setBuilderIntentKey] = useState(0);
-  const [appVersion, setAppVersion] = useState(() => (isTauri() ? '' : 'dev'));
+  const [appVersion, setAppVersion] = useState(() => (isTauri() ? "" : "dev"));
   const [availableUpdate, setAvailableUpdate] = useState<
     (UpdateInfo & { channel: UpdateChannel; manual: boolean }) | null
   >(null);
-  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState('');
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState("");
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateInstalling, setUpdateInstalling] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<{
     downloaded: number;
     total: number | null;
   }>({ downloaded: 0, total: null });
-  const [updateError, setUpdateError] = useState('');
+  const [updateError, setUpdateError] = useState("");
   const updateCheckInFlight = useRef(false);
   const updateInstallingRef = useRef(false);
-  const [workspace, setWorkspace] = useState('');
+  const [workspace, setWorkspace] = useState("");
   const [files, setFiles] = useState<DiskFile[]>([]);
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
   const fileContents = useRef(new Map<string, string>());
   const pendingEditorContent = useRef(new Set<string>());
   const pendingEditorFrame = useRef<number | null>(null);
   const [groups, setGroups] = useState<EditorGroup[]>([
-    { id: 'group-1', activePath: '', tabs: [] },
+    { id: "group-1", activePath: "", tabs: [] },
   ]);
   const [diskConflicts, setDiskConflicts] = useState<Set<string>>(new Set());
-  const watcherRoot = useRef('');
-  const activeWatchRoot = useRef('');
+  const watcherRoot = useRef("");
+  const activeWatchRoot = useRef("");
   const watchGeneration = useRef(0);
   const fsEventQueue = useRef<FsEvent[]>([]);
   const fsApplyScheduled = useRef(false);
@@ -1384,24 +1452,24 @@ function App() {
   const editorViews = useRef(
     new Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>(),
   );
-  const lastActiveEditorPath = useRef('');
+  const lastActiveEditorPath = useRef("");
   const selectionEventAt = useRef(0);
   const [pluginLanguageOverrides, setPluginLanguageOverrides] = useState<
     Record<string, string>
   >({});
   const [layout, setLayout] = useState<LayoutNode>({
-    type: 'group',
-    groupId: 'group-1',
+    type: "group",
+    groupId: "group-1",
   });
-  const [activeGroupId, setActiveGroupId] = useState<GroupId>('group-1');
+  const [activeGroupId, setActiveGroupId] = useState<GroupId>("group-1");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selectedDirectory, setSelectedDirectory] = useState('');
-  const [selectedPath, setSelectedPath] = useState('');
+  const [selectedDirectory, setSelectedDirectory] = useState("");
+  const [selectedPath, setSelectedPath] = useState("");
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
   const [newItemKind, setNewItemKind] = useState<NewItemKind | null>(null);
-  const [newItemName, setNewItemName] = useState('');
-  const [renamingPath, setRenamingPath] = useState('');
-  const [renameName, setRenameName] = useState('');
+  const [newItemName, setNewItemName] = useState("");
+  const [renamingPath, setRenamingPath] = useState("");
+  const [renameName, setRenameName] = useState("");
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [fileClipboard, setFileClipboard] = useState<FileClipboard | null>(
     null,
@@ -1409,12 +1477,16 @@ function App() {
   const [undoStack, setUndoStack] = useState<UndoBatch[]>([]);
   const [viewerOpen, setViewerOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [filter, setFilter] = useState('');
-  const [message, setMessage] = useState('');
+  const [filter, setFilter] = useState("");
+  const [message, setMessage] = useState("");
   const [toolbarOrder, setToolbarOrder] = useState<string[]>(() => {
     try {
-      const value: unknown = JSON.parse(localStorage.getItem('arc.toolbar-order') ?? '[]');
-      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+      const value: unknown = JSON.parse(
+        localStorage.getItem("arc.toolbar-order") ?? "[]",
+      );
+      return Array.isArray(value)
+        ? value.filter((id): id is string => typeof id === "string")
+        : [];
     } catch {
       return [];
     }
@@ -1426,15 +1498,28 @@ function App() {
   } | null>(null);
   const messageHovered = useRef(false);
   useEffect(() => {
-    if (!message || !settings.notificationsEnabled || !settings.notificationAutoDismiss) return;
-    const timer = window.setTimeout(() => {
-      if (messageHovered.current) return;
-      setMessage((current) => (current === message ? '' : current));
-    }, Math.max(1, settings.notificationDuration) * 1000);
+    if (
+      !message ||
+      !settings.notificationsEnabled ||
+      !settings.notificationAutoDismiss
+    )
+      return;
+    const timer = window.setTimeout(
+      () => {
+        if (messageHovered.current) return;
+        setMessage((current) => (current === message ? "" : current));
+      },
+      Math.max(1, settings.notificationDuration) * 1000,
+    );
     return () => window.clearTimeout(timer);
-  }, [message, settings.notificationsEnabled, settings.notificationAutoDismiss, settings.notificationDuration]);
+  }, [
+    message,
+    settings.notificationsEnabled,
+    settings.notificationAutoDismiss,
+    settings.notificationDuration,
+  ]);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [commandQuery, setCommandQuery] = useState('');
+  const [commandQuery, setCommandQuery] = useState("");
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const osDropTimer = useRef<number | undefined>(undefined);
   const osDropPath = useRef<string | null>(null);
@@ -1458,13 +1543,13 @@ function App() {
     if (!element) return;
     element.style.width = `${width}px`;
     element.style.flexBasis = `${width}px`;
-    element.style.minWidth = width < MIN_VIEWER_WIDTH ? '0px' : '';
+    element.style.minWidth = width < MIN_VIEWER_WIDTH ? "0px" : "";
   };
   const viewerSmoother = useRef<ResizeSmoother | null>(null);
-  const selectionAnchor = useRef('');
+  const selectionAnchor = useRef("");
   const trashCounter = useRef(0);
   const scanGeneration = useRef(0);
-  const scannedTree = useRef('');
+  const scannedTree = useRef("");
   const treeScrollRef = useRef<HTMLDivElement>(null);
   const treeScrollFrame = useRef<number | null>(null);
   const pendingTreeScrollTop = useRef(0);
@@ -1477,7 +1562,7 @@ function App() {
     const visit = (nodes: TreeNode[], depth: number) =>
       nodes.forEach((node) => {
         visible.push({ node, depth });
-        if (node.kind === 'directory' && expanded.has(node.path))
+        if (node.kind === "directory" && expanded.has(node.path))
           visit(node.children ?? [], depth + 1);
       });
     visit(tree, 0);
@@ -1497,7 +1582,9 @@ function App() {
     const container = treeScrollRef.current;
     if (!container) return;
     const index = selectedDirectory
-      ? visibleTreeNodes.findIndex(({ node }) => node.path === selectedDirectory)
+      ? visibleTreeNodes.findIndex(
+          ({ node }) => node.path === selectedDirectory,
+        )
       : -1;
     const top = Math.max(0, index) * 24;
     if (
@@ -1520,7 +1607,7 @@ function App() {
     [],
   );
   useEffect(() => {
-  // eslint-disable-next-line react/set-state-in-effect -- Clears the theme preview when the editor closes.
+    // eslint-disable-next-line react/set-state-in-effect -- Clears the theme preview when the editor closes.
     if (!themeMakerOpen) setThemePreview(null);
   }, [themeMakerOpen]);
   const activeAppTheme =
@@ -1566,8 +1653,11 @@ function App() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       localStorage.setItem(
-        'arc.settings',
-        JSON.stringify({ ...settingsRef.current, version: APP_SETTINGS_VERSION }),
+        "arc.settings",
+        JSON.stringify({
+          ...settingsRef.current,
+          version: APP_SETTINGS_VERSION,
+        }),
       );
     }, 250);
     return () => window.clearTimeout(timer);
@@ -1575,7 +1665,7 @@ function App() {
 
   useEffect(() => {
     if (!isTauri()) return;
-    void invoke('agent_notification_prefs_set', {
+    void invoke("agent_notification_prefs_set", {
       enabled: settings.agentNotifications,
     }).catch(() => undefined);
   }, [settings.agentNotifications]);
@@ -1583,7 +1673,7 @@ function App() {
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
-  // eslint-disable-next-line react/set-state-in-effect -- Clears the previous editor background before loading a new one.
+    // eslint-disable-next-line react/set-state-in-effect -- Clears the previous editor background before loading a new one.
     setEditorBackgroundUrl("");
     if (!settings.editorBackgroundImage || settings.editorGlassEnabled) return;
     void (async () => {
@@ -1608,7 +1698,7 @@ function App() {
     if (!isTauri()) return;
     void getVersion()
       .then(setAppVersion)
-      .catch(() => setAppVersion(''));
+      .catch(() => setAppVersion(""));
   }, []);
 
   const installUpdate = useCallback(async (automatic = false) => {
@@ -1619,26 +1709,26 @@ function App() {
     }
     updateInstallingRef.current = true;
     setUpdateInstalling(true);
-    setUpdateError('');
+    setUpdateError("");
     setUpdateProgress({ downloaded: 0, total: null });
     try {
       const onEvent = new Channel<UpdateDownloadEvent>();
       onEvent.onmessage = (event) => {
-        if (event.event === 'started') {
+        if (event.event === "started") {
           setUpdateProgress({
             downloaded: 0,
             total: event.data.contentLength ?? null,
           });
-        } else if (event.event === 'progress') {
+        } else if (event.event === "progress") {
           setUpdateProgress((current) => ({
             ...current,
             downloaded: current.downloaded + event.data.chunkLength,
           }));
         }
       };
-      await invoke('updater_install', { onEvent });
+      await invoke("updater_install", { onEvent });
       setAvailableUpdate(null);
-      setMessage('Update installed. Restart Arc to finish.');
+      setMessage("Update installed. Restart Arc to finish.");
     } catch (error) {
       const reason = String(error);
       setUpdateError(reason);
@@ -1650,36 +1740,44 @@ function App() {
     }
   }, []);
 
-  const checkForUpdates = useCallback(async (manual = false, allowDowngrade = false, channelOverride?: UpdateChannel) => {
-    if (!isTauri()) {
-      if (manual) setMessage('Updates are only available in the desktop app.');
-      return;
-    }
-    const channel = channelOverride ?? settingsRef.current.updateChannel;
-    if (!manual && import.meta.env.DEV) return;
-    if (updateCheckInFlight.current || updateInstallingRef.current) return;
-    updateCheckInFlight.current = true;
-    setUpdateChecking(true);
-    setUpdateError('');
-    if (manual) setDismissedUpdateVersion('');
-    try {
-      const info = await invoke<UpdateInfo | null>('updater_check', {
-        channel,
-        allowDowngrade: manual || allowDowngrade,
-      });
-      if (settingsRef.current.updateChannel !== channel) return;
-      setAvailableUpdate(info ? { ...info, channel, manual } : null);
-      return info ?? null;
-    } catch (error) {
-      const reason = String(error);
-      if (settingsRef.current.updateChannel !== channel) return;
-      setUpdateError(reason);
-      if (manual) setMessage(`Could not check for updates: ${reason}`);
-    } finally {
-      updateCheckInFlight.current = false;
-      setUpdateChecking(false);
-    }
-  }, []);
+  const checkForUpdates = useCallback(
+    async (
+      manual = false,
+      allowDowngrade = false,
+      channelOverride?: UpdateChannel,
+    ) => {
+      if (!isTauri()) {
+        if (manual)
+          setMessage("Updates are only available in the desktop app.");
+        return;
+      }
+      const channel = channelOverride ?? settingsRef.current.updateChannel;
+      if (!manual && import.meta.env.DEV) return;
+      if (updateCheckInFlight.current || updateInstallingRef.current) return;
+      updateCheckInFlight.current = true;
+      setUpdateChecking(true);
+      setUpdateError("");
+      if (manual) setDismissedUpdateVersion("");
+      try {
+        const info = await invoke<UpdateInfo | null>("updater_check", {
+          channel,
+          allowDowngrade: manual || allowDowngrade,
+        });
+        if (settingsRef.current.updateChannel !== channel) return;
+        setAvailableUpdate(info ? { ...info, channel, manual } : null);
+        return info ?? null;
+      } catch (error) {
+        const reason = String(error);
+        if (settingsRef.current.updateChannel !== channel) return;
+        setUpdateError(reason);
+        if (manual) setMessage(`Could not check for updates: ${reason}`);
+      } finally {
+        updateCheckInFlight.current = false;
+        setUpdateChecking(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!isTauri() || import.meta.env.DEV) return;
@@ -1700,11 +1798,12 @@ function App() {
     if (previousUpdateChannel.current === settings.updateChannel) return;
     previousUpdateChannel.current = settings.updateChannel;
     setAvailableUpdate(null);
-    setDismissedUpdateVersion('');
-    setUpdateError('');
+    setDismissedUpdateVersion("");
+    setUpdateError("");
     void (async () => {
       const info = await checkForUpdates(false, true, settings.updateChannel);
-      if (!info || settingsRef.current.updateChannel !== settings.updateChannel) return;
+      if (!info || settingsRef.current.updateChannel !== settings.updateChannel)
+        return;
       await installUpdate();
     })();
   }, [checkForUpdates, installUpdate, settings.updateChannel]);
@@ -1714,7 +1813,7 @@ function App() {
     if (!availableUpdate || !settings.autoInstallUpdates) return;
     if (availableUpdate.channel !== settings.updateChannel) return;
     if (availableUpdate.manual) return;
-  // eslint-disable-next-line react/set-state-in-effect -- Auto-installs a downloaded update.
+    // eslint-disable-next-line react/set-state-in-effect -- Auto-installs a downloaded update.
     void installUpdate(true);
   }, [
     availableUpdate,
@@ -1727,7 +1826,7 @@ function App() {
     if (!isTauri()) return;
     void (async () => {
       try {
-        const trashRoot = await join(await appDataDir(), 'undo-trash');
+        const trashRoot = await join(await appDataDir(), "undo-trash");
         if (await exists(trashRoot))
           await remove(trashRoot, { recursive: true });
       } catch {
@@ -1738,13 +1837,21 @@ function App() {
 
   useEffect(() => {
     if (!isTauri()) return;
-    const enabled = settings.editorGlassEnabled && settings.nativeBackgroundBlurEnabled;
-    void invoke('set_native_background_blur', { enabled }).catch((error: unknown) => {
-      if (enabled) {
-        setSettings((current) => ({ ...current, nativeBackgroundBlurEnabled: false }));
-      }
-      setMessage(`Could not ${enabled ? 'enable' : 'disable'} desktop blur: ${String(error)}`);
-    });
+    const enabled =
+      settings.editorGlassEnabled && settings.nativeBackgroundBlurEnabled;
+    void invoke("set_native_background_blur", { enabled }).catch(
+      (error: unknown) => {
+        if (enabled) {
+          setSettings((current) => ({
+            ...current,
+            nativeBackgroundBlurEnabled: false,
+          }));
+        }
+        setMessage(
+          `Could not ${enabled ? "enable" : "disable"} desktop blur: ${String(error)}`,
+        );
+      },
+    );
   }, [settings.editorGlassEnabled, settings.nativeBackgroundBlurEnabled]);
 
   useEffect(() => {
@@ -1778,11 +1885,11 @@ function App() {
   const reloadColorThemes = useCallback(async () => {
     if (!isTauri()) {
       const saved = Object.keys(localStorage)
-        .filter((key) => key.startsWith('arc.theme.'))
+        .filter((key) => key.startsWith("arc.theme."))
         .flatMap((key) => {
           try {
             const value: unknown = JSON.parse(
-              localStorage.getItem(key) ?? 'null',
+              localStorage.getItem(key) ?? "null",
             );
             const theme = normalizeThemeDefinition(value);
             return theme ? [theme] : [];
@@ -1805,14 +1912,14 @@ function App() {
       );
       return;
     }
-    const themesPath = await join(await appDataDir(), 'themes');
+    const themesPath = await join(await appDataDir(), "themes");
     const entries = await readDir(themesPath).catch(() => []);
     const loaded = (
       await Promise.all(
         entries.map(async (entry): Promise<ThemeDefinition | null> => {
           if (!entry.isDirectory) return null;
           try {
-            const path = await join(themesPath, entry.name, 'theme.json');
+            const path = await join(themesPath, entry.name, "theme.json");
             const value: unknown = JSON.parse(await readTextFile(path));
             return normalizeThemeDefinition(value);
           } catch {
@@ -1855,7 +1962,7 @@ function App() {
   const refreshThemes = async () => {
     try {
       await Promise.all([reloadColorThemes(), reloadAppThemeList()]);
-      setMessage('Themes refreshed.');
+      setMessage("Themes refreshed.");
     } catch (error) {
       setMessage(`Could not refresh themes: ${String(error)}`);
     }
@@ -1875,7 +1982,9 @@ function App() {
     if (isTauri()) {
       void getCurrentWebview()
         .setZoom(settings.zoomLevel)
-        .catch((error: unknown) => setMessage(`Could not set zoom: ${String(error)}`));
+        .catch((error: unknown) =>
+          setMessage(`Could not set zoom: ${String(error)}`),
+        );
     } else {
       document.documentElement.style.zoom = String(settings.zoomLevel);
     }
@@ -1889,12 +1998,18 @@ function App() {
 
   const applySettings = (patch: Partial<AppSettings>) => {
     const themeChanged =
-      ('selectedTheme' in patch && patch.selectedTheme !== settings.selectedTheme) ||
-      ('appTheme' in patch && patch.appTheme !== settings.appTheme);
+      ("selectedTheme" in patch &&
+        patch.selectedTheme !== settings.selectedTheme) ||
+      ("appTheme" in patch && patch.appTheme !== settings.appTheme);
     if (settings.themeTransitionEnabled && themeChanged)
       void revealThemeChange(
         () => updateSettings(patch),
-        (themes.find((theme) => theme.id === (patch.selectedTheme ?? settings.selectedTheme)) ?? DEFAULT_THEME).colors,
+        (
+          themes.find(
+            (theme) =>
+              theme.id === (patch.selectedTheme ?? settings.selectedTheme),
+          ) ?? DEFAULT_THEME
+        ).colors,
       );
     else updateSettings(patch);
   };
@@ -1905,12 +2020,18 @@ function App() {
     agentSpeechToTextActivation,
   } = settings;
   useEffect(() => {
-    invoke('remote_stt_sync', {
+    invoke("remote_stt_sync", {
       enabled: agentSpeechToTextEnabled,
       modelId: agentSpeechToTextModel,
       activation: agentSpeechToTextActivation,
-    }).catch((error: unknown) => console.warn('Could not share dictation settings with Remote', error));
-  }, [agentSpeechToTextEnabled, agentSpeechToTextModel, agentSpeechToTextActivation]);
+    }).catch((error: unknown) =>
+      console.warn("Could not share dictation settings with Remote", error),
+    );
+  }, [
+    agentSpeechToTextEnabled,
+    agentSpeechToTextModel,
+    agentSpeechToTextActivation,
+  ]);
 
   const beginViewerResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -1924,7 +2045,7 @@ function App() {
       collapsed: false,
     };
     viewerSmoother.current?.reset(startWidth);
-    setResizeCursor('col-resize');
+    setResizeCursor("col-resize");
   };
 
   useEffect(() => {
@@ -1954,26 +2075,29 @@ function App() {
       setViewerOpen(!drag.collapsed);
       if (!drag.collapsed) updateSettings({ sidebarWidth: drag.pendingWidth });
     };
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', finishResize);
-    window.addEventListener('pointercancel', finishResize);
-    window.addEventListener('blur', finishResize);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", finishResize);
+    window.addEventListener("pointercancel", finishResize);
+    window.addEventListener("blur", finishResize);
     return () => {
       resizeSmoother.cancel();
       viewerSmoother.current = null;
       setResizeCursor(null);
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', finishResize);
-      window.removeEventListener('pointercancel', finishResize);
-      window.removeEventListener('blur', finishResize);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", finishResize);
+      window.removeEventListener("pointercancel", finishResize);
+      window.removeEventListener("blur", finishResize);
     };
   }, [settings.resizeSmoothness]);
 
   const saveThemeFile = async (theme: ThemeDefinition, custom: boolean) => {
     if (isTauri()) {
-      const themePath = await join(await appDataDir(), 'themes', theme.id);
+      const themePath = await join(await appDataDir(), "themes", theme.id);
       await mkdir(themePath, { recursive: true });
-      await writeTextFile(await join(themePath, 'theme.json'), JSON.stringify(theme, null, 2));
+      await writeTextFile(
+        await join(themePath, "theme.json"),
+        JSON.stringify(theme, null, 2),
+      );
     } else {
       localStorage.setItem(`arc.theme.${theme.id}`, JSON.stringify(theme));
     }
@@ -2001,16 +2125,27 @@ function App() {
 
   const installMarketplaceTheme = async (entry: MarketplaceEntry) => {
     const files = await fetchPluginFiles(entry);
-    const themeBytes = files.get('theme.json');
-    if (!themeBytes) throw new Error('Theme package is missing theme.json.');
-    const theme = normalizeThemeDefinition(JSON.parse(new TextDecoder().decode(themeBytes)));
-    if (!theme) throw new Error('Theme package contains an invalid theme.json.');
-    if (theme.id !== entry.id) throw new Error('Theme ID does not match the marketplace entry.');
+    const themeBytes = files.get("theme.json");
+    if (!themeBytes) throw new Error("Theme package is missing theme.json.");
+    const theme = normalizeThemeDefinition(
+      JSON.parse(new TextDecoder().decode(themeBytes)),
+    );
+    if (!theme)
+      throw new Error("Theme package contains an invalid theme.json.");
+    if (theme.id !== entry.id)
+      throw new Error("Theme ID does not match the marketplace entry.");
     if (BUILTIN_THEMES.some((builtin) => builtin.id === theme.id)) {
-      throw new Error(`“${theme.name}” uses an ID reserved by a built-in theme.`);
+      throw new Error(
+        `“${theme.name}” uses an ID reserved by a built-in theme.`,
+      );
     }
     const replacing = themes.some((existing) => existing.id === theme.id);
-    if (!window.confirm(`${replacing ? 'Replace' : 'Install'} theme “${theme.name}”?`)) return;
+    if (
+      !window.confirm(
+        `${replacing ? "Replace" : "Install"} theme “${theme.name}”?`,
+      )
+    )
+      return;
     await saveThemeFile(theme, true);
     updateSettings({ selectedTheme: theme.id });
     setMessage(`Installed and enabled theme: ${theme.name}`);
@@ -2029,8 +2164,8 @@ function App() {
     const baseId =
       name
         .toLowerCase()
-        .replaceAll(/[^a-z0-9]+/g, '-')
-        .replaceAll(/^-|-$/g, '') || 'custom-theme';
+        .replaceAll(/[^a-z0-9]+/g, "-")
+        .replaceAll(/^-|-$/g, "") || "custom-theme";
     let id = baseId;
     let suffix = 2;
     while (
@@ -2051,7 +2186,7 @@ function App() {
       return;
     try {
       if (isTauri())
-        await remove(await join(await appDataDir(), 'themes', id), {
+        await remove(await join(await appDataDir(), "themes", id), {
           recursive: true,
         });
       else localStorage.removeItem(`arc.theme.${id}`);
@@ -2071,7 +2206,9 @@ function App() {
     if (
       !theme ||
       !customAppThemeIds.has(id) ||
-      !window.confirm(`Remove app theme “${theme.name}”? This cannot be undone.`)
+      !window.confirm(
+        `Remove app theme “${theme.name}”? This cannot be undone.`,
+      )
     )
       return;
     try {
@@ -2091,13 +2228,13 @@ function App() {
 
   const openThemeFolder = async (theme: ThemeDefinition) => {
     if (!isTauri()) {
-      setMessage('Theme folders are available in Arc desktop.');
+      setMessage("Theme folders are available in Arc desktop.");
       return;
     }
     try {
-      const folder = await join(await appDataDir(), 'themes', theme.id);
+      const folder = await join(await appDataDir(), "themes", theme.id);
       await mkdir(folder, { recursive: true });
-      const file = await join(folder, 'theme.json');
+      const file = await join(folder, "theme.json");
       if (!(await exists(file)))
         await writeTextFile(file, JSON.stringify(theme, null, 2));
       await openPath(folder);
@@ -2111,27 +2248,27 @@ function App() {
       if (event.ctrlKey || event.metaKey) event.preventDefault();
     };
     const preventGestureZoom = (event: Event) => event.preventDefault();
-    window.addEventListener('wheel', preventWheelZoom, {
+    window.addEventListener("wheel", preventWheelZoom, {
       passive: false,
       capture: true,
     });
-    window.addEventListener('gesturestart', preventGestureZoom, {
+    window.addEventListener("gesturestart", preventGestureZoom, {
       passive: false,
       capture: true,
     });
-    window.addEventListener('gesturechange', preventGestureZoom, {
+    window.addEventListener("gesturechange", preventGestureZoom, {
       passive: false,
       capture: true,
     });
-    window.addEventListener('gestureend', preventGestureZoom, {
+    window.addEventListener("gestureend", preventGestureZoom, {
       passive: false,
       capture: true,
     });
     return () => {
-      window.removeEventListener('wheel', preventWheelZoom, true);
-      window.removeEventListener('gesturestart', preventGestureZoom, true);
-      window.removeEventListener('gesturechange', preventGestureZoom, true);
-      window.removeEventListener('gestureend', preventGestureZoom, true);
+      window.removeEventListener("wheel", preventWheelZoom, true);
+      window.removeEventListener("gesturestart", preventGestureZoom, true);
+      window.removeEventListener("gesturechange", preventGestureZoom, true);
+      window.removeEventListener("gestureend", preventGestureZoom, true);
     };
   }, []);
 
@@ -2149,7 +2286,7 @@ function App() {
       nextGroups.find((group) => group.id === activeGroupId) ??
       nextGroups[0] ?? {
         id: `group-${++groupCounter.current}`,
-        activePath: '',
+        activePath: "",
         tabs: [],
       };
     const kept = populated.length ? populated : [emptyFallback];
@@ -2157,7 +2294,7 @@ function App() {
     setGroups(kept);
     setLayout(
       (current) =>
-        pruneLayout(current, keptIds) ?? { type: 'group', groupId: kept[0].id },
+        pruneLayout(current, keptIds) ?? { type: "group", groupId: kept[0].id },
     );
     setActiveGroupId(
       preferredId && keptIds.has(preferredId)
@@ -2174,7 +2311,7 @@ function App() {
     setGroups((current) =>
       current.some((group) => group.id === newGroupId)
         ? current
-        : [...current, { id: newGroupId, activePath: '', tabs: [] }],
+        : [...current, { id: newGroupId, activePath: "", tabs: [] }],
     );
     setLayout((current) =>
       insertSplit(current, targetId, newGroupId, placement, splitId),
@@ -2183,7 +2320,6 @@ function App() {
     return newGroupId;
   };
 
-  // ---- Live file tree updates (backend watcher) ----
 
   // #endregion
 
@@ -2193,13 +2329,14 @@ function App() {
     const root = watcherRoot.current;
     const showHidden = settingsRef.current.showHiddenFiles;
     const hidden = (relativePath: string) =>
-      !showHidden && relativePath.split('/').some((part) => part.startsWith('.'));
+      !showHidden &&
+      relativePath.split("/").some((part) => part.startsWith("."));
     const relative = (absolutePath: string) =>
       absolutePath.startsWith(`${root}/`)
         ? absolutePath.slice(root.length + 1)
         : absolutePath === root
-          ? ''
-          : '';
+          ? ""
+          : "";
     const removals: string[] = [];
     const created: DiskFile[] = [];
     const renames = new Map<string, string>();
@@ -2208,39 +2345,39 @@ function App() {
 
     for (const event of events) {
       if (event.root !== root) continue;
-      if (event.kind === 'modified') {
+      if (event.kind === "modified") {
         const relativePath = relative(event.paths[0]);
         if (relativePath) modified.push(relativePath);
         continue;
       }
-      if (event.kind === 'removed') {
+      if (event.kind === "removed") {
         const relativePath = relative(event.paths[0]);
         removals.push(relativePath);
         if (!relativePath) rootGone = true;
         continue;
       }
-      if (event.kind === 'created') {
+      if (event.kind === "created") {
         const relativePath = relative(event.paths[0]);
         if (relativePath && !hidden(relativePath)) {
           created.push({
-            name: relativePath.split('/').at(-1) ?? relativePath,
+            name: relativePath.split("/").at(-1) ?? relativePath,
             path: relativePath,
-            kind: event.isDir ? 'directory' : 'file',
+            kind: event.isDir ? "directory" : "file",
           });
         }
         continue;
       }
-      if (event.kind === 'renamed') {
+      if (event.kind === "renamed") {
         const from = relative(event.paths[0]);
-        const to = relative(event.paths[1] ?? '');
+        const to = relative(event.paths[1] ?? "");
         if (!to) continue;
         renames.set(from, to);
         removals.push(from);
         if (!hidden(to)) {
           created.push({
-            name: to.split('/').at(-1) ?? to,
+            name: to.split("/").at(-1) ?? to,
             path: to,
-            kind: event.isDir ? 'directory' : 'file',
+            kind: event.isDir ? "directory" : "file",
           });
         }
       }
@@ -2279,8 +2416,7 @@ function App() {
             file.path.startsWith(`${relativePath}/`)) &&
           !file.dirty &&
           ![...renames.keys()].some(
-            (from) =>
-              file.path === from || file.path.startsWith(`${from}/`),
+            (from) => file.path === from || file.path.startsWith(`${from}/`),
           )
         ) {
           doomed.add(file.path);
@@ -2302,7 +2438,7 @@ function App() {
             ...group,
             tabs,
             activePath: doomed.has(group.activePath)
-              ? (tabs.at(-1) ?? '')
+              ? (tabs.at(-1) ?? "")
               : group.activePath,
           };
         }),
@@ -2343,7 +2479,7 @@ function App() {
               : {
                   ...file,
                   path: next,
-                  name: next.split('/').pop() ?? file.name,
+                  name: next.split("/").pop() ?? file.name,
                 };
           }),
         );
@@ -2351,7 +2487,7 @@ function App() {
           current.map((group) => ({
             ...group,
             tabs: group.tabs.map(remap),
-            activePath: group.activePath ? remap(group.activePath) : '',
+            activePath: group.activePath ? remap(group.activePath) : "",
           })),
         );
         setDiskConflicts((current) => new Set([...current].map(remap)));
@@ -2359,8 +2495,6 @@ function App() {
       }
     }
 
-    // Tree selection: renamed folders re-point; deleted folders fall back to
-    // the workspace root so new files/folders land somewhere that exists.
     if (removals.length > 0 || renames.size > 0) {
       const remapSelection = (path: string) => {
         let next = path;
@@ -2374,12 +2508,13 @@ function App() {
             removedRel &&
             (next === removedRel || next.startsWith(`${removedRel}/`))
           )
-            return '';
+            return "";
         }
         return next;
       };
       if (selectedPath) setSelectedPath(remapSelection(selectedPath));
-      if (selectedDirectory) setSelectedDirectory(remapSelection(selectedDirectory));
+      if (selectedDirectory)
+        setSelectedDirectory(remapSelection(selectedDirectory));
       if (selectedPaths.size)
         setSelectedPaths((current) => {
           const next = new Set<string>();
@@ -2426,7 +2561,6 @@ function App() {
       }
     }
   };
-  // Keep the latest handler in a ref; the handler is updated on every render.
   // eslint-disable-next-line @nkzw/require-use-effect-arguments
   useEffect(() => {
     processFsEventsRef.current = processFsEvents;
@@ -2441,7 +2575,7 @@ function App() {
   useEffect(() => {
     if (!isTauri()) return;
     const unlistenAll = Promise.all([
-      listen<FsEvent[]>('fs-changed', (event) => {
+      listen<FsEvent[]>("fs-changed", (event) => {
         for (const change of event.payload) fsEventQueue.current.push(change);
         if (fsApplyScheduled.current) return;
         fsApplyScheduled.current = true;
@@ -2451,7 +2585,6 @@ function App() {
           fsEventQueue.current = [];
           if (!events.length) return;
           if (!watcherRoot.current) {
-            // Watcher handle not wired yet (watch_project pending): retry.
             fsEventQueue.current =
               events.length > 500 ? events.slice(-500) : events;
             fsApplyScheduled.current = true;
@@ -2462,7 +2595,7 @@ function App() {
         };
         window.requestAnimationFrame(flush);
       }),
-      listen<string>('fs-watcher-error', (event) => {
+      listen<string>("fs-watcher-error", (event) => {
         setMessage(event.payload);
       }),
     ]);
@@ -2477,7 +2610,7 @@ function App() {
     let cancelled = false;
     const unwatchPath = async (path: string) => {
       try {
-        await invoke('unwatch_project', { root: path });
+        await invoke("unwatch_project", { root: path });
       } catch {
         // best effort
       }
@@ -2486,25 +2619,23 @@ function App() {
       const previous = activeWatchRoot.current;
       if (previous) await unwatchPath(previous);
       if (!workspace) {
-        watcherRoot.current = '';
-        activeWatchRoot.current = '';
+        watcherRoot.current = "";
+        activeWatchRoot.current = "";
         return;
       }
       try {
-        const watched = await invoke<string>('watch_project', {
+        const watched = await invoke<string>("watch_project", {
           root: workspace,
         });
         if (cancelled || generation !== watchGeneration.current) {
-          // A newer run owns the watcher (watch_project replaces the backend
-          // watcher outright); never unwatch from a stale run.
           return;
         }
         watcherRoot.current = watched;
         activeWatchRoot.current = watched;
       } catch (error) {
         if (cancelled) return;
-        watcherRoot.current = '';
-        activeWatchRoot.current = '';
+        watcherRoot.current = "";
+        activeWatchRoot.current = "";
         setMessage(`Live file updates unavailable: ${String(error)}`);
       }
     })();
@@ -2524,9 +2655,34 @@ function App() {
     );
   }, []);
 
-  const openTerminal = (command?: string, title = 'Terminal', cwd = workspace, groupId?: GroupId): string | null => {
+  const showTab = (key: string, groupId = activeGroupId) => {
+    setGroups((current) =>
+      current.map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              activePath: key,
+              tabs: group.tabs.includes(key)
+                ? group.tabs
+                : [...group.tabs, key],
+            }
+          : group,
+      ),
+    );
+    setActiveGroupId(groupId);
+    setSettingsOpen(false);
+    setThemeMakerOpen(false);
+    setMessage("");
+  };
+
+  const openTerminal = (
+    command?: string,
+    title = "Terminal",
+    cwd = workspace,
+    groupId?: GroupId,
+  ): string | null => {
     if (!isTauri()) {
-      setMessage('Terminal sessions are available in Arc desktop.');
+      setMessage("Terminal sessions are available in Arc desktop.");
       return null;
     }
     // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
@@ -2540,200 +2696,69 @@ function App() {
       command,
     };
     setTerminals((current) => [...current, session]);
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: session.key,
-              tabs: [...group.tabs, session.key],
-            }
-          : group,
-      ),
-    );
-    setActiveGroupId(targetGroupId);
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
-    // This callback runs after render, so the runtime const is initialized.
+    showTab(session.key, targetGroupId);
     // eslint-disable-next-line react/immutability
-    pluginRuntime.emitEvent('terminal:opened', { id });
+    pluginRuntime.emitEvent("terminal:opened", { id });
     return id;
   };
 
   const openProjectTerminal = (path: string) => {
     if (!isTauri()) {
-      setMessage('Terminal sessions are available in Arc desktop.');
+      setMessage("Terminal sessions are available in Arc desktop.");
       return;
     }
-    const agentsGroup = groups.find((group) => group.activePath === AGENTS_TAB_KEY);
+    const agentsGroup = groups.find(
+      (group) => group.activePath === AGENTS_TAB_KEY,
+    );
     const targetGroupId = createSplitGroup(agentsGroup?.id ?? activeGroupId, {
-      direction: 'horizontal',
+      direction: "horizontal",
       after: true,
     });
-    openTerminal(undefined, 'Terminal', path, targetGroupId);
+    openTerminal(undefined, "Terminal", path, targetGroupId);
   };
 
   const openGithubPanel = () => {
     if (!workspace) {
-      setMessage('Open a folder first.');
+      setMessage("Open a folder first.");
       return;
     }
-    const targetGroupId = activeGroupId;
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: GITHUB_TAB_KEY,
-              tabs: group.tabs.includes(GITHUB_TAB_KEY)
-                ? group.tabs
-                : [...group.tabs, GITHUB_TAB_KEY],
-            }
-          : group,
-      ),
-    );
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
+    showTab(GITHUB_TAB_KEY);
   };
 
-  const openIssuesPanel = () => {
-    const targetGroupId = activeGroupId;
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: ISSUES_TAB_KEY,
-              tabs: group.tabs.includes(ISSUES_TAB_KEY)
-                ? group.tabs
-                : [...group.tabs, ISSUES_TAB_KEY],
-            }
-          : group,
-      ),
-    );
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
-  };
+  const openIssuesPanel = () => showTab(ISSUES_TAB_KEY);
 
-  const openAgentsPanel = () => {
-    const targetGroupId = activeGroupId;
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: AGENTS_TAB_KEY,
-              tabs: group.tabs.includes(AGENTS_TAB_KEY)
-                ? group.tabs
-                : [...group.tabs, AGENTS_TAB_KEY],
-            }
-          : group,
-      ),
-    );
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
-  };
+  const openAgentsPanel = () => showTab(AGENTS_TAB_KEY);
 
   const startIssueChat = (seed: IssueChatSeed) => {
     store.queueChatSeed(seed);
     openAgentsPanel();
   };
 
-  const openRemotePanel = () => {
-    const targetGroupId = activeGroupId;
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: REMOTE_TAB_KEY,
-              tabs: group.tabs.includes(REMOTE_TAB_KEY)
-                ? group.tabs
-                : [...group.tabs, REMOTE_TAB_KEY],
-            }
-          : group,
-      ),
-    );
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
-  };
+  const openRemotePanel = () => showTab(REMOTE_TAB_KEY);
 
-  const openPluginPanel = () => {
-    const targetGroupId = activeGroupId;
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: PLUGIN_TAB_KEY,
-              tabs: group.tabs.includes(PLUGIN_TAB_KEY)
-                ? group.tabs
-                : [...group.tabs, PLUGIN_TAB_KEY],
-            }
-          : group,
-      ),
-    );
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
-  };
+  const openPluginPanel = () => showTab(PLUGIN_TAB_KEY);
 
   const openBuilderPanel = () => {
     setBuilderInitialTarget(undefined);
-    const targetGroupId = activeGroupId;
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: BUILDER_TAB_KEY,
-              tabs: group.tabs.includes(BUILDER_TAB_KEY)
-                ? group.tabs
-                : [...group.tabs, BUILDER_TAB_KEY],
-            }
-          : group,
-      ),
-    );
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
+    showTab(BUILDER_TAB_KEY);
   };
 
   const openBuilderForTheme = () => {
     openBuilderPanel();
-    setBuilderInitialTarget('theme');
+    setBuilderInitialTarget("theme");
     setBuilderIntentKey((value) => value + 1);
   };
 
-  const openPreview = (url = '') => {
+  const openPreview = (url = "") => {
     // eslint-disable-next-line react/purity -- A unique id is created in an event handler.
     const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter.current}`;
-    const targetGroupId = activeGroupId;
-    setPreviews((current) => [...current, { key, url, title: '' }]);
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: key,
-              tabs: [...group.tabs, key],
-            }
-          : group,
-      ),
-    );
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
+    setPreviews((current) => [...current, { key, url, title: "" }]);
+    showTab(key);
   };
 
   const updatePreview = (
     key: string,
-    patch: Partial<Pick<PreviewTab, 'url' | 'title'>>,
+    patch: Partial<Pick<PreviewTab, "url" | "title">>,
   ) => {
     setPreviews((current) =>
       current.map((preview) =>
@@ -2743,10 +2768,15 @@ function App() {
   };
 
   const launchBuilderAgent = async ({ target, id, brief }: BuilderLaunch) => {
-    if (!isTauri()) throw new Error('Build chats are available in Arc desktop.');
-    const buildDir = await join(await homeDir(), 'Arc Builds', `${target}-${id}`);
+    if (!isTauri())
+      throw new Error("Build chats are available in Arc desktop.");
+    const buildDir = await join(
+      await homeDir(),
+      "Arc Builds",
+      `${target}-${id}`,
+    );
     await mkdir(buildDir, { recursive: true });
-    await writeTextFile(await join(buildDir, 'brief.md'), brief);
+    await writeTextFile(await join(buildDir, "brief.md"), brief);
     await Promise.all(
       Object.entries(AGENT_KIT_FILES).map(async ([name, content]) =>
         writeTextFile(await join(buildDir, name), content),
@@ -2754,10 +2784,20 @@ function App() {
     );
     await store.ensureLoaded();
     const project = await store.addProject(buildDir);
-    if (!project) throw new Error(store.getSnapshot().error || 'Could not add the build folder to Agents.');
-    store.queueChatSeed({ projectId: project.id, prompt: launchPrompt(target), autoSend: false });
+    if (!project)
+      throw new Error(
+        store.getSnapshot().error ||
+          "Could not add the build folder to Agents.",
+      );
+    store.queueChatSeed({
+      projectId: project.id,
+      prompt: launchPrompt(target),
+      autoSend: false,
+    });
     openAgentsPanel();
-    setMessage('Build instructions are ready in Agents. Pick a provider and model, then send.');
+    setMessage(
+      "Build instructions are ready in Agents. Pick a provider and model, then send.",
+    );
   };
 
   const resizeSplit = (splitId: string, ratio: number) => {
@@ -2772,18 +2812,18 @@ function App() {
       const generation = ++scanGeneration.current;
       const collected: DiskFile[] = [];
       const ignored = new Set([
-        'node_modules',
-        '.git',
-        'dist',
-        'build',
-        '.next',
-        'target',
-        '__pycache__',
-        '.venv',
-        'venv',
-        '.cache',
+        "node_modules",
+        ".git",
+        "dist",
+        "build",
+        ".next",
+        "target",
+        "__pycache__",
+        ".venv",
+        "venv",
+        ".cache",
       ]);
-      const pending = [{ folder: rootPath, prefix: '' }];
+      const pending = [{ folder: rootPath, prefix: "" }];
       let pendingIndex = 0;
       while (
         generation === scanGeneration.current &&
@@ -2811,10 +2851,10 @@ function App() {
               break;
             if (
               ignored.has(entry.name) ||
-              (!settings.showHiddenFiles && entry.name.startsWith('.'))
+              (!settings.showHiddenFiles && entry.name.startsWith("."))
             )
               continue;
-            if (entry.name.startsWith('.')) {
+            if (entry.name.startsWith(".")) {
               const hiddenPath = `${folder.folder}/${entry.name}`;
               const hiddenKey = `${rootPath}:${hiddenPath}`;
               if (!allowedHiddenPaths.current.has(hiddenKey)) {
@@ -2831,7 +2871,7 @@ function App() {
               collected.push({
                 name: entry.name,
                 path: relative,
-                kind: 'directory',
+                kind: "directory",
               });
               pending.push({
                 folder: `${folder.folder}/${entry.name}`,
@@ -2841,13 +2881,13 @@ function App() {
               collected.push({
                 name: entry.name,
                 path: relative,
-                kind: 'file',
+                kind: "file",
               });
             }
           }
         }
         if (hiddenGrants.length && generation === scanGeneration.current) {
-          await invoke('workspace_allow_hidden_paths', {
+          await invoke("workspace_allow_hidden_paths", {
             root: rootPath,
             paths: hiddenGrants,
           });
@@ -2878,22 +2918,17 @@ function App() {
   }, [viewerOpen, workspace]);
 
   useEffect(() => {
-    // Fallback when the backend watcher is unavailable (watch reached its
-    // limit, unsupported mount): refresh the tree when the window regains
-    // focus so external edits are still picked up eventually.
     if (!isTauri() || !workspace) return;
     const rescan = () => {
-      if (document.visibilityState !== 'visible') return;
-      // With the backend watcher healthy the tree stays live; rescan only
-      // serves as the fallback for watch failure / unsupported mounts.
+      if (document.visibilityState !== "visible") return;
       if (watcherRoot.current) return;
       void refreshWorkspace(workspace);
     };
-    window.addEventListener('focus', rescan);
-    document.addEventListener('visibilitychange', rescan);
+    window.addEventListener("focus", rescan);
+    document.addEventListener("visibilitychange", rescan);
     return () => {
-      window.removeEventListener('focus', rescan);
-      document.removeEventListener('visibilitychange', rescan);
+      window.removeEventListener("focus", rescan);
+      document.removeEventListener("visibilitychange", rescan);
     };
   }, [refreshWorkspace, workspace]);
 
@@ -2910,15 +2945,15 @@ function App() {
   const copyTreeEntry = async (
     source: string,
     destination: string,
-    kind: DiskFile['kind'],
+    kind: DiskFile["kind"],
   ) => {
-    if (kind === 'directory') {
+    if (kind === "directory") {
       await mkdir(destination);
       for (const child of await readDir(source)) {
         await copyTreeEntry(
           `${source}/${child.name}`,
           `${destination}/${child.name}`,
-          child.isDirectory ? 'directory' : 'file',
+          child.isDirectory ? "directory" : "file",
         );
       }
     } else {
@@ -2930,34 +2965,34 @@ function App() {
     entry: DiskFile,
     sourceWorkspace: string,
     destinationDirectory: string,
-    verb: 'Copied' | 'Duplicated' = 'Copied',
+    verb: "Copied" | "Duplicated" = "Copied",
     refresh = true,
   ) => {
     if (!workspace) return;
     if (
-      entry.kind === 'directory' &&
+      entry.kind === "directory" &&
       sourceWorkspace === workspace &&
       (destinationDirectory === entry.path ||
         destinationDirectory.startsWith(`${entry.path}/`))
     ) {
-      setMessage('Cannot copy a folder into itself or one of its subfolders.');
+      setMessage("Cannot copy a folder into itself or one of its subfolders.");
       return;
     }
-    const dot = entry.kind === 'file' ? entry.name.lastIndexOf('.') : -1;
-    const extension = dot > 0 ? entry.name.slice(dot) : '';
+    const dot = entry.kind === "file" ? entry.name.lastIndexOf(".") : -1;
+    const extension = dot > 0 ? entry.name.slice(dot) : "";
     const base = extension ? entry.name.slice(0, dot) : entry.name;
     let name = entry.name;
     let destination = destinationDirectory
       ? `${destinationDirectory}/${name}`
       : name;
     const mustRename =
-      verb === 'Duplicated' ||
+      verb === "Duplicated" ||
       (sourceWorkspace === workspace &&
         parentDirectory(entry.path) === destinationDirectory);
     if (mustRename || (await exists(`${workspace}/${destination}`))) {
       let index = 1;
       do {
-        const suffix = index === 1 ? ' copy' : ` copy ${index}`;
+        const suffix = index === 1 ? " copy" : ` copy ${index}`;
         name = `${base}${suffix}${extension}`;
         destination = destinationDirectory
           ? `${destinationDirectory}/${name}`
@@ -2974,7 +3009,7 @@ function App() {
       setSelectedPath(destination);
       setSelectedPaths(new Set([destination]));
       selectionAnchor.current = destination;
-      if (entry.kind === 'directory')
+      if (entry.kind === "directory")
         setExpanded(
           (current) => new Set([...current, destinationDirectory, destination]),
         );
@@ -2983,7 +3018,7 @@ function App() {
         () =>
           setMessage((current) =>
             !messageHovered.current && current.startsWith(`${verb} `)
-              ? ''
+              ? ""
               : current,
           ),
         1800,
@@ -2991,7 +3026,7 @@ function App() {
     } catch (error) {
       if (await exists(absoluteDestination).catch(() => false)) {
         await remove(absoluteDestination, {
-          recursive: entry.kind === 'directory',
+          recursive: entry.kind === "directory",
         }).catch(() => undefined);
       }
       setMessage(`Could not copy ${entry.name}: ${String(error)}`);
@@ -3021,7 +3056,7 @@ function App() {
         entry,
         fileClipboard.workspace,
         destinationDirectory,
-        'Copied',
+        "Copied",
         false,
       );
     if (workspace) await refreshWorkspace(workspace);
@@ -3038,11 +3073,49 @@ function App() {
         selectedEntry,
         workspace,
         parentDirectory(selectedEntry.path),
-        'Duplicated',
+        "Duplicated",
         false,
       );
     if (workspace) await refreshWorkspace(workspace);
     setContextMenu(null);
+  };
+
+  const remapPaths = (remap: (path: string) => string) => {
+    fileContents.current = new Map(
+      [...fileContents.current].map(([path, content]) => [
+        remap(path),
+        content,
+      ]),
+    );
+    setOpenFiles((current) =>
+      current.map((file) => {
+        const path = remap(file.path);
+        return path === file.path
+          ? file
+          : { ...file, path, name: path.split("/").pop() ?? file.name };
+      }),
+    );
+    setGroups((current) =>
+      current.map((group) => ({
+        ...group,
+        tabs: group.tabs.map(remap),
+        activePath: group.activePath ? remap(group.activePath) : "",
+      })),
+    );
+    setFileClipboard((current) =>
+      current?.workspace === workspace
+        ? {
+            ...current,
+            entries: current.entries.map((copied) => ({
+              ...copied,
+              path: remap(copied.path),
+              name: remap(copied.path).split("/").pop() ?? copied.name,
+            })),
+          }
+        : current,
+    );
+    setSelectedPaths((current) => new Set([...current].map(remap)));
+    setExpanded((current) => new Set([...current].map(remap)));
   };
 
   const moveEntry = async (
@@ -3053,11 +3126,11 @@ function App() {
     const entry = files.find((file) => file.path === path);
     if (!entry || !workspace) return;
     if (
-      entry.kind === 'directory' &&
+      entry.kind === "directory" &&
       (destinationDirectory === entry.path ||
         destinationDirectory.startsWith(`${entry.path}/`))
     ) {
-      setMessage('Cannot move a folder into itself or one of its subfolders.');
+      setMessage("Cannot move a folder into itself or one of its subfolders.");
       return;
     }
     if (parentDirectory(entry.path) === destinationDirectory) return;
@@ -3070,51 +3143,12 @@ function App() {
         return;
       }
       await rename(`${workspace}/${entry.path}`, `${workspace}/${destination}`);
-      const remap = (current: string) =>
-        current === entry.path
-          ? destination
-          : entry.kind === 'directory' && current.startsWith(`${entry.path}/`)
-            ? `${destination}${current.slice(entry.path.length)}`
-            : current;
-      fileContents.current = new Map(
-        [...fileContents.current].map(([path, content]) => [
-          remap(path),
-          content,
-        ]),
+      const remap = pathRemap(
+        entry.path,
+        destination,
+        entry.kind === "directory",
       );
-      setOpenFiles((current) =>
-        current.map((file) => {
-          const nextPath = remap(file.path);
-          return nextPath === file.path
-            ? file
-            : {
-                ...file,
-                path: nextPath,
-                name: nextPath.split('/').pop() ?? file.name,
-              };
-        }),
-      );
-      setGroups((current) =>
-        current.map((group) => ({
-          ...group,
-          tabs: group.tabs.map(remap),
-          activePath: group.activePath ? remap(group.activePath) : '',
-        })),
-      );
-      setFileClipboard((current) =>
-        current?.workspace === workspace
-          ? {
-              ...current,
-              entries: current.entries.map((copied) => ({
-                ...copied,
-                path: remap(copied.path),
-                name: remap(copied.path).split('/').pop() ?? copied.name,
-              })),
-            }
-          : current,
-      );
-      setSelectedPaths((current) => new Set([...current].map(remap)));
-      setExpanded((current) => new Set([...current].map(remap)));
+      remapPaths(remap);
       setSelectedPath((current) => (current ? remap(current) : destination));
       setSelectedDirectory((current) =>
         current ? remap(current) : destinationDirectory,
@@ -3144,21 +3178,21 @@ function App() {
   useEffect(() => {
     if (historyRestoreStarted.current) return;
     historyRestoreStarted.current = true;
-    const previousWorkspace = localStorage.getItem('arc.lastWorkspace');
+    const previousWorkspace = localStorage.getItem("arc.lastWorkspace");
     if (!previousWorkspace) return;
     void (async () => {
       try {
         if (!(await requestWorkspaceAccess(previousWorkspace))) {
-          localStorage.removeItem('arc.lastWorkspace');
-          setMessage('Folder access declined.');
+          localStorage.removeItem("arc.lastWorkspace");
+          setMessage("Folder access declined.");
           return;
         }
         await refreshWorkspace(previousWorkspace);
-        void invoke('workspace_set_current', { root: previousWorkspace });
+        void invoke("workspace_set_current", { root: previousWorkspace });
         setWorkspace(previousWorkspace);
-        setMessage('');
+        setMessage("");
       } catch {
-        localStorage.removeItem('arc.lastWorkspace');
+        localStorage.removeItem("arc.lastWorkspace");
       }
     })();
   }, [refreshWorkspace]);
@@ -3174,24 +3208,24 @@ function App() {
     }
     try {
       const selected = useDialog
-        ? await invoke<string | null>('workspace_pick')
+        ? await invoke<string | null>("workspace_pick")
         : path;
       if (!selected) return;
       if (selected === workspace) {
-        setMessage('');
+        setMessage("");
         return;
       }
       if (!(await requestWorkspaceAccess(selected))) {
-        setMessage('Folder access declined.');
+        setMessage("Folder access declined.");
         return;
       }
       if (!(await saveDirtyRef.current())) return;
       await refreshWorkspace(selected);
-      localStorage.setItem('arc.lastWorkspace', selected);
-      void invoke('workspace_set_current', { root: selected });
+      localStorage.setItem("arc.lastWorkspace", selected);
+      void invoke("workspace_set_current", { root: selected });
       terminals.forEach((terminal) => {
         forgetTerminalOutput(terminal.id);
-        void invoke('terminal_close', { id: terminal.id });
+        void invoke("terminal_close", { id: terminal.id });
       });
       setTerminals([]);
       setWorkspace(selected);
@@ -3206,31 +3240,31 @@ function App() {
       for (const batch of undoStack)
         for (const entry of batch.entries)
           void remove(entry.trashedPath, {
-            recursive: entry.entry.kind === 'directory',
+            recursive: entry.entry.kind === "directory",
           }).catch(() => undefined);
       setUndoStack([]);
       setGroups([
         {
-          id: 'group-1',
-          activePath: hadAgentsTab ? AGENTS_TAB_KEY : '',
+          id: "group-1",
+          activePath: hadAgentsTab ? AGENTS_TAB_KEY : "",
           tabs: hadAgentsTab ? [AGENTS_TAB_KEY] : [],
         },
       ]);
-      setLayout({ type: 'group', groupId: 'group-1' });
-      setActiveGroupId('group-1');
+      setLayout({ type: "group", groupId: "group-1" });
+      setActiveGroupId("group-1");
       groupCounter.current = 1;
       splitCounter.current = 0;
       setExpanded(new Set());
-      setSelectedDirectory('');
+      setSelectedDirectory("");
       setSelectedPaths(new Set());
-      setSelectedPath('');
-      selectionAnchor.current = '';
+      setSelectedPath("");
+      selectionAnchor.current = "";
       setNewItemKind(null);
-      setNewItemName('');
-      setRenamingPath('');
-      setRenameName('');
+      setNewItemName("");
+      setRenamingPath("");
+      setRenameName("");
       setContextMenu(null);
-      setMessage('');
+      setMessage("");
     } catch (error) {
       setMessage(`Could not open workspace: ${String(error)}`);
     } finally {
@@ -3241,13 +3275,13 @@ function App() {
   const openWorkspace = () => openWorkspaceAtPath();
 
   const openFile = async (file: DiskFile, targetGroupId?: GroupId) => {
-    if (file.kind !== 'file' || !workspace) return;
+    if (file.kind !== "file" || !workspace) return;
     const groupId = targetGroupId ?? activeGroupId;
     const existing = openFiles.find((entry) => entry.path === file.path);
     const assignToGroup = () => {
       const currentGroups = groups.some((group) => group.id === groupId)
         ? groups
-        : [...groups, { id: groupId, activePath: '', tabs: [] }];
+        : [...groups, { id: groupId, activePath: "", tabs: [] }];
       const nextGroups = currentGroups.map((group) => {
         if (group.id === groupId) {
           return {
@@ -3265,7 +3299,7 @@ function App() {
           tabs,
           activePath:
             group.activePath === file.path
-              ? (tabs.at(-1) ?? '')
+              ? (tabs.at(-1) ?? "")
               : group.activePath,
         };
       });
@@ -3273,7 +3307,7 @@ function App() {
     };
     if (existing || openingPaths.current.has(file.path)) {
       assignToGroup();
-      setMessage('');
+      setMessage("");
       return;
     }
     openingPaths.current.add(file.path);
@@ -3289,7 +3323,7 @@ function App() {
         return;
       if (openFilesRef.current.some((entry) => entry.path === file.path)) {
         assignToGroup();
-        setMessage('');
+        setMessage("");
         return;
       }
       const content = isImageName(file.name)
@@ -3301,7 +3335,7 @@ function App() {
         { path: file.path, name: file.name, revision: 0, dirty: false },
       ]);
       assignToGroup();
-      setMessage('');
+      setMessage("");
     } catch (error) {
       setMessage(`Could not open ${file.name}: ${String(error)}`);
     } finally {
@@ -3323,7 +3357,7 @@ function App() {
       changed.push({ path, content });
     }
     for (const entry of changed)
-      pluginRuntime.emitEvent('editor:changed', entry);
+      pluginRuntime.emitEvent("editor:changed", entry);
   };
 
   const saveFile = useCallback(
@@ -3332,7 +3366,7 @@ function App() {
       if (!file || !workspace) return false;
       if (isImageName(file.name)) return false;
       if (pendingEditorContent.current.size) flushPendingEditorContent();
-      const currentContent = fileContents.current.get(path) ?? '';
+      const currentContent = fileContents.current.get(path) ?? "";
       let content: string;
       let formatFailed = false;
       try {
@@ -3356,9 +3390,9 @@ function App() {
       }
       try {
         const target = `${workspace}/${file.path}`;
-        await invoke('workspace_save_file', { path: target, content });
+        await invoke("workspace_save_file", { path: target, content });
         if (pendingEditorContent.current.size) flushPendingEditorContent();
-        const latestContent = fileContents.current.get(path) ?? '';
+        const latestContent = fileContents.current.get(path) ?? "";
         const editedDuringSave = latestContent !== currentContent;
         if (!editedDuringSave) fileContents.current.set(path, content);
         lastDiskWrite.current.set(path, contentFingerprint(content));
@@ -3384,14 +3418,14 @@ function App() {
         );
         const savedMessage = formatFailed
           ? "Prettier couldn't format"
-          : 'Saved';
+          : "Saved";
         setMessage(savedMessage);
-        pluginRuntime.emitEvent('file:saved', { path, content });
+        pluginRuntime.emitEvent("file:saved", { path, content });
         window.setTimeout(
           () =>
             setMessage((current) =>
               !messageHovered.current && current === savedMessage
-                ? ''
+                ? ""
                 : current,
             ),
           1400,
@@ -3406,13 +3440,11 @@ function App() {
   );
 
   const saveDirtyFiles = useCallback(
-    async (matches: (path: string) => boolean = () => true): Promise<boolean> => {
+    async (
+      matches: (path: string) => boolean = () => true,
+    ): Promise<boolean> => {
       for (const file of openFilesRef.current)
-        if (
-          file.dirty &&
-          matches(file.path) &&
-          !(await saveFile(file.path))
-        )
+        if (file.dirty && matches(file.path) && !(await saveFile(file.path)))
           return false;
       return true;
     },
@@ -3420,7 +3452,9 @@ function App() {
   );
 
   const guardDirtyFiles = useCallback(
-    async (matches: (path: string) => boolean = () => true): Promise<boolean> => {
+    async (
+      matches: (path: string) => boolean = () => true,
+    ): Promise<boolean> => {
       const dirty = openFilesRef.current.filter(
         (file) => file.dirty && matches(file.path),
       );
@@ -3428,8 +3462,8 @@ function App() {
       const label =
         dirty.length === 1 ? dirty[0].name : `${dirty.length} files`;
       const choice = await askDirtyChoice(label);
-      if (choice === 'cancel') return false;
-      if (choice === 'save') {
+      if (choice === "cancel") return false;
+      if (choice === "save") {
         for (const file of dirty)
           if (!(await saveFile(file.path))) return false;
       }
@@ -3453,10 +3487,10 @@ function App() {
         if (!(await dirtyGuardRef.current())) return;
         try {
           await invoke(
-            settingsRef.current.closeToTray ? 'app_hide_to_tray' : 'app_quit',
+            settingsRef.current.closeToTray ? "app_hide_to_tray" : "app_quit",
           );
         } catch {
-          await invoke('app_quit');
+          await invoke("app_quit");
         }
       })
       .then((stop) => {
@@ -3493,13 +3527,15 @@ function App() {
       if (model && model.getValue() !== content) {
         applyingExternalModelEdit = true;
         try {
-          model.applyEdits([{ range: model.getFullModelRange(), text: content }]);
+          model.applyEdits([
+            { range: model.getFullModelRange(), text: content },
+          ]);
         } finally {
           applyingExternalModelEdit = false;
         }
       }
       fileContents.current.set(path, content);
-      pluginRuntime.emitEvent('editor:changed', { path, content });
+      pluginRuntime.emitEvent("editor:changed", { path, content });
       setOpenFiles((current) => {
         const file = current.find((entry) => entry.path === path);
         if (!file || (file.dirty && !replace)) return current;
@@ -3521,7 +3557,7 @@ function App() {
     async (path: string) => {
       const file = openFiles.find((entry) => entry.path === path);
       if (!file) return;
-      const content = fileContents.current.get(path) ?? '';
+      const content = fileContents.current.get(path) ?? "";
       try {
         const pluginFormatted = await pluginRuntime.formatWithPlugins(
           path,
@@ -3532,18 +3568,16 @@ function App() {
           pluginFormatted ?? (await prettierFormat(file.name, content));
         if (formatted === null) {
           setMessage(
-            `Prettier does not support .${extensionOf(file.name) || 'txt'} files.`,
+            `Prettier does not support .${extensionOf(file.name) || "txt"} files.`,
           );
           return;
         }
         updateFile(path, formatted, true);
-        setMessage('Formatted');
+        setMessage("Formatted");
         window.setTimeout(
           () =>
             setMessage((current) =>
-              !messageHovered.current && current === 'Formatted'
-                ? ''
-                : current,
+              !messageHovered.current && current === "Formatted" ? "" : current,
             ),
           1400,
         );
@@ -3607,7 +3641,7 @@ function App() {
         const nextTabs = entry.tabs.filter((tab) => tab !== path);
         const nextActive =
           entry.activePath === path
-            ? (nextTabs[Math.max(0, entry.tabs.indexOf(path) - 1)] ?? '')
+            ? (nextTabs[Math.max(0, entry.tabs.indexOf(path) - 1)] ?? "")
             : entry.activePath;
         return { ...entry, tabs: nextTabs, activePath: nextActive };
       });
@@ -3617,10 +3651,11 @@ function App() {
           current.filter((entry) => entry.id !== terminal.id),
         );
         forgetTerminalOutput(terminal.id);
-        void invoke('terminal_close', { id: terminal.id }).catch((error: unknown) =>
-          setMessage(`Could not close terminal: ${String(error)}`),
+        void invoke("terminal_close", { id: terminal.id }).catch(
+          (error: unknown) =>
+            setMessage(`Could not close terminal: ${String(error)}`),
         );
-        pluginRuntime.emitEvent('terminal:closed', { id: terminal.id });
+        pluginRuntime.emitEvent("terminal:closed", { id: terminal.id });
       }
       if (!otherGroupsStillUseFile && path.startsWith(PREVIEW_PREFIX)) {
         setPreviews((current) =>
@@ -3656,13 +3691,13 @@ function App() {
   // #region File tree create, rename, and delete
   const createFile = async (input: string) => {
     if (!workspace) {
-      setMessage('Open a folder first.');
+      setMessage("Open a folder first.");
       return;
     }
     const name = input?.trim();
     if (!name) return;
-    if (name === '.' || name === '..' || /[\\/]/.test(name)) {
-      setMessage('Enter a file name without a path.');
+    if (name === "." || name === ".." || /[\\/]/.test(name)) {
+      setMessage("Enter a file name without a path.");
       return;
     }
     const path = selectedDirectory ? `${selectedDirectory}/${name}` : name;
@@ -3674,7 +3709,7 @@ function App() {
       });
       await handle.close();
       await refreshWorkspace(workspace);
-      fileContents.current.set(path, '');
+      fileContents.current.set(path, "");
       const newFile = { path, name, revision: 0, dirty: false };
       setOpenFiles((current) => [...current, newFile]);
       setSelectedPath(path);
@@ -3695,8 +3730,8 @@ function App() {
         ),
       );
       setNewItemKind(null);
-      setNewItemName('');
-      setMessage('');
+      setNewItemName("");
+      setMessage("");
     } catch (error) {
       setMessage(`Could not create ${name}: ${String(error)}`);
     }
@@ -3704,13 +3739,13 @@ function App() {
 
   const createFolder = async (input: string) => {
     if (!workspace) {
-      setMessage('Open a folder first.');
+      setMessage("Open a folder first.");
       return;
     }
     const name = input?.trim();
     if (!name) return;
-    if (name === '.' || name === '..' || /[\\/]/.test(name)) {
-      setMessage('Enter a folder name without a path.');
+    if (name === "." || name === ".." || /[\\/]/.test(name)) {
+      setMessage("Enter a folder name without a path.");
       return;
     }
     const path = selectedDirectory ? `${selectedDirectory}/${name}` : name;
@@ -3723,8 +3758,8 @@ function App() {
       setSelectedPaths(new Set([path]));
       selectionAnchor.current = path;
       setNewItemKind(null);
-      setNewItemName('');
-      setMessage('');
+      setNewItemName("");
+      setMessage("");
     } catch (error) {
       setMessage(`Could not create folder ${name}: ${String(error)}`);
     }
@@ -3751,7 +3786,7 @@ function App() {
         : groupId;
       const currentGroups = groups.some((group) => group.id === targetGroup)
         ? groups
-        : [...groups, { id: targetGroup, activePath: '', tabs: [] }];
+        : [...groups, { id: targetGroup, activePath: "", tabs: [] }];
       normalizeGroups(
         currentGroups.map((group) => {
           if (group.id === targetGroup)
@@ -3769,7 +3804,7 @@ function App() {
             tabs,
             activePath:
               group.activePath === path
-                ? (tabs.at(-1) ?? '')
+                ? (tabs.at(-1) ?? "")
                 : group.activePath,
           };
         }),
@@ -3778,7 +3813,7 @@ function App() {
       return;
     }
     const file = files.find(
-      (entry) => entry.path === path && entry.kind === 'file',
+      (entry) => entry.path === path && entry.kind === "file",
     );
     if (!file) return;
     const targetGroup = placement
@@ -3789,15 +3824,15 @@ function App() {
 
   const startCreating = (kind: NewItemKind, directory = selectedDirectory) => {
     if (!workspace) {
-      setMessage('Open a folder first.');
+      setMessage("Open a folder first.");
       return;
     }
     setViewerOpen(true);
     if (directory) {
       setExpanded((current) => {
         const next = new Set(current);
-        let ancestor = '';
-        for (const segment of directory.split('/')) {
+        let ancestor = "";
+        for (const segment of directory.split("/")) {
           ancestor = ancestor ? `${ancestor}/${segment}` : segment;
           next.add(ancestor);
         }
@@ -3805,9 +3840,9 @@ function App() {
       });
     }
     setNewItemKind(kind);
-    setNewItemName('');
+    setNewItemName("");
     setContextMenu(null);
-    setMessage('');
+    setMessage("");
   };
 
   const openContainingFolder = async (target?: DiskFile) => {
@@ -3844,12 +3879,12 @@ function App() {
     try {
       await writeText(relative ? target.path : `${workspace}/${target.path}`);
       setContextMenu(null);
-      setMessage(relative ? 'Copied relative path' : 'Copied path');
+      setMessage(relative ? "Copied relative path" : "Copied path");
       window.setTimeout(
         () =>
           setMessage((current) =>
-            !messageHovered.current && current.startsWith('Copied ')
-              ? ''
+            !messageHovered.current && current.startsWith("Copied ")
+              ? ""
               : current,
           ),
         1400,
@@ -3868,15 +3903,15 @@ function App() {
   const renameEntry = async (target: DiskFile, input: string) => {
     const name = input.trim();
     if (!name || name === target.name) {
-      setRenamingPath('');
-      setRenameName('');
+      setRenamingPath("");
+      setRenameName("");
       return;
     }
-    if (name === '.' || name === '..' || /[\\/]/.test(name)) {
-      setMessage('Enter a name without a path.');
+    if (name === "." || name === ".." || /[\\/]/.test(name)) {
+      setMessage("Enter a name without a path.");
       return;
     }
-    const parent = target.path.split('/').slice(0, -1).join('/');
+    const parent = target.path.split("/").slice(0, -1).join("/");
     const nextPath = parent ? `${parent}/${name}` : name;
     const oldAbsolute = `${workspace}/${target.path}`;
     const newAbsolute = `${workspace}/${nextPath}`;
@@ -3886,54 +3921,19 @@ function App() {
         return;
       }
       await rename(oldAbsolute, newAbsolute);
-      const remap = (path: string) =>
-        path === target.path
-          ? nextPath
-          : target.kind === 'directory' && path.startsWith(`${target.path}/`)
-            ? `${nextPath}${path.slice(target.path.length)}`
-            : path;
-      fileContents.current = new Map(
-        [...fileContents.current].map(([path, content]) => [
-          remap(path),
-          content,
-        ]),
+      const remap = pathRemap(
+        target.path,
+        nextPath,
+        target.kind === "directory",
       );
-      setOpenFiles((current) =>
-        current.map((file) => {
-          const path = remap(file.path);
-          return path === file.path
-            ? file
-            : { ...file, path, name: path.split('/').pop() ?? file.name };
-        }),
-      );
-      setGroups((current) =>
-        current.map((group) => ({
-          ...group,
-          tabs: group.tabs.map(remap),
-          activePath: group.activePath ? remap(group.activePath) : '',
-        })),
-      );
-      setFileClipboard((current) =>
-        current?.workspace === workspace
-          ? {
-              ...current,
-              entries: current.entries.map((copied) => ({
-                ...copied,
-                path: remap(copied.path),
-                name: remap(copied.path).split('/').pop() ?? copied.name,
-              })),
-            }
-          : current,
-      );
-      setSelectedPaths((current) => new Set([...current].map(remap)));
-      setExpanded((current) => new Set([...current].map(remap)));
+      remapPaths(remap);
       setSelectedPath(nextPath);
       selectionAnchor.current = nextPath;
-      setSelectedDirectory((current) => (current ? remap(current) : ''));
-      setRenamingPath('');
-      setRenameName('');
+      setSelectedDirectory((current) => (current ? remap(current) : ""));
+      setRenamingPath("");
+      setRenameName("");
       await refreshWorkspace(workspace);
-      setMessage('');
+      setMessage("");
     } catch (error) {
       setMessage(`Could not rename ${target.name}: ${String(error)}`);
     }
@@ -3946,23 +3946,23 @@ function App() {
       entries.some(
         (entry) =>
           path === entry.path ||
-          (entry.kind === 'directory' && path.startsWith(`${entry.path}/`)),
+          (entry.kind === "directory" && path.startsWith(`${entry.path}/`)),
       );
     if (!(await saveDirtyRef.current(selected))) return;
     const directoryCount = entries.filter(
-      (entry) => entry.kind === 'directory',
+      (entry) => entry.kind === "directory",
     ).length;
     if (
       directoryCount &&
       !(await confirmDialog(
-        `Delete ${directoryCount === 1 ? 'this folder' : `${directoryCount} folders`} and everything inside?`,
+        `Delete ${directoryCount === 1 ? "this folder" : `${directoryCount} folders`} and everything inside?`,
       ))
     )
       return;
     const batch: DeletedEntry[] = [];
-    let failure = '';
+    let failure = "";
     try {
-      const trashRoot = await join(await appDataDir(), 'undo-trash');
+      const trashRoot = await join(await appDataDir(), "undo-trash");
       await mkdir(trashRoot, { recursive: true });
       for (const entry of entries) {
         const trashedPath = await join(
@@ -3977,13 +3977,13 @@ function App() {
             entry.kind,
           );
           await remove(`${workspace}/${entry.path}`, {
-            recursive: entry.kind === 'directory',
+            recursive: entry.kind === "directory",
           });
           batch.push({ originalPath: entry.path, trashedPath, entry });
         } catch (error) {
           if (await exists(trashedPath).catch(() => false))
             await remove(trashedPath, {
-              recursive: entry.kind === 'directory',
+              recursive: entry.kind === "directory",
             }).catch(() => undefined);
           failure = `${entry.name}: ${String(error)}`;
         }
@@ -4000,7 +4000,7 @@ function App() {
       batch.some(
         ({ entry }) =>
           path === entry.path ||
-          (entry.kind === 'directory' && path.startsWith(`${entry.path}/`)),
+          (entry.kind === "directory" && path.startsWith(`${entry.path}/`)),
       );
     setUndoStack((current) => [...current, { workspace, entries: batch }]);
     for (const path of fileContents.current.keys())
@@ -4015,7 +4015,7 @@ function App() {
         ...group,
         tabs,
         activePath: affected(group.activePath)
-          ? (tabs.at(-1) ?? '')
+          ? (tabs.at(-1) ?? "")
           : group.activePath,
       };
     });
@@ -4023,8 +4023,8 @@ function App() {
     setSelectedPaths(
       (current) => new Set([...current].filter((path) => !affected(path))),
     );
-    setSelectedPath((current) => (affected(current) ? '' : current));
-    setSelectedDirectory((current) => (affected(current) ? '' : current));
+    setSelectedPath((current) => (affected(current) ? "" : current));
+    setSelectedDirectory((current) => (affected(current) ? "" : current));
     setExpanded(
       (current) => new Set([...current].filter((path) => !affected(path))),
     );
@@ -4035,7 +4035,7 @@ function App() {
       );
       return remaining.length ? { ...current, entries: remaining } : null;
     });
-    if (affected(selectionAnchor.current)) selectionAnchor.current = '';
+    if (affected(selectionAnchor.current)) selectionAnchor.current = "";
     setContextMenu(null);
     await refreshWorkspace(workspace);
     setMessage(
@@ -4060,7 +4060,7 @@ function App() {
       batch.entries.map(async (entry) =>
         (await exists(`${workspace}/${entry.originalPath}`))
           ? entry.originalPath
-          : '',
+          : "",
       ),
     );
     const collidingPath = collision.find(Boolean);
@@ -4069,7 +4069,7 @@ function App() {
       return;
     }
     const restored: DeletedEntry[] = [];
-    let failure = '';
+    let failure = "";
     for (const entry of batch.entries) {
       try {
         const parent = parentDirectory(entry.originalPath);
@@ -4078,13 +4078,13 @@ function App() {
         await copyTreeEntry(entry.trashedPath, destination, entry.entry.kind);
         restored.push(entry);
         await remove(entry.trashedPath, {
-          recursive: entry.entry.kind === 'directory',
+          recursive: entry.entry.kind === "directory",
         }).catch(() => undefined);
       } catch (error) {
         const destination = `${workspace}/${entry.originalPath}`;
         if (await exists(destination).catch(() => false))
           await remove(destination, {
-            recursive: entry.entry.kind === 'directory',
+            recursive: entry.entry.kind === "directory",
           }).catch(() => undefined);
         failure = String(error);
         break;
@@ -4109,9 +4109,9 @@ function App() {
     );
     await refreshWorkspace(workspace);
     setSelectedPaths(restoredPaths);
-    setSelectedPath(restored.at(-1)?.originalPath ?? '');
-    selectionAnchor.current = restored.at(-1)?.originalPath ?? '';
-    setSelectedDirectory('');
+    setSelectedPath(restored.at(-1)?.originalPath ?? "");
+    selectionAnchor.current = restored.at(-1)?.originalPath ?? "";
+    setSelectedDirectory("");
     setExpanded((current) => {
       const next = new Set(current);
       for (const entry of restored) {
@@ -4142,7 +4142,7 @@ function App() {
   const handleKey = (event: KeyboardEvent) => {
     const key = event.key.toLowerCase();
     const target = event.target as HTMLElement;
-    if ((event.ctrlKey || event.metaKey) && key === 'tab') {
+    if ((event.ctrlKey || event.metaKey) && key === "tab") {
       event.preventDefault();
       const inLayout = collectGroupIds(layout);
       const ordered = [
@@ -4167,7 +4167,9 @@ function App() {
         if (group && group.tabs.length > 1) {
           const current = Math.max(0, group.tabs.indexOf(group.activePath));
           const nextPath =
-            group.tabs[(current + step + group.tabs.length) % group.tabs.length];
+            group.tabs[
+              (current + step + group.tabs.length) % group.tabs.length
+            ];
           setActiveTab(group.id, nextPath);
           const view = editorViews.current.get(nextPath)?.get(group.id);
           requestAnimationFrame(() => view?.focus());
@@ -4176,11 +4178,11 @@ function App() {
       return;
     }
     if (
-      (event.key === 'F2' || event.key === 'Delete') &&
+      (event.key === "F2" || event.key === "Delete") &&
       target.matches("input, textarea, [contenteditable='true']")
     )
       return;
-    if (event.key === 'Escape') {
+    if (event.key === "Escape") {
       if (commandPaletteOpen) {
         setCommandPaletteOpen(false);
         return;
@@ -4191,51 +4193,50 @@ function App() {
       const inViewer =
         !settingsOpen &&
         !themeMakerOpen &&
-        Boolean(target.closest('.file-explorer')) &&
+        Boolean(target.closest(".file-explorer")) &&
         !target.matches("input, textarea, [contenteditable='true']");
       if (inViewer && !renamingPath && !newItemKind) {
-        // Escape deselects (VS Code behavior): selection falls back to root.
         if (selectedPath || selectedPaths.size) {
-          setSelectedPath('');
+          setSelectedPath("");
           setSelectedPaths(new Set());
-          setSelectedDirectory('');
-          selectionAnchor.current = '';
+          setSelectedDirectory("");
+          selectionAnchor.current = "";
         }
       }
       return;
     }
-    if (event.key === 'F2' && selectedPath) {
+    if (event.key === "F2" && selectedPath) {
       event.preventDefault();
       const entry = files.find((file) => file.path === selectedPath);
       if (entry) startRename(entry);
       return;
     }
-    if (event.key === 'Delete' && selectedPath) {
+    if (event.key === "Delete" && selectedPath) {
       event.preventDefault();
       setContextMenu(null);
       // eslint-disable-next-line react/immutability -- The keyboard handler runs after render.
       void deleteEntries(currentSelection());
       return;
     }
-    if (event.altKey && event.shiftKey && key === 'f') {
+    if (event.altKey && event.shiftKey && key === "f") {
       event.preventDefault();
       const group = groups.find((entry) => entry.id === activeGroupId);
       if (group?.activePath) void formatFile(group.activePath);
       return;
     }
     const modifier = event.ctrlKey || event.metaKey;
-    if (modifier && event.shiftKey && key === 'p') {
+    if (modifier && event.shiftKey && key === "p") {
       event.preventDefault();
       setCommandPaletteOpen(true);
-      setCommandQuery('');
+      setCommandQuery("");
       return;
     }
-    if (modifier && event.shiftKey && key === 'a') {
+    if (modifier && event.shiftKey && key === "a") {
       event.preventDefault();
       openAgentsPanel();
       return;
     }
-    if (modifier && event.altKey && key === 'p') {
+    if (modifier && event.altKey && key === "p") {
       event.preventDefault();
       openPreview();
       return;
@@ -4257,8 +4258,7 @@ function App() {
       }
     }
     const pluginCommand = pluginRuntime.commands.find(
-      (command) =>
-        command.shortcut && matchesShortcut(event, command.shortcut),
+      (command) => command.shortcut && matchesShortcut(event, command.shortcut),
     );
     if (pluginCommand) {
       event.preventDefault();
@@ -4266,21 +4266,21 @@ function App() {
       return;
     }
     if (!modifier) return;
-    if (key === 't') {
+    if (key === "t") {
       event.preventDefault();
       openTerminal();
       return;
     }
-    if (key === 'n') {
+    if (key === "n") {
       event.preventDefault();
-      startCreating(event.shiftKey ? 'folder' : 'file');
+      startCreating(event.shiftKey ? "folder" : "file");
       return;
     }
     const inFileViewer =
       !settingsOpen &&
       !themeMakerOpen &&
       Boolean(
-        target.closest('.file-explorer, .context-menu') ||
+        target.closest(".file-explorer, .context-menu") ||
         contextMenu ||
         (target === document.body &&
           (selectedPath ||
@@ -4289,14 +4289,14 @@ function App() {
       !target.matches("input, textarea, [contenteditable='true']");
     if (
       inFileViewer &&
-      key === 'z' &&
+      key === "z" &&
       undoStack.some((batch) => batch.workspace === workspace)
     ) {
       event.preventDefault();
       void undoDeletion();
       return;
     }
-    if (inFileViewer && key === 'c') {
+    if (inFileViewer && key === "c") {
       const entries = currentSelection();
       const last = entries.at(-1);
       if (last) {
@@ -4305,16 +4305,16 @@ function App() {
         return;
       }
     }
-    if (inFileViewer && key === 'v' && fileClipboard) {
+    if (inFileViewer && key === "v" && fileClipboard) {
       event.preventDefault();
       const selected = files.find((file) => file.path === selectedPath);
       const destination = contextMenu
-        ? contextMenu.target?.kind === 'directory'
+        ? contextMenu.target?.kind === "directory"
           ? contextMenu.target.path
           : contextMenu.target
             ? parentDirectory(contextMenu.target.path)
-            : ''
-        : selected?.kind === 'directory'
+            : ""
+        : selected?.kind === "directory"
           ? selected.path
           : selected
             ? parentDirectory(selected.path)
@@ -4322,7 +4322,7 @@ function App() {
       void pasteEntry(destination);
       return;
     }
-    if (key === ',' || event.code === 'Comma') {
+    if (key === "," || event.code === "Comma") {
       event.preventDefault();
       if (themeMakerOpen) {
         setThemeMakerOpen(false);
@@ -4332,12 +4332,15 @@ function App() {
       }
       return;
     }
-    const inCodeEditor = Boolean(target.closest('.monaco-editor'));
-    if (key === '=' || key === '+' || event.code === 'NumpadAdd') {
+    const inCodeEditor = Boolean(target.closest(".monaco-editor"));
+    if (key === "=" || key === "+" || event.code === "NumpadAdd") {
       event.preventDefault();
       if (inCodeEditor)
         updateSettings({
-          fontSize: Math.min(SETTINGS_LIMITS.fontSize.max, settings.fontSize + 1),
+          fontSize: Math.min(
+            SETTINGS_LIMITS.fontSize.max,
+            settings.fontSize + 1,
+          ),
         });
       else
         updateSettings({
@@ -4348,11 +4351,14 @@ function App() {
         });
       return;
     }
-    if (key === '-' || event.code === 'NumpadSubtract') {
+    if (key === "-" || event.code === "NumpadSubtract") {
       event.preventDefault();
       if (inCodeEditor)
         updateSettings({
-          fontSize: Math.max(SETTINGS_LIMITS.fontSize.min, settings.fontSize - 1),
+          fontSize: Math.max(
+            SETTINGS_LIMITS.fontSize.min,
+            settings.fontSize - 1,
+          ),
         });
       else
         updateSettings({
@@ -4363,7 +4369,7 @@ function App() {
         });
       return;
     }
-    if (key === '0' || event.code === 'Numpad0') {
+    if (key === "0" || event.code === "Numpad0") {
       event.preventDefault();
       updateSettings(
         inCodeEditor
@@ -4372,7 +4378,7 @@ function App() {
       );
       return;
     }
-    if (key === 'k') {
+    if (key === "k") {
       event.preventDefault();
       folderChord.current = true;
       window.clearTimeout(folderChordTimer.current);
@@ -4381,10 +4387,10 @@ function App() {
       }, 1500);
       return;
     }
-    if (event.code === 'Backslash') {
+    if (event.code === "Backslash") {
       event.preventDefault();
       createSplitGroup(activeGroupId, {
-        direction: event.shiftKey ? 'horizontal' : 'vertical',
+        direction: event.shiftKey ? "horizontal" : "vertical",
         after: true,
       });
       return;
@@ -4392,34 +4398,33 @@ function App() {
     if (folderChord.current) {
       folderChord.current = false;
       window.clearTimeout(folderChordTimer.current);
-      if (key === 'o') {
+      if (key === "o") {
         event.preventDefault();
         void openWorkspace();
         return;
       }
     }
-    if (key === 'b') {
+    if (key === "b") {
       event.preventDefault();
       setViewerOpen((value) => !value);
-    } else if (key === 'w') {
+    } else if (key === "w") {
       event.preventDefault();
       const group = groups.find((entry) => entry.id === activeGroupId);
       if (group?.activePath) void closeTab(activeGroupId, group.activePath);
-    } else if (key === 's') {
+    } else if (key === "s") {
       event.preventDefault();
       const group = groups.find((entry) => entry.id === activeGroupId);
       if (group?.activePath) void saveFile(group.activePath);
     }
   };
   const keyHandlerRef = useRef(handleKey);
-  // Keep the latest handler in a ref; the handler is updated on every render.
   useLayoutEffect(() => {
     keyHandlerRef.current = handleKey;
   });
   useEffect(() => {
     const dispatchKey = (event: KeyboardEvent) => keyHandlerRef.current(event);
-    window.addEventListener('keydown', dispatchKey);
-    return () => window.removeEventListener('keydown', dispatchKey);
+    window.addEventListener("keydown", dispatchKey);
+    return () => window.removeEventListener("keydown", dispatchKey);
   }, []);
 
   // #endregion
@@ -4439,14 +4444,14 @@ function App() {
       selectionAnchor.current = entry.path;
     }
     event.dataTransfer.setData(
-      'application/x-arc-tree-entries',
+      "application/x-arc-tree-entries",
       JSON.stringify(entries.map((item) => item.path)),
     );
-    event.dataTransfer.setData('application/x-arc-tree-entry', entry.path);
+    event.dataTransfer.setData("application/x-arc-tree-entry", entry.path);
     event.dataTransfer.setData(FILE_DRAG_TYPE, entry.path);
-    if (entry.kind === 'directory')
+    if (entry.kind === "directory")
       event.dataTransfer.setData(TREE_DIR_DRAG_TYPE, entry.path);
-    event.dataTransfer.effectAllowed = 'copyMove';
+    event.dataTransfer.effectAllowed = "copyMove";
   };
 
   const handleTreeDragOver = (
@@ -4455,15 +4460,15 @@ function App() {
   ) => {
     if (
       !Array.from(event.dataTransfer.types).includes(
-        'application/x-arc-tree-entries',
+        "application/x-arc-tree-entries",
       ) &&
       !Array.from(event.dataTransfer.types).includes(
-        'application/x-arc-tree-entry',
+        "application/x-arc-tree-entry",
       )
     )
       return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
+    event.dataTransfer.dropEffect = "move";
     setDropTargetPath(destination);
   };
 
@@ -4472,9 +4477,9 @@ function App() {
     destination: string,
   ) => {
     const encoded = event.dataTransfer.getData(
-      'application/x-arc-tree-entries',
+      "application/x-arc-tree-entries",
     );
-    const single = event.dataTransfer.getData('application/x-arc-tree-entry');
+    const single = event.dataTransfer.getData("application/x-arc-tree-entry");
     let paths: string[] = single ? [single] : [];
     try {
       if (encoded) paths = JSON.parse(encoded) as string[];
@@ -4499,15 +4504,15 @@ function App() {
     };
     const targetAt = (x: number, y: number) => {
       const element = document.elementFromPoint(x, y) as HTMLElement | null;
-      if (!element?.closest('[data-file-tree]')) return null;
-      const row = element.closest<HTMLElement>('[data-tree-path]');
-      if (!row) return { destination: '', expand: null };
-      const path = row.dataset.treePath ?? '';
-      if (row.dataset.treeKind === 'directory') {
+      if (!element?.closest("[data-file-tree]")) return null;
+      const row = element.closest<HTMLElement>("[data-tree-path]");
+      if (!row) return { destination: "", expand: null };
+      const path = row.dataset.treePath ?? "";
+      if (row.dataset.treeKind === "directory") {
         return { destination: path, expand: path };
       }
       return {
-        destination: path.split('/').slice(0, -1).join('/'),
+        destination: path.split("/").slice(0, -1).join("/"),
         expand: null,
       };
     };
@@ -4534,7 +4539,7 @@ function App() {
     };
     void getCurrentWebview()
       .onDragDropEvent((event) => {
-        if (event.payload.type === 'leave') {
+        if (event.payload.type === "leave") {
           stopTimer();
           setDropTargetPath(null);
           return;
@@ -4551,7 +4556,7 @@ function App() {
           setDropTargetPath(null);
           return;
         }
-        if (event.payload.type === 'enter' || event.payload.type === 'over') {
+        if (event.payload.type === "enter" || event.payload.type === "over") {
           hover(target);
           return;
         }
@@ -4560,9 +4565,9 @@ function App() {
         const paths = event.payload.paths;
         if (!paths.length) return;
         setMessage(
-          `Importing ${paths.length} item${paths.length === 1 ? '' : 's'}...`,
+          `Importing ${paths.length} item${paths.length === 1 ? "" : "s"}...`,
         );
-        void invoke<ImportResult[]>('workspace_import_paths', {
+        void invoke<ImportResult[]>("workspace_import_paths", {
           workspace,
           destination: target.destination,
           sources: paths,
@@ -4588,19 +4593,19 @@ function App() {
                 `Could not import ${failed
                   .map(
                     (result) =>
-                      `${result.name}: ${result.error ?? 'Unknown error'}`,
+                      `${result.name}: ${result.error ?? "Unknown error"}`,
                   )
-                  .join('; ')}`,
+                  .join("; ")}`,
               );
             } else if (warnings.length) {
               setMessage(
-                `Imported ${imported.length} item${imported.length === 1 ? '' : 's'}. ${warnings
+                `Imported ${imported.length} item${imported.length === 1 ? "" : "s"}. ${warnings
                   .map((result) => `${result.name}: ${result.error}`)
-                  .join('; ')}`,
+                  .join("; ")}`,
               );
             } else {
               setMessage(
-                `Imported ${imported.length} item${imported.length === 1 ? '' : 's'}.`,
+                `Imported ${imported.length} item${imported.length === 1 ? "" : "s"}.`,
               );
             }
           })
@@ -4629,7 +4634,7 @@ function App() {
       normalizedFilter
         ? files.filter(
             (file) =>
-              file.kind === 'file' &&
+              file.kind === "file" &&
               file.path.toLowerCase().includes(normalizedFilter),
           )
         : [],
@@ -4645,7 +4650,9 @@ function App() {
 
   const selectTreeEntry = (event: ReactMouseEvent, entry: DiskFile) => {
     if (event.shiftKey) {
-      const visible = deferredFilter.trim() ? filteredFiles : visibleTreeEntries;
+      const visible = deferredFilter.trim()
+        ? filteredFiles
+        : visibleTreeEntries;
       const anchor = selectionAnchor.current || selectedPath;
       const from = visible.findIndex((item) => item.path === anchor);
       const to = visible.findIndex((item) => item.path === entry.path);
@@ -4670,9 +4677,9 @@ function App() {
       else next.add(entry.path);
       setSelectedPaths(next);
       setSelectedPath(
-        next.has(entry.path) ? entry.path : ([...next].at(-1) ?? ''),
+        next.has(entry.path) ? entry.path : ([...next].at(-1) ?? ""),
       );
-      if (!next.size) setSelectedDirectory('');
+      if (!next.size) setSelectedDirectory("");
       if (!selectionAnchor.current) selectionAnchor.current = entry.path;
       return false;
     }
@@ -4705,9 +4712,10 @@ function App() {
           renamingPath === file.path ? (
             <div key={file.path}>{renderRenameInput(file)}</div>
           ) : (
-            <button type="button"
+            <button
+              type="button"
               key={file.path}
-              className={`tree-row search-result ${selectedPaths.has(file.path) || selectedPath === file.path ? 'selected' : ''}`}
+              className={`tree-row search-result ${selectedPaths.has(file.path) || selectedPath === file.path ? "selected" : ""}`}
               data-tree-path={file.path}
               data-tree-kind={file.kind}
               draggable
@@ -4752,7 +4760,7 @@ function App() {
       className="tree-row rename-row"
       style={{ paddingLeft: `${10 + depth * 13}px` }}
     >
-      {entry.kind === 'directory' ? (
+      {entry.kind === "directory" ? (
         <Folder size={14} className="folder-icon" />
       ) : (
         <FileIcon name={entry.name} />
@@ -4762,17 +4770,17 @@ function App() {
         value={renameName}
         onChange={(event) => setRenameName(event.target.value)}
         onBlur={() => {
-          setRenamingPath((current) => (current === entry.path ? '' : current));
-          setRenameName('');
+          setRenamingPath((current) => (current === entry.path ? "" : current));
+          setRenameName("");
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
+          if (event.key === "Enter") {
             event.preventDefault();
             event.stopPropagation();
             void renameEntry(entry, renameName);
-          } else if (event.key === 'Escape') {
-            setRenamingPath('');
-            setRenameName('');
+          } else if (event.key === "Escape") {
+            setRenamingPath("");
+            setRenameName("");
           }
         }}
       />
@@ -4785,30 +4793,26 @@ function App() {
       className="tree-create-row"
       style={{ marginLeft: `${21 + depth * 13}px` }}
     >
-      {kind === 'file' ? (
-        <FilePlus2 size={14} />
-      ) : (
-        <FolderPlus size={14} />
-      )}
+      {kind === "file" ? <FilePlus2 size={14} /> : <FolderPlus size={14} />}
       <input
         ref={focusOnMount}
         aria-label={`New ${kind} name`}
-        placeholder={kind === 'file' ? 'filename.ext' : 'folder name'}
+        placeholder={kind === "file" ? "filename.ext" : "folder name"}
         value={newItemName}
         onChange={(event) => setNewItemName(event.target.value)}
         onBlur={() => {
           setNewItemKind(null);
-          setNewItemName('');
+          setNewItemName("");
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
+          if (event.key === "Enter") {
             event.preventDefault();
-            void (kind === 'file'
+            void (kind === "file"
               ? createFile(newItemName)
               : createFolder(newItemName));
-          } else if (event.key === 'Escape') {
+          } else if (event.key === "Escape") {
             setNewItemKind(null);
-            setNewItemName('');
+            setNewItemName("");
           }
         }}
       />
@@ -4820,7 +4824,7 @@ function App() {
       Boolean(selectedDirectory) &&
       visibleTreeNodes.some(
         ({ node }) =>
-          node.kind === 'directory' && node.path === selectedDirectory,
+          node.kind === "directory" && node.path === selectedDirectory,
       ),
     [selectedDirectory, visibleTreeNodes],
   );
@@ -4835,86 +4839,89 @@ function App() {
           const isActive =
             selectedPaths.has(node.path) || selectedPath === node.path;
           const isDropTarget =
-            node.kind === 'directory' && dropTargetPath === node.path;
+            node.kind === "directory" && dropTargetPath === node.path;
           const icon =
-            node.kind === 'directory' ? (
+            node.kind === "directory" ? (
               <Folder
                 size={14}
-                className={isOpen ? 'folder-open' : 'folder-icon'}
+                className={isOpen ? "folder-open" : "folder-icon"}
               />
             ) : (
               <FileIcon name={node.name} />
             );
-          const row = renamingPath === node.path ? (
-            <div key={node.path}>{renderRenameInput(node, depth)}</div>
-          ) : (
-            <button type="button"
-              key={node.path}
-              className={`tree-row ${isActive ? 'selected' : ''} ${isDropTarget ? 'drop-target-row' : ''}`}
-              style={{ paddingLeft: `${10 + depth * 13}px` }}
-              data-tree-path={node.path}
-              data-tree-kind={node.kind}
-              draggable
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                selectContextEntry(node);
-                if (node.kind === 'directory') setSelectedDirectory(node.path);
-                setContextMenu({
-                  x: Math.min(event.clientX, window.innerWidth - 205),
-                  y: Math.min(event.clientY, window.innerHeight - 305),
-                  target: node,
-                });
-              }}
-              onDragStart={(event) => startTreeDrag(event, node)}
-              onDragEnd={() => setDropTargetPath(null)}
-              onDragOver={(event) =>
-                handleTreeDragOver(
-                  event,
-                  node.kind === 'directory'
-                    ? node.path
-                    : parentDirectory(node.path),
-                )
-              }
-              onDrop={(event) =>
-                handleTreeDrop(
-                  event,
-                  node.kind === 'directory'
-                    ? node.path
-                    : parentDirectory(node.path),
-                )
-              }
-              onClick={(event) => {
-                const openSingle = selectTreeEntry(event, node);
-                if (!openSingle) return;
-                if (node.kind === 'directory') {
-                  setSelectedDirectory(node.path);
-                  setExpanded((current) => {
-                    const next = new Set(current);
-                    if (next.has(node.path)) next.delete(node.path);
-                    else next.add(node.path);
-                    return next;
+          const row =
+            renamingPath === node.path ? (
+              <div key={node.path}>{renderRenameInput(node, depth)}</div>
+            ) : (
+              <button
+                type="button"
+                key={node.path}
+                className={`tree-row ${isActive ? "selected" : ""} ${isDropTarget ? "drop-target-row" : ""}`}
+                style={{ paddingLeft: `${10 + depth * 13}px` }}
+                data-tree-path={node.path}
+                data-tree-kind={node.kind}
+                draggable
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  selectContextEntry(node);
+                  if (node.kind === "directory")
+                    setSelectedDirectory(node.path);
+                  setContextMenu({
+                    x: Math.min(event.clientX, window.innerWidth - 205),
+                    y: Math.min(event.clientY, window.innerHeight - 305),
+                    target: node,
                   });
-                } else {
-                  void openFile(node);
+                }}
+                onDragStart={(event) => startTreeDrag(event, node)}
+                onDragEnd={() => setDropTargetPath(null)}
+                onDragOver={(event) =>
+                  handleTreeDragOver(
+                    event,
+                    node.kind === "directory"
+                      ? node.path
+                      : parentDirectory(node.path),
+                  )
                 }
-              }}
-            >
-              {node.kind === 'directory' ? (
-                isOpen ? (
-                  <ChevronDown size={14} />
+                onDrop={(event) =>
+                  handleTreeDrop(
+                    event,
+                    node.kind === "directory"
+                      ? node.path
+                      : parentDirectory(node.path),
+                  )
+                }
+                onClick={(event) => {
+                  const openSingle = selectTreeEntry(event, node);
+                  if (!openSingle) return;
+                  if (node.kind === "directory") {
+                    setSelectedDirectory(node.path);
+                    setExpanded((current) => {
+                      const next = new Set(current);
+                      if (next.has(node.path)) next.delete(node.path);
+                      else next.add(node.path);
+                      return next;
+                    });
+                  } else {
+                    void openFile(node);
+                  }
+                }}
+              >
+                {node.kind === "directory" ? (
+                  isOpen ? (
+                    <ChevronDown size={14} />
+                  ) : (
+                    <ChevronRight size={14} />
+                  )
                 ) : (
-                  <ChevronRight size={14} />
-                )
-              ) : (
-                <span className="tree-spacer" />
-              )}
-              {icon}
-              <span className="tree-label">{node.name}</span>
-            </button>
-          );
+                  <span className="tree-spacer" />
+                )}
+                {icon}
+                <span className="tree-label">{node.name}</span>
+              </button>
+            );
           return newItemKind &&
-            node.kind === 'directory' &&
+            node.kind === "directory" &&
             node.path === selectedDirectory
             ? [row, renderCreateInput(newItemKind, depth + 1)]
             : row;
@@ -4933,26 +4940,8 @@ function App() {
   // #endregion
 
   // #region Plugin host
-  const openPluginView = (id: string) => {
-    const path = `${PLUGIN_VIEW_PREFIX}${id}`;
-    const targetGroupId = activeGroupId;
-    setGroups((current) =>
-      current.map((group) =>
-        group.id === targetGroupId
-          ? {
-              ...group,
-              activePath: path,
-              tabs: group.tabs.includes(path)
-                ? group.tabs
-                : [...group.tabs, path],
-            }
-          : group,
-      ),
-    );
-    setSettingsOpen(false);
-    setThemeMakerOpen(false);
-    setMessage('');
-  };
+  const openPluginView = (id: string) =>
+    showTab(`${PLUGIN_VIEW_PREFIX}${id}`);
 
   const activeEditorPath = () => {
     const activePath = groups.find(
@@ -4970,7 +4959,7 @@ function App() {
   };
 
   const getPluginEditor = (path?: string) =>
-    editorViewForPath(path ?? activeEditorPath() ?? '');
+    editorViewForPath(path ?? activeEditorPath() ?? "");
 
   const runMonacoAction = (actionId: string) => {
     void getPluginEditor()?.getAction(actionId)?.run();
@@ -4991,7 +4980,7 @@ function App() {
     return {
       path: activePath,
       name: file.name,
-      text: fileContents.current.get(activePath) ?? '',
+      text: fileContents.current.get(activePath) ?? "",
       dirty: file.dirty,
       selection: { from: selectionFrom, to: selectionTo },
     };
@@ -5008,13 +4997,16 @@ function App() {
           const pattern = value.toLowerCase();
           return (
             pattern === name.toLowerCase() ||
-            (pattern.startsWith('*.') && name.toLowerCase().endsWith(pattern.slice(1)))
+            (pattern.startsWith("*.") &&
+              name.toLowerCase().endsWith(pattern.slice(1)))
           );
         }),
     )?.id ??
     languageIdForPath(path);
 
-  const getPluginEditorContext = (path?: string): PluginEditorContext | null => {
+  const getPluginEditorContext = (
+    path?: string,
+  ): PluginEditorContext | null => {
     const snapshot = getPluginEditorSnapshot(path);
     if (!snapshot) return null;
     const editor = editorViewForPath(snapshot.path);
@@ -5030,7 +5022,7 @@ function App() {
     const languageId = editorLanguageForPath(snapshot.path, snapshot.name);
     return {
       path: snapshot.path,
-      uri: `file://${snapshot.path.split('/').map(encodeURIComponent).join('/')}`,
+      uri: `file://${snapshot.path.split("/").map(encodeURIComponent).join("/")}`,
       name: snapshot.name,
       language: languageId,
       version: model?.getVersionId() ?? snapshot.text.length,
@@ -5045,10 +5037,10 @@ function App() {
       selection: snapshot.selection,
       selections:
         editor && model
-          ? editor.getSelections()?.map((range) => ({
+          ? (editor.getSelections()?.map((range) => ({
               from: model.getOffsetAt(range.getStartPosition()),
               to: model.getOffsetAt(range.getEndPosition()),
-            })) ?? [snapshot.selection]
+            })) ?? [snapshot.selection])
           : [snapshot.selection],
       dirty: snapshot.dirty,
       focused: editor?.hasTextFocus() ?? false,
@@ -5058,8 +5050,8 @@ function App() {
 
   const normalizePluginPath = (path: string) =>
     path.startsWith(workspace)
-      ? path.slice(workspace.length).replace(/^[\\/]+/, '')
-      : path.replaceAll('\\', '/').replace(/^\.\//, '');
+      ? path.slice(workspace.length).replace(/^[\\/]+/, "")
+      : path.replaceAll("\\", "/").replace(/^\.\//, "");
 
   const VIEW_OPENERS: Record<keyof typeof VIEW_TABS, () => void> = {
     agents: openAgentsPanel,
@@ -5080,7 +5072,7 @@ function App() {
   const pluginRuntime = usePluginRuntime(workspace, setMessage, {
     getAppState: (): PluginAppSnapshot => ({
       workspace,
-      activeFile: activeEditorPath() ?? '',
+      activeFile: activeEditorPath() ?? "",
       openFiles: openFiles.map(({ path, name, dirty }) => ({
         path,
         name,
@@ -5096,9 +5088,16 @@ function App() {
       const theme = normalizeThemeDefinition(value);
       if (!theme) throw new Error(THEME_RULES);
       if (BUILTIN_THEMES.some((builtin) => builtin.id === theme.id))
-        throw new Error(`The theme ID ${theme.id} is reserved by a built-in theme. Pick another id.`);
-      if (!options?.replace && themes.some((existing) => existing.id === theme.id))
-        throw new Error(`A theme with the ID ${theme.id} already exists. Pass replace to overwrite it, or pick another id.`);
+        throw new Error(
+          `The theme ID ${theme.id} is reserved by a built-in theme. Pick another id.`,
+        );
+      if (
+        !options?.replace &&
+        themes.some((existing) => existing.id === theme.id)
+      )
+        throw new Error(
+          `A theme with the ID ${theme.id} already exists. Pass replace to overwrite it, or pick another id.`,
+        );
       await saveThemeFile({ ...theme, name: theme.name.trim() }, true);
       if (options?.apply) applySettings({ selectedTheme: theme.id });
       return theme.id;
@@ -5106,7 +5105,9 @@ function App() {
     installAppTheme: async (manifest, css, options) => {
       const id = (manifest as { id?: unknown } | null)?.id;
       if (!options?.replace && appThemes.some((existing) => existing.id === id))
-        throw new Error(`An app theme with the ID ${String(id)} already exists. Pass replace to overwrite it, or pick another id.`);
+        throw new Error(
+          `An app theme with the ID ${String(id)} already exists. Pass replace to overwrite it, or pick another id.`,
+        );
       const theme = await saveAppTheme(manifest, css);
       await reloadAppThemeList();
       if (options?.apply) applySettings({ appTheme: theme.id });
@@ -5123,27 +5124,32 @@ function App() {
         themeMaker: themeMakerOpen,
         preview: hasTab((key) => key.startsWith(PREVIEW_PREFIX)),
         ...Object.fromEntries(
-          Object.entries(VIEW_TABS).map(([view, key]) => [view, hasTab((tab) => tab === key)]),
+          Object.entries(VIEW_TABS).map(([view, key]) => [
+            view,
+            hasTab((tab) => tab === key),
+          ]),
         ),
       } as Record<PluginAppView, boolean>;
     },
     setView: (view, open) => {
-      if (view === 'explorer') setViewerOpen((visible) => open ?? !visible);
-      else if (view === 'search') setSearchOpen((visible) => open ?? !visible);
-      else if (view === 'settings') {
+      if (view === "explorer") setViewerOpen((visible) => open ?? !visible);
+      else if (view === "search") setSearchOpen((visible) => open ?? !visible);
+      else if (view === "settings") {
         setSettingsOpen((visible) => open ?? !visible);
         setThemeMakerOpen(false);
-      } else if (view === 'themeMaker') {
+      } else if (view === "themeMaker") {
         setThemeMakerOpen((visible) => open ?? !visible);
         setSettingsOpen(false);
       } else {
         const matches = (key: string) =>
-          view === 'preview' ? key.startsWith(PREVIEW_PREFIX) : key === VIEW_TABS[view];
+          view === "preview"
+            ? key.startsWith(PREVIEW_PREFIX)
+            : key === VIEW_TABS[view];
         const tabs = groups.flatMap((group) =>
           group.tabs.filter(matches).map((key) => ({ groupId: group.id, key })),
         );
         if (open ?? tabs.length === 0) {
-          if (view === 'preview') {
+          if (view === "preview") {
             const tab = tabs[0];
             if (tab) setActiveTab(tab.groupId, tab.key);
             else openPreview();
@@ -5170,11 +5176,19 @@ function App() {
       if (target.projectId) await store.selectProject(target.projectId);
       if (!target.newChat) return;
       const projectId = target.projectId ?? store.getSnapshot().activeProjectId;
-      if (!projectId) throw new Error('Open a project in Agents first.');
-      const threadId = await store.createThreadFor(projectId, target.providerId);
-      if (!threadId) throw new Error(store.getSnapshot().error || 'Could not start a chat.');
+      if (!projectId) throw new Error("Open a project in Agents first.");
+      const threadId = await store.createThreadFor(
+        projectId,
+        target.providerId,
+      );
+      if (!threadId)
+        throw new Error(store.getSnapshot().error || "Could not start a chat.");
       if (target.prompt)
-        store.setComposerSeed({ threadId, text: target.prompt, autoSend: Boolean(target.send) });
+        store.setComposerSeed({
+          threadId,
+          text: target.prompt,
+          autoSend: Boolean(target.send),
+        });
       return threadId;
     },
     setTitle: (title) => {
@@ -5194,8 +5208,8 @@ function App() {
       const relativePath = normalizePluginPath(path);
       await openFile({
         path: relativePath,
-        name: relativePath.split('/').at(-1) ?? relativePath,
-        kind: 'file',
+        name: relativePath.split("/").at(-1) ?? relativePath,
+        kind: "file",
       });
     },
     deleteFile: async (path) => {
@@ -5217,15 +5231,16 @@ function App() {
       const target = path ? normalizePluginPath(path) : activeEditorPath();
       if (!target) return false;
       const group =
-        groups.find((entry) => entry.id === activeGroupId && entry.tabs.includes(target)) ??
-        groups.find((entry) => entry.tabs.includes(target));
+        groups.find(
+          (entry) => entry.id === activeGroupId && entry.tabs.includes(target),
+        ) ?? groups.find((entry) => entry.tabs.includes(target));
       if (!group) return false;
       await closeTab(group.id, target);
       return true;
     },
     splitEditor: (direction) => {
       createSplitGroup(activeGroupId, {
-        direction: direction === 'down' ? 'horizontal' : 'vertical',
+        direction: direction === "down" ? "horizontal" : "vertical",
         after: true,
       });
     },
@@ -5262,28 +5277,30 @@ function App() {
     isWorkspaceTrusted: () => Boolean(workspace),
     getGitStatus: () =>
       workspace
-        ? invoke('github_status', { root: workspace })
+        ? invoke("github_status", { root: workspace })
         : Promise.resolve(null),
     getGitBranch: async () => {
       const status = await (workspace
-        ? invoke<{ branch?: string | null }>('github_status', { root: workspace })
+        ? invoke<{ branch?: string | null }>("github_status", {
+            root: workspace,
+          })
         : Promise.resolve(null));
       return status?.branch ? { name: status.branch } : null;
     },
     getGitDiff: (path, staged) =>
       workspace
-        ? invoke<string>('github_diff', {
+        ? invoke<string>("github_diff", {
             root: workspace,
             path: path ?? null,
             staged: staged ?? false,
           })
-        : Promise.resolve(''),
+        : Promise.resolve(""),
     setEditorText: (path, text) => {
       const relativePath = normalizePluginPath(path);
       const editor = editorViewForPath(relativePath);
       const model = editor?.getModel();
       if (model)
-        editor?.executeEdits('plugin', [
+        editor?.executeEdits("plugin", [
           { range: model.getFullModelRange(), text },
         ]);
       else if (openFiles.some((file) => file.path === relativePath))
@@ -5293,9 +5310,9 @@ function App() {
     getTerminals: () =>
       terminals.map(({ id, title, cwd }) => ({ id, title, cwd })),
     openTerminal,
-    writeTerminal: async (id, data) => invoke('terminal_write', { id, data }),
+    writeTerminal: async (id, data) => invoke("terminal_write", { id, data }),
     resizeTerminal: async (id, cols, rows) =>
-      invoke('terminal_resize', { id, cols, rows }),
+      invoke("terminal_resize", { id, cols, rows }),
     closeTerminal: async (id) => {
       const terminal = terminals.find((entry) => entry.id === id);
       if (!terminal) return;
@@ -5305,7 +5322,7 @@ function App() {
   });
 
   useEffect(() => {
-    pluginRuntime.emitEvent('workspace:changed', { path: workspace });
+    pluginRuntime.emitEvent("workspace:changed", { path: workspace });
   }, [pluginRuntime.emitEvent, workspace]);
   const previousOpenPaths = useRef(new Set<string>());
   useEffect(() => {
@@ -5313,14 +5330,14 @@ function App() {
     for (const path of next) {
       if (previousOpenPaths.current.has(path)) continue;
       const file = openFiles.find((entry) => entry.path === path);
-      pluginRuntime.emitEvent('document:opened', {
+      pluginRuntime.emitEvent("document:opened", {
         path,
         name: file?.name ?? path,
       });
     }
     for (const path of previousOpenPaths.current) {
       if (next.has(path)) continue;
-      pluginRuntime.emitEvent('document:closed', { path });
+      pluginRuntime.emitEvent("document:closed", { path });
     }
     previousOpenPaths.current = next;
   }, [openFiles, pluginRuntime.emitEvent]);
@@ -5328,11 +5345,11 @@ function App() {
     const path = activeEditorPath();
     if (path) lastActiveEditorPath.current = path;
     const context = getPluginEditorContext();
-    pluginRuntime.emitEvent('editor:active', getPluginEditorSnapshot());
-    pluginRuntime.emitEvent('editor:active-changed', context);
+    pluginRuntime.emitEvent("editor:active", getPluginEditorSnapshot());
+    pluginRuntime.emitEvent("editor:active-changed", context);
   }, [pluginRuntime.emitEvent, activeGroupId, groups, openFiles]);
   useEffect(() => {
-    pluginRuntime.emitEvent('editor:context-changed', getPluginEditorContext());
+    pluginRuntime.emitEvent("editor:context-changed", getPluginEditorContext());
   }, [
     pluginRuntime.emitEvent,
     activeGroupId,
@@ -5341,7 +5358,7 @@ function App() {
     pluginLanguageOverrides,
   ]);
   useEffect(() => {
-    pluginRuntime.emitEvent('settings:changed', {
+    pluginRuntime.emitEvent("settings:changed", {
       settings,
       theme: activeTheme,
     });
@@ -5351,130 +5368,141 @@ function App() {
 
   // #region Command palette
   const appCommands: PluginCommandDefinition[] = [
-    { id: 'open-folder', title: 'Open Folder', run: () => openWorkspace() },
-    { id: 'new-file', title: 'New File', run: () => startCreating('file') },
+    { id: "open-folder", title: "Open Folder", run: () => openWorkspace() },
+    { id: "new-file", title: "New File", run: () => startCreating("file") },
     {
-      id: 'new-folder',
-      title: 'New Folder',
-      run: () => startCreating('folder'),
+      id: "new-folder",
+      title: "New Folder",
+      run: () => startCreating("folder"),
     },
     {
-      id: 'new-terminal',
-      title: 'New Terminal',
+      id: "new-terminal",
+      title: "New Terminal",
       run: () => {
         openTerminal();
       },
     },
     {
-      id: 'open-settings',
-      title: 'Open Settings',
+      id: "open-settings",
+      title: "Open Settings",
       run: () => setSettingsOpen(true),
     },
-    { id: 'open-agents', title: 'Open Agents', run: openAgentsPanel },
-    { id: 'open-plugins', title: 'Open Plugins', run: openPluginPanel },
-    { id: 'open-builder', title: 'Create Plugin or Theme', run: openBuilderPanel },
-    { id: 'open-github', title: 'Open GitHub', run: openGithubPanel },
-    { id: 'open-issues', title: 'Open Issues', run: openIssuesPanel },
-    { id: 'open-remote', title: 'Open Remote Development', run: openRemotePanel },
+    { id: "open-agents", title: "Open Agents", run: openAgentsPanel },
+    { id: "open-plugins", title: "Open Plugins", run: openPluginPanel },
     {
-      id: 'open-preview',
-      title: 'Open Web Preview',
-      description: 'Preview a dev server or workspace HTML',
+      id: "open-builder",
+      title: "Create Plugin or Theme",
+      run: openBuilderPanel,
+    },
+    { id: "open-github", title: "Open GitHub", run: openGithubPanel },
+    { id: "open-issues", title: "Open Issues", run: openIssuesPanel },
+    {
+      id: "open-remote",
+      title: "Open Remote Development",
+      run: openRemotePanel,
+    },
+    {
+      id: "open-preview",
+      title: "Open Web Preview",
+      description: "Preview a dev server or workspace HTML",
       run: () => openPreview(),
     },
     {
-      id: 'save-file',
-      title: 'Save Active File',
+      id: "save-file",
+      title: "Save Active File",
       run: async () => {
         const path = activeEditorPath();
         if (path) await saveFile(path);
       },
     },
     {
-      id: 'format-file',
-      title: 'Format Active File',
+      id: "format-file",
+      title: "Format Active File",
       run: async () => {
         const path = activeEditorPath();
         if (path) await formatFile(path);
       },
     },
     {
-      id: 'toggle-file-explorer',
-      title: 'Toggle File Viewer',
+      id: "toggle-file-explorer",
+      title: "Toggle File Viewer",
       run: () => setViewerOpen((visible) => !visible),
     },
     {
-      id: 'plugin-go-to-definition',
-      title: 'Go to Definition',
+      id: "plugin-go-to-definition",
+      title: "Go to Definition",
       run: () => runMonacoAction("editor.action.revealDefinition"),
     },
     {
-      id: 'plugin-find-references',
-      title: 'Find References',
+      id: "plugin-find-references",
+      title: "Find References",
       run: () => runMonacoAction("editor.action.referenceSearch.trigger"),
     },
     {
-      id: 'plugin-rename-symbol',
-      title: 'Rename Symbol',
+      id: "plugin-rename-symbol",
+      title: "Rename Symbol",
       run: () => runMonacoAction("editor.action.rename"),
     },
     {
-      id: 'plugin-document-symbols',
-      title: 'Go to Document Symbol',
+      id: "plugin-document-symbols",
+      title: "Go to Document Symbol",
       run: () => runMonacoAction("editor.action.quickOutline"),
     },
     {
-      id: 'plugin-workspace-symbols',
-      title: 'Go to Workspace Symbol',
+      id: "plugin-workspace-symbols",
+      title: "Go to Workspace Symbol",
       run: () => pluginRuntime.languageCommands.workspaceSymbols(),
     },
     {
-      id: 'plugin-code-actions',
-      title: 'Show Code Actions',
+      id: "plugin-code-actions",
+      title: "Show Code Actions",
       run: () => runMonacoAction("editor.action.quickFix"),
     },
     {
-      id: 'plugin-signature-help',
-      title: 'Show Signature Help',
+      id: "plugin-signature-help",
+      title: "Show Signature Help",
       run: () => runMonacoAction("editor.action.triggerParameterHints"),
     },
     {
-      id: 'save-all',
-      title: 'Save All Files',
+      id: "save-all",
+      title: "Save All Files",
       run: async () => {
         await saveAll();
       },
     },
     {
-      id: 'close-active-tab',
-      title: 'Close Active Tab',
+      id: "close-active-tab",
+      title: "Close Active Tab",
       run: async () => {
         const group = groups.find((entry) => entry.id === activeGroupId);
         if (group?.activePath) await closeTab(group.id, group.activePath);
       },
     },
     {
-      id: 'toggle-search',
-      title: 'Toggle Search',
+      id: "toggle-search",
+      title: "Toggle Search",
       run: () => setSearchOpen((visible) => !visible),
     },
     {
-      id: 'split-editor-right',
-      title: 'Split Editor Right',
+      id: "split-editor-right",
+      title: "Split Editor Right",
       run: () => {
-        createSplitGroup(activeGroupId, { direction: 'vertical', after: true });
+        createSplitGroup(activeGroupId, { direction: "vertical", after: true });
       },
     },
     {
-      id: 'split-editor-down',
-      title: 'Split Editor Down',
+      id: "split-editor-down",
+      title: "Split Editor Down",
       run: () => {
-        createSplitGroup(activeGroupId, { direction: 'horizontal', after: true });
+        createSplitGroup(activeGroupId, {
+          direction: "horizontal",
+          after: true,
+        });
       },
     },
     {
-      id: 'open-theme-maker',
-      title: 'Open Theme Maker',
+      id: "open-theme-maker",
+      title: "Open Theme Maker",
       run: () => {
         setSettingsOpen(false);
         setThemeMakerOpen(true);
@@ -5485,27 +5513,29 @@ function App() {
   const commandItems: (PluginCommandDefinition & {
     pluginId: string;
     pluginName: string;
-  })[] = commandPaletteOpen ? [
-    // eslint-disable-next-line react/refs -- Command closures access editor refs only when run.
-    ...appCommands.map((command) => ({
-      ...command,
-      pluginId: 'arc',
-      pluginName: 'Arc',
-    })),
-    ...pluginRuntime.commands,
-    ...pluginRuntime.panels.map((panel) => ({
-      id: `open-panel:${panel.id}`,
-      title: `Open ${panel.title}`,
-      description: `Plugin panel from ${panel.pluginName}`,
-      pluginId: panel.pluginId,
-      pluginName: panel.pluginName,
-      run: () => openPluginView(panel.id),
-    })),
-  ].filter((command) =>
-    `${command.title} ${command.description ?? ''} ${command.pluginName}`
-      .toLowerCase()
-      .includes(normalizedCommandQuery),
-  ) : [];
+  })[] = commandPaletteOpen
+    ? [
+        // eslint-disable-next-line react/refs -- Command closures access editor refs only when run.
+        ...appCommands.map((command) => ({
+          ...command,
+          pluginId: "arc",
+          pluginName: "Arc",
+        })),
+        ...pluginRuntime.commands,
+        ...pluginRuntime.panels.map((panel) => ({
+          id: `open-panel:${panel.id}`,
+          title: `Open ${panel.title}`,
+          description: `Plugin panel from ${panel.pluginName}`,
+          pluginId: panel.pluginId,
+          pluginName: panel.pluginName,
+          run: () => openPluginView(panel.id),
+        })),
+      ].filter((command) =>
+        `${command.title} ${command.description ?? ""} ${command.pluginName}`
+          .toLowerCase()
+          .includes(normalizedCommandQuery),
+      )
+    : [];
   const runPaletteCommand = async (
     command: PluginCommandDefinition & { pluginId: string; pluginName: string },
   ) => {
@@ -5557,16 +5587,12 @@ function App() {
       key={group.id}
       group={group}
       file={(() => {
-        const file = openFiles.find(
-          (entry) => entry.path === group.activePath,
-        );
-        const content = fileContents.current.get(group.activePath) ?? '';
+        const file = openFiles.find((entry) => entry.path === group.activePath);
+        const content = fileContents.current.get(group.activePath) ?? "";
         return file ? { ...file, content } : undefined;
       })()}
       languageId={(() => {
-        const file = openFiles.find(
-          (entry) => entry.path === group.activePath,
-        );
+        const file = openFiles.find((entry) => entry.path === group.activePath);
         return file ? editorLanguageForPath(file.path, file.name) : undefined;
       })()}
       activeTerminal={terminals.find(
@@ -5594,8 +5620,8 @@ function App() {
         if (now - selectionEventAt.current < 80) return;
         selectionEventAt.current = now;
         const context = getPluginEditorContext(path);
-        pluginRuntime.emitEvent('editor:selection-changed', context);
-        pluginRuntime.emitEvent('editor:context-changed', context);
+        pluginRuntime.emitEvent("editor:selection-changed", context);
+        pluginRuntime.emitEvent("editor:context-changed", context);
       }}
       builderPanel={
         <Suspense fallback={<div className="editor-empty" />}>
@@ -5617,10 +5643,7 @@ function App() {
       }
       issuesPanel={
         <Suspense fallback={<div className="editor-empty" />}>
-          <IssuesPanel
-            workspace={workspace}
-            onStartChat={startIssueChat}
-          />
+          <IssuesPanel workspace={workspace} onStartChat={startIssueChat} />
         </Suspense>
       }
       pluginPanel={
@@ -5640,7 +5663,9 @@ function App() {
             selectedThemeId={settings.selectedTheme}
             onSelectTheme={(id) => updateSettings({ selectedTheme: id })}
             onDeleteTheme={deleteTheme}
-            onTogglePlugin={(id, enabled) => void pluginRuntime.setEnabled(id, enabled)}
+            onTogglePlugin={(id, enabled) =>
+              void pluginRuntime.setEnabled(id, enabled)
+            }
             onUninstallPlugin={pluginRuntime.uninstall}
             onOpenPanel={openPluginView}
             onReloadPlugins={pluginRuntime.reloadPlugins}
@@ -5654,7 +5679,7 @@ function App() {
   );
 
   const renderLayout = (node: LayoutNode): ReactNode => {
-    if (node.type === 'split') {
+    if (node.type === "split") {
       return (
         <SplitContainer
           key={node.id}
@@ -5692,10 +5717,9 @@ function App() {
           setThemeMakerOpen(false);
         }}
         errorMessage={
-          message.startsWith('Could not') ||
-          message.startsWith('A theme named')
+          message.startsWith("Could not") || message.startsWith("A theme named")
             ? message
-            : ''
+            : ""
         }
       />
     </Suspense>
@@ -5704,21 +5728,29 @@ function App() {
   const toolbarDragProps = (id: string) => ({
     draggable: true,
     onDragStart: (event: ReactDragEvent<HTMLButtonElement>) => {
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', id);
-      setToolbarDrag({ sourceId: id, targetId: '', after: false });
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", id);
+      setToolbarDrag({ sourceId: id, targetId: "", after: false });
     },
     onDragEnd: () => setToolbarDrag(null),
   });
 
   const toolbarButtonClass = (id: string) => {
-    if (!toolbarDrag || toolbarDrag.targetId !== id || toolbarDrag.targetId === toolbarDrag.sourceId) {
-      return 'settings-launch';
+    if (
+      !toolbarDrag ||
+      toolbarDrag.targetId !== id ||
+      toolbarDrag.targetId === toolbarDrag.sourceId
+    ) {
+      return "settings-launch";
     }
-    return `settings-launch ${toolbarDrag.after ? 'toolbar-drop-after' : 'toolbar-drop-before'}`;
+    return `settings-launch ${toolbarDrag.after ? "toolbar-drop-after" : "toolbar-drop-before"}`;
   };
 
-  const reorderToolbar = (sourceId: string, targetId: string, after: boolean) => {
+  const reorderToolbar = (
+    sourceId: string,
+    targetId: string,
+    after: boolean,
+  ) => {
     if (sourceId === targetId) return;
     const ids = orderedToolbarItems.map((item) => item.id);
     const from = ids.indexOf(sourceId);
@@ -5728,111 +5760,117 @@ function App() {
     const targetIndex = next.indexOf(targetId);
     if (targetIndex < 0) return;
     next.splice(targetIndex + (after ? 1 : 0), 0, moved);
-    localStorage.setItem('arc.toolbar-order', JSON.stringify(next));
+    localStorage.setItem("arc.toolbar-order", JSON.stringify(next));
     setToolbarOrder(next);
   };
 
   const toolbarItems: { id: string; node: ReactNode }[] = [
     {
-      id: 'plugins',
+      id: "plugins",
       node: (
-        <button type="button"
-          className={toolbarButtonClass('plugins')}
+        <button
+          type="button"
+          className={toolbarButtonClass("plugins")}
           data-toolbar-id="plugins"
           aria-label="Open plugins"
           title="Open plugins"
           onClick={openPluginPanel}
-          {...toolbarDragProps('plugins')}
+          {...toolbarDragProps("plugins")}
         >
           <Puzzle size={15} />
         </button>
       ),
     },
     {
-      id: 'github',
+      id: "github",
       node: (
-        <button type="button"
-          className={toolbarButtonClass('github')}
+        <button
+          type="button"
+          className={toolbarButtonClass("github")}
           data-toolbar-id="github"
           aria-label="Open GitHub"
           title="Open GitHub"
           onClick={() => openGithubPanel()}
-          {...toolbarDragProps('github')}
+          {...toolbarDragProps("github")}
         >
           <Github size={15} />
         </button>
       ),
     },
     {
-      id: 'issues',
+      id: "issues",
       node: (
         <IconButton
-          className={toolbarButtonClass('issues')}
+          className={toolbarButtonClass("issues")}
           data-toolbar-id="issues"
           label="Open Issues"
           title="Open Issues"
           onClick={openIssuesPanel}
-          {...toolbarDragProps('issues')}
+          {...toolbarDragProps("issues")}
         >
           <CircleDot size={15} />
         </IconButton>
       ),
     },
     {
-      id: 'remote',
+      id: "remote",
       node: (
-        <button type="button"
-          className={toolbarButtonClass('remote')}
+        <button
+          type="button"
+          className={toolbarButtonClass("remote")}
           data-toolbar-id="remote"
           aria-label="Open Remote Development"
           title="Open Remote Development"
           onClick={openRemotePanel}
-          {...toolbarDragProps('remote')}
+          {...toolbarDragProps("remote")}
         >
           <MonitorSmartphone size={15} />
         </button>
       ),
     },
     {
-      id: 'agents',
+      id: "agents",
       node: (
-        <button type="button"
-          className={toolbarButtonClass('agents')}
+        <button
+          type="button"
+          className={toolbarButtonClass("agents")}
           data-toolbar-id="agents"
           aria-label="Open Agents"
           title="Open Agents (Ctrl+Shift+A)"
           onClick={openAgentsPanel}
-          {...toolbarDragProps('agents')}
+          {...toolbarDragProps("agents")}
         >
           <MessagesSquare size={15} />
         </button>
       ),
     },
     {
-      id: 'builder',
+      id: "builder",
       node: (
-        <button type="button"
-          className={toolbarButtonClass('builder')}
+        <button
+          type="button"
+          className={toolbarButtonClass("builder")}
           data-toolbar-id="builder"
           aria-label="Create plugin or theme"
           title="Create plugin or theme"
           onClick={openBuilderPanel}
-          {...toolbarDragProps('builder')}
+          {...toolbarDragProps("builder")}
         >
           <WandSparkles size={15} />
         </button>
       ),
     },
     {
-      id: 'terminal',
+      id: "terminal",
       node: (
-        <button type="button"
-          className={toolbarButtonClass('terminal')}
+        <button
+          type="button"
+          className={toolbarButtonClass("terminal")}
           data-toolbar-id="terminal"
           aria-label="New terminal (Ctrl+T)"
           title="New terminal (Ctrl+T)"
           onClick={() => openTerminal()}
-          {...toolbarDragProps('terminal')}
+          {...toolbarDragProps("terminal")}
         >
           <TerminalIcon size={15} />
         </button>
@@ -5841,7 +5879,8 @@ function App() {
     ...pluginRuntime.actions.map((action) => ({
       id: action.id,
       node: (
-        <button type="button"
+        <button
+          type="button"
           className={toolbarButtonClass(action.id)}
           data-toolbar-id={action.id}
           aria-label={action.label}
@@ -5875,706 +5914,747 @@ function App() {
   // #region Render: shell, sidebar, editor, context menus, dialogs
   return (
     <main
-      className={`app-shell app-theme-${activeAppTheme.id} ${settings.editorGlassEnabled ? 'editor-glass-enabled' : ''} ${editorBackgroundUrl ? 'has-editor-background' : ''}       ${settings.titleBarEnabled ? '' : 'titlebar-off'}`}
-      style={{
-        fontFamily: resolveInterfaceFont(settings),
-        '--editor-background-image': editorBackgroundUrl
-          ? `url("${editorBackgroundUrl}")`
-          : 'none',
-      } as CSSProperties}
+      className={`app-shell app-theme-${activeAppTheme.id} ${settings.editorGlassEnabled ? "editor-glass-enabled" : ""} ${editorBackgroundUrl ? "has-editor-background" : ""}       ${settings.titleBarEnabled ? "" : "titlebar-off"}`}
+      style={
+        {
+          fontFamily: resolveInterfaceFont(settings),
+          "--editor-background-image": editorBackgroundUrl
+            ? `url("${editorBackgroundUrl}")`
+            : "none",
+        } as CSSProperties
+      }
       onClick={() => {
         if (contextMenu) setContextMenu(null);
       }}
     >
       <style>{dynamicThemeCss}</style>
       {customAppThemeCss && <style>{customAppThemeCss}</style>}
-      {availableUpdate && availableUpdate.version !== dismissedUpdateVersion && (
-        <aside className="update-banner" aria-label="Update available">
-          <div className="update-banner-copy" role="status" aria-live="polite">
-            <strong>Arc {availableUpdate.version} is available</strong>
-            <span>You have {availableUpdate.currentVersion}.</span>
-          </div>
-          {updateInstalling ? (
-            <div className="update-banner-progress">
-              <span>
-                {updatePercent === null
-                  ? 'Downloading update…'
-                  : `Downloading update… ${updatePercent}%`}
-              </span>
-              <div>
-                <i
-                  style={{
-                    width: `${updatePercent === null ? 15 : updatePercent}%`,
-                  }}
-                />
-              </div>
+      {availableUpdate &&
+        availableUpdate.version !== dismissedUpdateVersion && (
+          <aside className="update-banner" aria-label="Update available">
+            <div
+              className="update-banner-copy"
+              role="status"
+              aria-live="polite"
+            >
+              <strong>Arc {availableUpdate.version} is available</strong>
+              <span>You have {availableUpdate.currentVersion}.</span>
             </div>
-          ) : (
-            <div className="update-banner-actions">
-              <button type="button" disabled={updateChecking} onClick={() => void installUpdate()}>Install</button>
-              <button type="button"
-                className="secondary"
-                onClick={() =>
-                  setDismissedUpdateVersion(availableUpdate.version)
-                }
-              >
-                Later
-              </button>
-            </div>
-          )}
-        </aside>
-      )}
-      {settings.titleBarEnabled && <TitleBar />}
-      <div className="app-body">
-      {!workspace &&
-      terminals.length === 0 &&
-      !groups.some(
-        (group) =>
-          group.tabs.includes(PLUGIN_TAB_KEY) ||
-          group.tabs.includes(BUILDER_TAB_KEY) ||
-          group.tabs.includes(AGENTS_TAB_KEY),
-      ) ? (
-        <section className="welcome-screen">
-          <div className="welcome-tools">
-            <IconButton
-              className="settings-launch"
-              label="New terminal (Ctrl+T)"
-              title="New terminal (Ctrl+T)"
-              onClick={() => openTerminal()}
-            >
-              <TerminalIcon size={15} />
-            </IconButton>
-            <IconButton
-              className="settings-launch"
-              label="Open plugins"
-              title="Open plugins"
-              onClick={openPluginPanel}
-            >
-              <Puzzle size={15} />
-            </IconButton>
-            <IconButton
-              className="settings-launch"
-              label="Open settings (Ctrl+,)"
-              title="Settings (Ctrl+,)"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <SettingsIcon size={15} />
-            </IconButton>
-          </div>
-          <div className="welcome-content">
-            <div className="welcome-name">Arc</div>
-            <button type="button"
-              className="welcome-open"
-              onClick={() => void openWorkspace()}
-            >
-              Open Folder
-            </button>
-            <div className="welcome-shortcuts">
-              <div>
+            {updateInstalling ? (
+              <div className="update-banner-progress">
                 <span>
-                  <kbd>Ctrl</kbd> <kbd>K</kbd> <kbd>Ctrl</kbd> <kbd>O</kbd>
+                  {updatePercent === null
+                    ? "Downloading update…"
+                    : `Downloading update… ${updatePercent}%`}
                 </span>
-                <span>Open folder</span>
+                <div>
+                  <i
+                    style={{
+                      width: `${updatePercent === null ? 15 : updatePercent}%`,
+                    }}
+                  />
+                </div>
               </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>T</kbd>
-                </span>
-                <span>New terminal</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>B</kbd>
-                </span>
-                <span>Show file viewer</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>W</kbd>
-                </span>
-                <span>Close editor</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>S</kbd>
-                </span>
-                <span>Save file</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Shift</kbd> <kbd>Alt</kbd> <kbd>F</kbd>
-                </span>
-                <span>Format document</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>\</kbd>
-                </span>
-                <span>Split editor</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>\</kbd>
-                </span>
-                <span>Horizontal split</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>,</kbd>
-                </span>
-                <span>Settings</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>N</kbd>
-                </span>
-                <span>New file</span>
-              </div>
-              <div>
-                <span>
-                  <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>
-                </span>
-                <span>New folder</span>
-              </div>
-            </div>
-            {message && settings.notificationsEnabled && (
-              <div
-                className={`welcome-message ${message.startsWith('Could not') ? 'error' : ''}`}
-              >
-                {message}
+            ) : (
+              <div className="update-banner-actions">
+                <button
+                  type="button"
+                  disabled={updateChecking}
+                  onClick={() => void installUpdate()}
+                >
+                  Install
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    setDismissedUpdateVersion(availableUpdate.version)
+                  }
+                >
+                  Later
+                </button>
               </div>
             )}
-          </div>
-        </section>
-      ) : (
-        <>
-          {workspace && viewerOpen && (
-            <aside
-              ref={fileExplorerRef}
-              className="file-explorer"
-              style={{
-                width: settings.sidebarWidth,
-                flexBasis: settings.sidebarWidth,
-              }}
-              onContextMenu={(event) => {
-                if ((event.target as HTMLElement).closest('.tree-row')) return;
-                event.preventDefault();
-                setSelectedDirectory('');
-                setContextMenu({
-                  x: Math.min(event.clientX, window.innerWidth - 205),
-                  y: Math.min(event.clientY, window.innerHeight - 230),
-                });
-              }}
-            >
-              <div className="explorer-heading">
-                <div className="explorer-actions">
-                  <IconButton
-                    label="Settings (Ctrl+,)"
-                    onClick={() => setSettingsOpen(true)}
-                  >
-                    <SettingsIcon size={14} />
-                  </IconButton>
-                </div>
-                <div className="explorer-actions">
-                  <IconButton
-                    label="Search files"
-                    onClick={() => {
-                      setSearchOpen((value) => !value);
-                      setFilter('');
-                    }}
-                  >
-                    <Search size={14} />
-                  </IconButton>
-                  <IconButton
-                    label="Open another folder"
-                    onClick={() => void openWorkspace()}
-                  >
-                    <FolderOpen size={14} />
-                  </IconButton>
-                  <IconButton
-                    label="New file (Ctrl+N)"
-                    onClick={() => startCreating('file')}
-                  >
-                    <FilePlus2 size={14} />
-                  </IconButton>
-                  <IconButton
-                    label="New folder (Ctrl+Shift+N)"
-                    onClick={() => startCreating('folder')}
-                  >
-                    <FolderPlus size={14} />
-                  </IconButton>
-                  <IconButton
-                    label="Hide file viewer (Ctrl+B)"
-                    onClick={() => setViewerOpen(false)}
-                  >
-                    <PanelLeftClose size={14} />
-                  </IconButton>
-                </div>
-              </div>
-              {searchOpen && (
-                <label className="search-row">
-                  <Search size={15} />
-                  <Input
-
-                    value={filter}
-                    onChange={(event) => setFilter(event.target.value)}
-                    placeholder="Find file"
-                  />
-                  <IconButton
-                    label="Close search"
-                    onClick={() => {
-                      setSearchOpen(false);
-                      setFilter('');
-                    }}
-                  >
-                    <X size={15} />
-                  </IconButton>
-                </label>
-              )}
-              <div
-                ref={treeScrollRef}
-                className="tree-scroll"
-                data-file-tree
-                onScroll={(event) => {
-                  pendingTreeScrollTop.current =
-                    Math.floor(event.currentTarget.scrollTop / 24) * 24;
-                  if (treeScrollFrame.current !== null) return;
-                  treeScrollFrame.current = window.requestAnimationFrame(() => {
-                    treeScrollFrame.current = null;
-                    setTreeScrollTop(pendingTreeScrollTop.current);
-                  });
-                }}
-                onDragOver={(event) => {
-                  if ((event.target as HTMLElement).closest('.tree-row'))
-                    return;
-                  handleTreeDragOver(event, '');
-                }}
-                onDragLeave={(event) => {
-                  if (
-                    !event.currentTarget.contains(
-                      event.relatedTarget as Node | null,
-                    )
-                  )
-                    setDropTargetPath(null);
-                }}
-                onDrop={(event) => {
-                  if ((event.target as HTMLElement).closest('.tree-row'))
-                    return;
-                  handleTreeDrop(event, '');
-                }}
-                onClick={(event) => {
-                  // Empty space below the last row selects the workspace
-                  // root (VS Code behavior): new files land at the root.
-                  if (
-                    (event.target as HTMLElement).closest(
-                      '.tree-row, .tree-create-row, input',
-                    )
-                  )
-                    return;
-                  setSelectedPaths(new Set());
-                  setSelectedPath('');
-                  setSelectedDirectory('');
-                  selectionAnchor.current = '';
-                }}
-              >
-                {newItemKind &&
-                  (deferredFilter.trim() ||
-                    !selectedDirectory ||
-                    !createAnchorVisible) &&
-                  renderCreateInput(newItemKind)}
-                {deferredFilter.trim() ? (
-                  filteredFiles.length ? (
-                    renderSearchResults()
-                  ) : (
-                    <div className="empty-hint">No files found.</div>
-                  )
-                ) : tree.length ? (
-                  renderTree()
-                ) : (
-                  <div className="empty-hint">No visible files.</div>
-                )}
-              </div>
-            </aside>
-          )}
-          {workspace && (
-            <div
-              className={`file-explorer-resizer ${viewerOpen ? '' : 'collapsed'}`}
-              role="separator"
-              tabIndex={0}
-              aria-label="Resize file viewer"
-              aria-orientation="vertical"
-              aria-valuemin={MIN_VIEWER_WIDTH}
-              aria-valuemax={480}
-              aria-valuenow={settings.sidebarWidth}
-              onPointerDown={beginViewerResize}
-              onKeyDown={(event) => {
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
-                  return;
-                event.preventDefault();
-                const nextWidth =
-                  settings.sidebarWidth +
-                  (event.key === 'ArrowRight' ? 10 : -10);
-                if (nextWidth < MIN_VIEWER_WIDTH) setViewerOpen(false);
-                else {
-                  setViewerOpen(true);
-                  updateSettings({ sidebarWidth: Math.min(480, nextWidth) });
-                }
-              }}
-            >
-              <span />
-            </div>
-          )}
-          {workspace && !viewerOpen && (
-            <button type="button"
-              className="show-file-explorer"
-              title="Show file viewer (Ctrl+B)"
-              onClick={() => setViewerOpen(true)}
-            >
-              <PanelLeftOpen size={15} />
-            </button>
-          )}
-          {!workspace && (
-            <div className="terminal-global-tools">
+          </aside>
+        )}
+      {settings.titleBarEnabled && <TitleBar />}
+      <div className="app-body">
+        {!workspace &&
+        terminals.length === 0 &&
+        !groups.some(
+          (group) =>
+            group.tabs.includes(PLUGIN_TAB_KEY) ||
+            group.tabs.includes(BUILDER_TAB_KEY) ||
+            group.tabs.includes(AGENTS_TAB_KEY),
+        ) ? (
+          <section className="welcome-screen">
+            <div className="welcome-tools">
               <IconButton
-              className="settings-launch"
-              label="Open folder"
-              title="Open folder"
-                onClick={() => void openWorkspace()}
-              >
-                <FolderOpen size={15} />
-              </IconButton>
-              <IconButton
-              className="settings-launch"
-              label="New terminal (Ctrl+T)"
-              title="New terminal (Ctrl+T)"
+                className="settings-launch"
+                label="New terminal (Ctrl+T)"
+                title="New terminal (Ctrl+T)"
                 onClick={() => openTerminal()}
               >
                 <TerminalIcon size={15} />
               </IconButton>
               <IconButton
-              className="settings-launch"
-              label="Open plugins"
-              title="Open plugins"
+                className="settings-launch"
+                label="Open plugins"
+                title="Open plugins"
                 onClick={openPluginPanel}
               >
                 <Puzzle size={15} />
               </IconButton>
               <IconButton
-              className="settings-launch"
-              label="Open settings (Ctrl+,)"
-              title="Settings (Ctrl+,)"
+                className="settings-launch"
+                label="Open settings (Ctrl+,)"
+                title="Settings (Ctrl+,)"
                 onClick={() => setSettingsOpen(true)}
               >
                 <SettingsIcon size={15} />
               </IconButton>
             </div>
-          )}
-          <section className="editor-root">
-            {/* eslint-disable-next-line react/refs -- Layout reads editor refs only to build props. */}
-            <div className="editor-content">{renderLayout(layout)}</div>
-            {pluginRuntime.statusItems.length > 0 && (
-              <div className="plugin-status-bar">
-                {pluginRuntime.statusItems
-                  .filter((item) => item.position !== 'right')
-                  .map((item) => (
-                    <button type="button"
-                      key={item.id}
-                      title={item.tooltip ?? item.pluginName}
-                      onClick={() => void runPluginStatusItem(item)}
-                    >
-                      {item.text}
-                    </button>
-                  ))}
-                <span />
-                {pluginRuntime.statusItems
-                  .filter((item) => item.position === 'right')
-                  .map((item) => (
-                    <button type="button"
-                      key={item.id}
-                      title={item.tooltip ?? item.pluginName}
-                      onClick={() => void runPluginStatusItem(item)}
-                    >
-                      {item.text}
-                    </button>
-                  ))}
+            <div className="welcome-content">
+              <div className="welcome-name">Arc</div>
+              <button
+                type="button"
+                className="welcome-open"
+                onClick={() => void openWorkspace()}
+              >
+                Open Folder
+              </button>
+              <div className="welcome-shortcuts">
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>K</kbd> <kbd>Ctrl</kbd> <kbd>O</kbd>
+                  </span>
+                  <span>Open folder</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>T</kbd>
+                  </span>
+                  <span>New terminal</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>B</kbd>
+                  </span>
+                  <span>Show file viewer</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>W</kbd>
+                  </span>
+                  <span>Close editor</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>S</kbd>
+                  </span>
+                  <span>Save file</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Shift</kbd> <kbd>Alt</kbd> <kbd>F</kbd>
+                  </span>
+                  <span>Format document</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>\</kbd>
+                  </span>
+                  <span>Split editor</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>\</kbd>
+                  </span>
+                  <span>Horizontal split</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>,</kbd>
+                  </span>
+                  <span>Settings</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>N</kbd>
+                  </span>
+                  <span>New file</span>
+                </div>
+                <div>
+                  <span>
+                    <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>
+                  </span>
+                  <span>New folder</span>
+                </div>
               </div>
-            )}
-            <div
-              className="editor-footer"
-              onDragOver={(event) => {
-                if (!toolbarDrag) return;
-                event.preventDefault();
-                event.dataTransfer.dropEffect = 'move';
-                const { targetId, after } = toolbarDropTarget(
-                  event.currentTarget,
-                  event.clientX,
-                );
-                setToolbarDrag((current) =>
-                  current &&
-                  (current.targetId !== targetId || current.after !== after)
-                    ? { ...current, targetId, after }
-                    : current,
-                );
-              }}
-              onDragLeave={(event) => {
-                if (
-                  event.currentTarget.contains(event.relatedTarget as Node | null)
-                ) {
-                  return;
-                }
-                setToolbarDrag((current) =>
-                  current ? { ...current, targetId: '' } : current,
-                );
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                const sourceId =
-                  event.dataTransfer.getData('text/plain') ||
-                  toolbarDrag?.sourceId;
-                const { targetId, after } = toolbarDropTarget(
-                  event.currentTarget,
-                  event.clientX,
-                );
-                if (sourceId && targetId) {
-                  reorderToolbar(sourceId, targetId, after);
-                }
-                setToolbarDrag(null);
-              }}
-            >
-              {orderedToolbarItems.map((item) => (
-                <Fragment key={item.id}>{item.node}</Fragment>
-              ))}
+              {message && settings.notificationsEnabled && (
+                <div
+                  className={`welcome-message ${message.startsWith("Could not") ? "error" : ""}`}
+                >
+                  {message}
+                </div>
+              )}
             </div>
-            {message && settings.notificationsEnabled && (
-              <div
-                className={`message ${message.startsWith('Could not') ? 'error' : ''}`}
-                role={message.startsWith('Could not') ? 'alert' : 'status'}
-                onMouseDown={(event) => {
-                  event.currentTarget.style.cursor = 'default';
+          </section>
+        ) : (
+          <>
+            {workspace && viewerOpen && (
+              <aside
+                ref={fileExplorerRef}
+                className="file-explorer"
+                style={{
+                  width: settings.sidebarWidth,
+                  flexBasis: settings.sidebarWidth,
                 }}
-                onClick={() => {
-                  messageHovered.current = false;
-                  setMessage('');
-                }}
-                onMouseEnter={() => {
-                  messageHovered.current = true;
-                }}
-                onMouseLeave={() => {
-                  messageHovered.current = false;
-                  const leaving = message;
-                  window.setTimeout(
-                    () =>
-                      setMessage((current) =>
-                        current === leaving ? '' : current,
-                      ),
-                    900,
-                  );
+                onContextMenu={(event) => {
+                  if ((event.target as HTMLElement).closest(".tree-row"))
+                    return;
+                  event.preventDefault();
+                  setSelectedDirectory("");
+                  setContextMenu({
+                    x: Math.min(event.clientX, window.innerWidth - 205),
+                    y: Math.min(event.clientY, window.innerHeight - 230),
+                  });
                 }}
               >
-                <span className="message-dot" aria-hidden="true" />
-                <span className="message-text">{message}</span>
-                <IconButton
-                  className="message-dismiss"
-                  label="Dismiss notification"
-                  size="sm"
+                <div className="explorer-heading">
+                  <div className="explorer-actions">
+                    <IconButton
+                      label="Settings (Ctrl+,)"
+                      onClick={() => setSettingsOpen(true)}
+                    >
+                      <SettingsIcon size={14} />
+                    </IconButton>
+                  </div>
+                  <div className="explorer-actions">
+                    <IconButton
+                      label="Search files"
+                      onClick={() => {
+                        setSearchOpen((value) => !value);
+                        setFilter("");
+                      }}
+                    >
+                      <Search size={14} />
+                    </IconButton>
+                    <IconButton
+                      label="Open another folder"
+                      onClick={() => void openWorkspace()}
+                    >
+                      <FolderOpen size={14} />
+                    </IconButton>
+                    <IconButton
+                      label="New file (Ctrl+N)"
+                      onClick={() => startCreating("file")}
+                    >
+                      <FilePlus2 size={14} />
+                    </IconButton>
+                    <IconButton
+                      label="New folder (Ctrl+Shift+N)"
+                      onClick={() => startCreating("folder")}
+                    >
+                      <FolderPlus size={14} />
+                    </IconButton>
+                    <IconButton
+                      label="Hide file viewer (Ctrl+B)"
+                      onClick={() => setViewerOpen(false)}
+                    >
+                      <PanelLeftClose size={14} />
+                    </IconButton>
+                  </div>
+                </div>
+                {searchOpen && (
+                  <label className="search-row">
+                    <Search size={15} />
+                    <Input
+                      value={filter}
+                      onChange={(event) => setFilter(event.target.value)}
+                      placeholder="Find file"
+                    />
+                    <IconButton
+                      label="Close search"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        setFilter("");
+                      }}
+                    >
+                      <X size={15} />
+                    </IconButton>
+                  </label>
+                )}
+                <div
+                  ref={treeScrollRef}
+                  className="tree-scroll"
+                  data-file-tree
+                  onScroll={(event) => {
+                    pendingTreeScrollTop.current =
+                      Math.floor(event.currentTarget.scrollTop / 24) * 24;
+                    if (treeScrollFrame.current !== null) return;
+                    treeScrollFrame.current = window.requestAnimationFrame(
+                      () => {
+                        treeScrollFrame.current = null;
+                        setTreeScrollTop(pendingTreeScrollTop.current);
+                      },
+                    );
+                  }}
+                  onDragOver={(event) => {
+                    if ((event.target as HTMLElement).closest(".tree-row"))
+                      return;
+                    handleTreeDragOver(event, "");
+                  }}
+                  onDragLeave={(event) => {
+                    if (
+                      !event.currentTarget.contains(
+                        event.relatedTarget as Node | null,
+                      )
+                    )
+                      setDropTargetPath(null);
+                  }}
+                  onDrop={(event) => {
+                    if ((event.target as HTMLElement).closest(".tree-row"))
+                      return;
+                    handleTreeDrop(event, "");
+                  }}
+                  onClick={(event) => {
+                    if (
+                      (event.target as HTMLElement).closest(
+                        ".tree-row, .tree-create-row, input",
+                      )
+                    )
+                      return;
+                    setSelectedPaths(new Set());
+                    setSelectedPath("");
+                    setSelectedDirectory("");
+                    selectionAnchor.current = "";
+                  }}
                 >
-                  <X size={13} />
+                  {newItemKind &&
+                    (deferredFilter.trim() ||
+                      !selectedDirectory ||
+                      !createAnchorVisible) &&
+                    renderCreateInput(newItemKind)}
+                  {deferredFilter.trim() ? (
+                    filteredFiles.length ? (
+                      renderSearchResults()
+                    ) : (
+                      <div className="empty-hint">No files found.</div>
+                    )
+                  ) : tree.length ? (
+                    renderTree()
+                  ) : (
+                    <div className="empty-hint">No visible files.</div>
+                  )}
+                </div>
+              </aside>
+            )}
+            {workspace && (
+              <div
+                className={`file-explorer-resizer ${viewerOpen ? "" : "collapsed"}`}
+                role="separator"
+                tabIndex={0}
+                aria-label="Resize file viewer"
+                aria-orientation="vertical"
+                aria-valuemin={MIN_VIEWER_WIDTH}
+                aria-valuemax={480}
+                aria-valuenow={settings.sidebarWidth}
+                onPointerDown={beginViewerResize}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+                    return;
+                  event.preventDefault();
+                  const nextWidth =
+                    settings.sidebarWidth +
+                    (event.key === "ArrowRight" ? 10 : -10);
+                  if (nextWidth < MIN_VIEWER_WIDTH) setViewerOpen(false);
+                  else {
+                    setViewerOpen(true);
+                    updateSettings({ sidebarWidth: Math.min(480, nextWidth) });
+                  }
+                }}
+              >
+                <span />
+              </div>
+            )}
+            {workspace && !viewerOpen && (
+              <button
+                type="button"
+                className="show-file-explorer"
+                title="Show file viewer (Ctrl+B)"
+                onClick={() => setViewerOpen(true)}
+              >
+                <PanelLeftOpen size={15} />
+              </button>
+            )}
+            {!workspace && (
+              <div className="terminal-global-tools">
+                <IconButton
+                  className="settings-launch"
+                  label="Open folder"
+                  title="Open folder"
+                  onClick={() => void openWorkspace()}
+                >
+                  <FolderOpen size={15} />
+                </IconButton>
+                <IconButton
+                  className="settings-launch"
+                  label="New terminal (Ctrl+T)"
+                  title="New terminal (Ctrl+T)"
+                  onClick={() => openTerminal()}
+                >
+                  <TerminalIcon size={15} />
+                </IconButton>
+                <IconButton
+                  className="settings-launch"
+                  label="Open plugins"
+                  title="Open plugins"
+                  onClick={openPluginPanel}
+                >
+                  <Puzzle size={15} />
+                </IconButton>
+                <IconButton
+                  className="settings-launch"
+                  label="Open settings (Ctrl+,)"
+                  title="Settings (Ctrl+,)"
+                  onClick={() => setSettingsOpen(true)}
+                >
+                  <SettingsIcon size={15} />
                 </IconButton>
               </div>
             )}
-          </section>
-          {contextMenu && (
-            <div
-              className="context-menu ui-menu"
-              style={{ left: contextMenu.x, top: contextMenu.y }}
-              onMouseLeave={() => setContextMenu(null)}
+            <section className="editor-root">
+              {/* eslint-disable-next-line react/refs -- Layout reads editor refs only to build props. */}
+              <div className="editor-content">{renderLayout(layout)}</div>
+              {pluginRuntime.statusItems.length > 0 && (
+                <div className="plugin-status-bar">
+                  {pluginRuntime.statusItems
+                    .filter((item) => item.position !== "right")
+                    .map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        title={item.tooltip ?? item.pluginName}
+                        onClick={() => void runPluginStatusItem(item)}
+                      >
+                        {item.text}
+                      </button>
+                    ))}
+                  <span />
+                  {pluginRuntime.statusItems
+                    .filter((item) => item.position === "right")
+                    .map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        title={item.tooltip ?? item.pluginName}
+                        onClick={() => void runPluginStatusItem(item)}
+                      >
+                        {item.text}
+                      </button>
+                    ))}
+                </div>
+              )}
+              <div
+                className="editor-footer"
+                onDragOver={(event) => {
+                  if (!toolbarDrag) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  const { targetId, after } = toolbarDropTarget(
+                    event.currentTarget,
+                    event.clientX,
+                  );
+                  setToolbarDrag((current) =>
+                    current &&
+                    (current.targetId !== targetId || current.after !== after)
+                      ? { ...current, targetId, after }
+                      : current,
+                  );
+                }}
+                onDragLeave={(event) => {
+                  if (
+                    event.currentTarget.contains(
+                      event.relatedTarget as Node | null,
+                    )
+                  ) {
+                    return;
+                  }
+                  setToolbarDrag((current) =>
+                    current ? { ...current, targetId: "" } : current,
+                  );
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const sourceId =
+                    event.dataTransfer.getData("text/plain") ||
+                    toolbarDrag?.sourceId;
+                  const { targetId, after } = toolbarDropTarget(
+                    event.currentTarget,
+                    event.clientX,
+                  );
+                  if (sourceId && targetId) {
+                    reorderToolbar(sourceId, targetId, after);
+                  }
+                  setToolbarDrag(null);
+                }}
+              >
+                {orderedToolbarItems.map((item) => (
+                  <Fragment key={item.id}>{item.node}</Fragment>
+                ))}
+              </div>
+              {message && settings.notificationsEnabled && (
+                <div
+                  className={`message ${message.startsWith("Could not") ? "error" : ""}`}
+                  role={message.startsWith("Could not") ? "alert" : "status"}
+                  onMouseDown={(event) => {
+                    event.currentTarget.style.cursor = "default";
+                  }}
+                  onClick={() => {
+                    messageHovered.current = false;
+                    setMessage("");
+                  }}
+                  onMouseEnter={() => {
+                    messageHovered.current = true;
+                  }}
+                  onMouseLeave={() => {
+                    messageHovered.current = false;
+                    const leaving = message;
+                    window.setTimeout(
+                      () =>
+                        setMessage((current) =>
+                          current === leaving ? "" : current,
+                        ),
+                      900,
+                    );
+                  }}
+                >
+                  <span className="message-dot" aria-hidden="true" />
+                  <span className="message-text">{message}</span>
+                  <IconButton
+                    className="message-dismiss"
+                    label="Dismiss notification"
+                    size="sm"
+                  >
+                    <X size={13} />
+                  </IconButton>
+                </div>
+              )}
+            </section>
+            {contextMenu && (
+              <div
+                className="context-menu ui-menu"
+                style={{ left: contextMenu.x, top: contextMenu.y }}
+                onMouseLeave={() => setContextMenu(null)}
+                onClick={(event) => event.stopPropagation()}
+              >
+                {contextMenu.target ? (
+                  (() => {
+                    const target = contextMenu.target;
+                    return (
+                      <>
+                        {pluginRuntime.contextMenuItems.map((item) => (
+                          <button
+                            type="button"
+                            key={item.id}
+                            onClick={() =>
+                              void runPluginContextMenuItem(item, target)
+                            }
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                        {pluginRuntime.contextMenuItems.length > 0 && (
+                          <div className="menu-divider" />
+                        )}
+                        {pluginRuntime.contextMenuItems.length === 0 && (
+                          <div className="menu-divider" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const directory =
+                              target.kind === "directory"
+                                ? target.path
+                                : parentDirectory(target.path);
+                            setSelectedDirectory(directory);
+                            startCreating("file", directory);
+                          }}
+                        >
+                          Create File
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const directory =
+                              target.kind === "directory"
+                                ? target.path
+                                : parentDirectory(target.path);
+                            setSelectedDirectory(directory);
+                            startCreating("folder", directory);
+                          }}
+                        >
+                          Create Folder
+                        </button>
+                        <div className="menu-divider" />
+                        <button
+                          type="button"
+                          onClick={() => startRename(target)}
+                        >
+                          Rename <kbd>F2</kbd>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void duplicateEntry(target)}
+                        >
+                          Duplicate
+                        </button>
+                        <button type="button" onClick={() => copyEntry(target)}>
+                          Copy <kbd>Ctrl+C</kbd>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!fileClipboard}
+                          onClick={() =>
+                            void pasteEntry(
+                              target.kind === "directory"
+                                ? target.path
+                                : parentDirectory(target.path),
+                            )
+                          }
+                        >
+                          Paste{" "}
+                          {target.kind === "directory"
+                            ? "into Folder"
+                            : "Beside"}{" "}
+                          <kbd>Ctrl+V</kbd>
+                        </button>
+                        <div className="menu-divider" />
+                        <button
+                          type="button"
+                          className="danger-item"
+                          onClick={() => void deleteEntries(currentSelection())}
+                        >
+                          Delete <kbd>Del</kbd>
+                        </button>
+                        <div className="menu-divider" />
+                        <button
+                          type="button"
+                          onClick={() => void openContainingFolder(target)}
+                        >
+                          Open Containing Folder
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copyPath(target, false)}
+                        >
+                          Copy Path
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copyPath(target, true)}
+                        >
+                          Copy Relative Path
+                        </button>
+                      </>
+                    );
+                  })()
+                ) : (
+                  <>
+                    {pluginRuntime.contextMenuItems.map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        onClick={() => void runPluginContextMenuItem(item)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                    {pluginRuntime.contextMenuItems.length > 0 && (
+                      <div className="menu-divider" />
+                    )}
+                    {pluginRuntime.contextMenuItems.length === 0 && (
+                      <div className="menu-divider" />
+                    )}
+                    <button
+                      type="button"
+                      disabled={!fileClipboard}
+                      onClick={() => void pasteEntry("")}
+                    >
+                      Paste here <kbd>Ctrl+V</kbd>
+                    </button>
+                    <div className="menu-divider" />
+                    <button
+                      type="button"
+                      onClick={() => void openContainingFolder()}
+                    >
+                      Open Containing Folder
+                    </button>
+                    <div className="menu-divider" />
+                    <button type="button" onClick={() => startCreating("file")}>
+                      Create File
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startCreating("folder")}
+                    >
+                      Create Folder
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+        {commandPaletteOpen && (
+          <div
+            className="command-palette-backdrop"
+            onClick={() => setCommandPaletteOpen(false)}
+          >
+            <section
+              className="command-palette-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Command palette"
               onClick={(event) => event.stopPropagation()}
             >
-              {contextMenu.target ? (() => {
-                const target = contextMenu.target;
-                return (
-                <>
-                  {pluginRuntime.contextMenuItems.map((item) => (
-                    <button type="button"
-                      key={item.id}
-                      onClick={() =>
-                        void runPluginContextMenuItem(item, target)
-                      }
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                  {pluginRuntime.contextMenuItems.length > 0 && (
-                    <div className="menu-divider" />
-                  )}
-                  {pluginRuntime.contextMenuItems.length === 0 && (
-                    <div className="menu-divider" />
-                  )}
-                  <button type="button"
-                    onClick={() => {
-                      const directory =
-                        target.kind === 'directory'
-                          ? target.path
-                          : parentDirectory(target.path);
-                      setSelectedDirectory(directory);
-                      startCreating('file', directory);
-                    }}
+              <input
+                autoFocus
+                value={commandQuery}
+                placeholder="Search commands and plugin actions…"
+                onChange={(event) => setCommandQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setCommandPaletteOpen(false);
+                  else if (event.key === "Enter" && commandItems[0])
+                    void runPaletteCommand(commandItems[0]);
+                }}
+              />
+              <div>
+                {commandItems.map((command) => (
+                  <button
+                    type="button"
+                    key={command.id}
+                    onClick={() => void runPaletteCommand(command)}
                   >
-                    Create File
+                    <span>
+                      {command.title}
+                      <small>{command.description}</small>
+                    </span>
+                    <small>
+                      {command.shortcut ? (
+                        <kbd>{command.shortcut}</kbd>
+                      ) : (
+                        command.pluginName
+                      )}
+                    </small>
                   </button>
-                  <button type="button"
-                    onClick={() => {
-                      const directory =
-                        target.kind === 'directory'
-                          ? target.path
-                          : parentDirectory(target.path);
-                      setSelectedDirectory(directory);
-                      startCreating('folder', directory);
-                    }}
-                  >
-                    Create Folder
-                  </button>
-                  <div className="menu-divider" />
-                  <button type="button" onClick={() => startRename(target)}>
-                    Rename <kbd>F2</kbd>
-                  </button>
-                  <button type="button"
-                    onClick={() => void duplicateEntry(target)}
-                  >
-                    Duplicate
-                  </button>
-                  <button type="button" onClick={() => copyEntry(target)}>
-                    Copy <kbd>Ctrl+C</kbd>
-                  </button>
-                  <button type="button"
-                    disabled={!fileClipboard}
-                    onClick={() =>
-                      void pasteEntry(
-                        target.kind === 'directory'
-                          ? target.path
-                          : parentDirectory(target.path),
-                      )
-                    }
-                  >
-                    Paste{' '}
-                    {target.kind === 'directory'
-                      ? 'into Folder'
-                      : 'Beside'}{' '}
-                    <kbd>Ctrl+V</kbd>
-                  </button>
-                  <div className="menu-divider" />
-                  <button type="button"
-                    className="danger-item"
-                    onClick={() => void deleteEntries(currentSelection())}
-                  >
-                    Delete <kbd>Del</kbd>
-                  </button>
-                  <div className="menu-divider" />
-                  <button type="button"
-                    onClick={() =>
-                      void openContainingFolder(target)
-                    }
-                  >
-                    Open Containing Folder
-                  </button>
-                  <button type="button"
-                    onClick={() => void copyPath(target, false)}
-                  >
-                    Copy Path
-                  </button>
-                  <button type="button"
-                    onClick={() => void copyPath(target, true)}
-                  >
-                    Copy Relative Path
-                  </button>
-                </>
-                );
-              })() : (
-                <>
-                  {pluginRuntime.contextMenuItems.map((item) => (
-                    <button type="button"
-                      key={item.id}
-                      onClick={() => void runPluginContextMenuItem(item)}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                  {pluginRuntime.contextMenuItems.length > 0 && (
-                    <div className="menu-divider" />
-                  )}
-                  {pluginRuntime.contextMenuItems.length === 0 && (
-                    <div className="menu-divider" />
-                  )}
-                  <button type="button"
-                    disabled={!fileClipboard}
-                    onClick={() => void pasteEntry('')}
-                  >
-                    Paste here <kbd>Ctrl+V</kbd>
-                  </button>
-                  <div className="menu-divider" />
-                  <button type="button" onClick={() => void openContainingFolder()}>
-                    Open Containing Folder
-                  </button>
-                  <div className="menu-divider" />
-                  <button type="button" onClick={() => startCreating('file')}>
-                    Create File
-                  </button>
-                  <button type="button" onClick={() => startCreating('folder')}>
-                    Create Folder
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </>
-      )}
-      {commandPaletteOpen && (
-        <div
-          className="command-palette-backdrop"
-          onClick={() => setCommandPaletteOpen(false)}
-        >
-          <section
-            className="command-palette-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Command palette"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <input
-              autoFocus
-              value={commandQuery}
-              placeholder="Search commands and plugin actions…"
-              onChange={(event) => setCommandQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') setCommandPaletteOpen(false);
-                else if (event.key === 'Enter' && commandItems[0])
-                  void runPaletteCommand(commandItems[0]);
-              }}
-            />
-            <div>
-              {commandItems.map((command) => (
-                <button type="button"
-                  key={command.id}
-                  onClick={() => void runPaletteCommand(command)}
-                >
-                  <span>
-                    {command.title}
-                    <small>{command.description}</small>
-                  </span>
-                  <small>
-                    {command.shortcut ? (
-                      <kbd>{command.shortcut}</kbd>
-                    ) : (
-                      command.pluginName
-                    )}
-                  </small>
-                </button>
-              ))}
-              {commandItems.length === 0 && <p>No matching commands.</p>}
-            </div>
-          </section>
-        </div>
-      )}
+                ))}
+                {commandItems.length === 0 && <p>No matching commands.</p>}
+              </div>
+            </section>
+          </div>
+        )}
       </div>
       {settingsOpen && (
         <Suspense fallback={null}>

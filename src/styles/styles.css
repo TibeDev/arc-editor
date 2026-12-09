@@ -21,7 +21,6 @@ input:focus-visible {
   outline: 1px solid var(--app-focus-ring);
   outline-offset: 1px;
 }
-/* Window chrome */
 .app-shell {
   height: 100vh;
   min-height: 420px;
@@ -136,7 +135,6 @@ input:focus-visible {
   height: 8px;
   cursor: nesw-resize;
 }
-/* File explorer */
 .file-explorer {
   width: 244px;
   flex: 0 0 244px;
@@ -289,7 +287,6 @@ input:focus-visible {
 .show-file-explorer:hover {
   color: var(--app-text);
 }
-/* Editor */
 .editor-pane {
   position: relative;
   isolation: isolate;
@@ -732,7 +729,6 @@ input:focus-visible {
 .tree-create-row input::placeholder {
   color: var(--app-muted);
 }
-/* Menus and command palette */
 .context-menu {
   position: fixed;
   z-index: var(--z-popover);
@@ -934,7 +930,6 @@ input:focus-visible {
   color: var(--app-text);
   background: transparent;
 }
-/* Explorer resizer */
 .file-explorer-resizer {
   position: relative;
   z-index: var(--z-resizer);
@@ -1001,7 +996,6 @@ input:focus-visible {
   background: transparent;
   color: var(--app-text);
 }
-/* The issues item uses IconButton (raw button ratchet); match the plain footer buttons. */
 .editor-footer .settings-launch.icon-button:hover:not(:disabled) {
   background: transparent;
   color: var(--app-text);
@@ -1043,7 +1037,6 @@ input:focus-visible {
   background: transparent;
   color: inherit;
 }
-/* Terminal */
 .terminal-stack {
   position: absolute;
   inset: var(--tab-strip-height) 0 0;
@@ -1073,7 +1066,6 @@ input:focus-visible {
   height: 100%;
   overflow: hidden;
 }
-/* rioterm DOM spans only paint the font box; fill the cell so transparent backgrounds show no row seams. */
 .terminal-surface span {
   display: inline-block;
   height: 100%;
@@ -1126,7 +1118,6 @@ input:focus-visible {
 .editor-pane.drop-target.split-horizontal-before::after {
   inset: 0 0 50% 0;
 }
-/* File viewer is omitted: WebKitGTK drops backdrop-filter during a view transition, so it would snap once a theme reveal ends. */
 .app-shell.editor-glass-enabled .editor-pane,
 .app-shell.editor-glass-enabled .tab-strip,
 .app-shell.editor-glass-enabled .context-menu,
@@ -1188,7 +1179,6 @@ button:disabled {
   background: transparent;
 }
 
-/* Text selection */
 :root,
 body,
 #root {
@@ -1215,7 +1205,6 @@ a {
 }
 
 
-/* App image background */
 .app-shell.has-editor-background {
   position: relative;
   isolation: isolate;

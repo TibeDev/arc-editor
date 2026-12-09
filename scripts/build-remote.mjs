@@ -1,7 +1,3 @@
-// Builds the remote SPA into a temporary folder, then copies only files whose content changed
-// into src-tauri/remote-dist. tauri.conf.json bundles remote-dist as a resource, so tauri-build
-// asks Cargo to rerun when anything in it changes: rewriting unchanged files on every
-// `tauri dev` start recompiled the Rust crate each time.
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm } from "node:fs/promises";

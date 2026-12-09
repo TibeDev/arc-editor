@@ -726,17 +726,12 @@ pub(crate) fn local_file_signature(root: &Path) -> u64 {
             }
             count += 1;
             if count >= 20_000 {
-                // shortcut: entries past 20,000 are not in the signature, so their
-                // changes do not trigger the polling reload; upgrade to an ordered
-                // full-tree hash if large workspaces need live reload.
                 return hasher.finish();
             }
         }
     }
     hasher.finish()
 }
-
-// ---------- Workspace file watcher ----------
 
 #[cfg(test)]
 mod tests {
@@ -751,7 +746,6 @@ mod tests {
             .as_nanos();
         let root = std::env::temp_dir().join(format!("arc-local-server-{suffix}"));
         fs::create_dir_all(&root).unwrap();
-        // Callers pass a canonical root; Windows CI temp dirs use 8.3 names (RUNNER~1).
         let root = dunce::canonicalize(&root).unwrap();
         fs::write(root.join("index.html"), "<!doctype html><body>hello</body>").unwrap();
         fs::write(root.join(".env"), "SECRET=1").unwrap();
