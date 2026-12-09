@@ -16,7 +16,6 @@ import type {
 } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -76,7 +75,6 @@ import { saveAppTheme } from "./lib/appThemes";
 import {
   contentFingerprint,
   extensionOf,
-  makeTree,
   prettierFormat,
   removeNestedEntries,
 } from "./lib/files";
@@ -109,6 +107,7 @@ import { useSettings } from "./app/hooks/useSettings";
 import { useTerminalsAndPreviews } from "./app/hooks/useTerminalsAndPreviews";
 import { useThemes } from "./app/hooks/useThemes";
 import { useUpdater } from "./app/hooks/useUpdater";
+import { useWorkspaceFiles } from "./app/hooks/useWorkspaceFiles";
 import { PluginToolbarIcon } from "./app/FileIcon";
 import { requestWorkspaceAccess } from "./app/PluginViewHost";
 import { SplitContainer } from "./app/SplitContainer";
@@ -176,20 +175,12 @@ function App() {
   >(undefined);
   const [builderIntentKey, setBuilderIntentKey] = useState(0);
   const [appVersion, setAppVersion] = useState(() => (isTauri() ? "" : "dev"));
-  const [workspace, setWorkspace] = useState("");
-  const [files, setFiles] = useState<DiskFile[]>([]);
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
   const fileContents = useRef(new Map<string, string>());
   const pendingEditorContent = useRef(new Set<string>());
   const pendingEditorFrame = useRef<number | null>(null);
   const [diskConflicts, setDiskConflicts] = useState<Set<string>>(new Set());
-  const watcherRoot = useRef("");
-  const activeWatchRoot = useRef("");
-  const watchGeneration = useRef(0);
-  const fsEventQueue = useRef<FsEvent[]>([]);
-  const fsApplyScheduled = useRef(false);
   const lastDiskWrite = useRef(new Map<string, string>());
-  const allowedHiddenPaths = useRef(new Set<string>());
   const openFilesRef = useRef<OpenFile[]>([]);
   const openingPaths = useRef(new Set<string>());
   const dirtyGuardRef = useRef<
@@ -227,6 +218,20 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [message, setMessage] = useState("");
+  const {
+    workspace,
+    setWorkspace,
+    files,
+    setFiles,
+    tree,
+    refreshWorkspace,
+    watcherRoot,
+    allowedHiddenPaths,
+  } = useWorkspaceFiles({
+    showHiddenFiles: settings.showHiddenFiles,
+    processFsEventsRef,
+    setMessage,
+  });
   const {
     themes,
     customThemeIds,
@@ -379,12 +384,9 @@ function App() {
   const viewerSmoother = useRef<ResizeSmoother | null>(null);
   const selectionAnchor = useRef("");
   const trashCounter = useRef(0);
-  const scanGeneration = useRef(0);
-  const scannedTree = useRef("");
   const treeScrollRef = useRef<HTMLDivElement>(null);
   const treeScrollFrame = useRef<number | null>(null);
   const pendingTreeScrollTop = useRef(0);
-  const tree = useMemo(() => makeTree(files), [files]);
   const visibleTreeNodes = useMemo(() => {
     const visible: { node: TreeNode; depth: number }[] = [];
     const visit = (nodes: TreeNode[], depth: number) =>
@@ -869,78 +871,6 @@ function App() {
     groupsRef.current = groups;
   }, [openFiles, groups]);
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    const unlistenAll = Promise.all([
-      listen<FsEvent[]>("fs-changed", (event) => {
-        for (const change of event.payload) fsEventQueue.current.push(change);
-        if (fsApplyScheduled.current) return;
-        fsApplyScheduled.current = true;
-        const flush = () => {
-          fsApplyScheduled.current = false;
-          const events = fsEventQueue.current;
-          fsEventQueue.current = [];
-          if (!events.length) return;
-          if (!watcherRoot.current) {
-            fsEventQueue.current =
-              events.length > 500 ? events.slice(-500) : events;
-            fsApplyScheduled.current = true;
-            window.setTimeout(flush, 120);
-            return;
-          }
-          void processFsEventsRef.current(events);
-        };
-        window.requestAnimationFrame(flush);
-      }),
-      listen<string>("fs-watcher-error", (event) => {
-        setMessage(event.payload);
-      }),
-    ]);
-    return () => {
-      void unlistenAll.then((unlisten) => unlisten.forEach((fn) => fn()));
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    const generation = ++watchGeneration.current;
-    let cancelled = false;
-    const unwatchPath = async (path: string) => {
-      try {
-        await invoke("unwatch_project", { root: path });
-      } catch {
-        // best effort
-      }
-    };
-    void (async () => {
-      const previous = activeWatchRoot.current;
-      if (previous) await unwatchPath(previous);
-      if (!workspace) {
-        watcherRoot.current = "";
-        activeWatchRoot.current = "";
-        return;
-      }
-      try {
-        const watched = await invoke<string>("watch_project", {
-          root: workspace,
-        });
-        if (cancelled || generation !== watchGeneration.current) {
-          return;
-        }
-        watcherRoot.current = watched;
-        activeWatchRoot.current = watched;
-      } catch (error) {
-        if (cancelled) return;
-        watcherRoot.current = "";
-        activeWatchRoot.current = "";
-        setMessage(`Live file updates unavailable: ${String(error)}`);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [workspace]);
-
   // #endregion
 
   // #region Terminals, panels, and previews
@@ -1012,104 +942,6 @@ function App() {
   // #endregion
 
   // #region Workspace refresh
-  const refreshWorkspace = useCallback(
-    async (rootPath: string) => {
-      const generation = ++scanGeneration.current;
-      const collected: DiskFile[] = [];
-      const ignored = new Set([
-        "node_modules",
-        ".git",
-        "dist",
-        "build",
-        ".next",
-        "target",
-        "__pycache__",
-        ".venv",
-        "venv",
-        ".cache",
-      ]);
-      const pending = [{ folder: rootPath, prefix: "" }];
-      let pendingIndex = 0;
-      while (
-        generation === scanGeneration.current &&
-        pendingIndex < pending.length &&
-        collected.length < 5000
-      ) {
-        const batch = pending.slice(pendingIndex, pendingIndex + 4);
-        pendingIndex += batch.length;
-        const contents = await Promise.all(
-          batch.map(({ folder }) => readDir(folder)),
-        );
-        if (generation !== scanGeneration.current) return;
-        const hiddenGrants: { path: string; directory: boolean }[] = [];
-        for (
-          let folderIndex = 0;
-          folderIndex < batch.length;
-          folderIndex += 1
-        ) {
-          const folder = batch[folderIndex];
-          for (const entry of contents[folderIndex]) {
-            if (
-              generation !== scanGeneration.current ||
-              collected.length >= 5000
-            )
-              break;
-            if (
-              ignored.has(entry.name) ||
-              (!settings.showHiddenFiles && entry.name.startsWith("."))
-            )
-              continue;
-            if (entry.name.startsWith(".")) {
-              const hiddenPath = `${folder.folder}/${entry.name}`;
-              const hiddenKey = `${rootPath}:${hiddenPath}`;
-              if (!allowedHiddenPaths.current.has(hiddenKey)) {
-                hiddenGrants.push({
-                  path: hiddenPath,
-                  directory: entry.isDirectory,
-                });
-              }
-            }
-            const relative = folder.prefix
-              ? `${folder.prefix}/${entry.name}`
-              : entry.name;
-            if (entry.isDirectory) {
-              collected.push({
-                name: entry.name,
-                path: relative,
-                kind: "directory",
-              });
-              pending.push({
-                folder: `${folder.folder}/${entry.name}`,
-                prefix: relative,
-              });
-            } else {
-              collected.push({
-                name: entry.name,
-                path: relative,
-                kind: "file",
-              });
-            }
-          }
-        }
-        if (hiddenGrants.length && generation === scanGeneration.current) {
-          await invoke("workspace_allow_hidden_paths", {
-            root: rootPath,
-            paths: hiddenGrants,
-          });
-          if (generation !== scanGeneration.current) return;
-          for (const grant of hiddenGrants) {
-            allowedHiddenPaths.current.add(`${rootPath}:${grant.path}`);
-          }
-        }
-      }
-      if (generation === scanGeneration.current) {
-        scannedTree.current = `${rootPath}\u0000${settings.showHiddenFiles}`;
-        setFiles(collected);
-      }
-    },
-    [settings.showHiddenFiles],
-  );
-
   useEffect(() => {
     const element = treeScrollRef.current;
     if (!element) return;
@@ -1121,28 +953,6 @@ function App() {
     observer.observe(element);
     return () => observer.disconnect();
   }, [viewerOpen, workspace]);
-
-  useEffect(() => {
-    if (!isTauri() || !workspace) return;
-    const rescan = () => {
-      if (document.visibilityState !== "visible") return;
-      if (watcherRoot.current) return;
-      void refreshWorkspace(workspace);
-    };
-    window.addEventListener("focus", rescan);
-    document.addEventListener("visibilitychange", rescan);
-    return () => {
-      window.removeEventListener("focus", rescan);
-      document.removeEventListener("visibilitychange", rescan);
-    };
-  }, [refreshWorkspace, workspace]);
-
-  useEffect(() => {
-    if (!workspace) return;
-    if (scannedTree.current === `${workspace}\u0000${settings.showHiddenFiles}`)
-      return;
-    void refreshWorkspace(workspace);
-  }, [refreshWorkspace, settings.showHiddenFiles, workspace]);
 
   // #endregion
 
@@ -1400,7 +1210,7 @@ function App() {
         localStorage.removeItem("arc.lastWorkspace");
       }
     })();
-  }, [refreshWorkspace]);
+  }, [refreshWorkspace, setWorkspace]);
 
   // #endregion
 
