@@ -257,30 +257,21 @@
 }
 
 .app-shell.app-theme-arc-modern .theme-choice,
-.app-shell.app-theme-arc-modern .theme-choice.active {
-  border-color: transparent;
-}
-
+.app-shell.app-theme-arc-modern .theme-choice.active,
 .app-shell.app-theme-arc-modern .ui-input:not([aria-invalid="true"]),
 .app-shell.app-theme-arc-modern .arc-select-trigger,
 .app-shell.app-theme-arc-modern .tree-create-row,
 .app-shell.app-theme-arc-modern .rename-row input,
 .app-shell.app-theme-arc-modern .command-palette-dialog > input,
 .app-shell.app-theme-arc-modern .web-preview-bar input,
-.app-shell.app-theme-arc-modern .theme-picker-hex input {
-  border-color: transparent;
-}
+.app-shell.app-theme-arc-modern .theme-picker-hex input,
 .app-shell.app-theme-arc-modern .ui-input:not([aria-invalid="true"]):hover:not(:disabled),
-.app-shell.app-theme-arc-modern .arc-select-trigger:hover:not(:disabled) {
-  border-color: transparent;
-}
+.app-shell.app-theme-arc-modern .arc-select-trigger:hover:not(:disabled),
 .app-shell.app-theme-arc-modern .action-button,
 .app-shell.app-theme-arc-modern .icon-button,
 .app-shell.app-theme-arc-modern .tool-button,
 .app-shell.app-theme-arc-modern .settings-provider-card,
-.app-shell.app-theme-arc-modern .bw-btn {
-  border-color: transparent;
-}
+.app-shell.app-theme-arc-modern .bw-btn,
 .app-shell.app-theme-arc-modern .ui-badge,
 .app-shell.app-theme-arc-modern .app-theme-choice-tags > span,
 .app-shell.app-theme-arc-modern .agents-untrusted-pill,

@@ -176,10 +176,7 @@
   background: transparent;
 }
 
-.agents-workspace-body-sidebar-hidden .agents-transcript {
-  padding-top: 48px;
-}
-
+.agents-workspace-body-sidebar-hidden .agents-transcript,
 .agents-workspace-body-sidebar-hidden .agents-empty-conversation {
   padding-top: 48px;
 }
@@ -197,18 +194,6 @@
   font-size: var(--font-lg);
   font-weight: 500;
   color: var(--app-muted);
-}
-
-.agents-sidebar .agents-icon-button {
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
-  border-radius: 6px;
-}
-
-.agents-sidebar .agents-icon-button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--app-text);
 }
 
 .agents-project-list,
@@ -254,19 +239,10 @@
   min-width: 0;
 }
 
-.agents-project-list li.agents-project-item:hover {
-  background: transparent;
-}
-
+.agents-project-list li.agents-project-item:hover,
 .agents-project-list li.agents-project-item.active,
-.agents-project-list li.agents-project-item.active:hover {
-  background: transparent;
-}
-
-.agents-project-row:hover {
-  background: transparent;
-}
-
+.agents-project-list li.agents-project-item.active:hover,
+.agents-project-row:hover,
 .agents-project-list li.agents-project-item.active > .agents-project-row {
   background: transparent;
 }
@@ -321,12 +297,6 @@
   min-height: 40px;
   padding: 8px 16px 8px 8px;
   font-size: var(--font-xl);
-}
-
-.agents-thread-sublist .agents-icon-button {
-  width: 32px !important;
-  height: 32px !important;
-  flex: 0 0 32px !important;
 }
 
 .agents-thread-sublist + .agents-archived-toggle {

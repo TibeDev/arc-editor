@@ -69,8 +69,7 @@
 .plugin-content > .plugin-tabs,
 .plugin-content > .plugin-section-heading,
 .plugin-content > .plugin-filters,
-.plugin-content > .plugin-feedback,
-.plugin-content > .plugin-empty {
+.plugin-content > .plugin-feedback {
   flex: 0 0 auto;
 }
 .plugin-content h2 {
