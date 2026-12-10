@@ -16,6 +16,7 @@ import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
+import ProviderUsage from "./ProviderUsage";
 import { Badge, Button, Dialog, IconButton, Input, Select } from "../ui";
 import { SETTINGS_INDEX } from "../lib/settingsIndex";
 import type { SettingsCategoryId, SettingsIndexEntry } from "../lib/settingsIndex";
@@ -34,7 +35,8 @@ const settingsCategories: SettingsCategoryDefinition[] = [
   { id: "effects", label: "Effects", description: "Transparency, blur, and the app background." },
   { id: "editor", label: "Editor", description: "Code display, editing, and formatting." },
   { id: "terminal", label: "Terminal", description: "Terminal appearance and behavior." },
-  { id: "ai", label: "Agents", description: "Agent providers and speech to text." },
+  { id: "ai", label: "Agents", description: "Providers, remaining usage, and forecasts." },
+  { id: "speech", label: "Speech", description: "Dictation for the Agents composer." },
   { id: "remote", label: "Remote", description: "Remote server and Tailscale access." },
   { id: "general", label: "General", description: "File explorer and background behavior." },
   { id: "notifications", label: "Notifications", description: "In-app status messages, chat alerts, and browser push." },
@@ -44,7 +46,7 @@ const settingsCategories: SettingsCategoryDefinition[] = [
 
 const SETTINGS_NAV_GROUPS: { label: string; categories: SettingsCategoryId[] }[] = [
   { label: "Personalize", categories: ["appearance", "effects", "editor", "terminal"] },
-  { label: "Workspace", categories: ["ai", "remote"] },
+  { label: "Workspace", categories: ["ai", "speech", "remote"] },
   { label: "Application", categories: ["general", "notifications", "updates", "plugins"] },
 ];
 
@@ -984,7 +986,7 @@ export default function SettingsPanel({
                 <SettingSlider id="terminalPadding" value={settings.terminalPadding} min={SETTINGS_LIMITS.terminalPadding.min} max={SETTINGS_LIMITS.terminalPadding.max} step={SETTINGS_LIMITS.terminalPadding.step} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Agents" description="Agent providers and speech to text." hidden={activeCategory !== "ai"}>
+            <SettingsPage title="Agents" description="Providers, remaining usage, and forecasts." hidden={activeCategory !== "ai"}>
               <SettingsSection title="Providers">
                 <SettingRow id="agentEnabledProviderIds" wide>
                   <div className="settings-provider-grid">
@@ -1012,6 +1014,13 @@ export default function SettingsPanel({
                   {agentProviders.some((provider) => provider.kind === "terminal") && <p className="settings-note">Terminal providers: {TERMINAL_PROVIDER_NOTE}</p>}
                 </SettingRow>
               </SettingsSection>
+              <SettingsSection title="Usage">
+                <div data-setting-id="providerUsage">
+                  <ProviderUsage enabledProviderIds={settings.agentEnabledProviderIds} />
+                </div>
+              </SettingsSection>
+            </SettingsPage>
+            <SettingsPage title="Speech" description="Dictation for the Agents composer." hidden={activeCategory !== "speech"}>
               <SpeechToTextSettings settings={settings} onChange={onChange} />
             </SettingsPage>
             <SettingsPage title="Remote" description="Remote server and Tailscale access." hidden={activeCategory !== "remote"}>

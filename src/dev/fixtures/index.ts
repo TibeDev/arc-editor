@@ -12,6 +12,7 @@ import { githubRepos, githubStatus } from "./github";
 import { githubIssueDetail, githubIssuePage } from "./githubIssues";
 import { remoteStatus } from "./remote";
 import { sttModels, sttStatus } from "./stt";
+import { usageOverview } from "./usage";
 import { FIXTURE_MARKER } from "./time";
 import {
   PREVIEW_APP_DATA,
@@ -67,6 +68,15 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   push_status: () => ({ webSubscriptions: 1 }),
   stt_models: () => sttModels,
   stt_status: () => sttStatus,
+  usage_overview: (args) => {
+    const ids = args?.providerIds;
+    if (!Array.isArray(ids)) return usageOverview;
+    const allowed = new Set(ids.filter((id): id is string => typeof id === "string"));
+    return {
+      ...usageOverview,
+      providers: usageOverview.providers.filter((provider) => allowed.has(provider.providerId)),
+    };
+  },
   agent_project_list: () => agentProjects,
   agent_provider_list: () => agentProviders,
   agent_provider_status: () => providerStatus,

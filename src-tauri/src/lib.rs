@@ -15,6 +15,7 @@ mod terminal;
 mod toolpath;
 mod tray;
 mod updater;
+mod usage;
 mod watcher;
 mod workspace;
 
@@ -309,6 +310,7 @@ pub fn run() {
             stt::remote::remote_stt_sync,
             push::push_status,
             push::push_test,
+            usage::usage_overview,
             app_hide_to_tray,
             app_quit
         ])
@@ -320,13 +322,14 @@ pub fn run() {
             let agent = agent::AgentManager::new(app.handle())
                 .map_err(|error| format!("Could not start the Agents workspace: {error}"))?;
             app.manage(agent);
-            let push = push::PushState::new(
-                &app.path()
-                    .app_data_dir()
-                    .map_err(|error| format!("Could not resolve app data: {error}"))?,
-            )
-            .map_err(|error| format!("Could not start push notifications: {error}"))?;
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .map_err(|error| format!("Could not resolve app data: {error}"))?;
+            let push = push::PushState::new(&app_data)
+                .map_err(|error| format!("Could not start push notifications: {error}"))?;
             app.manage(push);
+            app.manage(usage::UsageState::new(app_data.join("usage")));
             let remote = remote::RemoteState::new(app.handle().clone());
             let remote =
                 remote.map_err(|error| format!("Could not load remote settings: {error}"))?;

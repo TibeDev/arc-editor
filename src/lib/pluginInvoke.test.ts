@@ -21,6 +21,7 @@ describe("plugin invoke denylist", () => {
       "agent_thread_set_instructions",
       "agent_thread_mcp_set",
       "agent_thread_mcp_clear",
+      "usage_overview",
     ])
       expect(isPluginCommandBlocked(command)).toBe(true);
     expect(() => assertPluginCommandAllowed("workspace_grant_access")).toThrow(

@@ -6,6 +6,7 @@ export type SettingsCategoryId =
   | "editor"
   | "terminal"
   | "ai"
+  | "speech"
   | "general"
   | "remote"
   | "notifications"
@@ -64,10 +65,11 @@ export const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "terminalScrollback", label: "Scrollback lines", category: "terminal", section: "Behavior", keywords: ["scrollback", "history", "lines"] },
   { id: "terminalPadding", label: "Padding", category: "terminal", section: "Behavior", keywords: ["padding", "spacing"] },
   { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents. Arc starts the active provider so models load automatically.", category: "ai", section: "Providers", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
-  { id: "agentSpeechToTextEnabled", label: "Speech to text", description: "Show a mic button in the Agents composer to dictate prompts.", category: "ai", section: "Speech to text", keywords: ["speech", "dictation", "voice", "microphone", "mic", "transcribe", "stt"] },
-  { id: "agentSpeechToTextModel", label: "Speech model", category: "ai", section: "Speech to text", keywords: ["speech", "model", "whisper", "zipformer", "download"] },
-  { id: "agentSpeechToTextActivation", label: "Mic button and shortcut", description: "Hold the button or shortcut while you speak, or press once to start and again to stop.", category: "ai", section: "Speech to text", keywords: ["push to talk", "toggle", "dictation", "mic", "shortcut"] },
-  { id: "agentSpeechToTextShortcut", label: "Dictation shortcut", description: "Starts dictation while the Agents composer is open. Follows the mic button setting. Press Escape to cancel recording a shortcut.", category: "ai", section: "Speech to text", keywords: ["shortcut", "keybinding", "hotkey", "key", "dictation", "push to talk"] },
+  { id: "providerUsage", label: "Provider usage", description: "Remaining quota, local history, and forecasts for each provider.", category: "ai", section: "Usage", keywords: ["usage", "quota", "limit", "forecast", "tokens", "cost", "provider"] },
+  { id: "agentSpeechToTextEnabled", label: "Speech to text", description: "Show a mic button in the Agents composer to dictate prompts.", category: "speech", section: "Speech to text", keywords: ["speech", "dictation", "voice", "microphone", "mic", "transcribe", "stt"] },
+  { id: "agentSpeechToTextModel", label: "Speech model", category: "speech", section: "Speech to text", keywords: ["speech", "model", "whisper", "zipformer", "download"] },
+  { id: "agentSpeechToTextActivation", label: "Mic button and shortcut", description: "Hold the button or shortcut while you speak, or press once to start and again to stop.", category: "speech", section: "Speech to text", keywords: ["push to talk", "toggle", "dictation", "mic", "shortcut"] },
+  { id: "agentSpeechToTextShortcut", label: "Dictation shortcut", description: "Starts dictation while the Agents composer is open. Follows the mic button setting. Press Escape to cancel recording a shortcut.", category: "speech", section: "Speech to text", keywords: ["shortcut", "keybinding", "hotkey", "key", "dictation", "push to talk"] },
   { id: "showHiddenFiles", label: "Show hidden files", description: "Include dotfiles and hidden folders in workspace tree.", category: "general", section: "Explorer", keywords: ["hidden files", "dotfiles", "hidden", "explorer"] },
   { id: "remotePort", label: "Port", description: "Port used by the remote server.", category: "remote", section: "Server", keywords: ["port", "remote server", "server", "network"] },
   { id: "remoteAutoStart", label: "Start automatically", description: "Start the remote server whenever Arc opens.", category: "remote", section: "Server", keywords: ["auto start", "remote server", "startup"] },
