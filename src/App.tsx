@@ -251,7 +251,10 @@ function App() {
     openTerminal,
     openProjectTerminal,
     openPreview,
+    addPreviewTab,
     updatePreview,
+    closePreviewTab,
+    activatePreviewTab,
   } = useTerminalsAndPreviews({
     workspace,
     activeGroupId,
@@ -1832,12 +1835,22 @@ function App() {
       onSelect={setActiveTab}
       onTerminalTitleChange={updateTerminalTitle}
       workspace={workspace}
+      groupActive={group.id === activeGroupId}
       diskConflict={diskConflicts.has(group.activePath)}
       onConflictReload={(path) => void reloadFromDisk(path)}
       onConflictKeep={keepBuffer}
       pluginViews={pluginRuntime.panels}
       previews={previews}
       onPreviewChange={updatePreview}
+      onPreviewAddTab={addPreviewTab}
+      onPreviewCloseTab={closePreviewTab}
+      onPreviewActivateTab={activatePreviewTab}
+      previewObscured={
+        commandPaletteOpen ||
+        settingsOpen ||
+        themeMakerOpen ||
+        Boolean(contextMenu)
+      }
       editorViews={editorViews}
       onSelectionChange={(path) => {
         const now = performance.now();

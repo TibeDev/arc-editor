@@ -8,7 +8,7 @@ Arc is a desktop workspace for web development. It puts your project files, code
 - Edit JavaScript, TypeScript, JSX, TSX, HTML, CSS, SCSS, PHP, JSON, and Markdown with syntax highlighting. Preview images with zoom and pan.
 - Work across multiple tabs and nested editor splits. Drag tabs between panes or drag a tab to a pane edge to create a split.
 - Open terminal tabs in your project folder.
-- Preview a dev server or workspace files in a web preview tab. Sites that refuse framing open in your browser.
+- Preview a dev server or workspace files in a native web preview tab, including sites that refuse framing.
 - Use the GitHub panel to create or connect a repository, change branches, stage and commit files, and pull or push changes.
 - Open the Issues tab to browse open issues across your repositories, filter by repository, and start an Agents chat from an issue.
 - Adjust editor, terminal, and interface settings. Choose a built-in theme, create a custom theme, or use transparency and an app background image.
@@ -33,7 +33,7 @@ Installed AppImages update automatically. Arc checks for signed releases, replac
 
 Open a folder with `Ctrl+K`, then `Ctrl+O`. Use the file browser to open or manage files. Save with `Ctrl+S`; supported files can be formatted with Prettier on save or with `Alt+Shift+F`.
 
-Open a terminal with `Ctrl+T`. Open a web preview with `Ctrl+Alt+P`, then enter a dev server URL such as `http://localhost:5173` or serve workspace files. Sites that refuse framing must open in your browser.
+Open a terminal with `Ctrl+T`. Open a web preview with `Ctrl+Alt+P`, then enter a dev server URL such as `http://localhost:5173` or serve workspace files.
 
 The GitHub panel needs Git and GitHub CLI (`gh`). Open the panel, sign in, then stage and commit changes or sync with a remote. The Issues tab uses the same GitHub CLI sign-in.
 
