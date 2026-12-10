@@ -69,8 +69,7 @@
 .plugin-content > .plugin-tabs,
 .plugin-content > .plugin-section-heading,
 .plugin-content > .plugin-filters,
-.plugin-content > .plugin-feedback,
-.plugin-content > .plugin-empty {
+.plugin-content > .plugin-feedback {
   flex: 0 0 auto;
 }
 .plugin-content h2 {
@@ -217,11 +216,6 @@
   color: var(--subtle);
   font-size: var(--font-xs);
   text-align: center;
-}
-.plugin-empty {
-  padding: 16px 0;
-  color: var(--muted);
-  font-size: var(--font-sm);
 }
 .plugin-section-tools {
   display: flex;

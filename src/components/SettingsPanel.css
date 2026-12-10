@@ -122,10 +122,7 @@
   font-size: var(--font-sm);
 }
 
-.settings-search-result.is-active {
-  background: var(--app-selected);
-}
-
+.settings-search-result.is-active,
 .settings-search-results .settings-search-result.is-active:hover:not(:disabled) {
   background: var(--app-selected);
 }

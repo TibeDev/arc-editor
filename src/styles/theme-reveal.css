@@ -27,9 +27,7 @@ html[data-theme-reveal]::view-transition-new(theme-reveal-bands) {
 }
 
 @keyframes theme-reveal-hold {
-  from {
-    opacity: 1;
-  }
+  from,
   to {
     opacity: 1;
   }
