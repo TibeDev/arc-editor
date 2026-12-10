@@ -28,6 +28,50 @@ pub(crate) struct GithubRepo {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct GithubIssueLabel {
+    pub(crate) name: String,
+    pub(crate) color: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GithubIssue {
+    pub(crate) id: u64,
+    pub(crate) number: u64,
+    pub(crate) title: String,
+    pub(crate) url: String,
+    pub(crate) repo: String,
+    pub(crate) state: String,
+    pub(crate) author: String,
+    pub(crate) labels: Vec<GithubIssueLabel>,
+    pub(crate) updated_at: String,
+    pub(crate) comments: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GithubIssuePage {
+    pub(crate) items: Vec<GithubIssue>,
+    pub(crate) total_count: u64,
+    pub(crate) has_more: bool,
+    pub(crate) next_page: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GithubIssueDetail {
+    pub(crate) repo: String,
+    pub(crate) number: u64,
+    pub(crate) title: String,
+    pub(crate) body: String,
+    pub(crate) url: String,
+    pub(crate) labels: Vec<GithubIssueLabel>,
+    pub(crate) author: String,
+    pub(crate) updated_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct GithubStatus {
     pub(crate) platform: String,
     pub(crate) git_installed: bool,
@@ -81,73 +125,6 @@ pub(crate) fn git_command() -> Command {
 }
 
 pub(crate) const NETWORK_COMMAND_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-
-pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<Output, String> {
-    let program = command.get_program().to_string_lossy().into_owned();
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("Could not run {program}: {error}"))?;
-    let stdout = child.stdout.take().map(|mut stdout| {
-        thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let _ = stdout.read_to_end(&mut buffer);
-            buffer
-        })
-    });
-    let stderr = child.stderr.take().map(|mut stderr| {
-        thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let _ = stderr.read_to_end(&mut buffer);
-            buffer
-        })
-    });
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() >= deadline => {
-                kill_command_tree(&mut child);
-                let _ = child.wait();
-                let minutes = timeout.as_secs() / 60;
-                return Err(if minutes > 0 {
-                    format!("{program} did not finish within {minutes} minutes.")
-                } else {
-                    format!(
-                        "{program} did not finish within {} seconds.",
-                        timeout.as_secs()
-                    )
-                });
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(25)),
-            Err(error) => {
-                kill_command_tree(&mut child);
-                let _ = child.wait();
-                return Err(format!("Could not run {program}: {error}"));
-            }
-        }
-    };
-    Ok(Output {
-        status,
-        stdout: stdout
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default(),
-        stderr: stderr
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default(),
-    })
-}
-
-pub(crate) fn kill_command_tree(child: &mut Child) {
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
-    let _ = child.kill();
-}
 
 pub(crate) fn git_output(root: &Path, args: &[&str]) -> Result<Output, String> {
     git_command()
@@ -309,7 +286,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
         .map_err(|error| format!("Could not access workspace: {error}"))?;
     let git_installed = {
         let cache = GIT_INSTALLED.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(15) => value,
             _ => {
@@ -325,7 +302,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
     };
     let gh_installed = {
         let cache = GH_INSTALLED.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(15) => value,
             _ => {
@@ -341,7 +318,7 @@ pub(crate) fn github_status(root: String) -> Result<GithubStatus, String> {
     };
     let authenticated = if gh_installed {
         let cache = GH_AUTH_CACHE.get_or_init(|| Mutex::new(None));
-        let mut guard = cache.lock().unwrap_or_else(|error| error.into_inner());
+        let mut guard = cache.lock_or_recover();
         match *guard {
             Some((checked_at, value)) if checked_at.elapsed() < Duration::from_secs(3) => value,
             _ => {
@@ -852,6 +829,215 @@ pub(crate) fn github_clone_repo(slug: String, parent: Option<String>) -> Result<
         .map_err(|error| format!("Could not access cloned repository: {error}"))
 }
 
+pub(crate) fn issue_search_query(login: &str, repo: Option<&str>) -> String {
+    match repo {
+        Some(slug) => format!("is:issue is:open repo:{slug}"),
+        None => format!("is:issue is:open user:{login}"),
+    }
+}
+
+fn repo_from_repository_url(url: &str) -> Option<String> {
+    let mut parts = url.trim_end_matches('/').rsplit('/');
+    let name = parts.next()?;
+    let owner = parts.next()?;
+    if owner.is_empty() || name.is_empty() {
+        return None;
+    }
+    Some(format!("{owner}/{name}"))
+}
+
+fn issue_labels(value: Option<&serde_json::Value>) -> Vec<GithubIssueLabel> {
+    value
+        .and_then(|labels| labels.as_array())
+        .map(|labels| {
+            labels
+                .iter()
+                .filter_map(|label| {
+                    Some(GithubIssueLabel {
+                        name: label.get("name")?.as_str()?.to_string(),
+                        color: label
+                            .get("color")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or_default()
+                            .to_string(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn map_issue(entry: &serde_json::Value) -> Option<GithubIssue> {
+    if entry.get("pull_request").is_some() {
+        return None;
+    }
+    Some(GithubIssue {
+        id: entry.get("id")?.as_u64()?,
+        number: entry.get("number")?.as_u64()?,
+        title: entry.get("title")?.as_str()?.to_string(),
+        url: entry.get("html_url")?.as_str()?.to_string(),
+        repo: repo_from_repository_url(entry.get("repository_url")?.as_str()?)?,
+        state: entry.get("state")?.as_str()?.to_string(),
+        author: entry
+            .get("user")
+            .and_then(|user| user.get("login"))
+            .and_then(|login| login.as_str())
+            .unwrap_or("ghost")
+            .to_string(),
+        labels: issue_labels(entry.get("labels")),
+        updated_at: entry.get("updated_at")?.as_str()?.to_string(),
+        comments: entry
+            .get("comments")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0),
+    })
+}
+
+fn github_api_error(output: &Output) -> String {
+    let message = output_message(output);
+    if message.to_lowercase().contains("rate limit") {
+        format!("{message}\nGitHub search is rate limited. Wait a minute, then refresh.")
+    } else {
+        message
+    }
+}
+
+fn github_login() -> Result<String, String> {
+    static LOGIN: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    let cache = LOGIN.get_or_init(|| Mutex::new(None));
+    if let Some(login) = cache.lock_or_recover().clone() {
+        return Ok(login);
+    }
+    let mut command = gh_command();
+    command.args(["api", "user", "--jq", ".login"]);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
+    if !output.status.success() {
+        return Err(github_api_error(&output));
+    }
+    let login = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if login.is_empty() {
+        return Err("GitHub CLI is not signed in. Set it up in the GitHub panel.".to_string());
+    }
+    *cache.lock_or_recover() = Some(login.clone());
+    Ok(login)
+}
+
+#[tauri::command(async)]
+pub(crate) fn github_list_issues(
+    repo: Option<String>,
+    page: u32,
+    per_page: u32,
+) -> Result<GithubIssuePage, String> {
+    if find_executable("gh").is_none() {
+        return Err("GitHub CLI is not installed.".to_string());
+    }
+    let repo = repo.filter(|slug| !slug.is_empty());
+    if let Some(slug) = repo.as_deref() {
+        validate_repo_slug(slug)?;
+    }
+    let page = page.max(1);
+    let per_page = per_page.clamp(1, 100);
+    let login = if repo.is_some() {
+        String::new()
+    } else {
+        github_login()?
+    };
+    let query = issue_search_query(&login, repo.as_deref());
+    let query_field = format!("q={query}");
+    let page_field = format!("page={page}");
+    let per_page_field = format!("per_page={per_page}");
+    let mut command = gh_command();
+    command.args([
+        "api",
+        "--method",
+        "GET",
+        "search/issues",
+        "-f",
+        query_field.as_str(),
+        "-f",
+        "sort=updated",
+        "-f",
+        "order=desc",
+        "-f",
+        page_field.as_str(),
+        "-f",
+        per_page_field.as_str(),
+    ]);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
+    if !output.status.success() {
+        return Err(github_api_error(&output));
+    }
+    let body: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Could not read issue search results: {error}"))?;
+    let total_count = body
+        .get("total_count")
+        .and_then(|value| value.as_u64())
+        .unwrap_or(0);
+    let items = body
+        .get("items")
+        .and_then(|value| value.as_array())
+        .map(|entries| entries.iter().filter_map(map_issue).collect())
+        .unwrap_or_default();
+    let reachable = total_count.min(1000);
+    let loaded = u64::from(page) * u64::from(per_page);
+    let has_more = loaded < reachable;
+    Ok(GithubIssuePage {
+        items,
+        total_count,
+        has_more,
+        next_page: has_more.then_some(page + 1),
+    })
+}
+
+#[tauri::command(async)]
+pub(crate) fn github_issue_detail(repo: String, number: u64) -> Result<GithubIssueDetail, String> {
+    let (owner, name) = validate_repo_slug(&repo)?;
+    let slug = format!("{owner}/{name}");
+    let path = format!("repos/{slug}/issues/{number}");
+    let mut command = gh_command();
+    command.args(["api", path.as_str()]);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
+    if !output.status.success() {
+        return Err(github_api_error(&output));
+    }
+    let entry: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Could not read issue details: {error}"))?;
+    Ok(GithubIssueDetail {
+        repo: slug,
+        number: entry
+            .get("number")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(number),
+        title: entry
+            .get("title")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        body: entry
+            .get("body")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        url: entry
+            .get("html_url")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        labels: issue_labels(entry.get("labels")),
+        author: entry
+            .get("user")
+            .and_then(|user| user.get("login"))
+            .and_then(|login| login.as_str())
+            .unwrap_or("ghost")
+            .to_string(),
+        updated_at: entry
+            .get("updated_at")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -911,25 +1097,6 @@ mod tests {
     }
 
     #[test]
-    fn run_with_timeout_stops_slow_commands() {
-        if find_executable("sleep").is_none() {
-            return;
-        }
-        let mut command = external_command("sleep");
-        command.arg("5");
-        let started = Instant::now();
-        let error = run_with_timeout(command, Duration::from_millis(200)).unwrap_err();
-        assert!(error.contains("did not finish"), "{error}");
-        assert!(started.elapsed() < Duration::from_secs(3));
-        let mut quick = external_command("sleep");
-        quick.arg("0");
-        assert!(run_with_timeout(quick, Duration::from_secs(5))
-            .unwrap()
-            .status
-            .success());
-    }
-
-    #[test]
     fn git_commands_disable_terminal_prompts() {
         let command = git_command();
         assert!(command
@@ -941,6 +1108,59 @@ mod tests {
             .get_envs()
             .any(|(key, value)| key == "GIT_TERMINAL_PROMPT"
                 && value == Some(std::ffi::OsStr::new("0"))));
+    }
+
+    #[test]
+    fn builds_issue_search_queries() {
+        assert_eq!(
+            issue_search_query("octocat", None),
+            "is:issue is:open user:octocat"
+        );
+        assert_eq!(
+            issue_search_query("octocat", Some("owner/repo")),
+            "is:issue is:open repo:owner/repo"
+        );
+    }
+
+    #[test]
+    fn maps_issue_search_results_and_filters_pull_requests() {
+        let entry: serde_json::Value = serde_json::json!({
+            "id": 42,
+            "number": 7,
+            "title": "Crash on open",
+            "html_url": "https://github.com/owner/repo/issues/7",
+            "repository_url": "https://api.github.com/repos/owner/repo",
+            "state": "open",
+            "updated_at": "2026-12-05T10:00:00Z",
+            "comments": 3,
+            "user": { "login": "octocat" },
+            "labels": [{ "name": "bug", "color": "d73a4a" }]
+        });
+        let issue = map_issue(&entry).expect("issue maps");
+        assert_eq!(issue.repo, "owner/repo");
+        assert_eq!(issue.number, 7);
+        assert_eq!(issue.author, "octocat");
+        assert_eq!(issue.labels[0].name, "bug");
+        assert_eq!(issue.comments, 3);
+
+        let pull_request = serde_json::json!({
+            "id": 1,
+            "pull_request": { "url": "https://api.github.com/repos/owner/repo/pulls/1" }
+        });
+        assert!(map_issue(&pull_request).is_none());
+    }
+
+    #[test]
+    fn derives_repo_slugs_from_repository_urls() {
+        assert_eq!(
+            repo_from_repository_url("https://api.github.com/repos/owner/repo"),
+            Some("owner/repo".to_string())
+        );
+        assert_eq!(
+            repo_from_repository_url("https://api.github.com/repos/owner/repo/"),
+            Some("owner/repo".to_string())
+        );
+        assert_eq!(repo_from_repository_url(""), None);
     }
 
     #[test]

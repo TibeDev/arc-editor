@@ -1,26 +1,148 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type {
   CSSProperties,
+  DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
+  ReactNode,
 } from "react";
 import { MessagesSquare, Plus, X } from "lucide-react";
 import { agentsApi } from "../../lib/agents/api";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
-import type { OpenInEditor } from "../../lib/agents/types";
+import type { IssueChatSeed, OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { showArcPrompt } from "../../lib/dialog";
+import { errorMessage } from "../../lib/errors";
+import { DEFAULT_SETTINGS, SETTINGS_LIMITS } from "../../lib/settings";
+import { createResizeSmoother, setResizeCursor } from "../../lib/resizeSmoother";
+import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor } from "../../lib/splitLayout";
+import type { LayoutNode, SplitPlacement } from "../../lib/splitLayout";
 import { Button, IconButton } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
+import {
+  AGENT_THREAD_DRAG_TYPE,
+  isThreadDragFor,
+  loadAgentPaneLayouts,
+  maxAgentSplitCounter,
+  replaceLeaf,
+  saveAgentPaneLayouts,
+} from "./agentPanes";
 import GithubCloneDialog from "./GithubCloneDialog";
-import { AgentsHostProvider, browserAgentsHost, type AgentsHost } from "./host";
+import ProviderInstallDialog from "./ProviderInstallDialog";
+import { AgentsHostProvider, browserAgentsHost } from './host';
+import type { AgentsHost } from './host';
 import "./AgentsWorkspace.css";
 
-const MIN_SIDEBAR_WIDTH = 200;
-const MAX_SIDEBAR_WIDTH = 520;
+const MIN_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.min;
+const MAX_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.max;
+const MIN_PANE_RATIO = 0.15;
+const clampPaneRatio = (ratio: number) =>
+  Math.min(1 - MIN_PANE_RATIO, Math.max(MIN_PANE_RATIO, ratio));
+
+function splitTemplate(ratio: number) {
+  return `minmax(0, ${ratio}fr) 1px minmax(0, ${1 - ratio}fr)`;
+}
+
+function AgentPaneSplit({ node, first, second, onResize, smoothness }: {
+  node: Extract<LayoutNode, { type: "split" }>;
+  first: ReactNode;
+  second: ReactNode;
+  onResize: (ratio: number) => void;
+  smoothness: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const liveRatio = useRef<number | null>(null);
+  const vertical = node.direction === "vertical";
+  useLayoutEffect(() => {
+    const ratio = liveRatio.current;
+    const element = ref.current;
+    if (ratio === null || !element) return;
+    const next = splitTemplate(ratio);
+    if (vertical) element.style.gridTemplateColumns = next;
+    else element.style.gridTemplateRows = next;
+  });
+  const beginResize = (event: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || dragging.current) return;
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragging.current = true;
+    const size = vertical ? box.width : box.height;
+    let moved = false;
+    let targetRatio = node.ratio;
+    const smoother = createResizeSmoother((px) => {
+      const ratio = px / size;
+      liveRatio.current = ratio;
+      const element = ref.current;
+      if (!element) return;
+      const next = splitTemplate(ratio);
+      if (vertical) element.style.gridTemplateColumns = next;
+      else element.style.gridTemplateRows = next;
+    }, smoothness);
+    smoother.reset(node.ratio * size);
+    setResizeCursor(vertical ? "col-resize" : "row-resize");
+    const onMove = (moveEvent: PointerEvent | MouseEvent) => {
+      moved = true;
+      targetRatio = clampPaneRatio(vertical
+        ? (moveEvent.clientX - box.left) / box.width
+        : (moveEvent.clientY - box.top) / box.height);
+      smoother.setTarget(targetRatio * size);
+    };
+    const finish = () => {
+      dragging.current = false;
+      smoother.finish();
+      liveRatio.current = null;
+      setResizeCursor(null);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("mouseup", finish);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", finish);
+      if (moved) onResize(targetRatio);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("mouseup", finish);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", finish);
+  };
+  const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const back = vertical ? "ArrowLeft" : "ArrowUp";
+    const forward = vertical ? "ArrowRight" : "ArrowDown";
+    if (event.key !== back && event.key !== forward) return;
+    event.preventDefault();
+    onResize(clampPaneRatio(node.ratio + (event.key === forward ? 0.05 : -0.05)));
+  };
+  const template = splitTemplate(node.ratio);
+  return (
+    <div
+      ref={ref}
+      className={`agents-pane-split ${node.direction}`}
+      style={vertical ? { gridTemplateColumns: template } : { gridTemplateRows: template }}
+    >
+      <div className="agents-pane-slot">{first}</div>
+      <div
+        className={`agents-pane-divider ${node.direction}`}
+        role="separator"
+        tabIndex={0}
+        aria-label="Resize chats"
+        aria-orientation={vertical ? "vertical" : "horizontal"}
+        onPointerDown={beginResize}
+        onMouseDown={beginResize}
+        onKeyDown={resizeWithKeyboard}
+      />
+      <div className="agents-pane-slot">{second}</div>
+    </div>
+  );
+}
 
 export default function AgentsWorkspace({
   editorWorkspace,
@@ -34,6 +156,7 @@ export default function AgentsWorkspace({
   sidebarHidden,
   onSidebarWidthChange,
   onSidebarHiddenChange,
+  resizeSmoothness = DEFAULT_SETTINGS.resizeSmoothness,
   visible,
   allowOpenInEditor = true,
   allowWorktreeOpen = true,
@@ -52,6 +175,7 @@ export default function AgentsWorkspace({
   enabledProviderIds: string[];
   sidebarWidth: number;
   sidebarHidden: boolean;
+  resizeSmoothness?: number;
   onSidebarWidthChange: (width: number) => void;
   onSidebarHiddenChange: (hidden: boolean) => void;
   visible?: boolean;
@@ -65,21 +189,43 @@ export default function AgentsWorkspace({
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const liveSidebarWidth = useRef<number | null>(null);
+  const sidebarSmoother = useRef<ReturnType<typeof createResizeSmoother> | null>(null);
+  useEffect(() => {
+    const smoother = createResizeSmoother((width) => {
+      liveSidebarWidth.current = width;
+      bodyRef.current?.style.setProperty("--agents-sidebar-width", `${width}px`);
+    }, resizeSmoothness / 100);
+    sidebarSmoother.current = smoother;
+    return () => {
+      smoother.cancel();
+      sidebarSmoother.current = null;
+      setResizeCursor(null);
+    };
+  }, [resizeSmoothness]);
   const activeThreadRef = useRef(state.activeThreadId);
-  activeThreadRef.current = state.activeThreadId;
+  useEffect(() => {
+    activeThreadRef.current = state.activeThreadId;
+  }, [state.activeThreadId]);
   const [narrow, setNarrow] = useState(false);
   const [narrowSidebarOpen, setNarrowSidebarOpen] = useState(false);
-  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [collapsedDuringDrag, setCollapsedDuringDrag] = useState(false);
   const [addProjectDialogOpen, setAddProjectDialogOpen] = useState(false);
   const [cloneDialogOpen, setCloneDialogOpen] = useState(false);
   const drag = useRef({
     startX: 0,
     startWidth: 0,
     pending: 0,
+    target: 0,
     collapsed: false,
   });
-  const currentSidebarWidth = dragWidth ?? sidebarWidth;
-  const collapsedDuringDrag = dragWidth === 0;
+  const currentSidebarWidth = sidebarWidth;
+  useLayoutEffect(() => {
+    const width = liveSidebarWidth.current;
+    if (width === null) return;
+    bodyRef.current?.style.setProperty("--agents-sidebar-width", `${width}px`);
+  });
   const sidebarOpen =
     narrow && showSidebarToggle ? narrowSidebarOpen : !sidebarHidden;
   const hideSidebar = () => {
@@ -91,26 +237,46 @@ export default function AgentsWorkspace({
     if (showSidebarToggle) setNarrowSidebarOpen(false);
     else onSidebarHiddenChange(true);
   };
+  const [paneLayouts, setPaneLayouts] = useState<Record<string, LayoutNode>>(loadAgentPaneLayouts);
+  const [paneDrop, setPaneDrop] = useState<{ threadId: string; placement: SplitPlacement | null } | null>(null);
+  const lastFocusedPane = useRef<Record<string, string>>({});
+  const paneSplitCounter = useRef(maxAgentSplitCounter(paneLayouts));
+  useEffect(() => {
+    saveAgentPaneLayouts(paneLayouts);
+  }, [paneLayouts]);
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = sidebarHidden ? MIN_SIDEBAR_WIDTH : currentSidebarWidth;
-    drag.current = { startX, startWidth, pending: startWidth, collapsed: false };
+    drag.current = { startX, startWidth, pending: startWidth, target: startWidth, collapsed: false };
+    sidebarSmoother.current?.reset(startWidth);
+    setResizeCursor("col-resize");
+    let collapsedNow = collapsedDuringDrag;
     const onMove = (moveEvent: PointerEvent) => {
       const width = startWidth + moveEvent.clientX - startX;
-      drag.current.collapsed = width < MIN_SIDEBAR_WIDTH;
-      drag.current.pending = Math.min(
-        MAX_SIDEBAR_WIDTH,
-        Math.max(MIN_SIDEBAR_WIDTH, width),
-      );
-      setDragWidth(drag.current.collapsed ? 0 : drag.current.pending);
+      const collapsed = width < MIN_SIDEBAR_WIDTH;
+      drag.current.collapsed = collapsed;
+      drag.current.pending = collapsed
+        ? MIN_SIDEBAR_WIDTH
+        : Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
+      drag.current.target = collapsed ? 0 : drag.current.pending;
+      sidebarSmoother.current?.setTarget(drag.current.target);
+      if (collapsed !== collapsedNow) {
+        collapsedNow = collapsed;
+        setCollapsedDuringDrag(collapsed);
+      }
     };
     const finish = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", finish);
+      sidebarSmoother.current?.finish();
+      liveSidebarWidth.current = null;
+      bodyRef.current?.style.removeProperty("--agents-sidebar-width");
+      setResizeCursor(null);
       const { collapsed, pending } = drag.current;
-      setDragWidth(null);
+      setCollapsedDuringDrag(false);
       if (collapsed) {
         onSidebarHiddenChange(true);
       } else {
@@ -121,6 +287,7 @@ export default function AgentsWorkspace({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", finish);
   };
   const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -175,29 +342,18 @@ export default function AgentsWorkspace({
   useEffect(() => {
     if (visible === undefined) return;
     const resync = () => {
-      if (!visible) return;
-      void (async () => {
-        try {
-          await agentsApi.reconcile();
-          await store.refreshStatus();
-          await store.refreshThreads();
-          const active = store.getSnapshot().activeThreadId;
-          if (active) await store.openThread(active);
-        } catch {}
-      })();
+      if (visible) void store.resync();
     };
     window.addEventListener("focus", resync);
     return () => window.removeEventListener("focus", resync);
   }, [visible]);
+  const installProvider = state.installProviderId
+    ? state.providers.find((provider) => provider.id === state.installProviderId)
+    : undefined;
   const enabledProviders = state.providers.filter((provider) =>
     enabledProviderIds.includes(provider.id),
   );
   const terminalAvailable = Boolean(host.renderTerminalPane);
-  const defaultProviderId =
-    (
-      enabledProviders.find((provider) => provider.kind !== "terminal") ??
-      (terminalAvailable ? enabledProviders[0] : undefined)
-    )?.id || "";
 
   const activeProject = state.projects.find(
     (project) => project.id === state.activeProjectId,
@@ -219,6 +375,107 @@ export default function AgentsWorkspace({
           ),
         ]
       : baseProviders;
+  const providersFor = (providerId: string) =>
+    baseProviders.some((provider) => provider.id === providerId)
+      ? baseProviders
+      : [...baseProviders, ...state.providers.filter((provider) => provider.id === providerId)];
+
+  useEffect(() => {
+    const projectId = state.activeProjectId;
+    const threadId = state.activeThreadId;
+    if (!projectId || !threadId) return;
+    if (state.threads.find((thread) => thread.id === threadId)?.projectId !== projectId) return;
+    const previous = lastFocusedPane.current[projectId];
+    lastFocusedPane.current[projectId] = threadId;
+    setPaneLayouts((current) => {
+      const layout = current[projectId];
+      const ids = layout ? collectGroupIds(layout) : [];
+      if (ids.includes(threadId)) return current;
+      const next: LayoutNode = layout && previous && ids.includes(previous)
+        ? replaceLeaf(layout, previous, threadId)
+        : { type: "group", groupId: threadId };
+      return { ...current, [projectId]: next };
+    });
+  }, [state.activeProjectId, state.activeThreadId, state.threads]);
+
+  const projectThreadIds = new Set(
+    state.threads
+      .filter((thread) => thread.projectId === state.activeProjectId && !thread.archivedAt)
+      .map((thread) => thread.id),
+  );
+  const storedPaneLayout = activeProject ? paneLayouts[activeProject.id] : undefined;
+  const prunedPaneLayout = storedPaneLayout ? pruneLayout(storedPaneLayout, projectThreadIds) : null;
+  const paneLayout: LayoutNode | null =
+    prunedPaneLayout && state.activeThreadId && collectGroupIds(prunedPaneLayout).includes(state.activeThreadId)
+      ? prunedPaneLayout
+      : state.activeThreadId
+        ? { type: "group", groupId: state.activeThreadId }
+        : null;
+  const paneThreadIds = paneLayout ? collectGroupIds(paneLayout) : [];
+  const paneThreadKey = paneThreadIds.join("|");
+  useEffect(() => {
+    void store.syncPanes(paneThreadKey ? paneThreadKey.split("|") : []);
+  }, [paneThreadKey, state.activeThreadId]);
+
+  const setActivePaneLayout = (change: (layout: LayoutNode) => LayoutNode | null) => {
+    if (!activeProject || !paneLayout) return;
+    const projectId = activeProject.id;
+    const next = change(paneLayout);
+    setPaneLayouts((current) => {
+      if (next) return { ...current, [projectId]: next };
+      const { [projectId]: _removed, ...rest } = current;
+      return rest;
+    });
+  };
+  const openThreadInPane = (threadId: string) => {
+    if (paneThreadIds.includes(threadId)) void store.focusPane(threadId);
+    else void store.openThread(threadId);
+  };
+  const closePane = (threadId: string) => {
+    const remaining = paneThreadIds.filter((id) => id !== threadId);
+    if (!remaining.length) return;
+    if (state.activeThreadId === threadId) void store.focusPane(remaining[0]);
+    setActivePaneLayout((layout) => pruneLayout(layout, new Set(remaining)));
+  };
+  const paneDragOver = (event: ReactDragEvent<HTMLDivElement>, threadId: string) => {
+    if (!activeProject || !isThreadDragFor(event, activeProject.id)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const placement = splitPlacementFor(
+      event.currentTarget.getBoundingClientRect(),
+      event.clientX,
+      event.clientY,
+      true,
+      false,
+    );
+    if (
+      paneDrop?.threadId !== threadId ||
+      paneDrop.placement?.direction !== placement?.direction ||
+      paneDrop.placement?.after !== placement?.after
+    ) {
+      setPaneDrop({ threadId, placement });
+    }
+  };
+  const paneDragLeave = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+    setPaneDrop(null);
+  };
+  const paneDropThread = (event: ReactDragEvent<HTMLDivElement>, targetId: string) => {
+    const placement = paneDrop?.threadId === targetId ? paneDrop.placement : null;
+    setPaneDrop(null);
+    if (!activeProject || !isThreadDragFor(event, activeProject.id)) return;
+    event.preventDefault();
+    const draggedId = event.dataTransfer.getData(AGENT_THREAD_DRAG_TYPE);
+    if (!draggedId || draggedId === targetId || !projectThreadIds.has(draggedId)) return;
+    void store.focusPane(draggedId);
+    setActivePaneLayout((layout) => {
+      if (!placement) {
+        return paneThreadIds.includes(draggedId) ? layout : replaceLeaf(layout, targetId, draggedId);
+      }
+      const without = pruneLayout(layout, new Set(paneThreadIds.filter((id) => id !== draggedId))) ?? layout;
+      return insertSplit(without, targetId, draggedId, placement, `agent-split-${++paneSplitCounter.current}`);
+    });
+  };
 
   const openAddProjectDialog = () => {
     setCloneDialogOpen(false);
@@ -232,7 +489,9 @@ export default function AgentsWorkspace({
       path =
         (await showArcPrompt({
           title: "Add project",
-          placeholder: "/absolute/path/to/project",
+          placeholder: host.windowsPaths
+            ? "C:\\path\\to\\project"
+            : "/absolute/path/to/project",
           confirmLabel: "Add",
         })) ?? undefined;
       if (!path) return;
@@ -253,40 +512,153 @@ export default function AgentsWorkspace({
     }
     try {
       await agentsApi.openProjectInEditor(path, editor);
-    } catch (cause) {
-      store.setError(cause instanceof Error ? cause.message : String(cause));
+    } catch (error) {
+      store.setError(errorMessage(error));
     }
   };
 
-  const createThreadFor = async (projectId: string) => {
-    const project = state.projects.find((entry) => entry.id === projectId);
-    if (project && !(await ensureProjectTrusted(project))) return;
-    const draft = state.threads.find(
+  const createThreadFor = async (projectId: string): Promise<string | null> => {
+    const current = store.getSnapshot();
+    const project = current.projects.find((entry) => entry.id === projectId);
+    if (project && !(await ensureProjectTrusted(project))) return null;
+    const draft = current.threads.find(
       (thread) =>
         thread.projectId === projectId &&
         !thread.archivedAt &&
         !thread.hasMessages,
     );
+    let threadId: string | null = null;
     if (draft) {
+      threadId = draft.id;
       if (
         !(
-          state.activeProjectId === projectId &&
-          state.activeThreadId === draft.id &&
-          state.detail
+          current.activeProjectId === projectId &&
+          current.activeThreadId === draft.id &&
+          current.detail?.thread.id === draft.id
         )
       ) {
         await store.openThreadForProject(projectId, draft.id);
       }
-    } else if (defaultProviderId) {
-      await store.createThreadFor(projectId, defaultProviderId);
     } else {
-      store.setError(
-        terminalAvailable
-          ? "Enable a provider in Settings before starting a chat."
-          : "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+      const providers = current.providers.filter((provider) =>
+        enabledProviderIds.includes(provider.id),
       );
+      const provider =
+        providers.find((entry) => entry.kind !== "terminal") ??
+        (terminalAvailable ? providers[0] : undefined);
+      if (provider) {
+        threadId = await store.createThreadFor(projectId, provider.id);
+      } else {
+        store.setError(
+          terminalAvailable
+            ? "Enable a provider in Settings before starting a chat."
+            : "Enable a chat provider in Arc on your computer. Terminal providers run only on the desktop.",
+        );
+      }
     }
     closeNarrowSidebar();
+    return threadId;
+  };
+
+  const startSeededChat = useEffectEvent(async (seed: IssueChatSeed) => {
+    await store.ensureLoaded();
+    const threadId = await createThreadFor(seed.projectId);
+    if (!threadId) return;
+    store.setComposerSeed({
+      threadId,
+      text: seed.prompt,
+      autoSend: seed.autoSend,
+    });
+  });
+
+  useEffect(() => {
+    if (!state.chatSeed) return;
+    const seed = store.takeChatSeed();
+    // eslint-disable-next-line react/set-state-in-effect -- Starts the one-time chat request queued by the Issues panel.
+    if (seed) void startSeededChat(seed);
+  }, [state.chatSeed]);
+
+  const renderPane = (node: LayoutNode, first: boolean): ReactNode => {
+    if (node.type === "split") {
+      return (
+        <AgentPaneSplit
+          key={node.id}
+          node={node}
+          smoothness={resizeSmoothness / 100}
+          first={renderPane(node.first, first)}
+          second={renderPane(node.second, false)}
+          onResize={(ratio) => setActivePaneLayout((layout) => resizeLayout(layout, node.id, ratio))}
+        />
+      );
+    }
+    const threadId = node.groupId;
+    const focused = threadId === state.activeThreadId;
+    const candidate = focused ? state.detail : state.paneDetails[threadId];
+    const detail = candidate?.thread.id === threadId ? candidate : null;
+    const drop = paneDrop?.threadId === threadId ? paneDrop : null;
+    return (
+      <div
+        key={threadId}
+        className={`agents-pane${focused && paneThreadIds.length > 1 ? " agents-pane-focused" : ""}`}
+        onPointerDownCapture={() => {
+          if (!focused) void store.focusPane(threadId);
+        }}
+        onDragOver={(event) => paneDragOver(event, threadId)}
+        onDragLeave={paneDragLeave}
+        onDrop={(event) => paneDropThread(event, threadId)}
+      >
+        {detail && activeProject ? (
+          <AgentConversation
+            key={threadId}
+            detail={detail}
+            subagentDetail={focused ? state.subagentDetail : null}
+            onCloseSubagent={() => store.closeSubagent()}
+            project={activeProject}
+            projectName={activeProject.name}
+            projectPath={activeProject.path}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={
+              showSidebarToggle && first
+                ? () => {
+                    if (narrow) setNarrowSidebarOpen(!sidebarOpen);
+                    else onSidebarHiddenChange(sidebarOpen);
+                  }
+                : undefined
+            }
+            openInEditor={openInEditor}
+            onOpenInEditorChange={onOpenInEditorChange}
+            onOpenInEditor={(editor, path) => void openInEditorPath(path, editor)}
+            allowWorktreeOpen={allowWorktreeOpen}
+            editors={
+              allowOpenInEditor
+                ? ["arc", "vscode", "cursor", "zed"]
+                : ["vscode", "cursor", "zed"]
+            }
+            providers={focused ? conversationProviders : providersFor(detail.thread.providerInstanceId)}
+            status={state.status}
+            modelsByProvider={state.modelsByProvider}
+            commands={state.commands}
+            skills={state.skills}
+            editorWorkspace={editorWorkspace}
+            dirtyPaths={editorDirtyPaths}
+            confirmDirtyFiles={confirmDirtyFiles}
+            onSaveAllDirty={onSaveAllDirty}
+            visible={visible !== false}
+            seed={state.composerSeed}
+            onClosePane={paneThreadIds.length > 1 ? () => closePane(threadId) : undefined}
+            focused={focused}
+          />
+        ) : (
+          <div className="agents-pane-loading" />
+        )}
+        {drop ? (
+          <div
+            className={`agents-pane-drop${drop.placement ? ` ${drop.placement.direction}-${drop.placement.after ? "after" : "before"}` : ""}`}
+            aria-hidden="true"
+          />
+        ) : null}
+      </div>
+    );
   };
 
   return (
@@ -305,6 +677,7 @@ export default function AgentsWorkspace({
       ) : null}
 
       <div
+        ref={bodyRef}
         className={`agents-workspace-body ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
         style={{ "--agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
       >
@@ -341,7 +714,7 @@ export default function AgentsWorkspace({
             onNewThread={(projectId) => void createThreadFor(projectId)}
             openInEditor={openInEditor}
             onOpenThread={(threadId) => {
-              void store.openThread(threadId);
+              openThreadInPane(threadId);
               closeNarrowSidebar();
             }}
             onDeleteThread={(threadId) => void store.deleteThread(threadId)}
@@ -368,44 +741,8 @@ export default function AgentsWorkspace({
             onKeyDown={resizeWithKeyboard}
           />
         )}
-        {state.detail && activeThread && activeProject ? (
-          <AgentConversation
-            key={state.detail.thread.id}
-            detail={state.detail}
-            subagentDetail={state.subagentDetail}
-            onCloseSubagent={() => store.closeSubagent()}
-            project={activeProject}
-            projectName={activeProject.name}
-            projectPath={activeProject.path}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={
-              showSidebarToggle
-                ? () => {
-                    if (narrow) setNarrowSidebarOpen(!sidebarOpen);
-                    else onSidebarHiddenChange(sidebarOpen);
-                  }
-                : undefined
-            }
-            openInEditor={openInEditor}
-            onOpenInEditorChange={onOpenInEditorChange}
-            onOpenInEditor={(editor, path) => void openInEditorPath(path, editor)}
-            allowWorktreeOpen={allowWorktreeOpen}
-            editors={
-              allowOpenInEditor
-                ? ["arc", "vscode", "cursor", "zed"]
-                : ["vscode", "cursor", "zed"]
-            }
-            providers={conversationProviders}
-            status={state.status}
-            modelsByProvider={state.modelsByProvider}
-            commands={state.commands}
-            skills={state.skills}
-            editorWorkspace={editorWorkspace}
-            dirtyPaths={editorDirtyPaths}
-            confirmDirtyFiles={confirmDirtyFiles}
-            onSaveAllDirty={onSaveAllDirty}
-            visible={visible !== false}
-          />
+        {paneLayout && activeThread && activeProject ? (
+          <div className="agents-panes">{renderPane(paneLayout, true)}</div>
         ) : !enabledProviders.length ? (
           <section className="agents-empty-conversation">
             <MessagesSquare size={32} />
@@ -439,6 +776,15 @@ export default function AgentsWorkspace({
       ) : null}
       {cloneDialogOpen ? (
         <GithubCloneDialog onClose={() => setCloneDialogOpen(false)} />
+      ) : null}
+      {installProvider ? (
+        <ProviderInstallDialog
+          key={installProvider.id}
+          provider={installProvider}
+          availability={state.availability[installProvider.id]}
+          openExternalUrl={host.openExternalUrl}
+          onClose={() => store.closeInstall()}
+        />
       ) : null}
     </main>
     </AgentsHostProvider>

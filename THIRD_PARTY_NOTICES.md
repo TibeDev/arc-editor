@@ -102,3 +102,18 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+## Speech to text
+
+Arc statically links the sherpa-onnx speech recognition runtime for local dictation in Agents.
+
+- sherpa-onnx 2.0.3 (Rust crates `sherpa-onnx`, `sherpa-onnx-sys` and the prebuilt C libraries): Apache-2.0. Source: <https://github.com/k2-fsa/sherpa-onnx>
+- Bundled inside the sherpa-onnx static libraries: ONNX Runtime (MIT), kaldi-native-fbank, kaldi-decoder, kaldi-native-io, and kaldi-hmm-gmm (Apache-2.0), OpenFst (Apache-2.0), SentencePiece (Apache-2.0), KISS FFT (BSD-3-Clause), and utf8proc (MIT).
+- cpal 0.18 microphone capture: Apache-2.0. Source: <https://github.com/RustAudio/cpal>
+- Symphonia 0.6.1 (crates `symphonia`, `symphonia-core`, `symphonia-common`, `symphonia-metadata`, `symphonia-codec-aac`, `symphonia-format-isomp4`) decodes AAC (m4a) clips sent by Arc Mobile for remote dictation: MPL-2.0. Source: <https://github.com/pdeljanov/Symphonia>. The unmodified source is available from that repository and from crates.io.
+
+Speech models are not bundled. Arc downloads one only after the user agrees, from pinned Hugging Face revisions, and verifies each file's SHA-256:
+
+- `csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17` (Zipformer Small): Apache-2.0
+- `csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26` (Zipformer): Apache-2.0
+- `csukuangfj/sherpa-onnx-whisper-tiny.en` (OpenAI Whisper tiny.en exported to ONNX): MIT, Copyright (c) 2022 OpenAI

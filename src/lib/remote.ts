@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "./transport";
 
 export type RemoteSession = {
@@ -48,7 +49,7 @@ export type RemoteStatus = {
   sessions: RemoteSession[];
 };
 
-export const REMOTE_CHANGED_EVENT = "arc:remote-changed";
+const REMOTE_CHANGED_EVENT = "arc:remote-changed";
 
 export const remoteApi = {
   status: () => invoke<RemoteStatus>("remote_status"),
@@ -82,3 +83,46 @@ export const remoteApi = {
   revoke: (id: string) => invoke<boolean>("remote_session_revoke", { id }),
   revokeAll: () => invoke<void>("remote_session_revoke_all"),
 };
+
+export function useRemoteStatus() {
+  const [status, setStatus] = useState<RemoteStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const active = useRef(true);
+
+  useEffect(() => {
+    active.current = true;
+    const load = () => {
+      void remoteApi
+        .status()
+        .then((next) => {
+          if (active.current) setStatus(next);
+        })
+        .catch((error_: unknown) => {
+          if (active.current) setError(String(error_));
+        });
+    };
+    load();
+    window.addEventListener(REMOTE_CHANGED_EVENT, load);
+    return () => {
+      active.current = false;
+      window.removeEventListener(REMOTE_CHANGED_EVENT, load);
+    };
+  }, []);
+
+  const run = useCallback(async (op: () => Promise<RemoteStatus | void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      const next = await op();
+      if (next) setStatus(next);
+      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
+    } catch (error_) {
+      setError(String(error_));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return { status, busy, error, run };
+}

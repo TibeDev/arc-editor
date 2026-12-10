@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import "./ThemeMaker.css";
 
 function rgbFromHex(hex: string) {
   const value = hex.slice(1, 7);
@@ -46,12 +48,13 @@ export default function ThemeColorPicker({ label, value, onChange, onOpenChange,
   const anchor = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the editable draft with the controlled colour value.
     setHexDraft(value.slice(0, 7));
     setHsv(hsvFromRgb(rgbFromHex(value)));
   }, [value]);
   useLayoutEffect(() => {
     if (!open || !anchor.current || !popover.current) return;
-    const scrollContainer = anchor.current.closest<HTMLElement>(".settings-scroll, .theme-maker-scroll, .bw-scroll");
+    const scrollContainer = anchor.current.closest<HTMLElement>(".settings-scroll, .theme-maker-scroll, .bw-scroll, .arc-plugin-scroll");
     if (!scrollContainer) return;
     const updatePlacement = () => {
       const anchorElement = anchor.current;

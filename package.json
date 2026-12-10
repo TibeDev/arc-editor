@@ -7,11 +7,18 @@
     "dev": "vite --host 127.0.0.1 --port 1420",
     "dev:lan": "vite --host 0.0.0.0 --port 1420",
     "build": "tsc -b && node scripts/check-ui.mjs && node --max-old-space-size=6144 node_modules/vite/bin/vite.js build && npm run build:remote",
-    "build:remote": "node --max-old-space-size=6144 node_modules/vite/bin/vite.js build --config vite.remote.config.ts",
+    "build:remote": "node --max-old-space-size=6144 scripts/build-remote.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
     "test": "vitest run",
-    "check:ui": "node scripts/check-ui.mjs"
+    "check:ui": "node scripts/check-ui.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
+    "lint": "node scripts/check-lint.mjs",
+    "check:unused": "knip",
+    "verify": "node scripts/verify.mjs",
+    "verify:fast": "node scripts/verify.mjs --fast",
+    "screenshots": "playwright test --config playwright.config.ts --project=screenshots",
+    "test:visual": "playwright test --config playwright.config.ts --project=visual"
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.4",
@@ -32,10 +39,16 @@
     "rioterm": "^0.1.8"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.2.0",
+    "@playwright/test": "^1.65.2",
     "@tauri-apps/cli": "~2.12.4",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.7.0",
+    "knip": "^6.51.1",
+    "oxlint": "^1.96.0",
+    "tsrs": "^7.1.0-beta.tsrs9",
     "typescript": "~5.7.2",
     "vite": "^6.4.6",
     "vitest": "^5.1.2"

@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useRef, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { PanelLeftClose, PanelLeftOpen, SquareTerminal, X } from "lucide-react";
 import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
@@ -9,12 +9,14 @@ import type {
   AgentProviderInstance,
   AgentSubagentDetail,
   AgentThreadDetail,
+  ComposerSeed,
   OpenInEditor,
   ProviderCommand,
   ProviderSkill,
   ProviderStatus,
 } from "../../lib/agents/types";
 import { store } from "../../lib/agents/store";
+import { samePath } from "../../lib/agents/paths";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import AgentApprovalCard from "./AgentApprovalCard";
 import AgentComposer from "./AgentComposer";
@@ -59,6 +61,9 @@ export default function AgentConversation({
   confirmDirtyFiles,
   onSaveAllDirty,
   visible = true,
+  seed = null,
+  onClosePane,
+  focused = true,
 }: {
   detail: AgentThreadDetail;
   subagentDetail: AgentSubagentDetail | null;
@@ -83,6 +88,9 @@ export default function AgentConversation({
   confirmDirtyFiles: boolean;
   onSaveAllDirty: () => Promise<boolean>;
   visible?: boolean;
+  seed?: ComposerSeed | null;
+  onClosePane?: () => void;
+  focused?: boolean;
 }) {
   const thread = detail.thread;
   const [providerId, setProviderId] = useState(thread.providerInstanceId);
@@ -92,12 +100,14 @@ export default function AgentConversation({
     thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
   );
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the selected provider and model to the thread.
     setProviderId(thread.providerInstanceId);
     setModelKey(
       thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
     );
   }, [thread.id, thread.model, thread.providerInstanceId]);
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets handoff state for a new thread.
     setHandoffActive(false);
     handoffBaselineRef.current = null;
   }, [thread.id]);
@@ -111,6 +121,7 @@ export default function AgentConversation({
   const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
   const host = useAgentsHost();
+  const openPath = allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath;
   const selectedProvider = providers.find((entry) => entry.id === providerId);
   const terminalProvider =
     selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
@@ -134,11 +145,13 @@ export default function AgentConversation({
     );
   const busy = thread.uiStatus === "working" || Boolean(activeRun);
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Clears handoff once the thread is idle.
     if (!busy) setHandoffActive(false);
   }, [busy]);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!busy) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Starts a clock while the thread is busy.
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -149,7 +162,7 @@ export default function AgentConversation({
         Math.floor((now - Date.parse(activeRun.startedAt)) / 1000),
       )
     : 0;
-  const lastItem = detail.items[detail.items.length - 1];
+  const lastItem = detail.items.at(-1);
   const activity = handoffActive
     ? "Handing over context"
     : lastItem?.kind === "tool" && lastItem.status === "running"
@@ -206,7 +219,7 @@ export default function AgentConversation({
     if (
       confirmDirtyFiles &&
       dirtyPaths.length > 0 &&
-      editorWorkspace === projectPath
+      samePath(editorWorkspace, projectPath)
     ) {
       const choice = await showArcDialog({
         title: "Unsaved editor changes",
@@ -235,6 +248,21 @@ export default function AgentConversation({
     }
   };
 
+  const [composerInsert, setComposerInsert] = useState<{
+    id: number;
+    text: string;
+  } | null>(null);
+  const applySeed = useEffectEvent((next: ComposerSeed) => {
+    if (next.autoSend) void send(next.text);
+    else setComposerInsert({ id: next.id, text: next.text });
+  });
+  useEffect(() => {
+    if (seed?.threadId !== thread.id) return;
+    const next = store.takeComposerSeed(thread.id);
+    // eslint-disable-next-line react/set-state-in-effect -- Applies this thread's one-time composer seed.
+    if (next) applySeed(next);
+  }, [seed, thread.id]);
+
   return (
     <section className="agents-conversation" aria-label="Conversation">
       <div className="agents-chat-topbar">
@@ -249,15 +277,27 @@ export default function AgentConversation({
           </IconButton>
         ) : null}
         <span className="agents-chat-topbar-title">{projectName}</span>
+        {host.openTerminal ? (
+          <IconButton
+            label="Open terminal in project"
+            title="Open terminal in project"
+            onClick={() => host.openTerminal?.(openPath)}
+          >
+            <SquareTerminal size={16} />
+          </IconButton>
+        ) : null}
         <OpenInEditorButton
           editor={openInEditor}
           editors={editors}
-          targetPath={
-            allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath
-          }
+          targetPath={openPath}
           onOpen={onOpenInEditor}
           onChange={onOpenInEditorChange}
         />
+        {onClosePane ? (
+          <IconButton label="Close split" title="Close split" onClick={onClosePane}>
+            <X size={16} />
+          </IconButton>
+        ) : null}
       </div>
       {child ? (
         <>
@@ -332,6 +372,8 @@ export default function AgentConversation({
             </div>
           ) : null}
       <AgentComposer
+        seedText={composerInsert}
+        shortcutEnabled={focused}
         onSend={(text) => void send(text)}
         onStop={() => void store.interrupt(thread.id)}
         busy={busy}

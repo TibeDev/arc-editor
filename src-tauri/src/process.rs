@@ -1,11 +1,14 @@
+use crate::sync::MutexExt;
 use std::collections::HashMap;
-use std::process::Command;
+#[cfg(target_os = "linux")]
+use std::env;
+use std::io::Read;
+#[cfg(target_os = "linux")]
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard};
-#[cfg(unix)]
 use std::thread;
-use std::time::Duration;
-#[cfg(unix)]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const STOP_GRACE: Duration = Duration::from_millis(1500);
 
@@ -136,9 +139,7 @@ impl ProcessManager {
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.inner.lock_or_recover()
     }
 }
 
@@ -181,7 +182,7 @@ impl ManagedProcess {
             let _ = grace;
             if let Some(job) = &self.job {
                 windows_job::terminate_job(job);
-            } else {
+            } else if !windows_job::taskkill_tree(self.pid) {
                 for descendant in windows_job::descendants(self.pid).into_iter().rev() {
                     windows_job::terminate(descendant);
                 }
@@ -380,6 +381,25 @@ mod windows_job {
         }
     }
 
+    pub fn taskkill_tree(pid: u32) -> bool {
+        let program = std::env::var_os("SystemRoot")
+            .map(|root| {
+                std::path::PathBuf::from(root)
+                    .join("System32")
+                    .join("taskkill.exe")
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("taskkill.exe"));
+        let mut command = std::process::Command::new(program);
+        super::prepare_command(&mut command);
+        command
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
     pub fn terminate_job(job: &JobHandle) {
         unsafe {
             if TerminateJobObject(job.0, 1) == 0 {
@@ -390,6 +410,184 @@ mod windows_job {
             }
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+const APPIMAGE_ENV_REMOVE: &[&str] = &[
+    "APPDIR",
+    "APPIMAGE",
+    "APPIMAGE_EXTRACT_AND_RUN",
+    "APPIMAGE_GTK_THEME",
+    "ARGV0",
+    "OWD",
+    "GTK_THEME",
+];
+
+#[cfg(target_os = "linux")]
+const APPIMAGE_PATH_LISTS: &[&str] = &[
+    "PATH",
+    "LD_LIBRARY_PATH",
+    "XDG_DATA_DIRS",
+    "PERLLIB",
+    "PYTHONPATH",
+    "QT_PLUGIN_PATH",
+    "GI_TYPELIB_PATH",
+    "GST_PLUGIN_SYSTEM_PATH",
+    "GST_PLUGIN_SYSTEM_PATH_1_0",
+];
+
+#[cfg(target_os = "linux")]
+fn appimage_env_edits(
+    appdir: &Path,
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> {
+    let appdir_text = appdir.to_string_lossy();
+    let mut edits = Vec::new();
+    for (key, value) in vars {
+        let Some(name) = key.to_str() else { continue };
+        if APPIMAGE_ENV_REMOVE.contains(&name) {
+            edits.push((key, None));
+            continue;
+        }
+        if !value.to_string_lossy().contains(&*appdir_text) {
+            continue;
+        }
+        if APPIMAGE_PATH_LISTS.contains(&name) {
+            let kept: Vec<PathBuf> = env::split_paths(&value)
+                .filter(|path| !path.starts_with(appdir))
+                .collect();
+            if kept.is_empty() {
+                edits.push((key, None));
+            } else if let Ok(joined) = env::join_paths(kept) {
+                edits.push((key, Some(joined)));
+            }
+        } else {
+            edits.push((key, None));
+        }
+    }
+    edits
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn appimage_env() -> Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> {
+    match env::var_os("APPDIR") {
+        Some(appdir) => appimage_env_edits(Path::new(&appdir), env::vars_os()),
+        None => Vec::new(),
+    }
+}
+
+pub(crate) fn apply_host_env(command: &mut Command) {
+    #[cfg(target_os = "linux")]
+    for (key, value) in appimage_env() {
+        match value {
+            Some(value) => {
+                command.env(key, value);
+            }
+            None => {
+                command.env_remove(key);
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
+}
+
+fn base_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    prepare_command(&mut command);
+    apply_host_env(&mut command);
+    command
+}
+
+pub(crate) fn external_command(program: &str) -> Command {
+    let mut command = base_command(program);
+    let path = crate::toolpath::tool_path();
+    if !path.is_empty() {
+        command.env("PATH", path);
+    }
+    command
+}
+
+pub(crate) enum RunError {
+    Io(std::io::Error),
+    TimedOut,
+}
+
+pub(crate) fn run_with_deadline(
+    mut command: Command,
+    timeout: Duration,
+) -> Result<Output, RunError> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(RunError::Io)?;
+    let stdout = child.stdout.take().map(|mut stdout| {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = stdout.read_to_end(&mut buffer);
+            buffer
+        })
+    });
+    let stderr = child.stderr.take().map(|mut stderr| {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = stderr.read_to_end(&mut buffer);
+            buffer
+        })
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() >= deadline => {
+                kill_tree(&mut child);
+                let _ = child.wait();
+                return Err(RunError::TimedOut);
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(25)),
+            Err(error) => {
+                kill_tree(&mut child);
+                let _ = child.wait();
+                return Err(RunError::Io(error));
+            }
+        }
+    };
+    Ok(Output {
+        status,
+        stdout: stdout
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default(),
+        stderr: stderr
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default(),
+    })
+}
+
+pub(crate) fn run_with_timeout(command: Command, timeout: Duration) -> Result<Output, String> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    run_with_deadline(command, timeout).map_err(|error| match error {
+        RunError::Io(error) => format!("Could not run {program}: {error}"),
+        RunError::TimedOut => {
+            let minutes = timeout.as_secs() / 60;
+            if minutes > 0 {
+                format!("{program} did not finish within {minutes} minutes.")
+            } else {
+                format!(
+                    "{program} did not finish within {} seconds.",
+                    timeout.as_secs()
+                )
+            }
+        }
+    })
+}
+
+pub(crate) fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
 }
 
 #[cfg(all(test, unix))]
@@ -415,5 +613,73 @@ mod tests {
         manager.stop(id, Duration::from_millis(500));
         child.wait().expect("wait for shell");
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn strips_appimage_environment_for_child_processes() {
+        use std::ffi::OsString;
+
+        let appdir = Path::new("/tmp/.mount_Arc123");
+        let vars = vec![
+            (
+                OsString::from("APPDIR"),
+                OsString::from("/tmp/.mount_Arc123"),
+            ),
+            (
+                OsString::from("APPIMAGE"),
+                OsString::from("/home/user/Arc.AppImage"),
+            ),
+            (
+                OsString::from("PATH"),
+                OsString::from("/tmp/.mount_Arc123/usr/bin:/usr/bin:/tmp/.mount_Arc123/bin"),
+            ),
+            (
+                OsString::from("PYTHONHOME"),
+                OsString::from("/tmp/.mount_Arc123/usr/"),
+            ),
+            (
+                OsString::from("LD_LIBRARY_PATH"),
+                OsString::from("/tmp/.mount_Arc123/usr/lib"),
+            ),
+            (OsString::from("HOME"), OsString::from("/home/user")),
+        ];
+
+        let edits: std::collections::HashMap<_, _> =
+            appimage_env_edits(appdir, vars).into_iter().collect();
+        assert!(matches!(edits.get(&OsString::from("APPDIR")), Some(None)));
+        assert!(matches!(edits.get(&OsString::from("APPIMAGE")), Some(None)));
+        assert!(matches!(
+            edits.get(&OsString::from("PYTHONHOME")),
+            Some(None)
+        ));
+        assert!(matches!(
+            edits.get(&OsString::from("LD_LIBRARY_PATH")),
+            Some(None)
+        ));
+        assert_eq!(
+            edits.get(&OsString::from("PATH")),
+            Some(&Some(OsString::from("/usr/bin")))
+        );
+        assert!(!edits.contains_key(&OsString::from("HOME")));
+    }
+
+    #[test]
+    fn run_with_timeout_stops_slow_commands() {
+        if crate::toolpath::find_executable("sleep").is_none() {
+            return;
+        }
+        let mut command = external_command("sleep");
+        command.arg("5");
+        let started = Instant::now();
+        let error = run_with_timeout(command, Duration::from_millis(200)).unwrap_err();
+        assert!(error.contains("did not finish"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let mut quick = external_command("sleep");
+        quick.arg("0");
+        assert!(run_with_timeout(quick, Duration::from_secs(5))
+            .unwrap()
+            .status
+            .success());
     }
 }

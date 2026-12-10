@@ -1,5 +1,170 @@
-import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, DEFAULT_THEME, themeCss, type ThemeDefinition } from "./settings";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss } from './settings';
+import type { ThemeDefinition } from './settings';
+
+const storage = new Map<string, string>();
+
+beforeEach(() => {
+  storage.clear();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+    removeItem: (key: string) => void storage.delete(key),
+    clear: () => storage.clear(),
+    key: (index: number) => [...storage.keys()][index] ?? null,
+    get length() {
+      return storage.size;
+    },
+  });
+});
+
+const storeSettings = (value: unknown) =>
+  storage.set("arc.settings", JSON.stringify(value));
+
+describe("loadSettings", () => {
+  it("returns defaults with empty storage", () => {
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("falls back to defaults for unreadable JSON", () => {
+    storage.set("arc.settings", "{not json");
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("keeps speech settings off for v12 users and rejects unknown values", () => {
+    storeSettings({ version: 12, agentNotifications: false });
+    const migrated = loadSettings();
+    expect(migrated.agentSpeechToTextEnabled).toBe(false);
+    expect(migrated.agentSpeechToTextModel).toBe("zipformer-en-live");
+    expect(migrated.agentSpeechToTextActivation).toBe("push-to-talk");
+    storeSettings({
+      version: 13,
+      agentSpeechToTextEnabled: true,
+      agentSpeechToTextModel: "../evil",
+      agentSpeechToTextActivation: "always",
+    });
+    const coerced = loadSettings();
+    expect(coerced.agentSpeechToTextEnabled).toBe(true);
+    expect(coerced.agentSpeechToTextModel).toBe("zipformer-en-live");
+    expect(coerced.agentSpeechToTextActivation).toBe("push-to-talk");
+  });
+
+  it("maps legacy app theme ids", () => {
+    storeSettings({ version: 12, appTheme: "classic" });
+    expect(loadSettings().appTheme).toBe("arc-classic");
+    storeSettings({ version: 12, appTheme: "t3" });
+    expect(loadSettings().appTheme).toBe("arc-modern");
+  });
+
+  it("maps the legacy t3-code color theme", () => {
+    storeSettings({ version: 12, selectedTheme: "t3-code" });
+    expect(loadSettings().selectedTheme).toBe("modern");
+  });
+
+  it("forces the modern app theme below version 3", () => {
+    storeSettings({ version: 2, appTheme: "arc-classic" });
+    expect(loadSettings().appTheme).toBe("arc-modern");
+  });
+
+  it("repairs a fully transparent app background below version 1", () => {
+    storeSettings({ glassAppTransparency: 100 });
+    expect(loadSettings().glassAppTransparency).toBe(DEFAULT_SETTINGS.glassAppTransparency);
+  });
+
+  it("keeps a fully transparent app background once versioned", () => {
+    storeSettings({ version: 1, glassAppTransparency: 100 });
+    expect(loadSettings().glassAppTransparency).toBe(100);
+  });
+
+  it("clamps stored numbers to their UI ranges", () => {
+    storeSettings({
+      version: 12,
+      zoomLevel: 9,
+      notificationDuration: 0,
+      fontSize: 100,
+      lineHeight: 0,
+      terminalFontSize: 1,
+      terminalScrollback: 1,
+      terminalPadding: 100,
+      editorBackgroundBlur: 99,
+      glassSidebarTransparency: -5,
+      agentSidebarWidth: 999,
+      sidebarWidth: 1,
+    });
+    const settings = loadSettings();
+    expect(settings.zoomLevel).toBe(2);
+    expect(settings.notificationDuration).toBe(1);
+    expect(settings.fontSize).toBe(32);
+    expect(settings.lineHeight).toBe(1.2);
+    expect(settings.terminalFontSize).toBe(10);
+    expect(settings.terminalScrollback).toBe(500);
+    expect(settings.terminalPadding).toBe(24);
+    expect(settings.editorBackgroundBlur).toBe(40);
+    expect(settings.glassSidebarTransparency).toBe(0);
+    expect(settings.agentSidebarWidth).toBe(520);
+    expect(settings.sidebarWidth).toBe(140);
+  });
+
+  it("rejects unknown union values and keeps valid ones", () => {
+    storeSettings({
+      version: 12,
+      updateChannel: "nightly",
+      terminalCursorStyle: "beam",
+      agentOpenInEditor: "emacs",
+      tabSize: 3,
+    });
+    const settings = loadSettings();
+    expect(settings.updateChannel).toBe(DEFAULT_SETTINGS.updateChannel);
+    expect(settings.terminalCursorStyle).toBe(DEFAULT_SETTINGS.terminalCursorStyle);
+    expect(settings.agentOpenInEditor).toBe(DEFAULT_SETTINGS.agentOpenInEditor);
+    expect(settings.tabSize).toBe(DEFAULT_SETTINGS.tabSize);
+  });
+
+  it("coerces wrong types and keeps non-empty provider ids", () => {
+    storeSettings({
+      version: 12,
+      fontSize: "14",
+      wordWrap: "yes",
+      terminalFontFamily: 42,
+      agentEnabledProviderIds: ["a", 3, "", "b"],
+      agentSidebarWidth: "300",
+      editorBackgroundImage: null,
+      appTheme: "not a valid theme id",
+    });
+    const settings = loadSettings();
+    expect(settings.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
+    expect(settings.wordWrap).toBe(DEFAULT_SETTINGS.wordWrap);
+    expect(settings.terminalFontFamily).toBe(DEFAULT_SETTINGS.terminalFontFamily);
+    expect(settings.agentEnabledProviderIds).toEqual(["a", "b"]);
+    expect(settings.agentSidebarWidth).toBe(DEFAULT_SETTINGS.agentSidebarWidth);
+    expect(settings.editorBackgroundImage).toBe("");
+    expect(settings.appTheme).toBe(DEFAULT_SETTINGS.appTheme);
+  });
+
+  it("drops retired fields", () => {
+    storeSettings({
+      version: 12,
+      editorGlassSaturation: 3,
+      frameRateMode: "limited",
+      frameRateLimit: 60,
+      panelZoom: 2,
+      agentCli: "claude",
+      agentCommand: "x",
+    });
+    const settings = loadSettings() as Record<string, unknown>;
+    expect(settings.editorGlassSaturation).toBeUndefined();
+    expect(settings.frameRateMode).toBeUndefined();
+    expect(settings.frameRateLimit).toBeUndefined();
+    expect(settings.panelZoom).toBeUndefined();
+    expect(settings.agentCli).toBeUndefined();
+    expect(settings.agentCommand).toBeUndefined();
+  });
+
+  it("truncates over-long strings", () => {
+    storeSettings({ version: 12, terminalSelectionColor: "x".repeat(600) });
+    expect(loadSettings().terminalSelectionColor).toHaveLength(64);
+  });
+});
 
 describe("themeCss", () => {
   it("emits canonical app tokens and legacy aliases once", () => {

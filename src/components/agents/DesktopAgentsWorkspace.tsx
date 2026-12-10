@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { ComponentProps } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -9,13 +9,11 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { agentsApi } from "../../lib/agents/api";
 import { copyText } from "../../lib/agents/sanitize";
 import { store } from "../../lib/agents/store";
+import { startGithubDeviceAuth } from "../../lib/githubAuth";
+import { sttApi } from "../../lib/sttCommands";
 import type { AppSettings, ThemeDefinition } from "../../lib/settings";
-import {
-  forgetTerminalOutput,
-  subscribeTerminalOutput,
-  terminalOutputReady,
-} from "../../lib/terminalOutput";
 import AgentTerminalPane from "./AgentTerminalPane";
+import IssuesPanel from "../IssuesPanel";
 import AgentsWorkspace from "./AgentsWorkspace";
 import type { AgentsHost, AgentsHostFiles } from "./host";
 
@@ -23,7 +21,7 @@ const desktopFiles: AgentsHostFiles = {
   saveImage: async (file, name) => {
     const directory = await join(await appDataDir(), "agent", "attachments");
     await mkdir(directory, { recursive: true });
-    const safeName = name.replace(/[^\w.-]+/g, "-");
+    const safeName = name.replaceAll(/[^\w.-]+/g, "-");
     const suffix = Math.random().toString(36).slice(2, 8);
     const path = await join(directory, `${Date.now()}-${suffix}-${safeName}`);
     await writeFile(path, new Uint8Array(await file.arrayBuffer()));
@@ -66,62 +64,52 @@ const desktopFiles: AgentsHostFiles = {
 };
 
 async function startGithubAuth(onCode: (code: string) => void) {
-  const id = `agent-github-auth-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  await terminalOutputReady();
-  let output = "";
-  let enterSent = false;
-  let stopped = false;
-  const unsubscribe = subscribeTerminalOutput(id, (data) => {
-    output = `${output}${data}`.slice(-12000);
-    const plain = output
-      .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-      .replace(/\r/g, "\n");
-    const match =
-      plain.match(/one-time code\s*:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i) ??
-      plain.match(/\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/i);
-    if (!match || stopped) return;
-    onCode(match[1].toUpperCase());
-    if (!enterSent) {
-      enterSent = true;
-      void invoke("terminal_write", { id, data: "\r" });
-    }
-  });
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    unsubscribe();
-    void invoke("terminal_close", { id }).catch(() => undefined);
-    forgetTerminalOutput(id);
-  };
-  try {
-    await invoke("terminal_spawn", {
-      id,
-      cwd: null,
-      command:
-        "gh auth login --hostname github.com --git-protocol https --web && echo __ARC_GH_AUTH_DONE__ || echo __ARC_GH_AUTH_FAILED__",
-    });
-  } catch (cause) {
-    stop();
-    throw cause;
-  }
-  return stop;
+  return startGithubDeviceAuth({ cwd: null, onCode });
 }
+
+const desktopAgentsHost: AgentsHost = {
+  openExternalUrl: (url) => {
+    void invoke("open_external_url", { url }).catch(() => copyText(url));
+  },
+  cloneProject: async (slug) => {
+    const parent = await agentsApi.pickProject();
+    if (!parent) return null;
+    const path = await agentsApi.githubCloneRepo(slug, parent);
+    return store.addProject(path);
+  },
+  pickProjectFolder: true,
+  files: desktopFiles,
+  startGithubAuth,
+};
 
 function useDesktopAgentsHost(
   theme: ThemeDefinition,
   terminalSettings: AppSettings,
+  onOpenTerminal: (path: string) => void,
 ): AgentsHost {
+  const openTerminalRef = useRef(onOpenTerminal);
+  useLayoutEffect(() => {
+    openTerminalRef.current = onOpenTerminal;
+  }, [onOpenTerminal]);
+  const {
+    agentSpeechToTextEnabled,
+    agentSpeechToTextModel,
+    agentSpeechToTextActivation,
+    agentSpeechToTextShortcut,
+  } = terminalSettings;
   return useMemo(
     () => ({
-      openExternalUrl: (url) => {
-        void invoke("open_external_url", { url }).catch(() => copyText(url));
-      },
-      cloneProject: async (slug) => {
-        const parent = await agentsApi.pickProject();
-        if (!parent) return null;
-        const path = await agentsApi.githubCloneRepo(slug, parent);
-        return store.addProject(path);
-      },
+      ...desktopAgentsHost,
+      openTerminal: (path) => openTerminalRef.current(path),
+      speechToText: agentSpeechToTextEnabled
+        ? {
+            activation: agentSpeechToTextActivation,
+            shortcut: agentSpeechToTextShortcut,
+            start: (onEvent) => sttApi.start(agentSpeechToTextModel, onEvent),
+            stop: sttApi.stop,
+            cancel: sttApi.cancel,
+          }
+        : undefined,
       renderTerminalPane: (props) => (
         <AgentTerminalPane
           {...props}
@@ -129,21 +117,34 @@ function useDesktopAgentsHost(
           terminalSettings={terminalSettings}
         />
       ),
-      files: desktopFiles,
-      startGithubAuth,
     }),
-    [theme, terminalSettings],
+    [
+      theme,
+      terminalSettings,
+      agentSpeechToTextEnabled,
+      agentSpeechToTextModel,
+      agentSpeechToTextActivation,
+      agentSpeechToTextShortcut,
+    ],
   );
+}
+
+export function DesktopIssuesPanel(
+  props: Omit<ComponentProps<typeof IssuesPanel>, "host">,
+) {
+  return <IssuesPanel {...props} host={desktopAgentsHost} />;
 }
 
 export default function DesktopAgentsWorkspace({
   theme,
   terminalSettings,
+  onOpenTerminal,
   ...props
 }: Omit<ComponentProps<typeof AgentsWorkspace>, "host"> & {
   theme: ThemeDefinition;
   terminalSettings: AppSettings;
+  onOpenTerminal: (path: string) => void;
 }) {
-  const host = useDesktopAgentsHost(theme, terminalSettings);
-  return <AgentsWorkspace {...props} host={host} />;
+  const host = useDesktopAgentsHost(theme, terminalSettings, onOpenTerminal);
+  return <AgentsWorkspace {...props} resizeSmoothness={terminalSettings.resizeSmoothness} host={host} />;
 }

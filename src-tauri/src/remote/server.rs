@@ -1,7 +1,9 @@
+use crate::http::mime_type;
 use crate::remote::{
     auth, config::RemoteConfig, fs as workspace_fs, rpc, tailscale::TailscaleInfo, ws, Ctx,
     WorkspaceState,
 };
+use crate::sync::MutexExt;
 use axum::extract::{ConnectInfo, Query, Request, State, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
@@ -28,6 +30,7 @@ const APP_ORIGINS: [&str; 4] = [
 ];
 
 const DEV_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
+const MAX_WS_MESSAGE_BYTES: usize = 12 * 1024 * 1024;
 
 fn is_app_origin_with(origin: &str, include_dev: bool) -> bool {
     APP_ORIGINS
@@ -143,7 +146,6 @@ fn host_is_allowed(host: &str, config: &RemoteConfig, tailscale: &TailscaleInfo)
     {
         return true;
     }
-    // Other *.ts.net names are never trusted; only the detected tailnet node is.
     tailscale
         .ips
         .iter()
@@ -152,11 +154,7 @@ fn host_is_allowed(host: &str, config: &RemoteConfig, tailscale: &TailscaleInfo)
 
 fn host_allowed(ctx: &Ctx, headers: &HeaderMap) -> Option<String> {
     let host = headers.get(header::HOST)?.to_str().ok()?.to_string();
-    let config = ctx
-        .config
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
+    let config = ctx.config.lock_or_recover().clone();
     let tailscale = crate::remote::cached_tailscale(ctx);
     host_is_allowed(&host, &config, &tailscale).then_some(host)
 }
@@ -201,12 +199,7 @@ fn request_token(headers: &HeaderMap) -> Option<String> {
 
 fn authorize(state: &AppState, headers: &HeaderMap) -> Option<(String, Vec<String>)> {
     let token = request_token(headers)?;
-    let session = state
-        .ctx
-        .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .find(&token)?;
+    let session = state.ctx.auth.lock_or_recover().find(&token)?;
     Some((token, session.scopes))
 }
 
@@ -238,8 +231,7 @@ async fn access(
     if !state
         .ctx
         .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .rate_limit_ok(&peer.ip().to_string())
     {
         return (
@@ -249,13 +241,8 @@ async fn access(
             .into_response();
     }
     let token = body.get("token").and_then(Value::as_str).unwrap_or("");
-    let config = state
-        .ctx
-        .config
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    if !access_token_valid(&config, token, auth::now_ms()) {
+    let config = state.ctx.config.lock_or_recover().clone();
+    if !access_token_valid(&config, token, crate::agent::ids::now_millis()) {
         return unauthorized();
     }
     let label = headers
@@ -265,12 +252,13 @@ async fn access(
         .chars()
         .take(80)
         .collect::<String>();
+    let device_id = body.get("deviceId").and_then(Value::as_str);
     let session = state
         .ctx
         .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .create_session(&label);
+        .lock_or_recover()
+        .create_session(&label, device_id);
+    crate::remote::sync_push_sessions(&state.ctx);
     let csrf = auth::csrf_for(&session);
     (
         StatusCode::OK,
@@ -297,27 +285,23 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
-    let csrf = headers
-        .get("x-arc-csrf")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    if !rpc::csrf_ok(&token, csrf) {
-        return (StatusCode::FORBIDDEN, "Invalid CSRF token.").into_response();
+    if bearer_token(&headers).is_none() {
+        let csrf = headers
+            .get("x-arc-csrf")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if !rpc::csrf_ok(&token, csrf) {
+            return (StatusCode::FORBIDDEN, "Invalid CSRF token.").into_response();
+        }
     }
     let session_id = state
         .ctx
         .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .find(&token)
         .map(|session| session.id);
     if let Some(id) = session_id {
-        state
-            .ctx
-            .auth
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .revoke(&id);
+        state.ctx.auth.lock_or_recover().revoke(&id);
         crate::remote::sync_push_sessions(&state.ctx);
     }
     (
@@ -451,20 +435,14 @@ async fn ws_upgrade(
     let Some(token) = upgrade_token(&headers, &query) else {
         return unauthorized();
     };
-    let known = state
-        .ctx
-        .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .find(&token)
-        .is_some();
+    let known = state.ctx.auth.lock_or_recover().find(&token).is_some();
     if !known {
         return unauthorized();
     }
     let ctx = state.ctx.clone();
     upgrade
-        .max_message_size(1024 * 1024)
-        .max_frame_size(1024 * 1024)
+        .max_message_size(MAX_WS_MESSAGE_BYTES)
+        .max_frame_size(MAX_WS_MESSAGE_BYTES)
         .on_upgrade(move |socket| ws::run(ctx, socket, token))
 }
 
@@ -487,8 +465,7 @@ fn workspace_root(ctx: &Ctx) -> Option<PathBuf> {
     ctx.app
         .state::<WorkspaceState>()
         .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .clone()
 }
 
@@ -503,25 +480,6 @@ fn dist_root(ctx: &Ctx) -> PathBuf {
         }
     }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("remote-dist")
-}
-
-fn content_type(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "html" => "text/html; charset=utf-8",
-        "js" => "text/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "json" => "application/json",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "ico" => "image/x-icon",
-        _ => "application/octet-stream",
-    }
 }
 
 fn resolve_static_asset(root: &Path, uri_path: &str) -> Option<PathBuf> {
@@ -579,7 +537,7 @@ async fn static_asset(State(state): State<AppState>, uri: Uri) -> Response {
     };
     let mut builder = Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type(&candidate))
+        .header(header::CONTENT_TYPE, mime_type(&candidate))
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header("cross-origin-resource-policy", "same-origin")
         .header(header::CACHE_CONTROL, cache);
@@ -665,7 +623,7 @@ mod tests {
 
     #[test]
     fn expired_pairing_tokens_are_rejected() {
-        let now = auth::now_ms();
+        let now = crate::agent::ids::now_millis();
         let mut config = RemoteConfig {
             access_token: Some("pair".to_string()),
             access_token_created_at: Some(now),
@@ -773,7 +731,7 @@ mod tests {
         std::fs::write(root.join("sw.js"), "self").unwrap();
         let resolved = resolve_static_asset(&root, "/sw.js").expect("service worker");
         assert_eq!(resolved, dunce::canonicalize(root.join("sw.js")).unwrap());
-        assert_eq!(content_type(&resolved), "text/javascript; charset=utf-8");
+        assert_eq!(mime_type(&resolved), "text/javascript; charset=utf-8");
         assert!(resolve_static_asset(&root, "/../sw.js").is_none());
         let _ = std::fs::remove_dir_all(root);
     }

@@ -9,22 +9,10 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { AGENT_LABELS } from "../lib/agent/kit";
-import {
-  DEFAULT_GENERATE_OPTIONS,
-  generateThemeColors,
-  type ThemeBackgroundStyle,
-  type ThemeColorfulness,
-  type ThemeContrast,
-  type ThemeGenerateOptions,
-  type ThemeSyntaxIntensity,
-} from "../lib/themeGenerator";
-import {
-  THEME_COLOR_GROUPS,
-  type AppSettings,
-  type ThemeColors,
-  type ThemeDefinition,
-} from "../lib/settings";
+import { DEFAULT_GENERATE_OPTIONS, generateThemeColors } from '../lib/themeGenerator';
+import type { ThemeBackgroundStyle, ThemeColorfulness, ThemeContrast, ThemeGenerateOptions, ThemeSyntaxIntensity } from '../lib/themeGenerator';
+import { THEME_COLOR_GROUPS } from '../lib/settings';
+import type { ThemeColors, ThemeDefinition } from '../lib/settings';
 import ThemeColorPicker from "./ThemeColorPicker";
 import { Button, Field, IconButton, Input, Select } from "../ui";
 import "./ThemeMaker.css";
@@ -32,7 +20,7 @@ import "./ThemeMaker.css";
 const COLOR_LABELS = (key: keyof ThemeColors) =>
   key === "invalidBackground"
     ? "Invalid background"
-    : key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+    : key.replaceAll(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 
 const cloneTheme = (theme: ThemeDefinition): ThemeDefinition => ({
   ...theme,
@@ -80,7 +68,6 @@ export default function ThemeMaker({
   initialTheme,
   themes,
   customThemeIds,
-  settings,
   onPreview,
   onSave,
   onCreate,
@@ -92,7 +79,6 @@ export default function ThemeMaker({
   initialTheme: ThemeDefinition;
   themes: ThemeDefinition[];
   customThemeIds: Set<string>;
-  settings: AppSettings;
   onPreview: (theme: ThemeDefinition | null) => void;
   onSave: (theme: ThemeDefinition) => void;
   onCreate: (theme: ThemeDefinition, name: string) => void;
@@ -413,7 +399,7 @@ export default function ThemeMaker({
             <Button
               className="theme-maker-build"
               onClick={onOpenBuilder}
-              title={`Build a theme with ${AGENT_LABELS[settings.agentCli]}`}
+              title="Build a theme in an Agents chat"
             >
               <Sparkles size={14} />
               Build with agent

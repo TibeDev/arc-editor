@@ -8,6 +8,7 @@ export default function usePopoverMaxHeight<T extends HTMLElement>(
   const [maxHeight, setMaxHeight] = useState<number>();
   useLayoutEffect(() => {
     if (!open) {
+  // eslint-disable-next-line react/set-state-in-effect -- Measures the popover after layout.
       setMaxHeight(undefined);
       return;
     }

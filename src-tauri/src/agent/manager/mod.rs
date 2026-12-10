@@ -1,0 +1,454 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::process::Child;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::process::ProcessManager;
+
+use super::acp::{self, AcpClient};
+use super::catalog;
+use super::codex::CodexClient;
+use super::events;
+use super::handoff;
+use super::ids::{iso_now, new_id, random_hex};
+use super::notify;
+use super::opencode::{self, StreamMessage};
+use super::permissions::{self, PERMISSION_MODE_SUPERVISED};
+use super::provider_process::{self, ServerHandle};
+use super::recovery;
+use super::store::{
+    apply_item_patch, AgentRecord, AgentStore, ModelCacheEntry, ModelCacheIndex, ProjectsIndex,
+    ProvidersIndex, RawProvidersIndex, RawThreadsIndex, ThreadsIndex, INDEX_VERSION,
+    MODEL_CACHE_FILE, STREAM_EMIT_INTERVAL,
+};
+use super::types::*;
+use crate::sync::MutexExt;
+
+mod commands;
+#[cfg(test)]
+mod golden;
+mod items;
+mod ledger;
+mod lifecycle;
+mod mcp;
+mod models;
+mod questions;
+mod repair;
+mod runs;
+mod runtime;
+mod state;
+mod subagents;
+mod terminal;
+#[cfg(test)]
+mod test_support;
+mod worktree;
+
+pub(crate) use self::{commands::*, lifecycle::*, mcp::*, models::*, terminal::*};
+use self::{
+    items::*, ledger::*, questions::*, repair::*, runs::*, runtime::*, state::*, subagents::*,
+    worktree::*,
+};
+
+const DETECT_CACHE_TTL: Duration = Duration::from_secs(2);
+
+pub struct AgentManager {
+    inner: Arc<Mutex<AgentState>>,
+    provider_lock: Mutex<()>,
+    model_probes: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+}
+
+pub(crate) struct AgentState {
+    store: AgentStore,
+    projects: Vec<AgentProject>,
+    providers: Vec<AgentProviderInstance>,
+    threads: Vec<AgentThread>,
+    runs: HashMap<String, AgentRun>,
+    items: HashMap<String, Vec<AgentItem>>,
+    approvals: HashMap<String, AgentApproval>,
+    questions: HashMap<String, AgentQuestion>,
+    subagents: HashMap<String, AgentSubagent>,
+    subagent_parent: HashMap<String, String>,
+    user_message_ids: HashSet<String>,
+    loaded_threads: HashSet<String>,
+    runtime: Option<ProviderRuntime>,
+    codex_requests: HashMap<String, Value>,
+    codex_questions: HashMap<String, Value>,
+    codex_turns: HashMap<String, (String, String)>,
+    codex_loaded_threads: HashSet<String>,
+    acp_sessions: HashMap<String, String>,
+    acp_requests: HashMap<String, AcpApprovalRequest>,
+    acp_questions: HashMap<String, Value>,
+    event_stop: Option<Arc<AtomicBool>>,
+    event_sender: Option<Sender<StreamMessage>>,
+    event_streams: Vec<JoinHandle<()>>,
+    event_project_stops: HashMap<String, Arc<AtomicBool>>,
+    consumer_thread: Option<JoinHandle<()>>,
+    restart_attempts: Vec<u64>,
+    warnings: Vec<String>,
+    notify_enabled: bool,
+    active_thread: Option<String>,
+    terminal_generations: HashMap<String, u32>,
+    acp_segments: HashMap<String, (String, String)>,
+    availability: Option<(Instant, Vec<catalog::Availability>)>,
+    model_cache: HashMap<String, ModelCacheEntry>,
+    thread_mcp: HashMap<String, Vec<McpServerConfig>>,
+    opencode_mcp_applied: HashMap<String, String>,
+}
+
+pub(super) struct RuntimeCommon {
+    provider_id: String,
+    generation: u64,
+    version: String,
+    binary: String,
+    managed_id: Option<u64>,
+    started_at: String,
+}
+
+pub(super) enum ProviderRuntime {
+    OpenCode(OpenCodeRuntime),
+    Codex(CodexRuntime),
+    Acp(AcpRuntime),
+}
+
+pub(super) struct OpenCodeRuntime {
+    common: RuntimeCommon,
+    server: ServerHandle,
+    api: opencode::Api,
+}
+
+pub(super) struct CodexRuntime {
+    common: RuntimeCommon,
+    client: CodexClient,
+    child: Child,
+}
+
+pub(super) struct AcpRuntime {
+    common: RuntimeCommon,
+    client: AcpClient,
+    child: Child,
+    models: Vec<AgentModel>,
+}
+
+impl ProviderRuntime {
+    fn common(&self) -> &RuntimeCommon {
+        match self {
+            Self::OpenCode(runtime) => &runtime.common,
+            Self::Codex(runtime) => &runtime.common,
+            Self::Acp(runtime) => &runtime.common,
+        }
+    }
+
+    pub(super) fn provider_id(&self) -> &str {
+        &self.common().provider_id
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.common().generation
+    }
+
+    pub(super) fn opencode_api(&self) -> Option<opencode::Api> {
+        match self {
+            Self::OpenCode(runtime) => Some(runtime.api.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn codex_client(&self) -> Option<CodexClient> {
+        match self {
+            Self::Codex(runtime) => Some(runtime.client.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn acp_client(&self) -> Option<AcpClient> {
+        match self {
+            Self::Acp(runtime) => Some(runtime.client.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn acp(&self) -> Option<&AcpRuntime> {
+        match self {
+            Self::Acp(runtime) => Some(runtime),
+            _ => None,
+        }
+    }
+
+    pub(super) fn acp_mut(&mut self) -> Option<&mut AcpRuntime> {
+        match self {
+            Self::Acp(runtime) => Some(runtime),
+            _ => None,
+        }
+    }
+
+    fn shutdown(self, processes: &ProcessManager) {
+        match self {
+            Self::OpenCode(mut runtime) => runtime.server.stop(processes),
+            Self::Codex(mut runtime) => {
+                if let Some(managed) = runtime.common.managed_id {
+                    processes.stop(managed, Duration::from_millis(500));
+                } else {
+                    let _ = runtime.child.kill();
+                }
+                let _ = runtime.child.wait();
+            }
+            Self::Acp(mut runtime) => {
+                runtime.client.fail_pending();
+                if let Some(managed) = runtime.common.managed_id {
+                    processes.stop(managed, Duration::from_millis(500));
+                } else {
+                    let _ = runtime.child.kill();
+                }
+                let _ = runtime.child.wait();
+            }
+        }
+    }
+}
+
+struct AcpApprovalRequest {
+    raw_id: Value,
+    options: Vec<Value>,
+}
+
+impl AgentManager {
+    fn lock(&self) -> MutexGuard<'_, AgentState> {
+        self.inner.lock_or_recover()
+    }
+
+    fn model_probe(&self, provider_id: &str) -> Arc<Mutex<()>> {
+        self.model_probes
+            .lock_or_recover()
+            .entry(provider_id.to_string())
+            .or_default()
+            .clone()
+    }
+}
+
+impl AgentState {
+    fn new(
+        store: AgentStore,
+        projects: Vec<AgentProject>,
+        providers: Vec<AgentProviderInstance>,
+        threads: Vec<AgentThread>,
+        warnings: Vec<String>,
+    ) -> Self {
+        Self {
+            store,
+            projects,
+            providers,
+            threads,
+            runs: HashMap::new(),
+            items: HashMap::new(),
+            approvals: HashMap::new(),
+            questions: HashMap::new(),
+            subagents: HashMap::new(),
+            subagent_parent: HashMap::new(),
+            user_message_ids: HashSet::new(),
+            loaded_threads: HashSet::new(),
+            runtime: None,
+            codex_requests: HashMap::new(),
+            codex_questions: HashMap::new(),
+            codex_turns: HashMap::new(),
+            codex_loaded_threads: HashSet::new(),
+            acp_sessions: HashMap::new(),
+            acp_requests: HashMap::new(),
+            acp_questions: HashMap::new(),
+            event_stop: None,
+            event_sender: None,
+            event_streams: Vec::new(),
+            event_project_stops: HashMap::new(),
+            consumer_thread: None,
+            restart_attempts: Vec::new(),
+            warnings,
+            notify_enabled: true,
+            active_thread: None,
+            terminal_generations: HashMap::new(),
+            acp_segments: HashMap::new(),
+            availability: None,
+            model_cache: HashMap::new(),
+            thread_mcp: HashMap::new(),
+            opencode_mcp_applied: HashMap::new(),
+        }
+    }
+}
+
+fn parse_index_entries<T: DeserializeOwned>(
+    name: &str,
+    values: Vec<Value>,
+    warnings: &mut Vec<String>,
+) -> Vec<T> {
+    values
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, value)| match serde_json::from_value(value) {
+            Ok(entry) => Some(entry),
+            Err(error) => {
+                warnings.push(format!("{name} entry {index} was skipped: {error}"));
+                None
+            }
+        })
+        .collect()
+}
+
+impl AgentManager {
+    pub fn new(app: &AppHandle) -> Result<Self, String> {
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|error| format!("Could not resolve app data directory: {error}"))?;
+        let store = AgentStore::new(data_dir.join("agent"))?;
+        let mut warnings = Vec::new();
+
+        let projects = match store.load_index::<ProjectsIndex>("projects.json") {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => index.projects,
+            Ok(Some(index)) => {
+                return Err(format!(
+                    "Agent project index uses unsupported version {}.",
+                    index.version
+                ))
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                warnings.push(error);
+                Vec::new()
+            }
+        };
+        let mut providers = match store.load_index::<RawProvidersIndex>("providers.json") {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => {
+                parse_index_entries("providers.json", index.providers, &mut warnings)
+            }
+            Ok(Some(index)) => {
+                return Err(format!(
+                    "Agent provider index uses unsupported version {}.",
+                    index.version
+                ))
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                warnings.push(error);
+                Vec::new()
+            }
+        };
+        let threads = match store.load_index::<RawThreadsIndex>("threads.json") {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => {
+                parse_index_entries("threads.json", index.threads, &mut warnings)
+            }
+            Ok(Some(index)) => {
+                return Err(format!(
+                    "Agent thread index uses unsupported version {}.",
+                    index.version
+                ))
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                warnings.push(error);
+                Vec::new()
+            }
+        };
+
+        let model_cache = match store.load_index::<ModelCacheIndex>(MODEL_CACHE_FILE) {
+            Ok(Some(index)) if index.version <= INDEX_VERSION => index.providers,
+            Ok(_) => HashMap::new(),
+            Err(error) => {
+                warnings.push(error);
+                HashMap::new()
+            }
+        };
+
+        seed_providers(&mut providers);
+
+        let mut state = AgentState::new(store, projects, providers, threads, warnings);
+        state.model_cache = model_cache;
+        if let Err(error) = save_providers(&state) {
+            state.warnings.push(error);
+        }
+        let mut pins_cleared = false;
+        for thread in &mut state.threads {
+            if thread.pinned_at.take().is_some() {
+                pins_cleared = true;
+            }
+        }
+        if pins_cleared {
+            save_threads(&state)?;
+        }
+        repair_all(&mut state)?;
+        for warning in &state.warnings {
+            eprintln!("[agent] warning={warning}");
+        }
+        let inner = Arc::new(Mutex::new(state));
+        spawn_stream_ticker(app.clone(), Arc::downgrade(&inner));
+        Ok(Self {
+            inner,
+            provider_lock: Mutex::new(()),
+            model_probes: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn flush_transcripts(&self) {
+        self.lock().store.flush_streaming(None);
+    }
+
+    pub(crate) fn providers_snapshot(&self) -> Vec<AgentProviderInstance> {
+        self.lock().providers.clone()
+    }
+
+    pub(crate) fn codex_client(&self) -> Option<CodexClient> {
+        self.lock()
+            .runtime
+            .as_ref()
+            .and_then(ProviderRuntime::codex_client)
+    }
+}
+
+fn spawn_stream_ticker(app: AppHandle, inner: std::sync::Weak<Mutex<AgentState>>) {
+    let _ = std::thread::Builder::new()
+        .name("arc-agent-stream".to_string())
+        .spawn(move || loop {
+            std::thread::sleep(STREAM_EMIT_INTERVAL);
+            let Some(inner) = inner.upgrade() else {
+                return;
+            };
+            let state = inner.lock_or_recover();
+            for (thread_id, item) in state.store.stream_tick() {
+                events::emit_item(&app, &thread_id, &item);
+            }
+        });
+}
+
+async fn blocking<T, F>(task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+
+    #[test]
+    fn skips_only_entries_that_do_not_deserialize() {
+        let mut warnings = Vec::new();
+        let statuses = parse_index_entries::<UiStatus>(
+            "threads.json",
+            vec![json!("idle"), json!("not-a-status"), json!("working")],
+            &mut warnings,
+        );
+        assert_eq!(statuses, vec![UiStatus::Idle, UiStatus::Working]);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("threads.json entry 1"));
+    }
+}

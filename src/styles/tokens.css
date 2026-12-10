@@ -58,7 +58,6 @@
   --z-resizer: 3;
   --z-tools: 12;
   --z-popover: 20;
-  --z-settings: 40;
   --z-titlebar: 60;
   --z-window-resize: 70;
   --z-overlay: 80;
@@ -88,11 +87,9 @@
   --app-overlay: rgba(0, 0, 0, 0.55);
   --app-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
   --app-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
-  /* Glass filters: standard surfaces, settings dialog, settings backdrop, overlays. */
   --glass-surface-filter: blur(var(--editor-glass-blur, 18px))
     saturate(var(--editor-glass-saturation, 130%));
   --glass-settings-filter: blur(26px) saturate(140%);
-  --glass-settings-panel-filter: blur(32px) saturate(140%);
   --glass-overlay-filter: blur(4px);
 }
 

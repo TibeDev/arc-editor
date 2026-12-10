@@ -12,16 +12,9 @@ pub(crate) const WATCH_IGNORED_NAMES: &[&str] = &[
     "venv",
     ".cache",
 ];
-/// Upper bound on directories we register with inotify so a large
-/// dependency tree can not exhaust `fs.inotify.max_user_watches`.
 pub(crate) const WATCH_MAX_DIRS: usize = 3000;
-/// Upper bound on entries reported by the catch-up listing for a freshly
-/// created directory (bytes for a wholly new subtree).
 pub(crate) const WATCH_MAX_ENTRIES: usize = 5000;
-/// Once this many `watch()` calls failed (watch-limit reached), stop trying
-/// to register more directories and report the error once.
 pub(crate) const WATCH_MAX_FAILURES: usize = 32;
-/// Debounce window before events are forwarded to the frontend.
 pub(crate) const WATCH_DEBOUNCE: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Serialize)]
@@ -62,15 +55,11 @@ pub(crate) fn build_watch_filter(root: &Path) -> ignore::gitignore::Gitignore {
             let _ = builder.add_line(None, line);
         }
     }
-    builder.build().unwrap_or_else(|_| {
-        ignore::gitignore::GitignoreBuilder::new(Path::new(""))
-            .build()
-            .expect("empty gitignore builder cannot fail")
-    })
+    builder
+        .build()
+        .unwrap_or_else(|_| ignore::gitignore::Gitignore::empty())
 }
 
-/// True when a path should produce no tree-sync events because it sits in a
-/// tooling directory or matches a user's `.arcwatchignore` pattern.
 pub(crate) fn is_watch_ignored(
     filter: &ignore::gitignore::Gitignore,
     root: &Path,
@@ -144,7 +133,6 @@ pub(crate) fn map_fs_event(
             if accepted(to, is_dir) {
                 ("renamed", is_dir)
             } else if accepted(&event.paths[0], None) {
-                // filename renamed out of the workspace from the tree's view
                 ("removed", None)
             } else {
                 return None;
@@ -180,9 +168,6 @@ pub(crate) fn map_fs_event(
     })
 }
 
-/// Point the watcher at `dir` and every non-ignored subdirectory below it.
-/// Per-directory registration instead of one recursive watch keeps
-/// `node_modules`-style churn from exhausting inotify watches.
 pub(crate) fn watch_directory_tree(
     debouncer: &mut Debouncer<RecommendedWatcher, RecommendedCache>,
     watched: &mut HashSet<PathBuf>,
@@ -199,7 +184,7 @@ pub(crate) fn watch_directory_tree(
             break;
         }
         if !watched.insert(current.clone()) {
-            continue; // already registered
+            continue;
         }
         if let Err(_error) = debouncer.watch(
             &current,
@@ -211,7 +196,7 @@ pub(crate) fn watch_directory_tree(
             continue;
         }
         let Ok(entries) = fs::read_dir(&current) else {
-            continue; // vanished before the watch could apply
+            continue;
         };
         for entry in entries.flatten() {
             if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
@@ -227,10 +212,6 @@ pub(crate) fn watch_directory_tree(
     stalled
 }
 
-/// List `dir` and everything below it (skipping tooling directories and
-/// `.arcwatchignore` matches) as one synthetic `created` event per entry.
-/// This closes the races between a fresh folder tree and the watcher tree
-/// registration.
 pub(crate) fn list_catch_up_events(
     filter: &ignore::gitignore::Gitignore,
     root: &Path,
@@ -244,7 +225,7 @@ pub(crate) fn list_catch_up_events(
             break;
         }
         let Ok(entries) = fs::read_dir(&current) else {
-            continue; // vanished between the event and the registration
+            continue;
         };
         for entry in entries.flatten() {
             if out.len() >= WATCH_MAX_ENTRIES {
@@ -410,8 +391,6 @@ pub(crate) fn watch_project(
                                 &mut inner.failures,
                             );
                             if inner.root.as_deref() != Some(thread_root.as_path()) {
-                                // A workspace switch replaced the watcher while we
-                                // were walking; keep the new one intact.
                                 continue;
                             }
                             inner.watcher = Some(debouncer);
@@ -457,7 +436,7 @@ pub(crate) fn watch_project(
 #[tauri::command(async)]
 pub(crate) fn unwatch_project(state: State<'_, WatcherState>, root: String) -> Result<(), String> {
     let Ok(root_path) = dunce::canonicalize(&root) else {
-        return Ok(()); // root gone; dropping the watcher below is enough
+        return Ok(());
     };
     let watcher = {
         let mut inner = state.inner.lock().map_err(|_error| "watcher poisoned")?;
@@ -535,17 +514,15 @@ mod tests {
         )
         .is_none());
 
-        assert!(
-            !map_fs_event(
-                &filter,
-                &root,
-                &event(
-                    notify_crate::EventKind::Remove(RemoveKind::File),
-                    vec![root.join("nested.txt")],
-                ),
-            )
-            .is_none() // removed events must pass; metadata is gone anyway
-        );
+        assert!(!map_fs_event(
+            &filter,
+            &root,
+            &event(
+                notify_crate::EventKind::Remove(RemoveKind::File),
+                vec![root.join("nested.txt")],
+            ),
+        )
+        .is_none());
 
         assert!(map_fs_event(
             &filter,

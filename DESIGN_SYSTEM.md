@@ -1,6 +1,8 @@
 # Arc design system
 
-Arc is one product. Every surface uses the same tokens and the same small control set. This file is the reference for people and agents. Read it before adding or changing UI.
+Arc is one product. Every surface uses the same tokens and the same small control set. This file is the contract for people and agents. Read it before adding or changing UI.
+
+How Arc should look and feel lives in `docs/design/`: `look-and-feel.md`, `surfaces.md` (anatomy and reference files per surface type), `icons.md`, `copy.md`, `states.md`, `decisions.md`, and reference screenshots in `docs/design/screens/`. Agents follow `.claude/skills/arc-ui/SKILL.md`. This is the only design source; do not add a `DESIGN.md`.
 
 ## Principles
 
@@ -12,7 +14,7 @@ Arc is one product. Every surface uses the same tokens and the same small contro
 
 ## Token contract
 
-Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css`.
+Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css`; custom app themes live in a folder with `app-theme.json` and `app-theme.css` and may use only `--app-*` color tokens, never literals.
 
 No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--theme-*` palette. `npm run check:ui` fails on those prefixes.
 
@@ -78,13 +80,13 @@ Type roles: display 24-28px at weight 500 with `opsz 32` and `ROND 60`; panel ti
 | --- | --- |
 | `--space-xs` | 4px |
 | `--space-sm` | 8px |
-| `--space-md` | 8px |
+| `--space-md` | 8px, legacy alias of `--space-sm`; do not use in new code |
 | `--space-lg` | 12px |
 | `--space-xl` | 16px |
 | `--space-2xl` | 24px |
 | `--space-3xl` | 32px |
 
-Spacing follows a 4px rhythm. Keep 1px hairlines, 2px optical nudges, and 12px icon columns as the only exceptions. Equal rows and controls share one height.
+Spacing follows a 4px rhythm. Use `xs` (4), `sm` (8), `lg` (12), `xl` (16), `2xl` (24), `3xl` (32). `--space-md` stays 8px so existing layouts do not move (`docs/design/decisions.md` DD-6); `npm run check:ui` ratchets its usage down. Keep 1px hairlines, 2px optical nudges, and 12px icon columns as the only exceptions. Equal rows and controls share one height.
 
 ### Radius, control, motion, z-index
 
@@ -114,6 +116,10 @@ Spacing follows a 4px rhythm. Keep 1px hairlines, 2px optical nudges, and 12px i
 | `--z-dialog` | 500 | Dialogs and Arc confirmations |
 
 Do not write literal `z-index` values in feature CSS or inline styles.
+
+### Icons
+
+Lucide icons use the 14 / 15 / 16 / 20 scale: 14 for rows and inline text, 15 for toolbar `IconButton`s, 16 for close and primary standalone actions, 20 for empty states. See `docs/design/icons.md`.
 
 ## Component catalog
 
@@ -270,6 +276,18 @@ Props: `header`, `actions`, `footer`, `children`, `className`, `variant: "flat" 
 
 Do not nest a raised card inside another raised card. Use `flat` for grouped rows inside a panel.
 
+### ViewSwitch
+
+Use for a list or grid layout toggle above a collection. It is one button that flips between the two modes, with the active mode highlighted.
+
+Props: `value: "list" | "grid"`, `onChange`, `className`.
+
+```tsx
+<ViewSwitch value={view} onChange={setView} />
+```
+
+Persist the choice per panel in `localStorage` (`arc.plugins-view`, `arc.issues-view`). Used by Plugins and Issues.
+
 ### Menu pattern, CSS only
 
 `src/ui/ui.css` provides `.ui-menu`, `.ui-menu-item`, `.ui-menu-item.is-danger`, `.ui-menu-shortcut`, `.ui-menu-separator`, and `data-selected="true"`. There is no Menu component in v1 because positioning differs per caller.
@@ -330,17 +348,19 @@ http://localhost:1420/?ui
 
 The route exists only when `import.meta.env.DEV` is true. Production builds do not include it in navigation or in the app shell.
 
-The gallery renders every primitive, every variant, and disabled, loading, invalid, selected, and empty states with the active theme tokens. Each section includes a copyable example. A current screenshot is stored at `plans/ui-gallery.png`.
+The gallery renders every primitive, every variant, and disabled, loading, invalid, selected, and empty states with the active theme tokens. Each section includes a copyable example. Current screenshots are stored at `docs/design/screens/gallery-modern-wide.png` and `docs/design/screens/gallery-modern-narrow.png`.
+
+Real surfaces render in the browser through the preview harness (`/?preview=<surface>&theme=<theme>`, see `docs/design/README.md`). `npm run screenshots` captures every surface in three themes and two widths; `npm run test:visual` compares them with the references in `docs/design/screens/`.
 
 Automated proof:
 
 ```sh
-npm run check:ui
-npm run build
-npm test
+npm run verify:fast
+npm run screenshots
+npm run verify
 ```
 
-`npm run check:ui` is part of `npm run build`. It fails when raw buttons, raw inputs, CSS hex literals, raw font sizes, or forbidden token prefixes rise. Run `node scripts/check-ui.mjs --update` only to lower the baseline. It refuses increases.
+`npm run check:ui` is part of `npm run verify` and `npm run build`. It fails when raw buttons, raw inputs, CSS hex literals, raw font sizes, forbidden token prefixes, literal spacing, radius, z-index, or durations, inline style literals, off-scale icon sizes, font families, or `--space-md` usage rise, and when the baseline lists a file that no longer exists. Oxlint (`npm run lint`, configured in `oxlint.config.ts`) fails on hook rule violations, icon-only buttons without an accessible name, Tauri imports in `src/components/agents/` outside the host files, and plugin runtime, terminal, or updater imports in `src/remote/`. Run `node scripts/check-ui.mjs --update` only to lower the baseline. It refuses increases.
 
 Structural allowlist for raw controls: file tree rows, editor tabs, split dividers, resize handles, terminal controls, theme color pickers, title bar window chrome, and plugin host chrome. The script lists these files in `structuralAllowlist`.
 
@@ -366,16 +386,15 @@ Plugin-facing classes are public API. Never rename `.action-button`, `.icon-butt
 | GitHub | Done | Buttons, inputs, cards, badges, empty changes |
 | Plugins | Done | Filters, toggles, search, empty states |
 | Build wizard | Done | Options, actions, inputs, app tokens |
-| Agents | Done | Sidebar, composer, pickers, approval and question actions, add and clone dialogs |
+| Agents | Done | Sidebar, composer, pickers, approval and question actions, add, clone, and provider install dialogs |
 | App shell | Done | Toolbar, welcome actions, search, menu class |
-| Remote | Partially done | Shared primitives in `RemoteApp`; duplicated agent feature components deferred |
+| Remote | Done | `RemoteApp` uses shared primitives and renders the one agents UI from `src/components/agents/` through `browserAgentsHost` |
 
 ## Deferred items
 
-- Remote Agents feature UI is not deduplicated. It keeps its separate behavior and is tracked as a separate audit item.
 - Native `<dialog>` was verified in Chromium during development. Verify WebKitGTK in the packaged Linux build. The public props stay the same if the internals need a portal fallback.
 - The remaining brand and icon hex values in `src/styles/styles.css` are intentional. They are file-type colors and gradient stops.
-- `controls.css` is still present until the last importer is removed. The primitive CSS is authoritative for new code.
+- `GithubPanel.controls.css` still holds GitHub-specific control layout. The primitive CSS is authoritative for new code.
 
 ## Checklist
 
@@ -384,5 +403,6 @@ Plugin-facing classes are public API. Never rename `.action-button`, `.icon-butt
 - Use `--app-*` and scale tokens. Do not hardcode a color, font size, radius, z-index, or spacing value.
 - Keep plugin-facing classes.
 - Cover hover, active, focus-visible, disabled, loading, invalid, selected, empty, and error where relevant.
-- Run `npm run check:ui`, then `npm run build`, then `npm test`.
+- Compare `npm run screenshots` output with `docs/design/screens/` in `classic`, `modern`, and `light`, wide and narrow.
+- Run `npm run verify`.
 - Update this catalog when a primitive, prop, variant, or state changes.

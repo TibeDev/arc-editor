@@ -1,5 +1,4 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -9,6 +8,8 @@ use p256::SecretKey;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::ids::iso_now;
+use crate::fsutil::write_private_file;
+use crate::sync::MutexExt;
 
 pub const STORE_VERSION: u32 = 2;
 pub const MAX_WEB_SUBSCRIPTIONS: usize = 32;
@@ -143,39 +144,15 @@ impl PushState {
         })
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, PushStore> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
     pub fn save(&self, store: &PushStore) -> Result<(), String> {
         let serialized = serde_json::to_vec_pretty(store)
             .map_err(|error| format!("Could not serialize push settings: {error}"))?;
-        let target = self.path.as_path();
-        let temp = target.with_extension("json.tmp");
-        {
-            let mut options = OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options
-                .open(&temp)
-                .map_err(|error| format!("Could not write push settings: {error}"))?;
-            file.write_all(&serialized)
-                .and_then(|_| file.sync_all())
-                .map_err(|error| format!("Could not write push settings: {error}"))?;
-        }
-        fs::rename(&temp, target)
-            .map_err(|error| format!("Could not replace push settings: {error}"))?;
-        Ok(())
+        write_private_file(&self.path, &serialized)
+            .map_err(|error| format!("Could not write push settings: {error}"))
     }
 
     pub fn vapid_public(&self) -> Result<String, String> {
-        let mut store = self.lock();
+        let mut store = self.inner.lock_or_recover();
         store.ensure_vapid()?;
         let public = store.vapid_public.clone().unwrap_or_default();
         self.save(&store)?;
@@ -199,14 +176,14 @@ impl PushState {
         auth: String,
         session_id: Option<String>,
     ) -> Result<(), String> {
-        let mut store = self.lock();
+        let mut store = self.inner.lock_or_recover();
         store.ensure_vapid()?;
         store.add_web(endpoint, p256dh, auth, session_id)?;
         self.save(&store)
     }
 
     pub fn retain_sessions(&self, live: &[String]) {
-        let mut store = self.lock();
+        let mut store = self.inner.lock_or_recover();
         let before = store.web.len();
         store.web.retain(|entry| {
             entry
@@ -220,7 +197,7 @@ impl PushState {
     }
 
     pub fn clear_web(&self) -> Result<(), String> {
-        let mut store = self.lock();
+        let mut store = self.inner.lock_or_recover();
         if store.web.is_empty() {
             return Ok(());
         }
@@ -229,13 +206,13 @@ impl PushState {
     }
 
     pub fn web_unsubscribe(&self, endpoint: &str) -> Result<(), String> {
-        let mut store = self.lock();
+        let mut store = self.inner.lock_or_recover();
         store.remove_web(endpoint);
         self.save(&store)
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let store = self.lock();
+        let store = self.inner.lock_or_recover();
         Snapshot {
             vapid_private: store.vapid_private.clone(),
             web: store.web.clone(),
@@ -243,7 +220,7 @@ impl PushState {
     }
 
     pub fn status(&self) -> PushStatus {
-        let store = self.lock();
+        let store = self.inner.lock_or_recover();
         PushStatus {
             web_subscriptions: store.web.len(),
         }
@@ -253,7 +230,7 @@ impl PushState {
         if endpoints.is_empty() {
             return;
         }
-        let mut store = self.lock();
+        let mut store = self.inner.lock_or_recover();
         for endpoint in endpoints {
             store.remove_web(endpoint);
         }

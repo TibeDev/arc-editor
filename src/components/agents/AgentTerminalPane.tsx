@@ -7,6 +7,7 @@ import type {
   AgentThread,
 } from "../../lib/agents/types";
 import type { AppSettings, ThemeDefinition } from "../../lib/settings";
+import { errorMessage } from "../../lib/errors";
 import { store } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import { Button, IconButton } from "../../ui";
@@ -16,10 +17,6 @@ import ProviderIcon from "./ProviderIcon";
 const TerminalView = lazy(() => import("../TerminalView"));
 
 const ignoreTitle = () => undefined;
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export default function AgentTerminalPane({
   thread,
@@ -57,8 +54,12 @@ export default function AgentTerminalPane({
     setError("");
     try {
       setLaunch(await action());
-    } catch (cause) {
-      setError(message(cause));
+    } catch (error_) {
+      setError(errorMessage(error_));
+      if (/was not found/i.test(errorMessage(error_))) {
+        void store.detectProviders();
+        store.requestInstall(provider.id);
+      }
     } finally {
       launchingRef.current = false;
       setBusy(false);
@@ -67,6 +68,7 @@ export default function AgentTerminalPane({
 
   useEffect(() => {
     if (!started || !committed || launch) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Launching the terminal sets busy state before the async launch.
     void run(() => store.launchTerminal(thread.id));
   }, [started, committed, thread.id]);
 

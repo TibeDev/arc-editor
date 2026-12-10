@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["src/dev/preview.tsx", "src/ui/gallery/UiGallery.tsx", "scripts/**/*.mjs"],
+  "project": ["src/**/*.{ts,tsx}", "scripts/**/*.mjs", "e2e/**/*.ts"],
+  "vite": { "config": ["vite.config.ts", "vite.remote.config.ts"] },
+  "vitest": { "config": ["vite.config.ts"], "entry": ["src/**/*.test.ts"] },
+  "playwright": { "config": ["playwright.config.ts"], "entry": ["e2e/**/*.pw.ts"] }
+}

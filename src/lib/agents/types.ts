@@ -49,6 +49,18 @@ export type AgentThread = {
   lastVisitedAt?: string;
   archivedAt?: string;
   contextUsage?: AgentContextUsage;
+  /** Plugin id when a plugin created the chat. */
+  owner?: string;
+  /** Role text sent to the provider ahead of each message, never shown in the transcript. */
+  instructions?: string;
+};
+
+/** Per-chat MCP server. Desktop memory only; never persisted. */
+export type McpServerConfig = {
+  name: string;
+  type: "http";
+  url: string;
+  headers?: Record<string, string>;
 };
 
 export type AgentThreadSummary = Pick<
@@ -121,6 +133,7 @@ export type AgentItem = {
   message?: string;
   subagentId?: string;
   createdAt: string;
+  threadId?: string;
 };
 
 export type AgentApproval = {
@@ -188,7 +201,7 @@ export type AgentThreadDetail = {
   items: AgentItem[];
   approvals: AgentApproval[];
   questions: AgentQuestion[];
-  subagents: AgentSubagent[];
+  subagents: AgentSubagentSummary[];
 };
 
 export type AgentModel = {
@@ -228,6 +241,45 @@ export type ProviderStatus = {
 
 export type PushStatus = {
   webSubscriptions: number;
+};
+
+export type ProviderInstallStep = {
+  command: string;
+  shell: "sh" | "powershell" | "cmd";
+  needsNpm: boolean;
+};
+
+export type ProviderAvailabilityStatus =
+  | "installed"
+  | "npx"
+  | "missing"
+  | "missingDependency";
+
+export type ProviderAvailability = {
+  providerId: string;
+  driver: string;
+  status: ProviderAvailabilityStatus;
+  binaryPath?: string;
+  missing: string[];
+  install?: ProviderInstallStep;
+  npmMissing: boolean;
+  nodeInstall?: ProviderInstallStep;
+  docsUrl: string;
+  nodeDocsUrl: string;
+  loginHint?: string;
+};
+
+export type IssueChatSeed = {
+  projectId: string;
+  prompt: string;
+  autoSend: boolean;
+};
+
+export type ComposerSeed = {
+  id: number;
+  threadId: string;
+  text: string;
+  autoSend: boolean;
 };
 
 export type AgentTerminalLaunch = {

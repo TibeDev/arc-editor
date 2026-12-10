@@ -1,13 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import "./Select.css";
@@ -49,6 +41,7 @@ export default function Select({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
+  const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
   const rootRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -57,14 +50,19 @@ export default function Select({
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
+  const showMenu = useCallback(() => {
+    setMenuHost(rootRef.current?.closest<HTMLElement>("dialog[open]") ?? document.body);
+    setOpen(true);
+  }, []);
+
   const openMenu = useCallback(() => {
     if (disabled) return;
     const next = selectedIndex >= 0 && !options[selectedIndex]?.disabled
       ? selectedIndex
       : options.findIndex((option) => !option.disabled);
     setActiveIndex(next);
-    setOpen(true);
-  }, [disabled, options, selectedIndex]);
+    showMenu();
+  }, [disabled, options, selectedIndex, showMenu]);
 
   const closeMenu = useCallback(() => setOpen(false), []);
 
@@ -160,7 +158,7 @@ export default function Select({
       const option = options[index];
       if (!option.disabled && option.label.toLowerCase().startsWith(key)) {
         setActiveIndex(index);
-        setOpen(true);
+        showMenu();
         return;
       }
     }
@@ -242,7 +240,7 @@ export default function Select({
         <ChevronDown size={12} className="arc-select-caret" aria-hidden="true" />
       </button>
       {open && createPortal(
-        <div
+        <div tabIndex={0}
           ref={menuRef}
           className="arc-select-menu"
           id={listId}
@@ -272,7 +270,7 @@ export default function Select({
             </button>
           ))}
         </div>,
-        document.body,
+        menuHost ?? document.body,
       )}
     </span>
   );

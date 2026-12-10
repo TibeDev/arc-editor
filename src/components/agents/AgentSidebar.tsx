@@ -21,8 +21,11 @@ import type {
   OpenInEditor,
 } from "../../lib/agents/types";
 import { Button, IconButton, Input } from "../../ui";
+import { startThreadDrag } from "./agentPanes";
 import AgentStatusDot from "./AgentStatusDot";
 import ProviderIcon from "./ProviderIcon";
+
+const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
 export default function AgentSidebar({
   projects,
@@ -92,6 +95,7 @@ export default function AgentSidebar({
 
   useEffect(() => {
     if (activeProjectId) {
+  // eslint-disable-next-line react/set-state-in-effect -- Expands the sidebar for the active project.
       setExpanded((current) =>
         current.has(activeProjectId)
           ? current
@@ -100,9 +104,6 @@ export default function AgentSidebar({
     }
   }, [activeProjectId]);
 
-  // The menu is position: fixed, but a glass ancestor with backdrop-filter
-  // becomes its containing block. Measure where it landed and shift it so it
-  // sits at the pointer, clamped to the viewport.
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!contextMenu || !menu) return;
@@ -274,8 +275,9 @@ export default function AgentSidebar({
       return (
         <li key={thread.id} className="active">
           <input
+            ref={focusOnMount}
             className="agents-thread-rename-input"
-            autoFocus
+
             value={renameValue}
             onChange={(event) => setRenameValue(event.target.value)}
             onBlur={() => {
@@ -343,6 +345,8 @@ export default function AgentSidebar({
         <button
           type="button"
           className="agents-thread-button"
+          draggable
+          onDragStart={(event) => startThreadDrag(event, thread.id, thread.projectId)}
           onClick={() => onOpenThread(thread.id)}
           title={thread.worktreePath}
           aria-current={thread.id === activeThreadId ? "true" : undefined}
@@ -386,7 +390,8 @@ export default function AgentSidebar({
                 role="menuitem"
                 onClick={() => {
                   setContextMenu(null);
-                  onOpenProjectInEditor(thread.worktreePath!, openInEditor);
+                  if (!thread.worktreePath) return;
+                  onOpenProjectInEditor(thread.worktreePath, openInEditor);
                 }}
               >
                 <FolderPlus size={15} /> Open worktree

@@ -6,6 +6,72 @@ pub struct WorkspaceState(pub Mutex<Option<PathBuf>>);
 #[derive(Default)]
 pub(crate) struct PickedWorkspaces(pub(crate) Mutex<HashSet<PathBuf>>);
 
+const WORKSPACE_ACCESS_VERSION: u32 = 1;
+const WORKSPACE_ACCESS_FILE: &str = "workspace-access.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct WorkspaceAccessFile {
+    version: u32,
+    roots: Vec<String>,
+}
+
+fn workspace_access_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join(WORKSPACE_ACCESS_FILE))
+}
+
+fn read_workspace_access_roots(path: &Path) -> Vec<PathBuf> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(file) = serde_json::from_str::<WorkspaceAccessFile>(&text) else {
+        return Vec::new();
+    };
+    if file.version != WORKSPACE_ACCESS_VERSION {
+        return Vec::new();
+    }
+    let mut seen = HashSet::new();
+    file.roots
+        .into_iter()
+        .filter_map(|root| dunce::canonicalize(root).ok())
+        .filter(|root| root.is_dir())
+        .filter(|root| seen.insert(root.clone()))
+        .collect()
+}
+
+pub(crate) fn restore_workspace_access(app: &tauri::AppHandle) {
+    let Ok(path) = workspace_access_path(app) else {
+        return;
+    };
+    let scope = app.fs_scope();
+    for root in read_workspace_access_roots(&path) {
+        if let Err(error) = scope.allow_directory(&root, true) {
+            eprintln!("[workspace] could not restore folder access: {error}");
+        }
+    }
+}
+
+fn persist_workspace_access(app: &tauri::AppHandle, root: &Path) -> Result<(), String> {
+    let path = workspace_access_path(app)?;
+    let mut roots = read_workspace_access_roots(&path);
+    if roots.iter().any(|existing| existing == root) {
+        return Ok(());
+    }
+    roots.push(root.to_path_buf());
+    let file = WorkspaceAccessFile {
+        version: WORKSPACE_ACCESS_VERSION,
+        roots: roots
+            .iter()
+            .map(|root| root.to_string_lossy().into_owned())
+            .collect(),
+    };
+    let body = serde_json::to_vec_pretty(&file).map_err(|error| error.to_string())?;
+    crate::fsutil::write_private_file(&path, &body).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub(crate) async fn workspace_pick(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let dialog = app.dialog().file().set_title("Open workspace");
@@ -21,8 +87,7 @@ pub(crate) async fn workspace_pick(app: tauri::AppHandle) -> Result<Option<Strin
     if let Ok(canonical) = dunce::canonicalize(&path) {
         app.state::<PickedWorkspaces>()
             .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .lock_or_recover()
             .insert(canonical);
     }
     Ok(Some(path.to_string_lossy().into_owned()))
@@ -91,8 +156,7 @@ pub(crate) fn workspace_grant_access(app: tauri::AppHandle, root: String) -> Res
     let picked = app
         .state::<PickedWorkspaces>()
         .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .contains(&root);
     if !picked && !confirm_workspace_access(&app, &root) {
         return Ok(false);
@@ -100,6 +164,9 @@ pub(crate) fn workspace_grant_access(app: tauri::AppHandle, root: String) -> Res
     scope
         .allow_directory(&root, true)
         .map_err(|error| error.to_string())?;
+    if let Err(error) = persist_workspace_access(&app, &root) {
+        eprintln!("[workspace] could not remember folder access: {error}");
+    }
     Ok(true)
 }
 
@@ -108,7 +175,7 @@ pub(crate) fn confirm_workspace_access(app: &tauri::AppHandle, root: &Path) -> b
     let dialog = app
         .dialog()
         .message(format!(
-            "Arc needs permission to read and edit files in this folder and its subfolders:\n\n{}\n\nGrant access for this app session?",
+            "Arc needs permission to read and edit files in this folder and its subfolders:\n\n{}\n\nArc will remember this folder next time it starts.",
             root.display()
         ))
         .title("Allow folder access?")
@@ -174,25 +241,12 @@ pub(crate) fn workspace_set_current(
         return Err("Workspace path is not a folder.".to_string());
     }
     let value = path.to_string_lossy().into_owned();
-    *state
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(path);
+    *state.0.lock_or_recover() = Some(path);
     let _ = app.emit(
         "workspace://changed",
         serde_json::json!({ "workspace": value }),
     );
     Ok(value)
-}
-
-#[tauri::command]
-pub(crate) fn workspace_current(state: State<'_, WorkspaceState>) -> Option<String> {
-    state
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .as_ref()
-        .map(|path| path.to_string_lossy().into_owned())
 }
 
 #[derive(Serialize)]
@@ -493,12 +547,7 @@ pub(crate) fn plugin_trash_path(app: tauri::AppHandle, path: String) -> Result<(
     if !source.exists() {
         return Err(format!("Path does not exist: {path}"));
     }
-    let workspace = app
-        .state::<WorkspaceState>()
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
+    let workspace = app.state::<WorkspaceState>().0.lock_or_recover().clone();
     let source = workspace_trash_source(workspace.as_deref(), &source)?;
     let cache = app
         .path()
@@ -647,6 +696,45 @@ pub(crate) fn copy_symlink(_source: &Path, _destination: &Path) -> Result<(), St
 mod tests {
     use super::*;
     use crate::test_support::*;
+
+    #[test]
+    fn workspace_access_reads_trusted_roots() {
+        let root = test_dir("workspace-access");
+        let workspace = root.join("workspace");
+        fs::create_dir_all(&workspace).unwrap();
+        let path = root.join(WORKSPACE_ACCESS_FILE);
+        let file = WorkspaceAccessFile {
+            version: WORKSPACE_ACCESS_VERSION,
+            roots: vec![
+                workspace.to_string_lossy().into_owned(),
+                workspace.to_string_lossy().into_owned(),
+                root.join("missing").to_string_lossy().into_owned(),
+            ],
+        };
+        fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+
+        assert_eq!(
+            read_workspace_access_roots(&path),
+            vec![dunce::canonicalize(&workspace).unwrap()]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn workspace_access_ignores_other_versions() {
+        let root = test_dir("workspace-access-version");
+        let workspace = root.join("workspace");
+        fs::create_dir_all(&workspace).unwrap();
+        let path = root.join(WORKSPACE_ACCESS_FILE);
+        let file = WorkspaceAccessFile {
+            version: WORKSPACE_ACCESS_VERSION + 1,
+            roots: vec![workspace.to_string_lossy().into_owned()],
+        };
+        fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+
+        assert!(read_workspace_access_roots(&path).is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
 
     #[test]
     fn plugin_trash_stays_inside_the_workspace() {

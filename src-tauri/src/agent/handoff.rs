@@ -2,16 +2,12 @@ use serde_json::Value;
 
 use super::types::AgentItem;
 
-// Approximate char budget: Arc has no per-model context-window data, so this is not a token budget.
 const HANDOFF_MAX_CHARS: usize = 32_000;
 const FIRST_MESSAGE_MAX_CHARS: usize = 4_000;
 const TOOL_PREVIEW_MAX_CHARS: usize = 240;
 
-#[allow(dead_code)]
 pub struct Handoff {
     pub text: String,
-    pub included: usize,
-    pub omitted: usize,
 }
 
 pub fn build(
@@ -84,11 +80,7 @@ pub fn build(
         );
     }
 
-    Some(Handoff {
-        text,
-        included: selected.len() + 1,
-        omitted,
-    })
+    Some(Handoff { text })
 }
 
 pub fn compose(handoff: Option<&Handoff>, text: &str) -> String {
@@ -245,8 +237,7 @@ mod tests {
         let handoff = build_with(&[item("user", Some(&long))]).unwrap();
         assert!(handoff.text.contains("Original request:"));
         assert_eq!(handoff.text.matches('Ω').count(), FIRST_MESSAGE_MAX_CHARS);
-        assert_eq!(handoff.included, 1);
-        assert_eq!(handoff.omitted, 0);
+        assert!(!handoff.text.contains("older items omitted"));
     }
 
     #[test]
@@ -261,7 +252,7 @@ mod tests {
         let handoff = build_with(&items).unwrap();
         assert!(handoff.text.contains("entry-99"));
         assert!(!handoff.text.contains("entry-0 "));
-        assert!(handoff.omitted > 0);
+        assert!(handoff.text.contains("older items omitted"));
         assert!(handoff.text.find("entry-99") > handoff.text.find("entry-90"));
     }
 

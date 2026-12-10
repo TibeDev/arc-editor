@@ -1,4 +1,5 @@
 use crate::remote::{generation_changed, rpc, Ctx};
+use crate::sync::MutexExt;
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -18,11 +19,7 @@ async fn handle_text(ctx: &Ctx, token: &str, text: &str) -> String {
         return json!({ "id": id, "error": "Missing method." }).to_string();
     };
     let params = message.get("params").cloned().unwrap_or(Value::Null);
-    let session = ctx
-        .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .find(token);
+    let session = ctx.auth.lock_or_recover().find(token);
     let Some(session) = session else {
         return json!({ "id": id, "error": "Session was revoked." }).to_string();
     };
@@ -48,19 +45,22 @@ pub async fn run(ctx: Arc<Ctx>, socket: WebSocket, token: String) {
     let mut heartbeat = tokio::time::interval(Duration::from_secs(25));
     let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS));
     let (responses_tx, mut responses) = mpsc::channel::<String>(64);
+    let session_id = ctx
+        .auth
+        .lock_or_recover()
+        .find(&token)
+        .map(|session| session.id);
     loop {
         tokio::select! {
             _ = &mut stopped => break,
             _ = heartbeat.tick() => {
                 let running = ctx
                     .server
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .lock_or_recover()
                     .is_some();
                 let alive = ctx
                     .auth
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .lock_or_recover()
                     .find(&token)
                     .is_some();
                 if !running || !alive || sink.send(Message::Ping(Vec::new().into())).await.is_err() {
@@ -124,4 +124,11 @@ pub async fn run(ctx: Arc<Ctx>, socket: WebSocket, token: String) {
         }
     }
     let _ = sink.close().await;
+    if let Some(session_id) = session_id {
+        let app = ctx.app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            crate::stt::remote::release_session(&app, &session_id)
+        })
+        .await;
+    }
 }

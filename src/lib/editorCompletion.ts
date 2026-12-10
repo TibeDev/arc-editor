@@ -220,9 +220,9 @@ export function htmlTagCompletionItems(
   range: { from: number; to: number },
 ): ArcCompletionItem[] {
   const normalized = prefix.toLowerCase();
-  return htmlTags
-    .filter((tag) => tag.startsWith(normalized))
-    .map((tag) =>
+  return htmlTags.flatMap((tag): ArcCompletionItem[] => {
+    if (!tag.startsWith(normalized)) return [];
+    return [
       voidTags.has(tag)
         ? { label: tag, kind: 'keyword', insertText: tag, range }
         : {
@@ -232,7 +232,8 @@ export function htmlTagCompletionItems(
             insertAsSnippet: true,
             range,
           },
-    );
+    ];
+  });
 }
 
 export function phpOpenTagCompletionItem(range: { from: number; to: number }): ArcCompletionItem {
@@ -246,7 +247,7 @@ export function phpOpenTagCompletionItem(range: { from: number; to: number }): A
   };
 }
 
-export function phpCloseTagCompletionItem(range: { from: number; to: number }): ArcCompletionItem {
+function phpCloseTagCompletionItem(range: { from: number; to: number }): ArcCompletionItem {
   return { label: '?>', kind: 'keyword', detail: 'Close PHP block', insertText: '?>', range };
 }
 
@@ -324,10 +325,10 @@ export function registerMonacoCompletions(monaco: typeof Monaco): Monaco.IDispos
   completionsRegistered = true;
   const provider: Monaco.languages.CompletionItemProvider = {
     provideCompletionItems(model, position) {
-      const value = model.getValue();
       const offset = model.getOffsetAt(position);
-      const lineStart = value.lastIndexOf('\n', Math.max(0, offset - 1)) + 1;
-      const linePrefix = value.slice(lineStart, offset);
+      const linePrefix = model
+        .getLineContent(position.lineNumber)
+        .slice(0, position.column - 1);
       const languageId = model.getLanguageId();
 
       if (languageId === 'php') {
@@ -338,6 +339,7 @@ export function registerMonacoCompletions(monaco: typeof Monaco): Monaco.IDispos
           const item = phpOpenTagCompletionItem({ from, to: offset });
           return { suggestions: [toMonacoItem(monaco, item, range)] };
         }
+        const value = model.getValue();
         if (isInsidePhpBlock(value, offset)) {
           if (linePrefix.trimEnd() === '?') {
             const range = completionRange(model, offset - 1, offset);

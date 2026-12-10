@@ -1,26 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
+import { CircleDot, FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
 import AgentsWorkspace from "../components/agents/AgentsWorkspace";
+import { browserAgentsHost } from "../components/agents/host";
+import IssuesPanel from "../components/IssuesPanel";
 import { showArcDialog } from "../lib/dialog";
+import { errorMessage } from "../lib/errors";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
-import type { OpenInEditor } from "../lib/agents/types";
+import type { IssueChatSeed, OpenInEditor } from "../lib/agents/types";
 import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
-import { establishSession, type Bootstrap } from "./session";
+import { establishSession } from './session';
+import type { Bootstrap } from './session';
 import FileBrowser from "./files/FileBrowser";
-import {
-  disablePush,
-  enablePush,
-  pushAvailability,
-  type PushAvailability,
-} from "./notifications";
-import { Button, IconButton, Input } from "../ui";
+import { disablePush, enablePush, pushAvailability } from './notifications';
+import type { PushAvailability } from './notifications';
+import { createRemoteSpeechAdapter, effectiveSpeechMode, readSpeechMode, saveSpeechMode } from './speech';
+import type { RemoteSpeechMode } from './speech';
+import { Button, IconButton, Input, Select } from "../ui";
+
+const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
 export default function RemoteApp() {
   const [session, setSession] = useState<Bootstrap | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"files" | "agents" | "settings">("agents");
+  const [tab, setTab] = useState<"files" | "agents" | "issues" | "settings">(
+    "agents",
+  );
   const [connection, setConnection] = useState<"open" | "closed">("open");
   const [wide, setWide] = useState(() =>
     window.matchMedia("(min-width: 1000px)").matches,
@@ -40,6 +46,7 @@ export default function RemoteApp() {
   );
   const [pushError, setPushError] = useState("");
   const [pushBusy, setPushBusy] = useState(false);
+  const [speechMode, setSpeechMode] = useState<RemoteSpeechMode>(readSpeechMode);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const renameCancelRef = useRef(false);
@@ -48,14 +55,14 @@ export default function RemoteApp() {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const body = await establishSession();
         setTransport(createWebSocketTransport(setConnection));
         if (!cancelled) setSession(body);
-      } catch (cause) {
+      } catch (error_) {
         if (!cancelled)
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(errorMessage(error_));
       }
     })();
     return () => {
@@ -126,6 +133,7 @@ export default function RemoteApp() {
     const params = new URLSearchParams(window.location.search);
     const threadId = params.get("thread");
     if (!threadId) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Opens the thread named in the URL.
     setTab("agents");
     void store.openThread(threadId);
     params.delete("thread");
@@ -151,14 +159,28 @@ export default function RemoteApp() {
       if (enable) await enablePush();
       else await disablePush();
       setPushState(await pushAvailability());
-    } catch (cause) {
-      setPushError(cause instanceof Error ? cause.message : String(cause));
+    } catch (error_) {
+      setPushError(errorMessage(error_));
       setPushState(await pushAvailability().catch(() => "unsupported"));
     } finally {
       setPushBusy(false);
     }
   };
 
+  const speech = session?.speechToText;
+  const activeSpeechMode = effectiveSpeechMode(speech, speechMode);
+  const changeSpeechMode = (mode: RemoteSpeechMode) => {
+    setSpeechMode(mode);
+    saveSpeechMode(mode);
+  };
+  const agentsHost = useMemo(
+    () => ({
+      ...browserAgentsHost,
+      windowsPaths: session?.platform === "windows",
+      speechToText: createRemoteSpeechAdapter(speech, activeSpeechMode),
+    }),
+    [session?.platform, speech, activeSpeechMode],
+  );
   const enabledProviderIds = useMemo(() => {
     const providers = state.providers.length
       ? state.providers
@@ -202,17 +224,21 @@ export default function RemoteApp() {
   const title =
     tab === "settings"
       ? "Settings"
-      : tab === "files"
-        ? workspaceName || "Files"
-        : activeThread?.title || activeProject?.name || "Arc";
+      : tab === "issues"
+        ? "Issues"
+        : tab === "files"
+          ? workspaceName || "Files"
+          : activeThread?.title || activeProject?.name || "Arc";
   const subtitle =
     tab === "settings"
       ? "Settings"
-      : tab === "files"
-        ? "Files"
-        : activeThread
-          ? activeProject?.name || "Chat"
-          : "Chat";
+      : tab === "issues"
+        ? "Issues"
+        : tab === "files"
+          ? "Files"
+          : activeThread
+            ? activeProject?.name || "Chat"
+            : "Chat";
 
   const showAgents = () => {
     setTab("agents");
@@ -222,6 +248,16 @@ export default function RemoteApp() {
   const showFiles = () => {
     setTab("files");
     setSidebarHidden(true);
+  };
+
+  const showIssues = () => {
+    setTab("issues");
+    setSidebarHidden(true);
+  };
+
+  const startIssueChat = (seed: IssueChatSeed) => {
+    store.queueChatSeed(seed);
+    showAgents();
   };
 
   const showSettings = () => {
@@ -250,9 +286,9 @@ export default function RemoteApp() {
       });
       if (!response.ok) throw new Error(`Arc returned ${response.status}.`);
       location.assign("/");
-    } catch (cause) {
+    } catch (error_) {
       setDisconnectError(
-        cause instanceof Error ? cause.message : String(cause),
+        errorMessage(error_),
       );
     } finally {
       setDisconnecting(false);
@@ -303,6 +339,7 @@ export default function RemoteApp() {
   };
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets rename state when the active thread changes.
     setRenaming(false);
     renameCancelRef.current = false;
   }, [activeThread?.id]);
@@ -335,8 +372,9 @@ export default function RemoteApp() {
         <div className="remote-topbar-text">
           {renaming && activeThread ? (
             <Input
+              ref={focusOnMount}
               className="remote-topbar-rename"
-              autoFocus
+
               value={renameValue}
               aria-label="Chat name"
               enterKeyHint="done"
@@ -382,6 +420,12 @@ export default function RemoteApp() {
       <main className="remote-main">
         {tab === "files" ? (
           <FileBrowser workspace={session.workspace} />
+        ) : tab === "issues" ? (
+          <IssuesPanel
+            workspace={session.workspace ?? ""}
+            onStartChat={startIssueChat}
+            host={agentsHost}
+          />
         ) : tab === "settings" ? (
           <section className="remote-settings remote-settings-page">
             <div className="remote-settings-section">
@@ -446,6 +490,44 @@ export default function RemoteApp() {
               )}
             </div>
             <div className="remote-settings-section">
+              <h2>Dictation</h2>
+              {speech?.enabled ? (
+                <>
+                  <dl className="remote-settings-list">
+                    <div className="remote-settings-row">
+                      <dt>Model</dt>
+                      <dd>{speech.modelName}</dd>
+                    </div>
+                    <div className="remote-settings-row">
+                      <dt>Text appears</dt>
+                      <dd>
+                        <Select
+                          size="sm"
+                          ariaLabel="When dictated text appears"
+                          value={activeSpeechMode}
+                          disabled={!speech.live}
+                          options={[
+                            { value: "after-stop", label: "After you stop" },
+                            ...(speech.live ? [{ value: "live", label: "While you speak" }] : []),
+                          ]}
+                          onChange={(next) => changeSpeechMode(next === "live" ? "live" : "after-stop")}
+                        />
+                      </dd>
+                    </div>
+                  </dl>
+                  <p>
+                    Audio goes to Arc on your desktop and is transcribed there. On a plain
+                    LAN link it is not encrypted, so use Tailscale.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Turn on speech to text and install a model in Arc on your desktop, then
+                  reload this page.
+                </p>
+              )}
+            </div>
+            <div className="remote-settings-section">
               <h2>Session</h2>
               <dl className="remote-settings-list">
                 <div className="remote-settings-row">
@@ -490,6 +572,7 @@ export default function RemoteApp() {
             allowWorktreeOpen={false}
             showSidebarToggle={wide}
             addProjectMode="path"
+            host={agentsHost}
           />
         )}
       </main>
@@ -522,6 +605,15 @@ export default function RemoteApp() {
             </span>
           )}
         </button>
+        <IconButton
+          label="Issues"
+          className={`remote-nav-item ${tab === "issues" ? "active" : ""}`}
+          onClick={showIssues}
+          aria-current={tab === "issues" ? "page" : undefined}
+        >
+          <CircleDot size={20} />
+          <span>Issues</span>
+        </IconButton>
         <button
           type="button"
           className={`remote-nav-item ${tab === "files" ? "active" : ""}`}

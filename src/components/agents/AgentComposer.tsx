@@ -1,6 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react";
-import { useAgentsHost, type AgentsHostFiles } from "./host";
+import { ArrowUp, FileText, Mic, Paperclip, Square, X } from "lucide-react";
+import { useAgentsHost } from './host';
+import type { AgentsHostFiles } from './host';
+import { pathsFromUriList } from "../../lib/agents/paths";
+import { basename } from "../../lib/paths";
+import { formatShortcut, matchesShortcut, releasesShortcut } from "../../lib/shortcuts";
+import { spacedDictation, useSpeechToText } from "../../lib/stt";
 import type {
   AgentContextUsage,
   AgentModel,
@@ -15,32 +20,12 @@ import AgentModePicker from "./AgentModePicker";
 import AgentModelPicker from "./AgentModelPicker";
 
 const ARC_FILE_MIME = "application/x-arc-file";
+const DICTATION_PREVIEW_CHARS = 160;
 
 function formatCompactTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
   return String(value);
-}
-
-function fileName(path: string): string {
-  return path.split(/[\\/]/).pop() || path;
-}
-
-function pathsFromUriList(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("#"))
-    .flatMap((line) => {
-      if (!line.startsWith("file:")) return line.startsWith("/") ? [line] : [];
-      try {
-        const url = new URL(line);
-        const path = decodeURIComponent(url.pathname);
-        return [/^\/[A-Za-z]:/.test(path) ? path.slice(1) : path];
-      } catch {
-        return [];
-      }
-    });
 }
 
 function pathsFromTransfer(data: DataTransfer): string[] {
@@ -139,6 +124,20 @@ function tokenBeforeCaret(range: Range): HTMLElement | null {
   return null;
 }
 
+function selectRange(range: Range) {
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function placeCaretAfter(token: HTMLElement) {
+  const range = document.createRange();
+  range.setStartAfter(token);
+  range.collapse(true);
+  selectRange(range);
+  return range;
+}
+
 export default function AgentComposer({
   onSend,
   onStop,
@@ -157,6 +156,8 @@ export default function AgentComposer({
   providerRunning,
   contextUsage,
   contextWindow,
+  seedText = null,
+  shortcutEnabled = true,
 }: {
   onSend: (text: string) => void;
   onStop: () => void;
@@ -175,6 +176,8 @@ export default function AgentComposer({
   providerRunning: boolean;
   contextUsage?: AgentContextUsage;
   contextWindow?: number;
+  seedText?: { id: number; text: string } | null;
+  shortcutEnabled?: boolean;
 }) {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -184,8 +187,11 @@ export default function AgentComposer({
   const pendingSelectionRef = useRef<Range | null>(null);
   const skipBeforeInputRef = useRef(false);
   const pickingFilesRef = useRef(false);
+  const appliedSeedIdRef = useRef<number | null>(null);
   const insertFilesRef = useRef<(paths: string[]) => void>(() => undefined);
-  const hostFiles = useAgentsHost().files;
+  const host = useAgentsHost();
+  const hostFiles = host.files;
+  const dictationRangeRef = useRef<Range | null>(null);
 
   const hints = useMemo(() => {
     const trimmed = value.trimStart();
@@ -251,23 +257,86 @@ export default function AgentComposer({
     syncValue();
   };
 
+  const insertDictation = (text: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    let range = dictationRangeRef.current;
+    if (!range || !editor.contains(range.startContainer)) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    const before = document.createRange();
+    before.selectNodeContents(editor);
+    before.setEnd(range.startContainer, range.startOffset);
+    const chunk = spacedDictation(text, before.toString());
+    if (!chunk) return;
+    const node = document.createTextNode(chunk);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    dictationRangeRef.current = range;
+    if (document.activeElement === editor) selectRange(range);
+    syncValue();
+  };
+
+  const speech = useSpeechToText(host.speechToText, insertDictation);
+  const dictating =
+    speech.state.phase === "starting" || speech.state.phase === "recording";
+  const pushToTalk = host.speechToText?.activation === "push-to-talk";
+
+  const startDictation = () => {
+    dictationRangeRef.current = currentRange()?.cloneRange() ?? null;
+    void speech.start();
+  };
+
+  const shortcut = host.speechToText?.shortcut ?? "";
+  const shortcutActionsRef = useRef({ startDictation, speech, dictating });
+  useLayoutEffect(() => {
+    shortcutActionsRef.current = { startDictation, speech, dictating };
+  });
+
+  useEffect(() => {
+    if (!shortcut || !shortcutEnabled) return;
+    let held = false;
+    const onScreen = () => (editorRef.current?.getClientRects().length ?? 0) > 0;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!matchesShortcut(event, shortcut) || !onScreen()) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      const actions = shortcutActionsRef.current;
+      if (pushToTalk) {
+        if (held || actions.dictating) return;
+        held = true;
+        actions.startDictation();
+      } else if (actions.dictating) {
+        void actions.speech.stop();
+      } else if (actions.speech.state.phase === "idle") {
+        actions.startDictation();
+      }
+    };
+    const release = () => {
+      if (!held) return;
+      held = false;
+      void shortcutActionsRef.current.speech.stop();
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (held && releasesShortcut(event, shortcut)) release();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", release);
+      release();
+    };
+  }, [shortcut, pushToTalk, shortcutEnabled]);
+
   const applyAttachments = (next: Attachment[]) => {
     attachmentsRef.current = next;
     setAttachments(next);
-  };
-
-  const selectRange = (range: Range) => {
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  };
-
-  const placeCaretAfter = (token: HTMLElement) => {
-    const range = document.createRange();
-    range.setStartAfter(token);
-    range.collapse(true);
-    selectRange(range);
-    return range;
   };
 
   useLayoutEffect(() => {
@@ -286,8 +355,10 @@ export default function AgentComposer({
     const existing = new Set([
       ...attachmentsRef.current.map((entry) => entry.key),
       ...[...editor.querySelectorAll<HTMLElement>("[data-file-key]")]
-        .map((token) => token.dataset.fileKey)
-        .filter((key): key is string => Boolean(key)),
+        .flatMap((token) => {
+          const key = token.dataset.fileKey;
+          return key ? [key] : [];
+        }),
     ]);
     const unique = pending.filter((entry) => {
       if (!entry.key || existing.has(entry.key)) return false;
@@ -413,13 +484,16 @@ export default function AgentComposer({
     insertAttachments(
       [...new Set(paths.filter(Boolean))].map((path) => ({
         key: `path:${path}`,
-        name: fileName(path),
+        name: basename(path) || path,
         path,
       })),
     );
   };
 
-  insertFilesRef.current = insertFiles;
+  // eslint-disable-next-line @nkzw/require-use-effect-arguments
+  useEffect(() => {
+    insertFilesRef.current = insertFiles;
+  });
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -466,12 +540,22 @@ export default function AgentComposer({
     syncValue();
   };
 
+  useEffect(() => {
+    if (!seedText || appliedSeedIdRef.current === seedText.id) return;
+    appliedSeedIdRef.current = seedText.id;
+    const existing = editorRef.current?.innerText.trim() ?? "";
+    replaceEditorText(
+      existing ? `${existing}\n\n${seedText.text}` : seedText.text,
+    );
+  }, [seedText]);
+
   const pickFiles = async () => {
     if (!hostFiles || pickingFilesRef.current) return;
     pickingFilesRef.current = true;
     try {
       insertFiles(await hostFiles.pickFiles());
     } catch {
+      // A dismissed picker is not an error; keep the draft unchanged.
     } finally {
       pickingFilesRef.current = false;
     }
@@ -490,8 +574,10 @@ export default function AgentComposer({
     const paths = [
       ...new Set(
         [...editor.querySelectorAll<HTMLElement>("[data-file-path]")]
-          .map((token) => token.dataset.filePath)
-          .filter((path): path is string => Boolean(path)),
+          .flatMap((token) => {
+            const path = token.dataset.filePath;
+            return path ? [path] : [];
+          }),
       ),
     ];
     editor.innerHTML = "";
@@ -518,6 +604,11 @@ export default function AgentComposer({
       ? `Context: ${contextUsage.used.toLocaleString("en-US")} of ${contextSize.toLocaleString("en-US")} tokens, ${contextPercent} percent`
       : `Context: ${contextUsage.used.toLocaleString("en-US")} tokens`
     : undefined;
+
+  const dictationPreview =
+    speech.state.partial.length > DICTATION_PREVIEW_CHARS
+      ? `…${speech.state.partial.slice(-DICTATION_PREVIEW_CHARS)}`
+      : speech.state.partial;
 
   return (
     <div className="agents-composer">
@@ -587,6 +678,33 @@ export default function AgentComposer({
           ))}
         </div>
       ) : null}
+      {host.speechToText && speech.state.error ? (
+        <div className="agents-dictation is-error" role="alert">
+          <span className="agents-dictation-text">{speech.state.error}</span>
+          <IconButton size="sm" label="Dismiss" onClick={speech.dismissError}>
+            <X size={14} />
+          </IconButton>
+        </div>
+      ) : host.speechToText && speech.state.phase !== "idle" ? (
+        <div className="agents-dictation">
+          <span className="agents-dictation-dot" aria-hidden="true" />
+          <span className="agents-dictation-label" role="status">
+            {speech.state.phase === "stopping" ? "Transcribing" : "Listening"}
+          </span>
+          <span className="agents-dictation-text">{dictationPreview}</span>
+          {dictating && (
+            <IconButton
+              size="sm"
+              label="Cancel dictation"
+              title="Cancel dictation (Esc)"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void speech.cancel()}
+            >
+              <X size={14} />
+            </IconButton>
+          )}
+        </div>
+      ) : null}
       <div
         ref={boxRef}
         className="agents-composer-box"
@@ -620,7 +738,7 @@ export default function AgentComposer({
           hostFiles?.reveal(file.dataset.filePath);
         }}
       >
-        <div
+        <div tabIndex={0}
           ref={editorRef}
           className="agents-composer-input"
           contentEditable
@@ -644,8 +762,10 @@ export default function AgentComposer({
                     "[data-file-key]",
                   ) ?? []),
                 ]
-                  .map((token) => token.dataset.fileKey)
-                  .filter((key): key is string => Boolean(key)),
+                  .flatMap((token) => {
+                    const key = token.dataset.fileKey;
+                    return key ? [key] : [];
+                  }),
               ]);
               const images = imageFiles.filter((file) => {
                 const key = imageKey(file);
@@ -680,7 +800,7 @@ export default function AgentComposer({
               event.preventDefault();
               return;
             }
-            const input = event.nativeEvent as InputEvent;
+            const input = event.nativeEvent;
             if (input.inputType !== "deleteContentBackward") return;
             const selection = window.getSelection();
             if (!selection?.rangeCount || !selection.isCollapsed) return;
@@ -701,6 +821,11 @@ export default function AgentComposer({
           }}
           onKeyDown={(event) => {
             if (event.defaultPrevented) return;
+            if (event.key === "Escape" && dictating) {
+              event.preventDefault();
+              void speech.cancel();
+              return;
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               submit();
@@ -730,6 +855,59 @@ export default function AgentComposer({
               onClick={() => void pickFiles()}
             >
               <Paperclip size={15} />
+            </IconButton>
+          )}
+          {host.speechToText && (
+            <IconButton
+              label={`${
+                pushToTalk
+                  ? "Hold to dictate"
+                  : dictating
+                    ? "Stop dictation"
+                    : "Start dictation"
+              }${shortcut ? ` (${formatShortcut(shortcut)})` : ""}`}
+              className="agents-composer-mic"
+              active={dictating}
+              disabled={speech.state.phase === "stopping"}
+              onMouseDown={(event) => event.preventDefault()}
+              onPointerDown={(event) => {
+                if (!pushToTalk || event.button !== 0) return;
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                startDictation();
+              }}
+              onPointerUp={() => {
+                if (pushToTalk) void speech.stop();
+              }}
+              onPointerCancel={() => {
+                if (pushToTalk) void speech.stop();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && dictating) {
+                  event.preventDefault();
+                  void speech.cancel();
+                  return;
+                }
+                if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
+                  return;
+                }
+                event.preventDefault();
+                if (!event.repeat) startDictation();
+              }}
+              onKeyUp={(event) => {
+                if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
+                  return;
+                }
+                event.preventDefault();
+                void speech.stop();
+              }}
+              onClick={() => {
+                if (pushToTalk) return;
+                if (dictating) void speech.stop();
+                else startDictation();
+              }}
+            >
+              <Mic size={15} />
             </IconButton>
           )}
           <div className="agents-composer-controls">

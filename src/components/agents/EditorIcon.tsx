@@ -1,7 +1,8 @@
+import { Code } from "lucide-react";
 import type { OpenInEditor } from "../../lib/agents/types";
 
 const COLORS: Record<OpenInEditor, string> = {
-  arc: "#FCBFBD",
+  arc: "currentColor",
   vscode: "#0098FF",
   cursor: "#EAEAEA",
   zed: "#084CCF",
@@ -25,6 +26,9 @@ export default function EditorIcon({
   editor: OpenInEditor;
   size?: number;
 }) {
+  if (editor === "arc") {
+    return <Code size={size} aria-hidden="true" style={{ color: COLORS.arc }} />;
+  }
   return (
     <svg
       width={size}

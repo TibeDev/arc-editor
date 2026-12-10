@@ -2,98 +2,66 @@ import { useEffect, useRef, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { LoaderCircle, QrCode, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteRoute, type RemoteStatus } from "../lib/remote";
+import { remoteApi, useRemoteStatus } from '../lib/remote';
+import type { RemoteRoute } from '../lib/remote';
+import { errorMessage } from "../lib/errors";
 import "./RemotePanel.css";
 
 export default function RemotePanel() {
-  const [status, setStatus] = useState<RemoteStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const {
+    status,
+    busy,
+    error,
+    run,
+  } = useRemoteStatus();
+  const [actionError, setActionError] = useState("");
   const [copied, setCopied] = useState("");
   const [qrKind, setQrKind] = useState<RemoteRoute["kind"] | null>(null);
   const copyTimer = useRef<number | null>(null);
 
-  useEffect(() => {
-    const load = () => {
-      void remoteApi.status().then(setStatus).catch((cause: unknown) => setError(String(cause)));
-    };
-    load();
-    window.addEventListener(REMOTE_CHANGED_EVENT, load);
-    return () => {
-      window.removeEventListener(REMOTE_CHANGED_EVENT, load);
-      if (copyTimer.current) window.clearTimeout(copyTimer.current);
-    };
+  useEffect(() => () => {
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
   }, []);
 
   const copy = async (url: string, label: string) => {
+    setActionError("");
     try {
       await writeText(url);
       setCopied(label);
       if (copyTimer.current) window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopied(""), 1600);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setActionError(errorMessage(error_));
     }
   };
 
-  const allowFirewall = async (next: RemoteStatus) => {
-    if (!next.running || !next.firewall || next.firewallAllowed) return next;
-    try {
-      await remoteApi.allowFirewall(next.port);
-      return await remoteApi.status();
-    } catch (cause) {
-      setError(String(cause));
-      return next;
-    }
+  const start = () =>
+    run(async () => {
+      setActionError("");
+      const next = await remoteApi.start();
+      if (!next.running || !next.firewall || next.firewallAllowed) return next;
+      try {
+        await remoteApi.allowFirewall(next.port);
+        return await remoteApi.status();
+      } catch (error_) {
+        setActionError(errorMessage(error_));
+        return next;
+      }
+    });
+
+  const runAction = (op: Parameters<typeof run>[0]) => {
+    setActionError("");
+    return run(op);
   };
 
-  const start = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      setStatus(await allowFirewall(await remoteApi.start()));
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const stop = () => runAction(() => remoteApi.stop());
 
-  const stop = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      setStatus(await remoteApi.stop());
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const refresh = async () => {
-    try {
-      setStatus(await remoteApi.status());
-    } catch (cause) {
-      setError(String(cause));
-    }
-  };
-
-  const toggleHttps = async (enable: boolean) => {
-    setBusy(true);
-    setError("");
-    try {
-      setStatus(
-        await (enable
-          ? remoteApi.enableTailscaleHttps()
-          : remoteApi.disableTailscaleHttps()),
-      );
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const toggleHttps = (enable: boolean) =>
+    runAction(() =>
+      enable
+        ? remoteApi.enableTailscaleHttps()
+        : remoteApi.disableTailscaleHttps(),
+    );
 
   const running = status?.running ?? false;
   const url = status?.url ?? null;
@@ -125,14 +93,14 @@ export default function RemotePanel() {
                 {routes.length > 0 ? (
                   routes.map((route) => (
                     <div className="remote-link-entry" key={route.kind}>
-                      <button
+                      <button type="button"
                         className="remote-link"
                         title={`Copy ${route.label} link`}
                         onClick={() => void copy(routeLink(route), route.label)}
                       >
                         {copied === route.label ? "Copied" : `${route.label}: ${routeLink(route)}`}
                       </button>
-                      <button
+                      <button type="button"
                         className={`icon-button remote-qr-toggle ${qrKind === route.kind ? "active" : ""}`}
                         title={`Show ${route.label} QR code`}
                         aria-label={`Show ${route.label} QR code`}
@@ -143,7 +111,7 @@ export default function RemotePanel() {
                     </div>
                   ))
                 ) : url ? (
-                  <button className="remote-link" title="Copy link" onClick={() => void copy(url, "Copied link")}>{copied === "Copied link" ? copied : url}</button>
+                  <button type="button" className="remote-link" title="Copy link" onClick={() => void copy(url, "Copied link")}>{copied === "Copied link" ? copied : url}</button>
                 ) : (
                   <div className="remote-link remote-link-empty">Start the server to create an access link.</div>
                 )}
@@ -152,35 +120,36 @@ export default function RemotePanel() {
           </div>
           <div className="remote-actions">
             {running ? (
-              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void stop()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Stop server</button>
+              <button type="button" className="action-button action-button--secondary" disabled={busy} onClick={() => void stop()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Stop server</button>
             ) : (
-              <button className="action-button" disabled={!status || busy} onClick={() => void start()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Start server</button>
+              <button type="button" className="action-button" disabled={!status || busy} onClick={() => void start()}>{busy ? <LoaderCircle size={14} className="remote-spin" /> : null}Start server</button>
             )}
             {running && status?.tailscaleEnabled && tailscale?.running && !tailscale.serveActive && (
-              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(true)}>Enable Tailscale HTTPS</button>
+              <button type="button" className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(true)}>Enable Tailscale HTTPS</button>
             )}
             {running && status?.tailscaleEnabled && tailscale?.serveActive && (
-              <button className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(false)}>Disable Tailscale HTTPS</button>
+              <button type="button" className="action-button action-button--secondary" disabled={busy} onClick={() => void toggleHttps(false)}>Disable Tailscale HTTPS</button>
             )}
             {url && (
-              <button className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void remoteApi.resetLink().then(setStatus).catch((cause: unknown) => setError(String(cause))); }}>Reset link</button>
+              <button type="button" className="action-button action-button--secondary" onClick={() => { if (window.confirm("Reset the access link? Every device will need the new link.")) void runAction(() => remoteApi.resetLink()); }}>Reset link</button>
             )}
           </div>
           {url && status?.accessTokenExpiresAt ? (
             <p className="remote-hint">
+              {/* eslint-disable-next-line react/purity -- Pairing link expiry is checked at render time. */}
               {status.accessTokenExpiresAt > Date.now()
                 ? `New devices can pair with this link until ${new Date(status.accessTokenExpiresAt).toLocaleString()}.`
                 : "This link has expired for new devices. Reset it to pair another device."}
             </p>
           ) : null}
-          {error && <div className="remote-error">{error}</div>}
+          {actionError || error ? <div className="remote-error">{actionError || error}</div> : null}
         </section>
 
         <section className="remote-devices">
           <div className="remote-section-heading">
             <h2>Trusted devices</h2>
             {sessions.length > 0 && (
-              <button className="remote-text-button" onClick={() => { void remoteApi.revokeAll().then(refresh).catch((cause: unknown) => setError(String(cause))); }}>Revoke all</button>
+              <button type="button" className="remote-text-button" onClick={() => { void runAction(async () => { await remoteApi.revokeAll(); return remoteApi.status(); }); }}>Revoke all</button>
             )}
           </div>
           {sessions.length === 0 ? (
@@ -196,7 +165,7 @@ export default function RemotePanel() {
                   <strong>{session.label}</strong>
                   <span>Last seen {new Date(session.lastSeenAt).toLocaleString()}</span>
                 </div>
-                <button className="icon-button" title="Revoke session" aria-label="Revoke session" onClick={() => { void remoteApi.revoke(session.id).then(refresh).catch((cause: unknown) => setError(String(cause))); }}>
+                <button type="button" className="icon-button" title="Revoke session" aria-label="Revoke session" onClick={() => { void runAction(async () => { await remoteApi.revoke(session.id); return remoteApi.status(); }); }}>
                   <Trash2 size={15} />
                 </button>
               </div>

@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Inbox, Plus, Search, Trash2, Upload } from "lucide-react";
 import "../../styles/tokens.css";
 import "../../styles/styles.css";
@@ -14,8 +15,10 @@ import {
   IconButton,
   Input,
   Select,
+  ViewSwitch,
 } from "../index";
-import { BUILTIN_THEMES, DEFAULT_THEME, loadSettings, themeCss } from "../../lib/settings";
+import type { ViewMode } from "../ViewSwitch";
+import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME, loadSettings, themeCss } from "../../lib/settings";
 import "./UiGallery.css";
 
 function Example({ code }: { code: string }) {
@@ -35,13 +38,15 @@ export default function UiGallery() {
   const [settings] = useState(() => loadSettings());
   const [dialog, setDialog] = useState<"sm" | "md" | "lg" | "settings" | null>(null);
   const [select, setSelect] = useState("blue");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
   const theme =
     BUILTIN_THEMES.find((entry) => entry.id === settings.selectedTheme) ?? DEFAULT_THEME;
+  const appTheme = APP_THEMES.find((entry) => entry.id === settings.appTheme) ?? APP_THEMES[0];
 
   return (
     <>
       <style>{themeCss(theme, settings)}</style>
-      <main className={`app-shell ui-gallery app-theme-${settings.appTheme}`}>
+      <main className={`app-shell ui-gallery app-theme-${appTheme.id}`}>
         <header className="ui-gallery-header">
           <div>
             <h1>Arc UI gallery</h1>
@@ -144,6 +149,14 @@ export default function UiGallery() {
           <Example code={`<Badge tone="success" dot>Passing</Badge>`} />
         </Section>
 
+        <Section title="ViewSwitch">
+          <div className="ui-gallery-row">
+            <ViewSwitch value={viewMode} onChange={setViewMode} />
+            <ViewSwitch value="grid" onChange={() => undefined} />
+          </div>
+          <Example code={`<ViewSwitch value={view} onChange={setView} />`} />
+        </Section>
+
         <Section title="EmptyState">
           <div className="ui-gallery-grid">
             <EmptyState
@@ -173,11 +186,11 @@ export default function UiGallery() {
 
         <Section title="Menu pattern (CSS only)">
           <div className="ui-menu ui-gallery-menu" role="menu">
-            <button className="ui-menu-item" role="menuitem">New file<span className="ui-menu-shortcut">Ctrl+N</span></button>
-            <button className="ui-menu-item" data-selected="true" role="menuitem">Open</button>
-            <button className="ui-menu-item" role="menuitem" disabled>Disabled</button>
+            <button type="button" className="ui-menu-item" role="menuitem">New file<span className="ui-menu-shortcut">Ctrl+N</span></button>
+            <button type="button" className="ui-menu-item" data-selected="true" role="menuitem">Open</button>
+            <button type="button" className="ui-menu-item" role="menuitem" disabled>Disabled</button>
             <div className="ui-menu-separator" role="separator" />
-            <button className="ui-menu-item is-danger" role="menuitem">Delete<span className="ui-menu-shortcut">Del</span></button>
+            <button type="button" className="ui-menu-item is-danger" role="menuitem">Delete<span className="ui-menu-shortcut">Del</span></button>
           </div>
           <Example code={`<div className="ui-menu" role="menu">\n  <button className="ui-menu-item" role="menuitem">Open</button>\n  <div className="ui-menu-separator" role="separator" />\n  <button className="ui-menu-item is-danger" role="menuitem">Delete</button>\n</div>`} />
         </Section>

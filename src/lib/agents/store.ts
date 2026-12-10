@@ -1,4 +1,5 @@
 import { agentsApi, subscribeAgents } from "./api";
+import { errorMessage } from "../errors";
 import type {
   AgentApproval,
   AgentItem,
@@ -12,10 +13,14 @@ import type {
   AgentRun,
   AgentSubagent,
   AgentSubagentDetail,
+  AgentSubagentSummary,
   AgentTerminalLaunch,
   AgentThread,
+  ComposerSeed,
   AgentThreadDetail,
   AgentThreadSummary,
+  IssueChatSeed,
+  ProviderAvailability,
   ProviderCommand,
   ProviderSkill,
   ProviderStatus,
@@ -32,6 +37,7 @@ export type AgentsState = {
   activeThreadId: string | null;
   activeSubagentId: string | null;
   detail: AgentThreadDetail | null;
+  paneDetails: Record<string, AgentThreadDetail>;
   subagentDetail: AgentSubagentDetail | null;
   status: ProviderStatus | null;
   models: AgentModel[];
@@ -39,6 +45,10 @@ export type AgentsState = {
   agentOptions: AgentOption[];
   commands: ProviderCommand[];
   skills: ProviderSkill[];
+  availability: Record<string, ProviderAvailability>;
+  installProviderId: string | null;
+  chatSeed: IssueChatSeed | null;
+  composerSeed: ComposerSeed | null;
 };
 
 const initialState: AgentsState = {
@@ -52,6 +62,7 @@ const initialState: AgentsState = {
   activeThreadId: null,
   activeSubagentId: null,
   detail: null,
+  paneDetails: {},
   subagentDetail: null,
   status: null,
   models: [],
@@ -59,6 +70,10 @@ const initialState: AgentsState = {
   agentOptions: [],
   commands: [],
   skills: [],
+  availability: {},
+  installProviderId: null,
+  chatSeed: null,
+  composerSeed: null,
 };
 
 let state: AgentsState = initialState;
@@ -102,6 +117,9 @@ async function advanceTerminals(threadIds: string[]) {
   );
 }
 
+const liveModels = new Set<string>();
+let composerSeedId = 0;
+
 const subscribers = new Set<() => void>();
 let listenersStarted: Promise<void> | null = null;
 
@@ -110,23 +128,55 @@ function setState(patch: Partial<AgentsState>) {
   for (const subscriber of subscribers) subscriber();
 }
 
+function upsertById<T extends { id: string }>(list: T[], value: T): T[] {
+  return list.some((entry) => entry.id === value.id)
+    ? list.map((entry) => (entry.id === value.id ? value : entry))
+    : [...list, value];
+}
+
+function patchDetails(
+  threadId: string,
+  change: (detail: AgentThreadDetail) => AgentThreadDetail,
+): Partial<AgentsState> {
+  const patch: Partial<AgentsState> = {};
+  if (state.detail?.thread.id === threadId) patch.detail = change(state.detail);
+  const pane = state.paneDetails[threadId];
+  if (pane) patch.paneDetails = { ...state.paneDetails, [threadId]: change(pane) };
+  return patch;
+}
+
+function hasDetail(threadId: string): boolean {
+  return state.detail?.thread.id === threadId || threadId in state.paneDetails;
+}
+
 function setIdle(threadId: string) {
   setState({
     threads: state.threads.map((thread) =>
       thread.id === threadId ? { ...thread, uiStatus: "idle" } : thread,
     ),
-    detail:
-      state.detail?.thread.id === threadId
-        ? {
-            ...state.detail,
-            thread: { ...state.detail.thread, uiStatus: "idle" },
-          }
-        : state.detail,
+    ...patchDetails(threadId, (detail) => ({
+      ...detail,
+      thread: { ...detail.thread, uiStatus: "idle" },
+    })),
   });
 }
 
+export function providerNeedsInstall(
+  availability: ProviderAvailability | undefined,
+): boolean {
+  return (
+    availability?.status === "missing" ||
+    availability?.status === "missingDependency"
+  );
+}
+
+function isMissingProviderError(error: unknown): boolean {
+  const message = errorMessage(error);
+  return /was not found/i.test(message);
+}
+
 function fail(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   if (/provider disconnected/i.test(message)) return;
   setState({ error: message });
 }
@@ -145,71 +195,68 @@ function upsertThread(thread: AgentThread) {
     archivedAt: thread.archivedAt,
     lastVisitedAt: thread.lastVisitedAt,
     hasMessages:
-      existing?.hasMessages ??
+      existing?.hasMessages ||
       (state.detail?.thread.id === thread.id &&
-        threadHasMessages(thread.providerInstanceId, state.detail.items)),
+        threadHasMessages(thread.providerInstanceId, state.detail.items)) ||
+      (thread.id in state.paneDetails &&
+        threadHasMessages(thread.providerInstanceId, state.paneDetails[thread.id].items)),
     subagents: existing?.subagents ?? [],
   };
   const exists = state.threads.some((entry) => entry.id === thread.id);
   const threads = exists
     ? state.threads.map((entry) => (entry.id === thread.id ? summary : entry))
     : [summary, ...state.threads];
-  const detail =
-    state.detail && state.detail.thread.id === thread.id
-      ? { ...state.detail, thread }
-      : state.detail;
-  setState({ threads, detail });
+  setState({ threads, ...patchDetails(thread.id, (detail) => ({ ...detail, thread })) });
 }
 
 function upsertRun(run: AgentRun) {
-  if (!state.detail || state.detail.thread.id !== run.threadId) return;
-  const exists = state.detail.runs.some((entry) => entry.id === run.id);
-  const runs = exists
-    ? state.detail.runs.map((entry) => (entry.id === run.id ? run : entry))
-    : [...state.detail.runs, run];
-  setState({ detail: { ...state.detail, runs } });
+  if (!hasDetail(run.threadId)) return;
+  setState(patchDetails(run.threadId, (detail) => ({ ...detail, runs: upsertById(detail.runs, run) })));
+}
+
+function markHasMessages(threadId: string): AgentThreadSummary[] {
+  return state.threads.some((thread) => thread.id === threadId && !thread.hasMessages)
+    ? state.threads.map((thread) =>
+        thread.id === threadId ? { ...thread, hasMessages: true } : thread,
+      )
+    : state.threads;
 }
 
 function upsertItem(item: AgentItem) {
-  if (!state.detail) return;
+  const threadId = item.threadId ?? state.detail?.thread.id;
+  if (!threadId) return;
   if (item.subagentId) {
     if (
       state.subagentDetail?.subagent.id !== item.subagentId
     ) {
       return;
     }
-    const exists = state.subagentDetail.items.some(
-      (entry) => entry.id === item.id,
-    );
-    const items = exists
-      ? state.subagentDetail.items.map((entry) =>
-          entry.id === item.id ? item : entry,
-        )
-      : [...state.subagentDetail.items, item];
-    setState({ subagentDetail: { ...state.subagentDetail, items } });
+    setState({
+      subagentDetail: {
+        ...state.subagentDetail,
+        items: upsertById(state.subagentDetail.items, item),
+      },
+    });
     return;
   }
-  if (
-    item.kind === "user" ||
-    isTerminalProvider(state.detail.thread.providerInstanceId)
-  ) {
-    setState({
-      threads: state.threads.map((thread) =>
-        thread.id === state.detail?.thread.id && !thread.hasMessages
-          ? { ...thread, hasMessages: true }
-          : thread,
-      ),
-    });
+  const providerId = state.threads.find((thread) => thread.id === threadId)
+    ?.providerInstanceId;
+  const threads =
+    item.kind === "user" || isTerminalProvider(providerId)
+      ? markHasMessages(threadId)
+      : state.threads;
+  if (!hasDetail(threadId)) {
+    if (threads !== state.threads) setState({ threads });
+    return;
   }
-  const exists = state.detail.items.some((entry) => entry.id === item.id);
-  const items = exists
-    ? state.detail.items.map((entry) => (entry.id === item.id ? item : entry))
-    : [...state.detail.items, item];
-  setState({ detail: { ...state.detail, items } });
+  setState({
+    ...patchDetails(threadId, (detail) => ({ ...detail, items: upsertById(detail.items, item) })),
+    threads,
+  });
 }
 
 function upsertSubagent(subagent: AgentSubagent) {
-  const summary: AgentThreadSummary["subagents"][number] = {
+  const summary: AgentSubagentSummary = {
     id: subagent.id,
     threadId: subagent.threadId,
     parentSubagentId: subagent.parentSubagentId,
@@ -219,20 +266,14 @@ function upsertSubagent(subagent: AgentSubagent) {
     lastActivity: subagent.lastActivity,
     updatedAt: subagent.updatedAt,
   };
-  const merge = <T extends { id: string }>(list: T[]) =>
-    list.some((entry) => entry.id === subagent.id)
-      ? list.map((entry) => (entry.id === subagent.id ? summary as unknown as T : entry))
-      : [...list, summary as unknown as T];
+  const merge = (list: AgentSubagentSummary[]) => upsertById(list, summary);
   setState({
     threads: state.threads.map((thread) =>
       thread.id === subagent.threadId
         ? { ...thread, subagents: merge(thread.subagents) }
         : thread,
     ),
-    detail:
-      state.detail?.thread.id === subagent.threadId
-        ? { ...state.detail, subagents: merge(state.detail.subagents) }
-        : state.detail,
+    ...patchDetails(subagent.threadId, (detail) => ({ ...detail, subagents: merge(detail.subagents) })),
     subagentDetail:
       state.subagentDetail?.subagent.id === subagent.id
         ? { ...state.subagentDetail, subagent }
@@ -241,25 +282,62 @@ function upsertSubagent(subagent: AgentSubagent) {
 }
 
 function upsertApproval(approval: AgentApproval) {
-  if (!state.detail) return;
-  const exists = state.detail.approvals.some((entry) => entry.id === approval.id);
-  const approvals = exists
-    ? state.detail.approvals.map((entry) =>
-        entry.id === approval.id ? approval : entry,
-      )
-    : [...state.detail.approvals, approval];
-  setState({ detail: { ...state.detail, approvals } });
+  if (!hasDetail(approval.threadId)) return;
+  setState(patchDetails(approval.threadId, (detail) => ({
+    ...detail,
+    approvals: upsertById(detail.approvals, approval),
+  })));
 }
 
 function upsertQuestion(question: AgentQuestion) {
-  if (!state.detail) return;
-  const exists = state.detail.questions.some((entry) => entry.id === question.id);
-  const questions = exists
-    ? state.detail.questions.map((entry) =>
-        entry.id === question.id ? question : entry,
-      )
-    : [...state.detail.questions, question];
-  setState({ detail: { ...state.detail, questions } });
+  if (!hasDetail(question.threadId)) return;
+  setState(patchDetails(question.threadId, (detail) => ({
+    ...detail,
+    questions: upsertById(detail.questions, question),
+  })));
+}
+
+const DELETED_ELSEWHERE = "This chat was deleted on another device.";
+const pendingDeletes = new Set<string>();
+
+function latestThreadIn(
+  threads: AgentThreadSummary[],
+  projectId: string | null,
+): AgentThreadSummary | undefined {
+  return threads
+    .filter((thread) => thread.projectId === projectId && !thread.archivedAt)
+    .sort((a, b) =>
+      (b.lastVisitedAt ?? b.updatedAt).localeCompare(a.lastVisitedAt ?? a.updatedAt),
+    )[0];
+}
+
+function leaveMissingThread(threadId: string, next: string | null) {
+  const notice = pendingDeletes.has(threadId) ? null : DELETED_ELSEWHERE;
+  const patch: Partial<AgentsState> = {
+    activeThreadId: next,
+    activeSubagentId: null,
+    detail: null,
+    subagentDetail: null,
+  };
+  if (notice) patch.error = notice;
+  setState(patch);
+  if (!next) return;
+  void store.openThread(next).then(() => {
+    if (notice && state.activeThreadId === next && !state.error) {
+      setState({ error: notice });
+    }
+  });
+}
+
+function removeThread({ threadId }: { threadId: string }) {
+  const threads = state.threads.filter((thread) => thread.id !== threadId);
+  const wasOpen =
+    state.activeThreadId === threadId || state.detail?.thread.id === threadId;
+  const { [threadId]: _removed, ...paneDetails } = state.paneDetails;
+  setState({ threads, paneDetails });
+  if (wasOpen) {
+    leaveMissingThread(threadId, latestThreadIn(threads, state.activeProjectId)?.id ?? null);
+  }
 }
 
 async function startListeners() {
@@ -267,6 +345,7 @@ async function startListeners() {
   listenersStarted = (async () => {
     const unsubscribe = await subscribeAgents({
       onThread: upsertThread,
+      onThreadDeleted: removeThread,
       onRun: upsertRun,
       onItem: upsertItem,
       onApprovalRequested: upsertApproval,
@@ -279,15 +358,21 @@ async function startListeners() {
         void store.refreshProjects();
         void store.refreshThreads();
       },
+      onModelsUpdated: ({ providerInstanceId, models }) => {
+        const modelsByProvider = {
+          ...state.modelsByProvider,
+          [providerInstanceId]: models,
+        };
+        if (state.status?.instanceId === providerInstanceId) {
+          setState({ modelsByProvider, models });
+        } else {
+          setState({ modelsByProvider });
+        }
+      },
     });
-    // Intentionally keep the subscription for the lifetime of the module.
     void unsubscribe;
   })();
   return listenersStarted;
-}
-
-function settledList<T>(result: PromiseSettledResult<T[]>): T[] {
-  return result.status === "fulfilled" ? result.value : [];
 }
 
 async function loadCatalog(providerId?: string) {
@@ -297,21 +382,47 @@ async function loadCatalog(providerId?: string) {
       state.providers[0]);
   if (!provider || !state.status?.running) return;
   if (state.status.instanceId !== provider.id) return;
-  const [models, agentOptions, commands, skills] = await Promise.allSettled([
-    agentsApi.models(provider.id),
-    agentsApi.agents(provider.id),
-    agentsApi.commands(provider.id),
-    agentsApi.skills(provider.id),
+  const cached = state.modelsByProvider[provider.id];
+  if (cached?.length) setState({ models: cached });
+  const models = agentsApi.models(provider.id).then(
+    (loaded) => {
+      liveModels.add(provider.id);
+      const keep = loaded.length === 0 && cached?.length ? cached : loaded;
+      setState({
+        models: keep,
+        modelsByProvider: { ...state.modelsByProvider, [provider.id]: keep },
+      });
+    },
+    (error: unknown) => {
+      if (!cached?.length) {
+        setState({
+          models: [],
+          modelsByProvider: { ...state.modelsByProvider, [provider.id]: [] },
+        });
+      }
+      fail(error);
+    },
+  );
+  const optional = <T,>(load: Promise<T[]>, key: "agentOptions" | "commands" | "skills") =>
+    load.then(
+      (value) => setState({ [key]: value }),
+      () => setState({ [key]: [] }),
+    );
+  await Promise.all([
+    models,
+    optional(agentsApi.agents(provider.id), "agentOptions"),
+    optional(agentsApi.commands(provider.id), "commands"),
+    optional(agentsApi.skills(provider.id), "skills"),
   ]);
-  const loadedModels = settledList(models);
-  setState({
-    models: loadedModels,
-    modelsByProvider: { ...state.modelsByProvider, [provider.id]: loadedModels },
-    agentOptions: settledList(agentOptions),
-    commands: settledList(commands),
-    skills: settledList(skills),
-  });
-  if (models.status === "rejected") fail(models.reason);
+}
+
+async function loadModelCache() {
+  try {
+    const cache = await agentsApi.modelCache();
+    setState({ modelsByProvider: { ...cache, ...state.modelsByProvider } });
+  } catch {
+    // The cache is optional.
+  }
 }
 
 async function loadProjectsAndProviders() {
@@ -342,20 +453,18 @@ export const store = {
     setState({ loading: true, error: "" });
     try {
       await startListeners();
-      await loadProjectsAndProviders();
-      let status: ProviderStatus | null = null;
-      try {
-        status = await agentsApi.providerStatus();
-      } catch {
-        status = null;
-      }
-      setState({ status });
+      await Promise.all([
+        loadProjectsAndProviders(),
+        loadModelCache(),
+        store.refreshStatus(),
+      ]);
+      void store.detectProviders();
       if (state.activeProjectId) {
         await store.refreshThreads();
         if (state.activeThreadId) await store.openThread(state.activeThreadId);
       }
       setState({ loaded: true, loading: false });
-      if (status?.running) void loadCatalog(status.instanceId);
+      if (state.status?.running) void loadCatalog(state.status.instanceId);
     } catch (error) {
       setState({ loading: false, loaded: true });
       fail(error);
@@ -373,16 +482,10 @@ export const store = {
     try {
       const threads = await agentsApi.listThreads();
       const activeThreadId = state.activeThreadId;
-      const latest = [...threads]
-        .filter(
-          (thread) =>
-            thread.projectId === state.activeProjectId && !thread.archivedAt,
-        )
-        .sort((a, b) => {
-          const aKey = a.lastVisitedAt ?? a.updatedAt;
-          const bKey = b.lastVisitedAt ?? b.updatedAt;
-          return bKey.localeCompare(aKey);
-        })[0];
+      const latest = latestThreadIn(threads, state.activeProjectId);
+      const activeMissing =
+        activeThreadId !== null &&
+        !threads.some((thread) => thread.id === activeThreadId);
       setState({
         threads: threads.map((thread) => {
           const previous = state.threads.find((entry) => entry.id === thread.id);
@@ -396,10 +499,9 @@ export const store = {
           return { ...thread, subagents: [...merged.values()] };
         }),
         activeThreadId:
-          activeThreadId && threads.some((thread) => thread.id === activeThreadId)
-            ? activeThreadId
-            : (latest?.id ?? null),
+          activeThreadId && !activeMissing ? activeThreadId : (latest?.id ?? null),
       });
+      if (activeMissing) leaveMissingThread(activeThreadId, latest?.id ?? null);
       const activeProject = state.projects.find(
         (project) => project.id === state.activeProjectId,
       );
@@ -478,20 +580,26 @@ export const store = {
       return false;
     }
   },
-  async createThreadFor(projectId: string, providerId?: string, model?: AgentModelRef) {
+  async createThreadFor(
+    projectId: string,
+    providerId?: string,
+    model?: AgentModelRef,
+  ): Promise<string | null> {
     const provider = providerId
       ? state.providers.find((entry) => entry.id === providerId)
       : (state.providers.find((entry) => entry.id === state.status?.instanceId) ??
         state.providers[0]);
-    if (!projectId || !provider) return;
+    if (!projectId || !provider) return null;
     try {
       const thread = await agentsApi.createThread(projectId, provider.id, model);
       upsertThread(thread);
       setState({ activeProjectId: projectId, activeThreadId: thread.id });
       await store.openThread(thread.id);
       setState({ error: "" });
+      return thread.id;
     } catch (error) {
       fail(error);
+      return null;
     }
   },
   async createThread(providerId?: string, model?: AgentModelRef) {
@@ -516,6 +624,7 @@ export const store = {
     });
     try {
       const detail = await agentsApi.openThread(threadId);
+      if (state.activeThreadId !== threadId) return;
       setState({
         activeProjectId: detail.thread.projectId,
         detail,
@@ -534,7 +643,7 @@ export const store = {
       });
       void store.ensureModels(detail.thread.providerInstanceId);
     } catch (error) {
-      fail(error);
+      if (state.activeThreadId === threadId) fail(error);
     }
   },
   async openSubagent(subagentId: string) {
@@ -553,6 +662,50 @@ export const store = {
   },
   closeSubagent() {
     setState({ activeSubagentId: null, subagentDetail: null });
+  },
+  async syncPanes(threadIds: string[]) {
+    const wanted = new Set(threadIds.filter((id) => id !== state.activeThreadId));
+    const kept = Object.fromEntries(
+      Object.entries(state.paneDetails).filter(([id]) => wanted.has(id)),
+    );
+    if (Object.keys(kept).length !== Object.keys(state.paneDetails).length) {
+      setState({ paneDetails: kept });
+    }
+    const missing = [...wanted].filter((id) => !(id in state.paneDetails));
+    await Promise.all(
+      missing.map(async (id) => {
+        if (state.detail?.thread.id === id) {
+          setState({ paneDetails: { ...state.paneDetails, [id]: state.detail } });
+          return;
+        }
+        try {
+          const detail = await agentsApi.openThread(id);
+          const stillWanted =
+            state.activeThreadId !== id &&
+            state.threads.some((thread) => thread.id === id);
+          if (stillWanted) {
+            setState({ paneDetails: { ...state.paneDetails, [id]: detail } });
+          }
+        } catch (error) {
+          fail(error);
+        }
+      }),
+    );
+  },
+  async focusPane(threadId: string) {
+    if (state.activeThreadId === threadId) return;
+    const paneDetails = { ...state.paneDetails };
+    const next = paneDetails[threadId];
+    delete paneDetails[threadId];
+    if (state.detail) paneDetails[state.detail.thread.id] = state.detail;
+    setState({
+      paneDetails,
+      activeThreadId: threadId,
+      activeSubagentId: null,
+      subagentDetail: null,
+      detail: next ?? null,
+    });
+    await store.openThread(threadId);
   },
   async setThreadModel(threadId: string, model: AgentModelRef | null) {
     try {
@@ -581,19 +734,39 @@ export const store = {
     }
   },
   async ensureModels(providerId: string) {
-    if (!providerId || state.modelsByProvider[providerId]) return;
+    if (!providerId || liveModels.has(providerId)) return;
     if (isTerminalProvider(providerId)) return;
     if (!state.status?.running || state.status.instanceId !== providerId) {
-      await store.startProvider(providerId);
+      await store.startProvider(providerId, false);
       return;
     }
     await loadCatalog(providerId);
+  },
+  async detectProviders(refresh = false): Promise<ProviderAvailability[]> {
+    try {
+      const list = await agentsApi.detectProviders(refresh);
+      setState({
+        availability: Object.fromEntries(
+          list.map((entry) => [entry.providerId, entry]),
+        ),
+      });
+      return list;
+    } catch {
+      return [];
+    }
+  },
+  requestInstall(providerId: string) {
+    setState({ installProviderId: providerId });
+  },
+  closeInstall() {
+    setState({ installProviderId: null });
   },
   async loadProviderModels(providerId: string) {
     if (!providerId || state.modelsByProvider[providerId]) return;
     if (isTerminalProvider(providerId)) return;
     try {
       const models = await agentsApi.models(providerId);
+      liveModels.add(providerId);
       setState({
         modelsByProvider: { ...state.modelsByProvider, [providerId]: models },
       });
@@ -630,6 +803,7 @@ export const store = {
     }
   },
   async deleteThread(threadId: string) {
+    pendingDeletes.add(threadId);
     try {
       await closeTerminals([threadId]);
       try {
@@ -638,31 +812,34 @@ export const store = {
         await advanceTerminals([threadId]);
         throw error;
       }
-      if (state.activeThreadId === threadId) {
-        setState({
-          activeThreadId: null,
-          activeSubagentId: null,
-          detail: null,
-          subagentDetail: null,
-        });
-      }
+      removeThread({ threadId });
       await store.refreshThreads();
     } catch (error) {
       fail(error);
+    } finally {
+      pendingDeletes.delete(threadId);
     }
   },
-  async startProvider(providerId?: string) {
+  async startProvider(providerId?: string, promptInstall = true): Promise<boolean> {
     try {
       const status = await agentsApi.providerStart(providerId);
       setState({ status, error: "" });
       await loadCatalog(status.instanceId);
+      return true;
     } catch (error) {
-      fail(error);
+      const target = providerId ?? state.status?.instanceId;
+      if (target && isMissingProviderError(error)) {
+        void store.detectProviders();
+        if (promptInstall) setState({ installProviderId: target });
+      } else {
+        fail(error);
+      }
       try {
         setState({ status: await agentsApi.providerStatus() });
       } catch {
         // Keep the previous status.
       }
+      return false;
     }
   },
   async stopProvider() {
@@ -671,6 +848,18 @@ export const store = {
     } catch (error) {
       fail(error);
     }
+  },
+  async resync() {
+    void store.detectProviders();
+    try {
+      await agentsApi.reconcile();
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    await store.refreshStatus();
+    await store.refreshThreads();
+    if (state.activeThreadId) await store.openThread(state.activeThreadId);
   },
   async refreshStatus() {
     try {
@@ -721,24 +910,25 @@ export const store = {
       threads: state.threads.map((thread) =>
         thread.id === threadId ? { ...thread, uiStatus: "working" } : thread,
       ),
-      detail:
-        state.detail?.thread.id === threadId
-          ? {
-              ...state.detail,
-              thread: { ...state.detail.thread, uiStatus: "working" },
-            }
-          : state.detail,
+      ...patchDetails(threadId, (detail) => ({
+        ...detail,
+        thread: { ...detail.thread, uiStatus: "working" },
+      })),
     });
     const providerId = state.threads.find((thread) => thread.id === threadId)
       ?.providerInstanceId;
     if (!state.status?.running || state.status.instanceId !== providerId) {
-      await store.startProvider(providerId);
+      const started = await store.startProvider(providerId);
+      if (!started && providerId && state.installProviderId === providerId) {
+        setIdle(threadId);
+        return;
+      }
     }
     try {
       await agentsApi.send(threadId, text, model);
       setState({ error: "" });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       const providerFailure =
         /not running|unavailable|connection refused|health check|disconnected/i.test(
           message,
@@ -794,6 +984,24 @@ export const store = {
   },
   setError(error: string) {
     setState({ error });
+  },
+  queueChatSeed(seed: IssueChatSeed) {
+    setState({ chatSeed: seed });
+  },
+  takeChatSeed(): IssueChatSeed | null {
+    const seed = state.chatSeed;
+    if (seed) setState({ chatSeed: null });
+    return seed;
+  },
+  setComposerSeed(seed: Omit<ComposerSeed, "id">) {
+    composerSeedId += 1;
+    setState({ composerSeed: { ...seed, id: composerSeedId } });
+  },
+  takeComposerSeed(threadId: string): ComposerSeed | null {
+    const seed = state.composerSeed;
+    if (seed?.threadId !== threadId) return null;
+    setState({ composerSeed: null });
+    return seed;
   },
   clearError() {
     setState({ error: "" });

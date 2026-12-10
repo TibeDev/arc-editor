@@ -1,6 +1,7 @@
-import { BUILTIN_THEMES, DEFAULT_THEME, type ThemeColors } from "../settings";
+import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME } from '../settings';
+import type { ThemeColors } from '../settings';
 
-export type BuilderTarget = "plugin" | "theme";
+export type BuilderTarget = "plugin" | "theme" | "app-theme";
 
 export const PLUGIN_SURFACES = [
   { id: "toolbar", label: "Toolbar action" },
@@ -21,9 +22,24 @@ export const PLUGIN_NEEDS = [
   { id: "storage", label: "Persist plugin data" },
 ] as const;
 
-export const THEME_BASES = [
-  { id: "midnight", label: "Midnight" },
-] as const;
+export const THEME_BASES = BUILTIN_THEMES.map(({ id, name }) => ({ id, label: name }));
+
+export const APP_THEME_BASES = APP_THEMES.map(({ id, name }) => ({ id, label: name }));
+
+export const APP_THEME_TRAITS = [
+  "Compact density",
+  "Spacious density",
+  "Square corners",
+  "Rounded corners",
+  "Borderless chrome",
+  "Uppercase labels",
+  "Monospace interface",
+  "Quiet transitions",
+  "Expressive transitions",
+  "Custom scrollbars",
+  "Glass chrome",
+  "Minimal chrome",
+];
 
 export type PluginAnswers = {
   name: string;
@@ -46,6 +62,14 @@ export type ThemeAnswers = {
   base: string;
   colors: ThemeColors;
   autoColors: boolean;
+  notes: string;
+};
+
+export type AppThemeAnswers = {
+  name: string;
+  feel: string;
+  base: string;
+  traits: string[];
   notes: string;
 };
 
@@ -92,20 +116,32 @@ export function emptyThemeAnswers(): ThemeAnswers {
   };
 }
 
+export function emptyAppThemeAnswers(): AppThemeAnswers {
+  return {
+    name: "",
+    feel: "",
+    base: "arc-modern",
+    traits: [],
+    notes: "",
+  };
+}
+
 export function slug(value: string): string {
   const base = value
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
     .slice(0, 64)
-    .replace(/-+$/g, "");
+    .replaceAll(/-+$/g, "");
   const safe = base || "item";
   return safe.length >= 2 ? safe : `${safe}x`;
 }
 
 export function artifactPath(target: BuilderTarget, id: string): string {
-  return target === "plugin" ? `arc-plugin-${id}/` : `arc-theme-${id}.json`;
+  if (target === "plugin") return `arc-plugin-${id}/`;
+  if (target === "app-theme") return `arc-app-theme-${id}/`;
+  return `arc-theme-${id}.json`;
 }
 
 function list(values: string[]): string {
@@ -205,4 +241,35 @@ ${colorSection}
 6. Validate the JSON against \`kit.md\`.
 7. Ask the user before installing. Never overwrite an existing theme without explicit confirmation.
 ${section("Notes", answers.notes)}`;
+}
+
+export function appThemeBrief(answers: AppThemeAnswers, id: string): string {
+  const base = APP_THEME_BASES.find((entry) => entry.id === answers.base)?.label ?? answers.base;
+  return `# Arc App Theme Brief
+
+Target: app theme
+Name: ${answers.name.trim()}
+App theme ID: ${id}
+Output folder: ${artifactPath("app-theme", id)}
+Base: ${base}
+
+## Feel
+
+${answers.feel.trim()}
+## Traits
+
+${list(answers.traits)}
+${section("Notes", answers.notes)}
+## Build instructions
+
+1. Read \`kit.md\` before writing the theme.
+2. Create only \`app-theme.json\` and \`app-theme.css\` inside \`${artifactPath("app-theme", id)}\`.
+3. Scope every CSS selector to \`.app-theme-${id}\`, including selectors inside \`@media\` and \`@supports\`.
+4. Reference colors only through \`var(--app-*)\`, \`transparent\`, \`currentColor\`, \`inherit\`, or \`none\`. Do not use literal colors or assign color tokens.
+5. Do not use \`@import\`, \`url(\`, \`javascript:\`, \`@keyframes\`, or at-rules other than \`@media\` and \`@supports\`.
+6. Change layout, density, radii, typography, transitions, chrome, scrollbars, and component shape only. App themes are presentation only and never change colors.
+7. Keep every primary navigation element, tab, and the editor visible and usable.
+8. Validate the manifest and CSS against \`kit.md\`.
+9. Ask the user before installing. Never overwrite an existing app theme without explicit confirmation.
+`;
 }

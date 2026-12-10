@@ -8,7 +8,7 @@ type Pending = {
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const LONG_TIMEOUT_MS = 10 * 60_000;
-const LONG_COMMANDS = new Set(["github_clone_repo", "agent_provider_start"]);
+const LONG_COMMANDS = new Set(["github_clone_repo", "agent_provider_start", "stt_transcribe"]);
 
 function requestTimeout(command: string): number {
   return LONG_COMMANDS.has(command) ? LONG_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
@@ -26,7 +26,7 @@ export function createWebSocketTransport(
   let nextId = 1;
   let attempts = 0;
   let reconnectTimer: number | null = null;
-  let closedByUser = false;
+  const closedByUser = false;
 
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`;
 
@@ -82,6 +82,7 @@ export function createWebSocketTransport(
           payload?: unknown;
         };
         try {
+          // eslint-disable-next-line typescript/no-unsafe-assignment -- JSON shape is checked below.
           message = JSON.parse(String(event.data));
         } catch {
           return;

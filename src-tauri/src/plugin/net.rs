@@ -259,12 +259,16 @@ pub(crate) fn plugin_socket_close(
     Ok(())
 }
 
+const DEFAULT_REPLY_TIMEOUT_SECS: u64 = 30;
+const MAX_REPLY_TIMEOUT_SECS: u64 = 900;
+
 pub(crate) fn handle_plugin_http_connection(
     app: tauri::AppHandle,
     server_id: String,
     pending: Arc<Mutex<HashMap<String, std::sync::mpsc::Sender<HttpReply>>>>,
     mut stream: TcpStream,
     loopback: bool,
+    reply_timeout: Duration,
 ) {
     let Ok((method, url, headers, body)) = read_http_request(&mut stream) else {
         return;
@@ -300,7 +304,7 @@ pub(crate) fn handle_plugin_http_connection(
         },
     );
     let reply = receiver
-        .recv_timeout(Duration::from_secs(30))
+        .recv_timeout(reply_timeout)
         .unwrap_or_else(|_| HttpReply {
             status: 504,
             headers: HashMap::from([("content-type".to_string(), "text/plain".to_string())]),
@@ -319,7 +323,13 @@ pub(crate) fn plugin_http_server_start(
     plugin_id: String,
     host: String,
     port: u16,
+    reply_timeout_secs: Option<u64>,
 ) -> Result<PluginHttpServerInfo, String> {
+    let reply_timeout = Duration::from_secs(
+        reply_timeout_secs
+            .unwrap_or(DEFAULT_REPLY_TIMEOUT_SECS)
+            .clamp(1, MAX_REPLY_TIMEOUT_SECS),
+    );
     let listener = TcpListener::bind((host.as_str(), port)).map_err(|error| error.to_string())?;
     listener
         .set_nonblocking(true)
@@ -366,7 +376,14 @@ pub(crate) fn plugin_http_server_start(
                     let pending = thread_pending.clone();
                     std::thread::spawn(move || {
                         let _slot = slot;
-                        handle_plugin_http_connection(app, server_id, pending, stream, loopback)
+                        handle_plugin_http_connection(
+                            app,
+                            server_id,
+                            pending,
+                            stream,
+                            loopback,
+                            reply_timeout,
+                        )
                     });
                 }
                 Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => {
