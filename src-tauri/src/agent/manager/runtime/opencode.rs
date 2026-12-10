@@ -197,12 +197,12 @@ pub(in crate::agent::manager) fn consume_events(
                 }
                 let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
                 if kind == "message.part.delta" {
-                    if let Some((key, (thread_id, subagent_id, item_id, delta))) =
+                    if let Some((key, (thread_id, subagent_id, item_id, delta, reasoning))) =
                         delta_parts(&inner, &event)
                     {
-                        let entry = pending
-                            .entry(key)
-                            .or_insert_with(|| (thread_id, subagent_id, item_id, String::new()));
+                        let entry = pending.entry(key).or_insert_with(|| {
+                            (thread_id, subagent_id, item_id, String::new(), reasoning)
+                        });
                         entry.3.push_str(&delta);
                         if entry.3.len() >= 8 * 1024 {
                             flush_pending(&app, &inner, &mut pending);
@@ -281,7 +281,7 @@ pub(in crate::agent::manager) fn event_session(value: &Value) -> Option<&str> {
         .or_else(|| props.get("session").and_then(Value::as_str))
 }
 
-pub(in crate::agent::manager) type PendingDelta = (String, Option<String>, String, String);
+pub(in crate::agent::manager) type PendingDelta = (String, Option<String>, String, String, bool);
 
 pub(in crate::agent::manager) fn delta_parts(
     inner: &Arc<Mutex<AgentState>>,
@@ -306,8 +306,26 @@ pub(in crate::agent::manager) fn delta_parts(
         Some(id) => format!("{id}:{item_id}"),
         None => item_id,
     };
+    // OpenCode labels reasoning deltas with field "text" too, so the part's
+    // stored type is the only signal: reasoning parts arrive from
+    // message.part.updated with reasoning set and text unset before deltas.
+    let reasoning = state
+        .items
+        .get(&thread_id)
+        .and_then(|items| items.iter().find(|item| item.id == stored_id))
+        .map(|item| item.reasoning.is_some() && item.text.is_none())
+        .unwrap_or(false);
     let key = format!("{session}:{stored_id}");
-    Some((key, (thread_id, subagent_id, stored_id, delta.to_string())))
+    Some((
+        key,
+        (
+            thread_id,
+            subagent_id,
+            stored_id,
+            delta.to_string(),
+            reasoning,
+        ),
+    ))
 }
 
 pub(in crate::agent::manager) fn flush_pending(
@@ -320,7 +338,7 @@ pub(in crate::agent::manager) fn flush_pending(
     }
     let entries: Vec<PendingDelta> = pending.drain().map(|(_, entry)| entry).collect();
     let mut state = inner.lock_or_recover();
-    for (thread_id, subagent_id, item_id, delta) in entries {
+    for (thread_id, subagent_id, item_id, delta, reasoning) in entries {
         ensure_thread_loaded(&mut state, &thread_id);
         let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
         let items = state.items.entry(thread_id.clone()).or_default();
@@ -332,8 +350,8 @@ pub(in crate::agent::manager) fn flush_pending(
                     id: item_id.clone(),
                     run_id,
                     kind: "assistant".to_string(),
-                    text: Some(String::new()),
-                    reasoning: None,
+                    text: if reasoning { None } else { Some(String::new()) },
+                    reasoning: reasoning.then(String::new),
                     name: None,
                     input: None,
                     output: None,
@@ -344,8 +362,12 @@ pub(in crate::agent::manager) fn flush_pending(
                 });
                 items.len() - 1
             });
-        let text = items[index].text.get_or_insert_with(String::new);
-        text.push_str(&delta);
+        let target = if reasoning {
+            &mut items[index].reasoning
+        } else {
+            &mut items[index].text
+        };
+        target.get_or_insert_with(String::new).push_str(&delta);
         let item = items[index].clone();
         trim_items(items);
         if state.store.stream_item(&thread_id, &item) {
