@@ -10,6 +10,7 @@ describe("plugin invoke denylist", () => {
       "updater_install",
       "plugin_secret_get",
       "plugin_secret_set",
+      "preview_webview_navigate",
       "remote_start",
       "remote_link_reset",
       "push_web_subscribe",

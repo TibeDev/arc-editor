@@ -36,7 +36,7 @@
       "src/components/PluginPanel.tsx": 2,
       "src/components/RemotePanel.tsx": 10,
       "src/components/SettingsPanel.tsx": 3,
-      "src/components/WebPreview.tsx": 7,
+      "src/components/Browser.tsx": 7,
       "src/remote/RemoteApp.tsx": 4
     },
     "rawInputs": {
@@ -45,7 +45,7 @@
       "src/components/agents/AgentSidebar.tsx": 1,
       "src/components/GithubPanel.tsx": 1,
       "src/components/SettingsPanel.tsx": 2,
-      "src/components/WebPreview.tsx": 1
+      "src/components/Browser.tsx": 1
     },
     "hex": {
       "src/styles/pluginExtensions.css": 3,
@@ -64,7 +64,7 @@
       "src/components/PluginPanel.docs.css": 16,
       "src/components/RemotePanel.css": 22,
       "src/components/SettingsPanel.css": 4,
-      "src/components/WebPreview.css": 11,
+      "src/components/Browser.css": 11,
       "src/remote/RemoteApp.css": 43,
       "src/styles/app-themes.css": 17,
       "src/styles/pluginExtensions.css": 31,
@@ -85,7 +85,7 @@
     "literalZIndex": {
       "src/components/agents/AgentsWorkspace.css": 11,
       "src/components/BuildWizard.css": 1,
-      "src/components/WebPreview.css": 1,
+      "src/components/Browser.css": 1,
       "src/styles/styles.css": 3,
       "src/ui/Dialog.css": 1
     },

@@ -109,7 +109,7 @@ export function useCommandPalette({
     },
     {
       id: "open-preview",
-      title: "Open Web Preview",
+      title: "Open Browser",
       description: "Preview a dev server or workspace HTML",
       run: () => openPreview(),
     },

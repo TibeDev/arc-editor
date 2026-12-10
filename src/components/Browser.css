@@ -1,0 +1,126 @@
+.browser {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--app-canvas);
+}
+.browser-pane {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--app-canvas);
+}
+.browser-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-surface);
+  overflow-x: auto;
+  flex: none;
+}
+.browser-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+.browser-tab.active {
+  background: var(--app-hover);
+}
+.browser-tab-label {
+  min-width: 0;
+  max-width: 220px;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+.browser-tab-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-bodies {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+}
+.browser-tab-host {
+  display: none;
+  flex: 1;
+  min-height: 0;
+}
+.browser-tab-host.active {
+  display: flex;
+}
+.preview-host {
+  display: none;
+  flex: 1;
+  min-height: 0;
+}
+.preview-host.active {
+  display: flex;
+}
+.browser-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+.browser-url {
+  flex: 1;
+}
+.browser-zoom {
+  min-width: max-content;
+  color: var(--app-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.browser-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-surface);
+  color: var(--app-error);
+  font-size: var(--font-sm);
+}
+.browser-error span {
+  flex: 1;
+  min-width: 0;
+}
+.browser-progress {
+  height: 2px;
+  flex: none;
+  background: var(--app-accent);
+  transform-origin: left center;
+  animation: browser-progress calc(var(--motion-base) * 8) var(--ease-standard) infinite;
+}
+@keyframes browser-progress {
+  0% {
+    transform: scaleX(0.05);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scaleX(0.65);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.5;
+  }
+}
+.browser-stage {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  background: var(--app-canvas);
+}
+.browser-stage > .ui-empty-state {
+  flex: 1;
+}

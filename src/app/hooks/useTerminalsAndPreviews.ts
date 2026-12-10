@@ -1,6 +1,9 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useRef, useState } from "react";
-import type { PreviewTab } from "../../components/WebPreview";
+import type {
+  PreviewBrowserTab,
+  PreviewTab,
+} from "../../components/Browser";
 import type { GroupId } from "../../lib/splitLayout";
 import type { EditorGroup, TerminalSession } from "../types";
 import { AGENTS_TAB_KEY, PREVIEW_PREFIX } from "../constants";
@@ -27,7 +30,16 @@ export function useTerminalsAndPreviews({
 }) {
   const [terminals, setTerminals] = useState<TerminalSession[]>([]);
   const [previews, setPreviews] = useState<PreviewTab[]>([]);
+  const previewsRef = useRef<PreviewTab[]>([]);
+  const commitPreviews = (
+    update: (current: PreviewTab[]) => PreviewTab[],
+  ) => {
+    const next = update(previewsRef.current);
+    previewsRef.current = next;
+    setPreviews(next);
+  };
   const previewCounter = useRef(0);
+  const browserTabCounter = useRef(0);
   const terminalCounter = useRef(0);
 
   const updateTerminalTitle = useCallback((id: string, title: string) => {
@@ -78,32 +90,122 @@ export function useTerminalsAndPreviews({
     openTerminal(undefined, "Terminal", path, targetGroupId);
   };
 
+  const newBrowserTab = (url = ""): PreviewBrowserTab => ({
+    id: `browser-${Date.now()}-${++browserTabCounter.current}`,
+    url,
+    title: "",
+  });
+
   const openPreview = (url = "") => {
+    const activeGroup = groups.find((group) => group.id === activeGroupId);
+    const existing =
+      previewsRef.current.find((preview) =>
+        activeGroup?.tabs.includes(preview.key),
+      ) ?? previewsRef.current[0];
+    const browserTab = newBrowserTab(url);
+    if (existing) {
+      const existingGroup = groups.find((group) =>
+        group.tabs.includes(existing.key),
+      );
+      commitPreviews((current) =>
+        current.map((preview) =>
+          preview.key === existing.key
+            ? {
+                ...preview,
+                tabs: [...preview.tabs, browserTab],
+                activeId: browserTab.id,
+              }
+            : preview,
+        ),
+      );
+      showTab(existing.key, existingGroup?.id);
+      return;
+    }
     const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter.current}`;
-    setPreviews((current) => [...current, { key, url, title: "" }]);
+    commitPreviews((current) => [
+      ...current,
+      { key, tabs: [browserTab], activeId: browserTab.id },
+    ]);
+    showTab(key);
+  };
+
+  const addPreviewTab = (key: string, url = "") => {
+    const browserTab = newBrowserTab(url);
+    commitPreviews((current) =>
+      current.map((preview) =>
+        preview.key === key
+          ? {
+              ...preview,
+              tabs: [...preview.tabs, browserTab],
+              activeId: browserTab.id,
+            }
+          : preview,
+      ),
+    );
     showTab(key);
   };
 
   const updatePreview = (
     key: string,
-    patch: Partial<Pick<PreviewTab, "url" | "title">>,
+    tabId: string,
+    patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>,
   ) => {
-    setPreviews((current) =>
+    commitPreviews((current) =>
       current.map((preview) =>
-        preview.key === key ? { ...preview, ...patch } : preview,
+        preview.key === key
+          ? {
+              ...preview,
+              tabs: preview.tabs.map((browserTab) =>
+                browserTab.id === tabId
+                  ? { ...browserTab, ...patch }
+                  : browserTab,
+              ),
+            }
+          : preview,
       ),
     );
+  };
+
+  const closePreviewTab = (key: string, tabId: string) => {
+    commitPreviews((current) =>
+      current.map((preview) => {
+        if (preview.key !== key || preview.tabs.length <= 1) return preview;
+        const index = preview.tabs.findIndex(
+          (browserTab) => browserTab.id === tabId,
+        );
+        const tabs = preview.tabs.filter(
+          (browserTab) => browserTab.id !== tabId,
+        );
+        const activeId =
+          preview.activeId === tabId
+            ? (tabs[Math.max(0, index - 1)] ?? tabs[0]).id
+            : preview.activeId;
+        return { ...preview, tabs, activeId };
+      }),
+    );
+  };
+
+  const activatePreviewTab = (key: string, tabId: string) => {
+    commitPreviews((current) =>
+      current.map((preview) =>
+        preview.key === key ? { ...preview, activeId: tabId } : preview,
+      ),
+    );
+    showTab(key);
   };
 
   return {
     terminals,
     setTerminals,
     previews,
-    setPreviews,
+    setPreviews: commitPreviews,
     updateTerminalTitle,
     openTerminal,
     openProjectTerminal,
     openPreview,
+    addPreviewTab,
     updatePreview,
+    closePreviewTab,
+    activatePreviewTab,
   };
 }
