@@ -13,7 +13,7 @@ The web preview was an iframe inside Arc's main page. It could not load sites th
 - Keep a Rust `PreviewBrowserState` keyed by a stable sanitized label derived from the preview tab key. The frontend never creates or destroys a webview while tabs are reordered or switched.
 - Expose a small command surface: ensure, set bounds, set visibility, navigate, back/forward/reload/stop, set zoom, and close. Reject non-`http(s)` navigation at the command boundary.
 - Hide the native view when the tab or editor group is inactive, during drags, when the stage has no size, and while an Arc overlay such as the command palette, settings, theme maker, context menu, or a dialog is open. Native views draw above HTML.
-- Emit `preview:navigation`, `preview:open-link`, `preview:focus-url`, and `preview:zoom`. Popups are denied and become a new preview tab or an external open.
+- Emit `preview:navigation`, `preview:focus-url`, and `preview:zoom`. `window.open` popups are allowed and open as native child windows, so OAuth popups keep their `window.opener`.
 - Use native WebKit history and keyboard shortcuts on Linux. Windows and macOS keep a best-effort history fallback.
 - Keep the local file server, live reload, `preview_server_start`, and `open_external_url`. Remove the iframe frame-header check.
 

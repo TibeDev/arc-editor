@@ -52,7 +52,6 @@ type TabViewProps = {
   obscured: boolean;
   appZoom: number;
   onChange: (patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>) => void;
-  onOpenLink: (url: string) => void;
 };
 
 type PreviewBounds = { x: number; y: number; width: number; height: number };
@@ -92,7 +91,6 @@ function BrowserTabView({
   obscured,
   appZoom,
   onChange,
-  onOpenLink,
 }: TabViewProps) {
   const label = useMemo(
     () => previewLabel(`${panelKey}:${browserTab.id}`),
@@ -116,13 +114,11 @@ function BrowserTabView({
   const closeTimer = useRef<number | null>(null);
   const browserTabRef = useRef(browserTab);
   const onChangeRef = useRef(onChange);
-  const onOpenLinkRef = useRef(onOpenLink);
 
   useEffect(() => {
     browserTabRef.current = browserTab;
     onChangeRef.current = onChange;
-    onOpenLinkRef.current = onOpenLink;
-  }, [browserTab, onChange, onOpenLink]);
+  }, [browserTab, onChange]);
 
   // eslint-disable-next-line react/set-state-in-effect -- Syncs the URL draft with the active browserTab.
   useEffect(() => setDraft(browserTab.url), [browserTab.url]);
@@ -284,10 +280,6 @@ function BrowserTabView({
         const title = update.title.trim();
         if (title && title !== browserTabRef.current.title) patch.title = title.slice(0, 80);
         if (patch.url || patch.title) onChangeRef.current(patch);
-      }),
-      listen<{ label: string; url: string }>("preview:open-link", (event) => {
-        if (cancelled || event.payload.label !== label) return;
-        onOpenLinkRef.current(event.payload.url);
       }),
       listen<{ label: string }>("preview:focus-url", (event) => {
         if (cancelled || event.payload.label !== label) return;
@@ -685,7 +677,6 @@ export default function WebPreview({
                 obscured={obscured}
                 appZoom={appZoom}
                 onChange={(patch) => onChange(browserTab.id, patch)}
-                onOpenLink={onAddTab}
               />
             </div>
           ))}

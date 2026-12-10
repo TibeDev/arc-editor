@@ -87,12 +87,6 @@ pub(crate) struct PreviewNavigation {
 }
 
 #[derive(Serialize, Clone)]
-pub(crate) struct PreviewOpenLink {
-    label: String,
-    url: String,
-}
-
-#[derive(Serialize, Clone)]
 pub(crate) struct PreviewFocusUrl {
     label: String,
 }
@@ -250,24 +244,10 @@ pub(crate) async fn preview_webview_ensure(
     let load_label = label.clone();
     let title_app = app.clone();
     let title_label = label.clone();
-    let window_app = app.clone();
-    let window_label = label.clone();
     let builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(target.clone()))
         .zoom_hotkeys_enabled(false)
         .on_navigation(|url| matches!(url.scheme(), "http" | "https" | "about"))
-        .on_new_window(move |url, _features| {
-            if matches!(url.scheme(), "http" | "https") {
-                let _ = window_app.emit_to(
-                    "main",
-                    "preview:open-link",
-                    PreviewOpenLink {
-                        label: window_label.clone(),
-                        url: url.to_string(),
-                    },
-                );
-            }
-            NewWindowResponse::Deny
-        })
+        .on_new_window(|_url, _features| NewWindowResponse::Allow)
         .on_page_load(move |_webview, payload| {
             let url = payload.url().to_string();
             if !matches!(payload.url().scheme(), "http" | "https") {
