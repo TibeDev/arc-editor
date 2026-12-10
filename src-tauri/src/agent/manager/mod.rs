@@ -397,6 +397,17 @@ impl AgentManager {
     pub fn flush_transcripts(&self) {
         self.lock().store.flush_streaming(None);
     }
+
+    pub(crate) fn providers_snapshot(&self) -> Vec<AgentProviderInstance> {
+        self.lock().providers.clone()
+    }
+
+    pub(crate) fn codex_client(&self) -> Option<CodexClient> {
+        self.lock()
+            .runtime
+            .as_ref()
+            .and_then(ProviderRuntime::codex_client)
+    }
 }
 
 fn spawn_stream_ticker(app: AppHandle, inner: std::sync::Weak<Mutex<AgentState>>) {
