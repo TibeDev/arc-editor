@@ -1,41 +1,64 @@
-import { ChevronRight, LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
-import { APP_THEME_OPTIONS, appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, type AppSettings, type ThemeDefinition } from "../lib/settings";
+import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
+import type { AppSettings, AppThemeDefinition, SpeechToTextModelId, ThemeDefinition } from '../lib/settings';
+import { formatModelSize } from "../lib/stt";
+import ShortcutRecorder from "./ShortcutRecorder";
+import type { SttModelInfo } from "../lib/stt";
+import { sttApi } from "../lib/sttCommands";
 import type { UpdateInfo } from "../lib/updater";
-import { remoteApi, REMOTE_CHANGED_EVENT, type RemoteStatus } from "../lib/remote";
+import { remoteApi, useRemoteStatus } from "../lib/remote";
+import { errorMessage } from "../lib/errors";
 import { agentsApi } from "../lib/agents/api";
-import type { AgentProviderInstance } from "../lib/agents/types";
+import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
-import Select from "./Select";
-import "../styles/controls.css";
+import { Badge, Button, Dialog, IconButton, Input, Select } from "../ui";
+import { SETTINGS_INDEX } from "../lib/settingsIndex";
+import type { SettingsCategoryId, SettingsIndexEntry } from "../lib/settingsIndex";
 import "./SettingsPanel.css";
 
-const settingsCategories = [
-  { id: "editor", label: "Editor", description: "Formatting and editing behavior.", sections: [{ id: "formatting", label: "Formatting" }, { id: "editing", label: "Editing" }] },
-  { id: "typography", label: "Fonts & Typography", description: "Choose typefaces and tune reading density.", sections: [{ id: "interface", label: "App interface" }, { id: "editor", label: "Code editor" }, { id: "terminal", label: "Terminal" }] },
-  { id: "appearance", label: "Appearance", description: "Transparency, interface style, and color themes.", sections: [{ id: "interface", label: "Interface" }, { id: "editor-colors", label: "Editor colors" }, { id: "transparency", label: "Transparency and blur" }, { id: "background", label: "App background" }] },
-  { id: "terminal", label: "Terminal", description: "Cursor and scrollback behavior.", sections: [{ id: "terminal", label: "Terminal" }] },
-  { id: "files", label: "Files", description: "Workspace browsing preferences.", sections: [{ id: "file-explorer", label: "File viewer" }] },
-  { id: "notifications", label: "Notifications", description: "Choose how in-app notifications behave.", sections: [{ id: "behavior", label: "Notification behavior" }] },
-  { id: "remote", label: "Remote Development", description: "Remote server port, Tailscale link, and auto-start.", sections: [{ id: "server", label: "Server" }, { id: "tailscale", label: "Tailscale link" }] },
-  { id: "ai", label: "AI", description: "Default terminal agent and Agents provider.", sections: [{ id: "agent", label: "Terminal agent" }, { id: "agents", label: "Agents" }] },
-  { id: "updates", label: "Updates", description: "Release channel and automatic updates.", sections: [{ id: "channel", label: "Release channel" }, { id: "behavior", label: "Automatic updates" }] },
-  { id: "plugins", label: "Plugins", description: "Settings contributed by installed plugins.", sections: [] },
-] as const;
+const TERMINAL_PROVIDER_NOTE = "Runs the CLI in the chat; no transcript or notifications.";
 
-type SettingsCategory = typeof settingsCategories[number]["id"];
+type SettingsCategoryDefinition = {
+  id: SettingsCategoryId;
+  label: string;
+  description: string;
+};
+
+const settingsCategories: SettingsCategoryDefinition[] = [
+  { id: "appearance", label: "Appearance", description: "Themes, interface font, and zoom." },
+  { id: "effects", label: "Effects", description: "Transparency, blur, and the app background." },
+  { id: "editor", label: "Editor", description: "Code display, editing, and formatting." },
+  { id: "terminal", label: "Terminal", description: "Terminal appearance and behavior." },
+  { id: "ai", label: "Agents", description: "Agent providers and speech to text." },
+  { id: "remote", label: "Remote", description: "Remote server and Tailscale access." },
+  { id: "general", label: "General", description: "File explorer and background behavior." },
+  { id: "notifications", label: "Notifications", description: "In-app status messages, chat alerts, and browser push." },
+  { id: "updates", label: "Updates", description: "Release channel and automatic updates." },
+  { id: "plugins", label: "Plugins", description: "Settings contributed by installed plugins." },
+];
+
+const SETTINGS_NAV_GROUPS: { label: string; categories: SettingsCategoryId[] }[] = [
+  { label: "Personalize", categories: ["appearance", "effects", "editor", "terminal"] },
+  { label: "Workspace", categories: ["ai", "remote"] },
+  { label: "Application", categories: ["general", "notifications", "updates", "plugins"] },
+];
+
 const settingsCategoryStorageKey = "arc.settings.category";
-const readSettingsCategory = (): SettingsCategory => {
+const readSettingsCategory = (): SettingsCategoryId => {
   const saved = localStorage.getItem(settingsCategoryStorageKey);
-  return settingsCategories.some((category) => category.id === saved) ? saved as SettingsCategory : "editor";
+  const migrated = saved === "typography" ? "appearance" : saved === "files" ? "general" : saved;
+  return settingsCategories.some((category) => category.id === migrated) ? migrated as SettingsCategoryId : "appearance";
 };
 type FontOption = { label: string; value: string };
 
 const interfaceFonts: FontOption[] = [
   { label: "Theme default", value: "" },
+  { label: "Allo", value: '"Allo", system-ui, sans-serif' },
   { label: "System UI", value: "system-ui, sans-serif" },
   { label: "Inter", value: "Inter, sans-serif" },
   { label: "Roboto", value: "Roboto, sans-serif" },
@@ -87,9 +110,10 @@ function fontNameFromStack(stack: string) {
 }
 
 function fontStackFromName(name: string, fallback: string) {
-  const safeName = name.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
+  // eslint-disable-next-line no-control-regex -- Font names must not carry control characters.
+  const safeName = name.replaceAll(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
   if (!safeName.trim()) return "";
-  return `"${safeName.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}", ${fallback}`;
+  return `"${safeName.replaceAll('\\', "\\\\").replaceAll('"', "\\\"")}", ${fallback}`;
 }
 
 const genericFonts = new Set(["system-ui", "ui-monospace", "sans-serif", "serif", "monospace"]);
@@ -100,6 +124,10 @@ function isFontAvailable(stack: string) {
   if (genericFonts.has(family.toLowerCase())) return true;
   const cached = fontAvailability.get(family);
   if (cached !== undefined) return cached;
+  if (family === "Allo" && document.fonts.check('13px Allo')) {
+    fontAvailability.set(family, true);
+    return true;
+  }
   const context = document.createElement("canvas").getContext("2d");
   if (!context) return false;
   const samples = ["mmmmmmmmmmlliWW", "0123456789", "Arc Editor"];
@@ -116,39 +144,134 @@ function isFontAvailable(stack: string) {
   return available;
 }
 
-function FontFamilySetting({ label, value, options, fallback, themeDefault, onChange }: {
-  label: string;
+const SETTINGS_BY_ID = new Map(SETTINGS_INDEX.map((entry) => [entry.id, entry]));
+
+function SettingsPage({ title, description, hidden, children }: {
+  title: string;
+  description: string;
+  hidden: boolean;
+  children: ReactNode;
+}) {
+  return <section className="settings-page" aria-label={title} hidden={hidden}>
+    <header className="settings-page-header">
+      <h2 className="settings-page-title">{title}</h2>
+      <p className="settings-page-description">{description}</p>
+    </header>
+    {children}
+  </section>;
+}
+
+function SettingsSection({ title, description, children }: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return <section className="settings-section">
+    <h3 className="settings-section-title">{title}</h3>
+    {description && <p className="settings-section-description">{description}</p>}
+    <div className="settings-card">{children}</div>
+  </section>;
+}
+
+function SettingRow({ id, label, description, wide = false, children }: {
+  id: string;
+  label?: ReactNode;
+  description?: ReactNode;
+  wide?: boolean;
+  children: ReactNode;
+}) {
+  const meta = SETTINGS_BY_ID.get(id);
+  const title = label ?? meta?.label ?? id;
+  const detail = description ?? meta?.description;
+  return <div className={`settings-row${wide ? " settings-row--wide" : ""}`} data-setting-id={id}>
+    <div className="settings-row-label">
+      <span className="settings-row-title">{title}</span>
+      {detail && <span className="settings-row-description">{detail}</span>}
+    </div>
+    <div className="settings-row-control">{children}</div>
+  </div>;
+}
+
+function SettingToggleRow({ id, label, description, checked, disabled = false, onChange }: {
+  id: string;
+  label?: string;
+  description?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const meta = SETTINGS_BY_ID.get(id);
+  const title = label ?? meta?.label ?? id;
+  const detail = description ?? meta?.description;
+  return <label className="settings-row settings-row--toggle" data-setting-id={id}>
+    <span className="settings-row-label">
+      <span className="settings-row-title">{title}</span>
+      {detail && <span className="settings-row-description">{detail}</span>}
+    </span>
+    <span className="settings-row-control">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+    </span>
+  </label>;
+}
+
+function SettingSlider({ id, value, min, max, step, display, onChange }: {
+  id: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  display?: string;
+  onChange: (value: number) => void;
+}) {
+  const label = SETTINGS_BY_ID.get(id)?.label ?? id;
+  return <SettingRow id={id}>
+    <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={display} onChange={(event) => onChange(Number(event.target.value))} />
+    <output className="settings-slider-value">{display ?? value}</output>
+  </SettingRow>;
+}
+
+function FontFamilySetting({ id, value, options, fallback, themeDefault, onChange }: {
+  id: string;
   value: string;
   options: FontOption[];
   fallback: string;
   themeDefault: string;
   onChange: (value: string) => void;
 }) {
+  const label = SETTINGS_BY_ID.get(id)?.label ?? id;
   const allOptions = [{ value: "", label: "App theme default" }, ...options];
   const preset = allOptions.find((option) => option.value === value);
   const customName = preset ? "" : fontNameFromStack(value);
   const [customDraft, setCustomDraft] = useState(customName);
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the custom font draft with saved settings.
   useEffect(() => setCustomDraft(customName), [value]);
-  return <>
-    <label className="setting-field"><span>{label} preset</span><Select
-      value={preset ? value : "__custom"}
-      options={[
-        ...(!preset ? [{ value: "__custom", label: "Custom font name below", disabled: true }] : []),
-        ...allOptions.map((option) => ({ value: option.value, label: option.label })),
-      ]}
-      onChange={(next) => {
-        const selected = allOptions.find((option) => option.value === next);
-        if (selected) onChange(selected.value);
-      }}
-    /></label>
-    <label className="setting-field"><span>Custom {label.toLowerCase()} family</span><input className="font-family-input" type="text" value={customDraft} placeholder="Enter installed font name" onChange={(event) => {
-      setCustomDraft(event.target.value);
-      if (event.target.value.trim()) onChange(fontStackFromName(event.target.value, fallback));
-    }} onBlur={() => {
-      if (!customDraft.trim() && !preset) onChange("");
-    }} /></label>
-    <div className="font-preview" style={{ fontFamily: value || themeDefault }}>Aa Bb Cc 0123</div>
-  </>;
+  return <SettingRow
+    id={id}
+    label={label}
+    wide
+  >
+    <div className="settings-font-controls">
+      <Select
+        value={preset ? value : "__custom"}
+        ariaLabel={`${label} preset`}
+        options={[
+          ...(!preset ? [{ value: "__custom", label: "Custom font name below", disabled: true }] : []),
+          ...allOptions.map((option) => ({ value: option.value, label: option.label })),
+        ]}
+        onChange={(next) => {
+          const selected = allOptions.find((option) => option.value === next);
+          if (selected) onChange(selected.value);
+        }}
+      />
+      <Input type="text" value={customDraft} aria-label={`Custom ${label.toLowerCase()} family`} placeholder="Enter installed font name" onChange={(event) => {
+        setCustomDraft(event.target.value);
+        if (event.target.value.trim()) onChange(fontStackFromName(event.target.value, fallback));
+      }} onBlur={() => {
+        if (!customDraft.trim() && !preset) onChange("");
+      }} />
+      <div className="settings-font-preview" style={{ fontFamily: value || themeDefault }}>Aa Bb Cc 0123</div>
+    </div>
+  </SettingRow>;
 }
 
 function PluginConfigField({ id, label, property, value, onChange }: {
@@ -162,50 +285,194 @@ function PluginConfigField({ id, label, property, value, onChange }: {
   const [error, setError] = useState("");
   useEffect(() => {
     if (property.type !== "object" && property.type !== "array") return;
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the plugin JSON draft with saved plugins.
     setDraft(typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : String(value ?? ""));
   }, [property.type, value]);
   if (property.enum?.length) {
     const selected = property.enum.find((option) => option === value) ?? value;
-    return <label className="setting-field"><span>{label}</span><Select
-      value={String(selected ?? "")}
-      options={property.enum.map((option) => ({ value: String(option), label: String(option) }))}
-      onChange={(next) => {
-        const option = property.enum?.find((entry) => String(entry) === next);
-        onChange(option);
-      }}
-    />{property.description && <small>{property.description}</small>}</label>;
+    return <SettingRow id={id} label={label} description={property.description}>
+      <Select
+        value={String(selected ?? "")}
+        ariaLabel={label}
+        options={property.enum.map((option) => ({ value: String(option), label: String(option) }))}
+        onChange={(next) => {
+          const option = property.enum?.find((entry) => String(entry) === next);
+          onChange(option);
+        }}
+      />
+    </SettingRow>;
   }
   if (property.type === "boolean") {
-    return <label className="setting-toggle"><span><strong>{label}</strong>{property.description && <small>{property.description}</small>}</span><input type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} /></label>;
+    return <SettingToggleRow id={id} label={label} description={property.description} checked={Boolean(value)} onChange={onChange} />;
   }
   if (property.type === "number" || property.type === "integer") {
-    return <label className="setting-field"><span>{label}</span><input type="number" value={typeof value === "number" ? value : 0} min={property.minimum} max={property.maximum} onChange={(event) => {
-      const parsed = Number(event.target.value);
-      onChange(Number.isFinite(parsed) ? (property.type === "integer" ? Math.trunc(parsed) : parsed) : 0);
-    }} />{property.description && <small>{property.description}</small>}</label>;
+    return <SettingRow id={id} label={label} description={property.description}>
+      <Input type="number" aria-label={label} value={typeof value === "number" ? value : 0} min={property.minimum} max={property.maximum} onChange={(event) => {
+        const parsed = Number(event.target.value);
+        onChange(Number.isFinite(parsed) ? (property.type === "integer" ? Math.trunc(parsed) : parsed) : 0);
+      }} />
+    </SettingRow>;
   }
   if (property.type === "object" || property.type === "array") {
-    return <label className="setting-field"><span>{label}</span><textarea id={id} value={draft} spellCheck={false} onChange={(event) => {
-      setDraft(event.target.value);
-      try {
-        onChange(JSON.parse(event.target.value));
-        setError("");
-      } catch {
-        setError("Enter valid JSON.");
-      }
-    }} />{property.description && <small>{property.description}</small>}{error && <small className="setting-error">{error}</small>}</label>;
+    return <SettingRow id={id} label={label} description={property.description} wide>
+      <textarea className="settings-textarea" value={draft} aria-label={label} spellCheck={false} onChange={(event) => {
+        setDraft(event.target.value);
+        try {
+          onChange(JSON.parse(event.target.value));
+          setError("");
+        } catch {
+          setError("Enter valid JSON.");
+        }
+      }} />
+      {error && <span className="settings-note settings-note-error">{error}</span>}
+    </SettingRow>;
   }
-  return <label className="setting-field"><span>{label}</span><input id={id} type="text" value={typeof value === "string" ? value : value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value)} />{property.description && <small>{property.description}</small>}</label>;
+  return <SettingRow id={id} label={label} description={property.description}>
+    <Input type="text" aria-label={label} value={typeof value === "string" ? value : value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value)} />
+  </SettingRow>;
+}
+
+function SpeechToTextSettings({ settings, onChange }: {
+  settings: AppSettings;
+  onChange: (settings: Partial<AppSettings>) => void;
+}) {
+  const [models, setModels] = useState<SttModelInfo[]>([]);
+  const [installing, setInstalling] = useState<SpeechToTextModelId | null>(null);
+  const [progress, setProgress] = useState<{ downloaded: number; total: number } | null>(null);
+  const [error, setError] = useState("");
+  const [consentOpen, setConsentOpen] = useState(false);
+  const selectedId = settings.agentSpeechToTextModel;
+  const selected = models.find((model) => model.id === selectedId);
+
+  const refresh = () => Promise.all([sttApi.models(), sttApi.status()])
+    .then(([nextModels, status]) => {
+      setModels(nextModels);
+      setInstalling(status.installing);
+    })
+    .catch(() => undefined);
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  useEffect(() => {
+    if (!installing || progress) return;
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => window.clearInterval(timer);
+  }, [installing, progress]);
+
+  const install = async (id: SpeechToTextModelId) => {
+    setError("");
+    setInstalling(id);
+    setProgress({ downloaded: 0, total: models.find((model) => model.id === id)?.size ?? 0 });
+    try {
+      await sttApi.install(id, (event) => {
+        if (event.kind === "progress") setProgress({ downloaded: event.downloaded, total: event.total });
+      });
+    } catch (installError) {
+      setError(`Couldn't download the model. Check your connection and try again. ${errorMessage(installError)}`);
+    } finally {
+      setInstalling(null);
+      setProgress(null);
+      await refresh();
+    }
+  };
+
+  const remove = async (id: SpeechToTextModelId) => {
+    setError("");
+    try {
+      await sttApi.remove(id);
+    } catch (removeError) {
+      setError(errorMessage(removeError));
+    }
+    await refresh();
+  };
+
+  const percent = progress?.total ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100)) : null;
+  const downloading = installing === selectedId;
+  const fileStatus = selected?.installed
+    ? "Installed. Works offline."
+    : downloading
+      ? percent === null ? "Downloading…" : `Downloading… ${percent}%`
+      : selected
+        ? `${formatModelSize(selected.size)} download from Hugging Face.`
+        : "Not installed.";
+  const modelOptions = models.length
+    ? models.map((model) => ({ value: model.id, label: `${model.label}, ${formatModelSize(model.size)}` }))
+    : [{ value: selectedId, label: selectedId }];
+
+  return <>
+    <SettingsSection title="Speech to text">
+      <SettingToggleRow
+        id="agentSpeechToTextEnabled"
+        checked={settings.agentSpeechToTextEnabled}
+        onChange={(enabled) => {
+          if (!enabled || selected?.installed) onChange({ agentSpeechToTextEnabled: enabled });
+          else setConsentOpen(true);
+        }}
+      />
+      <SettingRow id="agentSpeechToTextModel" description={selected ? `${selected.pros} ${selected.cons}` : undefined}>
+        <Select value={selectedId} ariaLabel="Speech model" options={modelOptions} onChange={(next) => onChange({ agentSpeechToTextModel: next as SpeechToTextModelId })} />
+      </SettingRow>
+      <SettingRow id="agentSpeechToTextModelFiles" label="Model files" description={fileStatus}>
+        {selected?.installed
+          ? <Button size="sm" variant="ghost" onClick={() => void remove(selectedId)}>Remove model</Button>
+          : downloading
+            ? <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
+            : <Button size="sm" disabled={installing !== null || !selected} onClick={() => void install(selectedId)}>Download model</Button>}
+      </SettingRow>
+      <SettingRow id="agentSpeechToTextActivation">
+        <Select value={settings.agentSpeechToTextActivation} ariaLabel="Mic button and shortcut" onChange={(next) => onChange({ agentSpeechToTextActivation: next as AppSettings["agentSpeechToTextActivation"] })} options={[
+          { value: "push-to-talk", label: "Hold to talk" },
+          { value: "toggle", label: "Press to start and stop" },
+        ]} />
+      </SettingRow>
+      <SettingRow id="agentSpeechToTextShortcut">
+        <ShortcutRecorder value={settings.agentSpeechToTextShortcut} ariaLabel="Dictation shortcut" onChange={(next) => onChange({ agentSpeechToTextShortcut: next })} />
+      </SettingRow>
+      {error && <p className="settings-note settings-note-error">{error}</p>}
+    </SettingsSection>
+    <p className="settings-note">Speech is transcribed on this computer. Audio and text never leave it. English only.</p>
+    <Dialog
+      open={consentOpen}
+      title={`Download ${selected?.label ?? "the speech model"}?`}
+      description="Arc downloads the model once from Hugging Face. Speech is transcribed on this computer and never leaves it."
+      size="sm"
+      closeOnBackdrop
+      onClose={() => setConsentOpen(false)}
+      footer={<>
+        <Button variant="ghost" onClick={() => setConsentOpen(false)}>Cancel</Button>
+        <Button disabled={!selected} onClick={() => {
+          setConsentOpen(false);
+          onChange({ agentSpeechToTextEnabled: true });
+          void install(selectedId);
+        }}>Download and turn on</Button>
+      </>}
+    >
+      {selected && <dl className="settings-stt-facts">
+        <dt>Size</dt>
+        <dd>{formatModelSize(selected.size)}</dd>
+        <dt>Strengths</dt>
+        <dd>{selected.pros}</dd>
+        <dt>Limits</dt>
+        <dd>{selected.cons}</dd>
+      </dl>}
+    </Dialog>
+  </>;
 }
 
 export default function SettingsPanel({
   settings,
   themes,
+  appThemes,
   onChange,
   onClose,
   onOpenThemeMaker,
   customThemeIds,
+  customAppThemeIds,
   onDeleteTheme,
+  onDeleteAppTheme,
+  onRefreshThemes,
   pluginConfigurations,
   getPluginConfigValue,
   onUpdatePluginConfig,
@@ -220,11 +487,15 @@ export default function SettingsPanel({
 }: {
   settings: AppSettings;
   themes: ThemeDefinition[];
+  appThemes: AppThemeDefinition[];
   onChange: (settings: Partial<AppSettings>) => void;
   onClose: () => void;
   onOpenThemeMaker: () => void;
   customThemeIds: Set<string>;
+  customAppThemeIds: Set<string>;
   onDeleteTheme: (id: string) => void;
+  onDeleteAppTheme: (id: string) => void;
+  onRefreshThemes: () => Promise<void>;
   pluginConfigurations?: PluginConfigurationContribution[];
   getPluginConfigValue?: (pluginId: string, key: string, fallback?: unknown) => unknown;
   onUpdatePluginConfig?: (pluginId: string, key: string, value: unknown, scope?: "global" | "workspace") => void;
@@ -237,15 +508,32 @@ export default function SettingsPanel({
   onCheckForUpdates: () => void;
   onInstallUpdate: () => void;
 }) {
-  const [activeCategory, setActiveCategory] = useState<SettingsCategory>(readSettingsCategory);
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(readSettingsCategory);
   const [navOpen, setNavOpen] = useState(false);
-  const [expandedCategories, setExpandedCategories] = useState<Set<SettingsCategory>>(() => new Set([readSettingsCategory()]));
-  const [categorySearch, setCategorySearch] = useState("");
   const [themeSearch, setThemeSearch] = useState("");
+  const [appThemeSearch, setAppThemeSearch] = useState("");
+  const [themesRefreshing, setThemesRefreshing] = useState(false);
   const [agentProviders, setAgentProviders] = useState<AgentProviderInstance[]>([]);
-  const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
-  const [remoteError, setRemoteError] = useState("");
-  const [remoteBusy, setRemoteBusy] = useState(false);
+  const {
+    status: remoteStatus,
+    busy: remoteBusy,
+    error: remoteError,
+    run: runRemote,
+  } = useRemoteStatus();
+  const [pushStatus, setPushStatus] = useState<PushStatus | null>(null);
+  const [pushError, setPushError] = useState("");
+  const [notificationTestError, setNotificationTestError] = useState("");
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeResult, setActiveResult] = useState(0);
+  const [pendingJump, setPendingJump] = useState<string | null>(null);
+  const [highlightedSetting, setHighlightedSetting] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const searchListId = useId();
+
   useEffect(() => {
     void agentsApi.listProviders().then(setAgentProviders).catch(() => {});
   }, []);
@@ -253,34 +541,151 @@ export default function SettingsPanel({
     localStorage.setItem(settingsCategoryStorageKey, activeCategory);
   }, [activeCategory]);
   useEffect(() => {
-    if (activeCategory !== "remote") return;
-    setRemoteError("");
-    void remoteApi.status().then(setRemoteStatus).catch((cause: unknown) => setRemoteError(String(cause)));
+    if (activeCategory !== "notifications") return;
+    void agentsApi.pushStatus().then(setPushStatus).catch(() => setPushStatus(null));
   }, [activeCategory]);
-  const visibleCategories = useMemo(() => {
-    const query = categorySearch.trim().toLowerCase();
-    if (!query) return settingsCategories;
-    return settingsCategories.filter((category) => category.label.toLowerCase().includes(query) || category.description.toLowerCase().includes(query));
-  }, [categorySearch]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!searchWrapRef.current?.contains(event.target as Node)) setSearchOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [searchOpen]);
+  useEffect(() => {
+    if (!pendingJump) return;
+    const row = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingJump)}"]`);
+  // eslint-disable-next-line react/set-state-in-effect -- Applies a pending settings jump after render.
+    setPendingJump(null);
+    if (!row) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    row.querySelector<HTMLElement>('input:not([type="hidden"]), select, button, textarea, [tabindex="0"]')?.focus({ preventScroll: true });
+    setHighlightedSetting(pendingJump);
+  }, [pendingJump]);
+  useEffect(() => {
+    if (!highlightedSetting) return;
+    const timer = window.setTimeout(() => setHighlightedSetting(null), 1200);
+    return () => window.clearTimeout(timer);
+  }, [highlightedSetting]);
+  useEffect(() => {
+    const rows = document.querySelectorAll<HTMLElement>("[data-setting-id]");
+    if (!rows.length) return;
+    for (const row of rows) row.removeAttribute("data-setting-highlighted");
+    if (!highlightedSetting) return;
+    document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(highlightedSetting)}"]`)?.setAttribute("data-setting-highlighted", "true");
+  }, [highlightedSetting]);
+
+  const settingsIndex = useMemo<SettingsIndexEntry[]>(() => [
+    ...SETTINGS_INDEX,
+    {
+      id: "updateAvailable",
+      label: "Update available",
+      description: "Install the downloaded update.",
+      category: "updates",
+      section: "Automatic updates",
+      keywords: ["update", "install", "available"],
+      when: () => Boolean(updateAvailable),
+    },
+    ...(pluginConfigurations ?? []).flatMap((contribution) => Object.entries(contribution.properties).map(([key, property]) => ({
+      id: `${contribution.id}-${key}`,
+      label: key,
+      description: property.description,
+      category: "plugins" as const,
+      section: contribution.title,
+      keywords: [contribution.pluginName],
+    }))),
+  ], [pluginConfigurations, updateAvailable]);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const rendered = new Set(Array.from(document.querySelectorAll<HTMLElement>("[data-setting-id]"), (row) => row.dataset.settingId ?? ""));
+    const expected = new Set(settingsIndex.filter((entry) => entry.when?.(settings) !== false).map((entry) => entry.id));
+    for (const id of expected) if (!rendered.has(id)) console.warn(`[settings] Missing row for search entry "${id}".`);
+    for (const id of rendered) if (!expected.has(id)) console.warn(`[settings] Row "${id}" is missing from the search index.`);
+  }, [settings, settingsIndex]);
+
   const availableFonts = useMemo(() => ({
     interface: interfaceFonts.filter((option) => !option.value || isFontAvailable(option.value)),
     editor: editorFonts.filter((option) => isFontAvailable(option.value)),
     terminal: terminalFonts.filter((option) => isFontAvailable(option.value)),
   }), []);
   const filteredThemes = useMemo(() => themes.filter((theme) => theme.name.toLowerCase().includes(themeSearch.toLowerCase())), [themeSearch, themes]);
+  const filteredAppThemes = useMemo(() => {
+    const query = appThemeSearch.trim().toLowerCase();
+    if (!query) return appThemes;
+    return appThemes.filter((theme) =>
+      `${theme.name} ${theme.description} ${theme.tags.join(" ")}`.toLowerCase().includes(query),
+    );
+  }, [appThemeSearch, appThemes]);
   const selectedTheme = themes.find((theme) => theme.id === settings.selectedTheme) ?? DEFAULT_THEME;
   const terminalSelectionColor = settings.terminalSelectionColor || selectedTheme.colors.selection.slice(0, 7);
+  const refreshThemes = async () => {
+    if (themesRefreshing) return;
+    setThemesRefreshing(true);
+    try {
+      await onRefreshThemes();
+    } finally {
+      setThemesRefreshing(false);
+    }
+  };
   const updatePercent = updateProgress.total
     ? Math.min(100, Math.round((updateProgress.downloaded / updateProgress.total) * 100))
     : null;
-  const transparency = (key: "glassAppTransparency" | "glassSidebarTransparency" | "editorGlassTransparency" | "glassTabsTransparency" | "glassTerminalTransparency" | "glassFloatingTransparency" | "glassSettingsTransparency" | "glassControlsTransparency", label: string) => <label className="setting-field" key={key}>
-    <span>{label} <b>{settings[key]}%</b></span>
-    <input type="range" min="0" max="100" step="1" value={settings[key]} onChange={(event) => onChange({ [key]: Number(event.target.value) })} />
-  </label>;
-  const toggle = (key: keyof AppSettings, label: string, description: string) => <label className="setting-toggle" key={key}>
-    <span><strong>{label}</strong><small>{description}</small></span>
-    <input type="checkbox" checked={Boolean(settings[key])} onChange={(event) => onChange({ [key]: event.target.checked })} />
-  </label>;
+  const searchResults = useMemo(() => {
+    const tokens = searchQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return [];
+    return settingsIndex.filter((entry) => {
+      if (entry.when?.(settings) === false) return false;
+      const category = settingsCategories.find((item) => item.id === entry.category);
+      const haystack = [entry.label, entry.description ?? "", category?.label ?? "", entry.section, ...(entry.keywords ?? [])].join(" ").toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [searchQuery, settings, settingsIndex]);
+  const activeResultIndex = searchResults.length ? Math.min(activeResult, searchResults.length - 1) : 0;
+  const resultsOpen = searchOpen && searchQuery.trim().length > 0;
+
+  const selectCategory = (id: SettingsCategoryId) => {
+    setActiveCategory(id);
+    setNavOpen(false);
+    setPendingJump(null);
+    setSearchOpen(false);
+    scrollRef.current?.scrollTo({ top: 0 });
+  };
+  const selectSearchResult = (entry: SettingsIndexEntry) => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setActiveResult(0);
+    setActiveCategory(entry.category);
+    setNavOpen(false);
+    setPendingJump(entry.id);
+  };
+  const transparency = (key: "glassAppTransparency" | "glassSidebarTransparency" | "editorGlassTransparency" | "glassTabsTransparency" | "glassTerminalTransparency" | "glassFloatingTransparency" | "glassSettingsTransparency" | "glassControlsTransparency") => <SettingSlider
+    key={key}
+    id={key}
+    value={settings[key]}
+    min={SETTINGS_LIMITS.transparency.min}
+    max={SETTINGS_LIMITS.transparency.max}
+    step={SETTINGS_LIMITS.transparency.step}
+    display={`${settings[key]}%`}
+    onChange={(value) => onChange({ [key]: value })}
+  />;
+  const toggle = (key: keyof AppSettings) => <SettingToggleRow
+    key={key}
+    id={key}
+    checked={Boolean(settings[key])}
+    onChange={(checked) => onChange({ [key]: checked })}
+  />;
   const editorBackgroundName = settings.editorBackgroundImage.split(/[\\/]/).pop() ?? "";
   const chooseEditorBackground = async () => {
     try {
@@ -296,327 +701,397 @@ export default function SettingsPanel({
     }
   };
 
+  const sendTestNotification = async () => {
+    setNotificationTestError("");
+    try {
+      await agentsApi.testNotification();
+    } catch (error) {
+      setNotificationTestError(
+        errorMessage(error),
+      );
+    }
+  };
+
+  const sendTestPush = async () => {
+    setPushError("");
+    try {
+      await agentsApi.testPush();
+    } catch (error) {
+      setPushError(errorMessage(error));
+    }
+  };
+
   const changeRemotePort = async (port: number) => {
     if (!remoteStatus || !Number.isFinite(port) || port === remoteStatus.port) return;
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.configSet({
+    await runRemote(() =>
+      remoteApi.configSet({
         enabled: remoteStatus.enabled,
         port,
         allowedHosts: remoteStatus.allowedHosts,
         publicHost: remoteStatus.publicHost,
-      }));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
+      }),
+    );
   };
 
-  const setRemoteAutoStart = async (enabled: boolean) => {
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.setAutoStart(enabled));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
+  const setRemoteAutoStart = (enabled: boolean) =>
+    runRemote(() => remoteApi.setAutoStart(enabled));
 
-  const setRemoteTailscale = async (enabled: boolean) => {
-    setRemoteBusy(true);
-    setRemoteError("");
-    try {
-      setRemoteStatus(await remoteApi.setTailscale(enabled));
-      window.dispatchEvent(new Event(REMOTE_CHANGED_EVENT));
-    } catch (cause) {
-      setRemoteError(String(cause));
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
+  const setRemoteLan = (enabled: boolean) =>
+    runRemote(() => remoteApi.setLan(enabled));
 
-  const selectedCategory = settingsCategories.find((category) => category.id === activeCategory)!;
-  const sectionsForCategory = (category: typeof settingsCategories[number]) => {
-    if (category.id === "plugins") {
-      return pluginConfigurations?.length
-        ? pluginConfigurations.map((contribution) => ({ id: `settings-section-plugins-${contribution.id}`, label: contribution.title }))
-        : [{ id: "settings-section-plugins-none", label: "Plugin settings" }];
-    }
-    return (category.sections as readonly { id: string; label: string }[]).map((section) => ({ id: `settings-section-${category.id}-${section.id}`, label: section.label }));
-  };
-  const scrollToSection = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
+  const setRemoteTailscale = (enabled: boolean) =>
+    runRemote(() => remoteApi.setTailscale(enabled));
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (event.defaultPrevented) return;
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
-  return <div className="settings-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className="settings-panel" role="dialog" aria-modal="true" aria-label="Settings">
-      <button className="settings-close" aria-label="Close settings" title="Close settings" onClick={onClose}><X size={16} /></button>
-      <div className="settings-mobile-bar">
-        <button
-          className="settings-nav-toggle"
-          aria-label="Toggle settings menu"
-          aria-expanded={navOpen}
-          onClick={() => setNavOpen((current) => !current)}
-        >
+  return <Dialog open title="Settings" size="lg" className="settings-dialog" closeOnBackdrop onClose={onClose} initialFocusRef={searchInputRef}>
+    <section className="settings-panel" aria-label="Settings">
+      <header className="settings-header">
+        <IconButton className="settings-nav-toggle" label="Toggle settings menu" aria-expanded={navOpen} onClick={() => setNavOpen((current) => !current)}>
           <Menu size={16} />
-          <span>{selectedCategory.label}</span>
-        </button>
-      </div>
-      <div className="settings-layout">
-        {navOpen && <button className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
-        <nav className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
-          <label className="settings-search">
-            <Search size={14} aria-hidden="true" />
-            <input type="text" value={categorySearch} placeholder="Search categories" aria-label="Search settings categories" onChange={(event) => {
+        </IconButton>
+        <h2 className="settings-header-title">Settings</h2>
+        <div className="settings-search-wrap" ref={searchWrapRef} onKeyDown={(event) => {
+          if (event.key !== "Escape" || !searchQuery) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setSearchQuery("");
+          setSearchOpen(false);
+        }}>
+          <Input
+            ref={searchInputRef}
+            className="settings-search-input"
+            type="text"
+            role="combobox"
+            aria-label="Search settings"
+            aria-expanded={resultsOpen}
+            aria-controls={searchListId}
+            aria-autocomplete="list"
+            aria-activedescendant={resultsOpen && searchResults.length ? `${searchListId}-option-${activeResultIndex}` : undefined}
+            placeholder="Search settings"
+            leading={<Search size={14} />}
+            value={searchQuery}
+            onFocus={() => setSearchOpen(Boolean(searchQuery.trim()))}
+            onChange={(event) => {
               const value = event.target.value;
-              setCategorySearch(value);
-              const query = value.trim().toLowerCase();
-              if (!query) return;
-              const matches = settingsCategories.filter((category) => category.label.toLowerCase().includes(query) || category.description.toLowerCase().includes(query));
-              if (matches.length && !matches.some((category) => category.id === activeCategory)) {
-                setActiveCategory(matches[0].id);
-                setExpandedCategories((current) => new Set(current).add(matches[0].id));
+              setSearchQuery(value);
+              setSearchOpen(Boolean(value.trim()));
+              setActiveResult(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                if (!searchQuery) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setSearchQuery("");
+                setSearchOpen(false);
+                return;
               }
-            }} />
-          </label>
-          <div className="settings-nav-list">
-            {visibleCategories.map((category) => {
-              const active = activeCategory === category.id;
-              const expanded = expandedCategories.has(category.id);
-              return <div className="settings-nav-group" key={category.id}>
-                <button className="settings-nav-button" aria-current={active ? "page" : undefined} aria-expanded={expanded} onClick={() => {
-                  setActiveCategory(category.id);
-                  setExpandedCategories((current) => {
-                    const next = new Set(current);
-                    if (next.has(category.id)) next.delete(category.id);
-                    else next.add(category.id);
-                    return next;
-                  });
-                }}>
-                  <span>{category.label}</span>
-                  <ChevronRight size={13} className="settings-nav-chevron" aria-hidden="true" />
-                </button>
-                {expanded && <div className="settings-subnav">
-                  {sectionsForCategory(category).map((section) => <button key={section.id} className="settings-subnav-button" onClick={() => {
-                    if (active) {
-                      scrollToSection(section.id);
-                    } else {
-                      setActiveCategory(category.id);
-                      setTimeout(() => scrollToSection(section.id), 0);
-                    }
-                    setNavOpen(false);
-                  }}>{section.label}</button>)}
-                </div>}
-              </div>;
+              if (!resultsOpen || !searchResults.length) return;
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setActiveResult((activeResultIndex + 1) % searchResults.length);
+                return;
+              }
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setActiveResult((activeResultIndex - 1 + searchResults.length) % searchResults.length);
+                return;
+              }
+              if (event.key === "Enter") {
+                event.preventDefault();
+                selectSearchResult(searchResults[activeResultIndex]);
+              }
+            }}
+          />
+          {resultsOpen && <div className="settings-search-results" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
+            {searchResults.map((entry, index) => {
+              const category = settingsCategories.find((item) => item.id === entry.category);
+              return <Button
+                key={entry.id}
+                id={`${searchListId}-option-${index}`}
+                variant="ghost"
+                role="option"
+                aria-selected={index === activeResultIndex}
+                className={`settings-search-result${index === activeResultIndex ? " is-active" : ""}`}
+                onMouseEnter={() => setActiveResult(index)}
+                onClick={() => selectSearchResult(entry)}
+              >
+                <span className="settings-search-result-label">{entry.label}</span>
+                <span className="settings-search-result-path">{category?.label ?? entry.category} / {entry.section}</span>
+              </Button>;
             })}
-            {!visibleCategories.length && <p className="settings-nav-empty">No matching categories.</p>}
-          </div>
-          <button className="settings-reset" title="Reset all settings" onClick={() => onChange({ ...DEFAULT_SETTINGS })}><RotateCcw size={13} /> Reset all settings</button>
-        </nav>
-        <section className="settings-main" aria-label={selectedCategory.label}>
-          <div className="settings-scroll" key={activeCategory}>
-            {activeCategory === "editor" && <>
-              <section className="settings-section" id="settings-section-editor-formatting"><h3>Formatting</h3>
-                {toggle("prettierOnSave", "Format on save", "Run Prettier when saving supported files.")}
-                <div className="setting-note">Format current file: <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></div>
-              </section>
-              <section className="settings-section" id="settings-section-editor-editing"><h3>Editing</h3>
-                {toggle("lineNumbers", "Line numbers", "Show line numbers beside code.")}
-                {toggle("indentGuides", "Indent guides", "Show vertical guides for indented code.")}
-                {toggle("activeLine", "Highlight active line", "Highlight line under the caret.")}
-                {toggle("wordWrap", "Word wrap", "Wrap long lines to editor width.")}
-                {toggle("autoCloseBrackets", "Auto-close brackets", "Insert matching brackets and quotes.")}
-                {toggle("bracketMatching", "Bracket matching", "Highlight matching brackets.")}
-                {toggle("autocomplete", "Autocomplete", "Show code completion suggestions.")}
-                {toggle("autoIndent", "Auto indent", "Indent new lines based on surrounding code.")}
-                <label className="setting-field"><span>Tab size</span><Select value={String(settings.tabSize)} onChange={(next) => onChange({ tabSize: Number(next) })} options={[{ value: "2", label: "2 spaces" }, { value: "4", label: "4 spaces" }, { value: "8", label: "8 spaces" }]} /></label>
-              </section>
-            </>}
-            {activeCategory === "typography" && <>
-              <section className="settings-section" id="settings-section-typography-interface"><h3>App interface</h3>
-                <FontFamilySetting label="Interface font" value={settings.interfaceFontFamily} options={availableFonts.interface} fallback="sans-serif" themeDefault={appThemeDefinition(settings.appTheme).interfaceFont} onChange={(interfaceFontFamily) => onChange({ interfaceFontFamily })} />
-                <label className="setting-field"><span>App zoom <b>{Math.round(settings.zoomLevel * 100)}%</b></span><input type="range" min="0.5" max="2" step="0.05" value={settings.zoomLevel} onChange={(event) => onChange({ zoomLevel: Number(event.target.value) })} /></label>
-                <div className="setting-note">Custom font names must be installed on your system. App theme default follows the selected app theme.</div>
-              </section>
-              <section className="settings-section" id="settings-section-typography-editor"><h3>Code editor</h3>
-                <FontFamilySetting label="Editor font" value={settings.fontFamily} options={availableFonts.editor} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).editorFont} onChange={(fontFamily) => onChange({ fontFamily })} />
-                <label className="setting-field"><span>Font size <b>{settings.fontSize}px</b></span><input type="range" min="8" max="32" step="1" value={settings.fontSize} onChange={(event) => onChange({ fontSize: Number(event.target.value) })} /></label>
-                <label className="setting-field"><span>Line height <b>{settings.lineHeight.toFixed(1)}</b></span><input type="range" min="1.2" max="2.2" step="0.1" value={settings.lineHeight} onChange={(event) => onChange({ lineHeight: Number(event.target.value) })} /></label>
-                <div className="setting-note"><kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zooms the app, or changes editor font size when a code editor is focused.</div>
-              </section>
-              <section className="settings-section" id="settings-section-typography-terminal"><h3>Terminal</h3>
-                <FontFamilySetting label="Terminal font" value={settings.terminalFontFamily} options={availableFonts.terminal} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).terminalFont} onChange={(terminalFontFamily) => onChange({ terminalFontFamily })} />
-                <label className="setting-field"><span>Font size <b>{settings.terminalFontSize}px</b></span><input type="range" min="10" max="24" step="1" value={settings.terminalFontSize} onChange={(event) => onChange({ terminalFontSize: Number(event.target.value) })} /></label>
-              </section>
-            </>}
-            {activeCategory === "appearance" && <>
-              <section className="settings-section" id="settings-section-appearance-interface"><h3>Interface</h3>
-                <label className="setting-field"><span>App theme</span><Select value={settings.appTheme} onChange={(next) => {
-                  const appTheme = next as AppSettings["appTheme"];
-                  onChange({ appTheme, selectedTheme: appThemeDefinition(appTheme).defaultColorTheme });
-                }} options={APP_THEME_OPTIONS} /></label>
-                <div className="setting-note">App style and editor color theme are independent.</div>
-                {toggle("titleBarEnabled", "Custom title bar", "Use Arc's title bar. Turn off to use the system window frame.")}
-              </section>
-              <section className="settings-section" id="settings-section-appearance-editor-colors"><h3>Editor colors</h3>
-                <label className="theme-search"><Search size={13} /><input value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" /></label>
-                <div className="theme-list" role="list" aria-label="Editor color themes">
-                  {filteredThemes.map((theme) => <div className={`theme-choice ${settings.selectedTheme === theme.id ? "active" : ""}`} key={theme.id} role="listitem">
-                    <button aria-pressed={settings.selectedTheme === theme.id} onClick={() => onChange({ selectedTheme: theme.id })}>
-                      <span className="theme-choice-name">{theme.name}<small>{customThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
-                      <span className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</span>
-                    </button>
-                    {customThemeIds.has(theme.id) && <button className="theme-remove" title={`Remove ${theme.name}`} aria-label={`Remove ${theme.name}`} onClick={() => onDeleteTheme(theme.id)}><Trash2 size={13} /></button>}
-                  </div>)}
-                  {!filteredThemes.length && <div className="theme-list-empty">No matching themes.</div>}
-                </div>
-                <button className="settings-action" onClick={onOpenThemeMaker}>Open Theme Maker</button>
-              </section>
-              <section className="settings-section" id="settings-section-appearance-transparency"><h3>Transparency and blur</h3>
-                {toggle("editorGlassEnabled", "Transparency", "Apply transparency across app surfaces.")}
-                {settings.editorGlassEnabled && <>
-                  {toggle("nativeBackgroundBlurEnabled", "Blur desktop background", "Use native OS blur when supported. Linux X11 is unsupported; system controls strength.")}
-                  {transparency("glassAppTransparency", "Window background")}
-                  {transparency("glassSidebarTransparency", "File viewer")}
-                  {transparency("editorGlassTransparency", "Editor")}
-                  {transparency("glassTabsTransparency", "Tabs and toolbars")}
-                  {transparency("glassTerminalTransparency", "Terminal")}
-                  {transparency("glassFloatingTransparency", "Menus and popovers")}
-                  {transparency("glassControlsTransparency", "Inputs and controls")}
-                </>}
-              </section>
-              <section className="settings-section" id="settings-section-appearance-background"><h3>App background</h3>
-                <div className="settings-button-row">
-                  <button className="settings-action" onClick={() => void chooseEditorBackground()}>Choose image</button>
-                  {settings.editorBackgroundImage && <button className="settings-action" onClick={() => onChange({ editorBackgroundImage: "" })}>Remove</button>}
-                </div>
-                {settings.editorBackgroundImage ? <div className="setting-note">{editorBackgroundName}</div> : <div className="setting-note">Show an image behind the whole app.</div>}
-                {settings.editorBackgroundImage && settings.editorGlassEnabled && <div className="setting-note">Disabled while transparency is enabled. Turn off Transparency above to use it.</div>}
-                {settings.editorBackgroundImage && !settings.editorGlassEnabled && <>
-                  <label className="setting-field"><span>Transparency <b>{settings.editorBackgroundTransparency}%</b></span><input type="range" min="0" max="100" step="1" value={settings.editorBackgroundTransparency} onChange={(event) => onChange({ editorBackgroundTransparency: Number(event.target.value) })} /></label>
-                  <label className="setting-field"><span>Blur <b>{settings.editorBackgroundBlur}px</b></span><input type="range" min="0" max="40" step="1" value={settings.editorBackgroundBlur} onChange={(event) => onChange({ editorBackgroundBlur: Number(event.target.value) })} /></label>
-                </>}
-              </section>
-            </>}
-            {activeCategory === "terminal" && <section className="settings-section" id="settings-section-terminal-terminal"><h3>Terminal</h3>
-              <label className="setting-field"><span>Cursor shape</span><Select value={settings.terminalCursorStyle} onChange={(next) => onChange({ terminalCursorStyle: next as AppSettings["terminalCursorStyle"] })} options={[{ value: "block", label: "Block" }, { value: "underline", label: "Underline" }, { value: "bar", label: "Bar" }]} /></label>
-              {toggle("terminalShowTitle", "Show shell title", "Use the title reported by the running shell in its tab.")}
-              <label className="setting-field"><span>Scrollback lines <b>{settings.terminalScrollback}</b></span><input type="range" min="500" max="5000" step="500" value={settings.terminalScrollback} onChange={(event) => onChange({ terminalScrollback: Number(event.target.value) })} /></label>
-              <label className="setting-field"><span>Padding <b>{settings.terminalPadding}px</b></span><input type="range" min="0" max="24" step="2" value={settings.terminalPadding} onChange={(event) => onChange({ terminalPadding: Number(event.target.value) })} /></label>
-              <label className="setting-field"><span>Selection color</span><ThemeColorPicker label="Selection color" value={terminalSelectionColor} onChange={(value) => onChange({ terminalSelectionColor: value })} /></label>
-              {settings.terminalSelectionColor && <button className="settings-action" onClick={() => onChange({ terminalSelectionColor: "" })}>Use theme selection color</button>}
-            </section>}
-            {activeCategory === "files" && <section className="settings-section" id="settings-section-files-file-explorer"><h3>File viewer</h3>
-              {toggle("showHiddenFiles", "Show hidden files", "Include dotfiles and hidden folders in workspace tree.")}
-            </section>}
-            {activeCategory === "ai" && <section className="settings-section" id="settings-section-ai-agents"><h3>Agents</h3>
-              <div className="settings-provider-grid">
-                {agentProviders.map((provider) => {
-                  const enabled = settings.agentEnabledProviderIds.includes(provider.id);
-                  return <button
-                    type="button"
-                    key={provider.id}
-                    className={`settings-provider-card${enabled ? " enabled" : ""}`}
-                    onClick={() => onChange({
-                      agentEnabledProviderIds: enabled
-                        ? settings.agentEnabledProviderIds.filter((id) => id !== provider.id)
-                        : [...settings.agentEnabledProviderIds, provider.id],
-                    })}
-                  >
-                    <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong></span>
-                    <span className="settings-provider-switch" aria-hidden="true"><i /></span>
-                  </button>;
+            {!searchResults.length && <div className="settings-search-empty">
+              <p>No settings match &quot;{searchQuery}&quot;.</p>
+              <div className="settings-search-suggestions">
+                {(["appearance", "editor", "terminal"] as const).map((id) => {
+                  const category = settingsCategories.find((item) => item.id === id);
+                  return category ? <Button key={id} variant="ghost" onClick={() => selectCategory(id)}>{category.label}</Button> : null;
                 })}
-                {agentProviders.length === 0 && <div className="setting-note">Open Agents once to load providers.</div>}
               </div>
-              <div className="setting-note">Enabled providers appear in Agents. Arc starts the active provider so models load automatically.</div>
-            </section>}
-            {activeCategory === "ai" && <section className="settings-section" id="settings-section-ai-agent"><h3>Terminal agent</h3>
-              <label className="setting-field"><span>Default agent</span><Select value={settings.agentCli} onChange={(next) => onChange({ agentCli: next as AppSettings["agentCli"] })} options={[
-                { value: "opencode", label: "OpenCode" },
-                { value: "claude", label: "Claude Code" },
-                { value: "codex", label: "Codex" },
-                { value: "custom", label: "Custom command" },
-              ]} /></label>
-              <div className="setting-note">The Build tab opens this agent in a terminal. The command must be installed and available on PATH.</div>
-              {settings.agentCli === "custom" && <>
-                <label className="setting-field"><span>Command template</span><input type="text" value={settings.agentCommand} placeholder={'my-agent --prompt "{prompt}"'} onChange={(event) => onChange({ agentCommand: event.target.value })} /></label>
-                <div className="setting-note">Use <kbd>{"{prompt}"}</kbd> where the prompt should go. Without it, Arc appends the prompt.</div>
-              </>}
-            </section>}
-            {activeCategory === "updates" && <>
-              <section className="settings-section" id="settings-section-updates-channel"><h3>Release channel</h3>
-                <label className="setting-field"><span>Channel</span><Select value={settings.updateChannel} onChange={(next) => onChange({ updateChannel: next as AppSettings["updateChannel"] })} options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} /></label>
-                <div className="settings-version-row">
-                  <span className="setting-note">Current version: {appVersion || "unknown"}</span>
-                  <button className="icon-button" title="Check for updates" aria-label="Check for updates" disabled={updateChecking || updateInstalling} onClick={onCheckForUpdates}>{updateChecking ? <LoaderCircle size={15} className="settings-spin" /> : <RefreshCw size={15} />}</button>
-                </div>
-              </section>
-              <section className="settings-section" id="settings-section-updates-behavior"><h3>Automatic updates</h3>
-                {toggle("autoCheckUpdates", "Check for updates", "Check GitHub Releases shortly after launch and every 6 hours.")}
-                {toggle("autoInstallUpdates", "Install updates automatically", "Install updates found by automatic checks without asking. Unsaved editor state may be lost.")}
-                <div className="setting-note">Automatic checks run only in packaged builds.</div>
-                {updateError && <div className="setting-note setting-error">{updateError}</div>}
-                {updateInstalling && <div className="setting-note">{updatePercent === null ? "Downloading update…" : `Downloading update… ${updatePercent}%`}</div>}
-                {updateAvailable && <div className="update-available">
-                  <strong>Arc {updateAvailable.version} is available</strong>
-                  <div className="setting-note">You have {updateAvailable.currentVersion}.</div>
-                  {updateAvailable.notes && <div className="setting-note update-notes">{updateAvailable.notes}</div>}
-                  <button className="settings-action" disabled={updateInstalling || updateChecking} onClick={onInstallUpdate}>Install update</button>
-                </div>}
-              </section>
-            </>}
-            {activeCategory === "notifications" && <section className="settings-section" id="settings-section-notifications-behavior"><h3>Notification behavior</h3>
-              {toggle("notificationsEnabled", "Enable notifications", "Show status messages and plugin toasts.")}
-              {settings.notificationsEnabled && <>
-                {toggle("notificationAutoDismiss", "Auto-dismiss notifications", "Close status messages and plugin toasts by themselves.")}
-                {settings.notificationAutoDismiss && <label className="setting-field"><span>Auto-dismiss after <b>{settings.notificationDuration}s</b></span><input type="range" min="1" max="30" step="1" value={settings.notificationDuration} onChange={(event) => onChange({ notificationDuration: Number(event.target.value) })} /></label>}
-                <div className="setting-note">Hover over a notification to pause its timer.</div>
-              </>}
-            </section>}
-            {activeCategory === "remote" && <>
-              <section className="settings-section" id="settings-section-remote-server"><h3>Server</h3>
-                <label className="setting-field"><span>Port</span>
-                  <input type="number" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
-                </label>
-                <div className="setting-note">{remoteStatus?.running ? "Server is running." : "Server is stopped. Start it from the Remote Development panel."}</div>
-                {remoteStatus?.running && !remoteStatus.tailscaleEnabled && <div className="setting-note setting-warning">This link uses plain HTTP. Any device on the network can read the link token. Use Tailscale or a trusted network.</div>}
-                <label className="setting-toggle">
-                  <span><strong>Start automatically</strong><small>Start the remote server whenever Arc opens.</small></span>
-                  <input type="checkbox" checked={remoteStatus?.autoStart ?? false} disabled={!remoteStatus || remoteBusy} onChange={(event) => void setRemoteAutoStart(event.target.checked)} />
-                </label>
-                {remoteError && <div className="setting-note setting-error">{remoteError}</div>}
-              </section>
-              <section className="settings-section" id="settings-section-remote-tailscale"><h3>Tailscale link</h3>
-                <label className="setting-toggle">
-                  <span><strong>Show Tailscale link</strong></span>
-                  <input type="checkbox" checked={remoteStatus?.tailscaleEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(event) => void setRemoteTailscale(event.target.checked)} />
-                </label>
-              </section>
-            </>}
-            {activeCategory === "plugins" && <>
-              {(!pluginConfigurations || pluginConfigurations.length === 0) && <section className="settings-section" id="settings-section-plugins-none"><h3>Plugin settings</h3><p>No installed plugin contributes settings.</p></section>}
-              {pluginConfigurations?.map((contribution) => <section className="settings-section" id={`settings-section-plugins-${contribution.id}`} key={contribution.id}>
-                <h3>{contribution.title}</h3>
-                <p>{contribution.pluginName}</p>
+            </div>}
+          </div>}
+        </div>
+        <IconButton label="Close settings" onClick={onClose}><X size={16} /></IconButton>
+      </header>
+      <div className="settings-layout">
+        {navOpen && <button type="button" className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
+        <nav className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
+          <div className="settings-nav-list">
+            {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group" key={group.label}>
+              <p className="settings-nav-caption">{group.label}</p>
+              {group.categories.map((id) => {
+                const category = settingsCategories.find((item) => item.id === id);
+                return category ? <button type="button" key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}>{category.label}</button> : null;
+              })}
+            </div>)}
+          </div>
+          <div className="settings-nav-footer">
+            <Button variant="ghost" className="settings-reset" title="Reset all settings" onClick={() => setResetConfirmOpen(true)}><RotateCcw size={15} /> Reset all settings</Button>
+          </div>
+        </nav>
+        <section className="settings-main" aria-label="Settings content">
+          <div className="settings-scroll" ref={scrollRef}>
+            <SettingsPage title="Appearance" description="Themes, interface font, and zoom." hidden={activeCategory !== "appearance"}>
+              <SettingsSection title="Theme">
+                <SettingRow id="appTheme" wide>
+                  <Input className="settings-theme-search" leading={<Search size={14} />} value={appThemeSearch} onChange={(event) => setAppThemeSearch(event.target.value)} placeholder="Search app themes" aria-label="Search app themes" />
+                  <div className="theme-list" role="list" aria-label="App themes">
+                    {filteredAppThemes.map((theme) => {
+                      const active = settings.appTheme === theme.id;
+                      return <div className={`theme-choice app-theme-choice ${active ? "active" : ""}`} key={theme.id} role="listitem">
+                        <Button type="button" aria-pressed={active} onClick={() => onChange({ appTheme: theme.id })}>
+                          <span className="theme-choice-name">{theme.name}<small>{customAppThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
+                          {theme.description && <span className="app-theme-choice-description">{theme.description}</span>}
+                          {theme.tags.length > 0 && <span className="app-theme-choice-tags">{theme.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
+                        </Button>
+                        {customAppThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteAppTheme(theme.id)}><Trash2 size={15} /></IconButton>}
+                      </div>;
+                    })}
+                    {!filteredAppThemes.length && <div className="theme-list-empty">No matching app themes.</div>}
+                  </div>
+                  <div className="settings-inline"><Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button></div>
+                </SettingRow>
+                <SettingRow id="selectedTheme" wide>
+                  <Input className="settings-theme-search" leading={<Search size={14} />} value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" aria-label="Search color themes" />
+                  <div className="theme-list" role="list" aria-label="Editor color themes">
+                    {filteredThemes.map((theme) => <div className={`theme-choice ${settings.selectedTheme === theme.id ? "active" : ""}`} key={theme.id} role="listitem">
+                      <button type="button" aria-pressed={settings.selectedTheme === theme.id} onClick={() => onChange({ selectedTheme: theme.id })}>
+                        <span className="theme-choice-name">{theme.name}<small>{customThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
+                        <span className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</span>
+                      </button>
+                      {customThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteTheme(theme.id)}><Trash2 size={15} /></IconButton>}
+                    </div>)}
+                    {!filteredThemes.length && <div className="theme-list-empty">No matching themes.</div>}
+                  </div>
+                  <div className="settings-inline">
+                    <Button size="sm" onClick={onOpenThemeMaker}>Open Theme Maker</Button>
+                    <Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button>
+                  </div>
+                </SettingRow>
+                {toggle("themeTransitionEnabled")}
+              </SettingsSection>
+              <SettingsSection title="Interface">
+                <FontFamilySetting id="interfaceFontFamily" value={settings.interfaceFontFamily} options={availableFonts.interface} fallback="sans-serif" themeDefault={appThemeDefinition(settings.appTheme).interfaceFont} onChange={(interfaceFontFamily) => onChange({ interfaceFontFamily })} />
+                <SettingSlider id="zoomLevel" value={settings.zoomLevel} min={SETTINGS_LIMITS.zoomLevel.min} max={SETTINGS_LIMITS.zoomLevel.max} step={SETTINGS_LIMITS.zoomLevel.step} display={`${Math.round(settings.zoomLevel * 100)}%`} onChange={(zoomLevel) => onChange({ zoomLevel })} />
+                {toggle("titleBarEnabled")}
+                <SettingSlider id="resizeSmoothness" value={settings.resizeSmoothness} min={SETTINGS_LIMITS.resizeSmoothness.min} max={SETTINGS_LIMITS.resizeSmoothness.max} step={SETTINGS_LIMITS.resizeSmoothness.step} display={`${settings.resizeSmoothness}%`} onChange={(resizeSmoothness) => onChange({ resizeSmoothness })} />
+              </SettingsSection>
+            </SettingsPage>
+            <SettingsPage title="Effects" description="Transparency, blur, and the app background." hidden={activeCategory !== "effects"}>
+              <SettingsSection title="Transparency">
+                {toggle("editorGlassEnabled")}
+                {settings.editorGlassEnabled && <>
+                  {toggle("nativeBackgroundBlurEnabled")}
+                  {transparency("glassAppTransparency")}
+                  {transparency("glassSidebarTransparency")}
+                  {transparency("editorGlassTransparency")}
+                  {transparency("glassTabsTransparency")}
+                  {transparency("glassTerminalTransparency")}
+                  {transparency("glassFloatingTransparency")}
+                  {transparency("glassControlsTransparency")}
+                  <SettingRow id="resetTransparency">
+                    <Button size="sm" onClick={() => onChange({
+                      glassAppTransparency: DEFAULT_SETTINGS.glassAppTransparency,
+                      glassSidebarTransparency: DEFAULT_SETTINGS.glassSidebarTransparency,
+                      editorGlassTransparency: DEFAULT_SETTINGS.editorGlassTransparency,
+                      glassTabsTransparency: DEFAULT_SETTINGS.glassTabsTransparency,
+                      glassTerminalTransparency: DEFAULT_SETTINGS.glassTerminalTransparency,
+                      glassFloatingTransparency: DEFAULT_SETTINGS.glassFloatingTransparency,
+                      glassSettingsTransparency: DEFAULT_SETTINGS.glassSettingsTransparency,
+                      glassControlsTransparency: DEFAULT_SETTINGS.glassControlsTransparency,
+                    })}><RotateCcw size={14} /> Reset</Button>
+                  </SettingRow>
+                </>}
+              </SettingsSection>
+              <SettingsSection title="Background">
+                <SettingRow id="editorBackgroundImage" wide>
+                  <div className="settings-inline">
+                    <Button size="sm" onClick={() => void chooseEditorBackground()}>Choose image</Button>
+                    {settings.editorBackgroundImage && <Button size="sm" variant="ghost" onClick={() => onChange({ editorBackgroundImage: "" })}>Remove</Button>}
+                  </div>
+                  {settings.editorBackgroundImage && <span className="settings-value">{editorBackgroundName}</span>}
+                  {settings.editorBackgroundImage && settings.editorGlassEnabled && <p className="settings-note">Disabled while transparency is enabled. Turn off Transparency above to use it.</p>}
+                </SettingRow>
+                {settings.editorBackgroundImage && !settings.editorGlassEnabled && <>
+                  <SettingSlider id="editorBackgroundTransparency" value={settings.editorBackgroundTransparency} min={SETTINGS_LIMITS.transparency.min} max={SETTINGS_LIMITS.transparency.max} step={SETTINGS_LIMITS.transparency.step} display={`${settings.editorBackgroundTransparency}%`} onChange={(editorBackgroundTransparency) => onChange({ editorBackgroundTransparency })} />
+                  <SettingSlider id="editorBackgroundBlur" value={settings.editorBackgroundBlur} min={SETTINGS_LIMITS.editorBackgroundBlur.min} max={SETTINGS_LIMITS.editorBackgroundBlur.max} step={SETTINGS_LIMITS.editorBackgroundBlur.step} display={`${settings.editorBackgroundBlur}px`} onChange={(editorBackgroundBlur) => onChange({ editorBackgroundBlur })} />
+                </>}
+              </SettingsSection>
+            </SettingsPage>
+            <SettingsPage title="Editor" description="Code display, editing, and formatting." hidden={activeCategory !== "editor"}>
+              <SettingsSection title="Typography">
+                <FontFamilySetting id="fontFamily" value={settings.fontFamily} options={availableFonts.editor} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).editorFont} onChange={(fontFamily) => onChange({ fontFamily })} />
+                <SettingSlider id="fontSize" value={settings.fontSize} min={SETTINGS_LIMITS.fontSize.min} max={SETTINGS_LIMITS.fontSize.max} step={SETTINGS_LIMITS.fontSize.step} display={`${settings.fontSize}px`} onChange={(fontSize) => onChange({ fontSize })} />
+                <SettingSlider id="lineHeight" value={settings.lineHeight} min={SETTINGS_LIMITS.lineHeight.min} max={SETTINGS_LIMITS.lineHeight.max} step={SETTINGS_LIMITS.lineHeight.step} display={settings.lineHeight.toFixed(1)} onChange={(lineHeight) => onChange({ lineHeight })} />
+              </SettingsSection>
+              <SettingsSection title="Display">
+                {toggle("lineNumbers")}
+                {toggle("indentGuides")}
+                {toggle("activeLine")}
+                {toggle("wordWrap")}
+              </SettingsSection>
+              <SettingsSection title="Editing">
+                {toggle("autocomplete")}
+                {toggle("autoCloseBrackets")}
+                {toggle("bracketMatching")}
+                {toggle("autoIndent")}
+                <SettingRow id="tabSize">
+                  <Select value={String(settings.tabSize)} ariaLabel="Tab size" onChange={(next) => onChange({ tabSize: Number(next) })} options={TAB_SIZES.map((size) => ({ value: String(size), label: `${size} spaces` }))} />
+                </SettingRow>
+              </SettingsSection>
+              <SettingsSection title="Formatting">
+                {toggle("prettierOnSave")}
+                <div className="settings-note">Format current file: <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></div>
+              </SettingsSection>
+              <p className="settings-note"><kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zooms the app, or changes editor font size when a code editor is focused.</p>
+            </SettingsPage>
+            <SettingsPage title="Terminal" description="Terminal appearance and behavior." hidden={activeCategory !== "terminal"}>
+              <SettingsSection title="Appearance">
+                <FontFamilySetting id="terminalFontFamily" value={settings.terminalFontFamily} options={availableFonts.terminal} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).terminalFont} onChange={(terminalFontFamily) => onChange({ terminalFontFamily })} />
+                <SettingSlider id="terminalFontSize" value={settings.terminalFontSize} min={SETTINGS_LIMITS.terminalFontSize.min} max={SETTINGS_LIMITS.terminalFontSize.max} step={SETTINGS_LIMITS.terminalFontSize.step} display={`${settings.terminalFontSize}px`} onChange={(terminalFontSize) => onChange({ terminalFontSize })} />
+                <SettingRow id="terminalCursorStyle">
+                  <Select value={settings.terminalCursorStyle} ariaLabel="Cursor shape" onChange={(next) => onChange({ terminalCursorStyle: next as AppSettings["terminalCursorStyle"] })} options={[{ value: "block", label: "Block" }, { value: "underline", label: "Underline" }, { value: "bar", label: "Bar" }]} />
+                </SettingRow>
+                <SettingRow id="terminalSelectionColor">
+                  <div className="settings-inline">
+                    <ThemeColorPicker label="Selection color" value={terminalSelectionColor} onChange={(value) => onChange({ terminalSelectionColor: value })} />
+                    {settings.terminalSelectionColor && <Button size="sm" variant="ghost" onClick={() => onChange({ terminalSelectionColor: "" })}>Use theme selection color</Button>}
+                  </div>
+                </SettingRow>
+              </SettingsSection>
+              <SettingsSection title="Behavior">
+                {toggle("terminalShowTitle")}
+                <SettingSlider id="terminalScrollback" value={settings.terminalScrollback} min={SETTINGS_LIMITS.terminalScrollback.min} max={SETTINGS_LIMITS.terminalScrollback.max} step={SETTINGS_LIMITS.terminalScrollback.step} display={String(settings.terminalScrollback)} onChange={(terminalScrollback) => onChange({ terminalScrollback })} />
+                <SettingSlider id="terminalPadding" value={settings.terminalPadding} min={SETTINGS_LIMITS.terminalPadding.min} max={SETTINGS_LIMITS.terminalPadding.max} step={SETTINGS_LIMITS.terminalPadding.step} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
+              </SettingsSection>
+            </SettingsPage>
+            <SettingsPage title="Agents" description="Agent providers and speech to text." hidden={activeCategory !== "ai"}>
+              <SettingsSection title="Providers">
+                <SettingRow id="agentEnabledProviderIds" wide>
+                  <div className="settings-provider-grid">
+                    {agentProviders.map((provider) => {
+                      const enabled = settings.agentEnabledProviderIds.includes(provider.id);
+                      const terminal = provider.kind === "terminal";
+                      return <Button
+                        variant="ghost"
+                        key={provider.id}
+                        aria-pressed={enabled}
+                        title={terminal ? TERMINAL_PROVIDER_NOTE : undefined}
+                        className={`settings-provider-card${enabled ? " enabled" : ""}`}
+                        onClick={() => onChange({
+                          agentEnabledProviderIds: enabled
+                            ? settings.agentEnabledProviderIds.filter((id) => id !== provider.id)
+                            : [...settings.agentEnabledProviderIds, provider.id],
+                        })}
+                      >
+                        <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong>{terminal && <Badge>Terminal</Badge>}</span>
+                        <span className="settings-provider-switch" aria-hidden="true"><i /></span>
+                      </Button>;
+                    })}
+                    {agentProviders.length === 0 && <p className="settings-note">Open Agents once to load providers.</p>}
+                  </div>
+                  {agentProviders.some((provider) => provider.kind === "terminal") && <p className="settings-note">Terminal providers: {TERMINAL_PROVIDER_NOTE}</p>}
+                </SettingRow>
+              </SettingsSection>
+              <SpeechToTextSettings settings={settings} onChange={onChange} />
+            </SettingsPage>
+            <SettingsPage title="Remote" description="Remote server and Tailscale access." hidden={activeCategory !== "remote"}>
+              <SettingsSection title="Server">
+                <SettingRow id="remotePort">
+                  <Input type="number" aria-label="Port" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
+                </SettingRow>
+                <SettingToggleRow id="remoteAutoStart" label="Start automatically" description="Start the remote server whenever Arc opens." checked={remoteStatus?.autoStart ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteAutoStart(enabled)} />
+                <p className="settings-note">{remoteStatus?.running ? "Server is running." : "Server is stopped. Start it from the Remote Development panel."}</p>
+                <SettingToggleRow id="remoteLan" label="Allow home network access" description="Listen on every network interface instead of only this computer and Tailscale." checked={remoteStatus?.lanEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteLan(enabled)} />
+                {remoteStatus?.lanEnabled && <p className="settings-note settings-note-warning">Home network access uses unencrypted HTTP. Anyone on the network who sees the link can control agents on this computer. Use Tailscale when you can.</p>}
+                {remoteError && <p className="settings-note settings-note-error">{remoteError}</p>}
+              </SettingsSection>
+              <SettingsSection title="Tailscale">
+                <SettingToggleRow id="remoteTailscale" label="Show Tailscale link" checked={remoteStatus?.tailscaleEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteTailscale(enabled)} />
+              </SettingsSection>
+            </SettingsPage>
+            <SettingsPage title="General" description="File explorer and background behavior." hidden={activeCategory !== "general"}>
+              <SettingsSection title="Explorer">
+                {toggle("showHiddenFiles")}
+              </SettingsSection>
+              <SettingsSection title="Background">
+                {toggle("closeToTray")}
+              </SettingsSection>
+            </SettingsPage>
+            <SettingsPage title="Notifications" description="In-app status messages, chat alerts, and browser push." hidden={activeCategory !== "notifications"}>
+              <SettingsSection title="Agent notifications">
+                {toggle("agentNotifications")}
+                <SettingRow id="agentNotificationTest" label="Send test notification" description="Checks that Arc can reach the system notification service.">
+                  <Button size="sm" onClick={() => void sendTestNotification()}>Send test</Button>
+                </SettingRow>
+                {notificationTestError && <p className="settings-note settings-note-error">{notificationTestError}</p>}
+              </SettingsSection>
+              <SettingsSection title="Browser push">
+                <SettingRow
+                  id="browserPushTest"
+                  label="Send push test"
+                  description={pushStatus ? `${pushStatus.webSubscriptions} browser subscription(s) registered.` : "Push status is unavailable."}
+                >
+                  <Button size="sm" onClick={() => void sendTestPush()}>Send test</Button>
+                </SettingRow>
+                {pushError && <p className="settings-note settings-note-error">{pushError}</p>}
+              </SettingsSection>
+              <SettingsSection title="Behavior">
+                {toggle("notificationsEnabled")}
+                {settings.notificationsEnabled && <>
+                  {toggle("notificationAutoDismiss")}
+                  {settings.notificationAutoDismiss && <SettingSlider id="notificationDuration" value={settings.notificationDuration} min={SETTINGS_LIMITS.notificationDuration.min} max={SETTINGS_LIMITS.notificationDuration.max} step={SETTINGS_LIMITS.notificationDuration.step} display={`${settings.notificationDuration}s`} onChange={(notificationDuration) => onChange({ notificationDuration })} />}
+                </>}
+              </SettingsSection>
+              <p className="settings-note">Hover over a notification to pause its timer.</p>
+            </SettingsPage>
+            <SettingsPage title="Updates" description="Release channel and automatic updates." hidden={activeCategory !== "updates"}>
+              <SettingsSection title="Version and channel">
+                <SettingRow id="updateChannel">
+                  <Select value={settings.updateChannel} ariaLabel="Channel" onChange={(next) => onChange({ updateChannel: next as AppSettings["updateChannel"] })} options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} />
+                </SettingRow>
+                <SettingRow id="remoteVersion" label="Version" description={`Current version: ${appVersion || "unknown"}`}>
+                  <div className="settings-inline">
+                    <IconButton label="Check for updates" disabled={updateChecking || updateInstalling} onClick={onCheckForUpdates}>{updateChecking ? <LoaderCircle size={15} className="settings-spin" /> : <RefreshCw size={15} />}</IconButton>
+                  </div>
+                </SettingRow>
+              </SettingsSection>
+              <SettingsSection title="Automatic updates">
+                {toggle("autoCheckUpdates")}
+                {toggle("autoInstallUpdates")}
+                {updateAvailable && <SettingRow id="updateAvailable" label={`Arc ${updateAvailable.version} is available`} description={`You have ${updateAvailable.currentVersion}.`} wide>
+                  {updateAvailable.notes && <p className="settings-note settings-update-notes">{updateAvailable.notes}</p>}
+                  <div className="settings-inline"><Button size="sm" disabled={updateInstalling || updateChecking} onClick={onInstallUpdate}>Install update</Button></div>
+                </SettingRow>}
+              </SettingsSection>
+              <p className="settings-note">Automatic checks run only in packaged builds.</p>
+              {updateError && <p className="settings-note settings-note-error">{updateError}</p>}
+              {updateInstalling && <p className="settings-note">{updatePercent === null ? "Downloading update…" : `Downloading update… ${updatePercent}%`}</p>}
+            </SettingsPage>
+            <SettingsPage title="Plugins" description="Settings contributed by installed plugins." hidden={activeCategory !== "plugins"}>
+              {(!pluginConfigurations || pluginConfigurations.length === 0) && <SettingsSection title="Plugin settings">
+                <p className="settings-empty">No installed plugin contributes settings.</p>
+              </SettingsSection>}
+              {pluginConfigurations?.map((contribution) => <SettingsSection title={contribution.title} description={contribution.pluginName} key={contribution.id}>
                 {Object.entries(contribution.properties).map(([key, property]) => <PluginConfigField
                   key={key}
                   id={`${contribution.id}-${key}`}
@@ -625,11 +1100,26 @@ export default function SettingsPanel({
                   value={getPluginConfigValue?.(contribution.pluginId, key, property.default) ?? property.default}
                   onChange={(value) => onUpdatePluginConfig?.(contribution.pluginId, key, value, property.scope)}
                 />)}
-              </section>)}
-            </>}
+              </SettingsSection>)}
+            </SettingsPage>
           </div>
         </section>
       </div>
     </section>
-  </div>;
+    <Dialog
+      open={resetConfirmOpen}
+      title="Reset all settings?"
+      description="Every app setting returns to its default. This cannot be undone."
+      size="sm"
+      closeOnBackdrop
+      onClose={() => setResetConfirmOpen(false)}
+      footer={<>
+        <Button variant="ghost" onClick={() => setResetConfirmOpen(false)}>Cancel</Button>
+        <Button variant="danger" onClick={() => {
+          onChange({ ...DEFAULT_SETTINGS });
+          setResetConfirmOpen(false);
+        }}>Reset everything</Button>
+      </>}
+    />
+  </Dialog>;
 }

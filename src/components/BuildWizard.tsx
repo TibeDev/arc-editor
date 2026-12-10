@@ -1,60 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlignLeft,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Copy,
-  Download,
-  FolderOpen,
-  Layers,
-  LayoutPanelTop,
-  ListChecks,
-  LoaderCircle,
-  MessageSquareText,
-  Moon,
-  Network,
-  Palette,
-  PanelRight,
-  PlugZap,
-  Puzzle,
-  Rocket,
-  Settings2,
-  Sparkles,
-  StickyNote,
-  Sun,
-  SwatchBook,
-  Terminal,
-  Type,
-  WandSparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { AlignLeft, ArrowLeft, ArrowRight, Bot, Check, Copy, Download, FolderOpen, Info, Layers, LayoutPanelTop, ListChecks, LoaderCircle, MessageSquareText, Moon, Network, Palette, PanelRight, PanelsTopLeft, PlugZap, Puzzle, Rocket, Sparkles, StickyNote, Sun, SwatchBook, Terminal, Type, WandSparkles } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import ThemeColorPicker from "./ThemeColorPicker";
 import {
-  AGENT_LABELS,
   freeAiPrompt,
   freeAiPromptFile,
 } from "../lib/agent/kit";
-import {
-  PLUGIN_NEEDS,
-  PLUGIN_SURFACES,
-  THEME_BASES,
-  THEME_SEED_KEYS,
-  artifactPath,
-  emptyPluginAnswers,
-  emptyThemeAnswers,
-  pluginBrief,
-  slug,
-  themeBrief,
-  themeSeed,
-  type BuilderTarget,
-  type PluginAnswers,
-  type ThemeAnswers,
-} from "../lib/agent/builders";
-import type { AppSettings, ThemeColors } from "../lib/settings";
-import "../styles/controls.css";
+import { APP_THEME_BASES, APP_THEME_TRAITS, PLUGIN_NEEDS, PLUGIN_SURFACES, THEME_BASES, THEME_SEED_KEYS, appThemeBrief, artifactPath, emptyAppThemeAnswers, emptyPluginAnswers, emptyThemeAnswers, pluginBrief, slug, themeBrief, themeSeed } from '../lib/agent/builders';
+import type { AppThemeAnswers, BuilderTarget, PluginAnswers, ThemeAnswers } from '../lib/agent/builders';
+import type { ThemeColors } from "../lib/settings";
+import { Button, Input } from "../ui";
 import "./SettingsPanel.css";
 import "./BuildWizard.css";
 
@@ -90,6 +47,9 @@ type QuestionId =
   | "mood"
   | "base"
   | "colors"
+  | "feel"
+  | "appBase"
+  | "traits"
   | "notes"
   | "review";
 
@@ -109,6 +69,9 @@ const META: Record<QuestionId, { icon: LucideIcon; title: string }> = {
   mood: { icon: Palette, title: "How should it feel?" },
   base: { icon: Layers, title: "Start from a base" },
   colors: { icon: SwatchBook, title: "Pick seed colors" },
+  feel: { icon: Palette, title: "How should the app feel?" },
+  appBase: { icon: Layers, title: "Start from a base" },
+  traits: { icon: ListChecks, title: "Pick presentation traits" },
   notes: { icon: StickyNote, title: "Anything else?" },
   review: { icon: Rocket, title: "Review and launch" },
 };
@@ -118,19 +81,24 @@ const MODES = [
   { value: "light", label: "Light", icon: Sun },
 ] as const;
 
+const TARGETS = {
+  plugin: { label: "Plugin", icon: Puzzle, namePlaceholder: "Live CSS Preview", empty: emptyPluginAnswers },
+  theme: { label: "Theme", icon: Palette, namePlaceholder: "Copper Dusk", empty: emptyThemeAnswers },
+  "app-theme": { label: "App theme", icon: PanelsTopLeft, namePlaceholder: "Square Slate", empty: emptyAppThemeAnswers },
+} satisfies Record<BuilderTarget, { label: string; icon: LucideIcon; namePlaceholder: string; empty: () => unknown }>;
+
 export default function BuildWizard({
-  settings,
+  initialTarget,
   onLaunch,
-  onOpenSettings,
 }: {
-  settings: AppSettings;
+  initialTarget?: BuilderTarget;
   onLaunch: (launch: BuilderLaunch) => Promise<void> | void;
-  onOpenSettings: () => void;
 }) {
-  const [target, setTarget] = useState<BuilderTarget | null>(null);
-  const [step, setStep] = useState(0);
+  const [target, setTarget] = useState<BuilderTarget | null>(initialTarget ?? null);
+  const [step, setStep] = useState(initialTarget ? 1 : 0);
   const [plugin, setPlugin] = useState<PluginAnswers>(emptyPluginAnswers);
   const [theme, setTheme] = useState<ThemeAnswers>(emptyThemeAnswers);
+  const [appTheme, setAppTheme] = useState<AppThemeAnswers>(emptyAppThemeAnswers);
   const [briefDraft, setBriefDraft] = useState("");
   const [error, setError] = useState("");
   const [launching, setLaunching] = useState(false);
@@ -140,17 +108,19 @@ export default function BuildWizard({
   const [savingPrompt, setSavingPrompt] = useState(false);
   const savingPromptRef = useRef(false);
 
-  const name = target === "plugin" ? plugin.name : theme.name;
+  const name = target === "plugin" ? plugin.name : target === "app-theme" ? appTheme.name : theme.name;
   const id = useMemo(() => slug(name || target || "item"), [name, target]);
   const output = target ? artifactPath(target, id) : "";
 
-  const agentReady = settings.agentCli !== "custom" || Boolean(settings.agentCommand.trim());
 
   const questions = useMemo<QuestionId[]>(() => {
     const list: QuestionId[] = ["target"];
     if (!target) return list;
     if (target === "theme") {
       return [...list, "name", "mode", "mood", "base", "colors", "notes", "review"];
+    }
+    if (target === "app-theme") {
+      return [...list, "name", "feel", "appBase", "traits", "notes", "review"];
     }
     list.push("name", "purpose", "behavior", "surfaces", "needs");
     if (plugin.surfaces.includes("panel")) list.push("panelDetails");
@@ -164,16 +134,16 @@ export default function BuildWizard({
   const index = Math.min(step, questions.length - 1);
   const current = questions[index];
 
-  useEffect(() => {
-    setStep((value) => Math.min(value, questions.length - 1));
-  }, [questions.length]);
-
   const updatePlugin = (patch: Partial<PluginAnswers>) => {
     setPlugin((current) => ({ ...current, ...patch }));
     setLaunched(false);
   };
   const updateTheme = (patch: Partial<ThemeAnswers>) => {
     setTheme((current) => ({ ...current, ...patch }));
+    setLaunched(false);
+  };
+  const updateAppTheme = (patch: Partial<AppThemeAnswers>) => {
+    setAppTheme((current) => ({ ...current, ...patch }));
     setLaunched(false);
   };
   const toggleList = (key: "surfaces" | "needs", value: string) => {
@@ -198,6 +168,7 @@ export default function BuildWizard({
     if (question === "name" && !name.trim()) return "Name is required.";
     if (question === "purpose" && !plugin.purpose.trim()) return "Purpose is required.";
     if (question === "mood" && !theme.mood.trim()) return "Mood is required.";
+    if (question === "feel" && !appTheme.feel.trim()) return "Feel is required.";
     return "";
   };
 
@@ -212,7 +183,11 @@ export default function BuildWizard({
     const nextIndex = index + 1;
     if (questions[nextIndex] === "review" && target) {
       setBriefDraft(
-        target === "plugin" ? pluginBrief(plugin, id) : themeBrief(theme, id),
+        target === "plugin"
+          ? pluginBrief(plugin, id)
+          : target === "app-theme"
+            ? appThemeBrief(appTheme, id)
+            : themeBrief(theme, id),
       );
     }
     setStep(nextIndex);
@@ -223,6 +198,7 @@ export default function BuildWizard({
       setTarget(null);
       setPlugin(emptyPluginAnswers());
       setTheme(emptyThemeAnswers());
+      setAppTheme(emptyAppThemeAnswers());
       setBriefDraft("");
       setLaunched(false);
       setError("");
@@ -241,8 +217,8 @@ export default function BuildWizard({
     } catch {
       try {
         await navigator.clipboard.writeText(prompt);
-      } catch (cause) {
-        setError(String(cause));
+      } catch (error_) {
+        setError(String(error_));
         return;
       }
     }
@@ -265,8 +241,8 @@ export default function BuildWizard({
         setSavedPrompt(true);
         window.setTimeout(() => setSavedPrompt(false), 1800);
       }
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       savingPromptRef.current = false;
       setSavingPrompt(false);
@@ -285,8 +261,8 @@ export default function BuildWizard({
         output: artifactPath(target, id),
       });
       setLaunched(true);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setLaunching(false);
     }
@@ -297,33 +273,34 @@ export default function BuildWizard({
       case "target":
         return (
           <div className="bw-options bw-options-target">
-            <button className="bw-option bw-target" onClick={() => chooseTarget("plugin")}>
-              <Puzzle size={20} />
-              <strong>Plugin</strong>
-            </button>
-            <button className="bw-option bw-target" onClick={() => chooseTarget("theme")}>
-              <Palette size={20} />
-              <strong>Theme</strong>
-            </button>
+            {(Object.keys(TARGETS) as BuilderTarget[]).map((id) => {
+              const { label, icon: Icon } = TARGETS[id];
+              return <Button key={id} className="bw-option bw-target" onClick={() => chooseTarget(id)}>
+                <Icon size={20} />
+                <strong>{label}</strong>
+              </Button>;
+            })}
           </div>
         );
       case "name":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={name}
             onChange={(event) =>
               target === "plugin"
                 ? updatePlugin({ name: event.target.value })
-                : updateTheme({ name: event.target.value })
+                : target === "app-theme"
+                  ? updateAppTheme({ name: event.target.value })
+                  : updateTheme({ name: event.target.value })
             }
-            placeholder={target === "plugin" ? "Live CSS Preview" : "Copper Dusk"}
-            autoFocus
+            placeholder={TARGETS[target ?? "plugin"].namePlaceholder}
+
           />
         );
       case "purpose":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={plugin.purpose}
             onChange={(event) => updatePlugin({ purpose: event.target.value })}
@@ -347,7 +324,7 @@ export default function BuildWizard({
               {PLUGIN_SURFACES.map((surface) => {
                 const active = plugin.surfaces.includes(surface.id);
                 return (
-                  <button
+                  <Button
                     type="button"
                     key={surface.id}
                     className={`bw-option${active ? " active" : ""}`}
@@ -356,7 +333,7 @@ export default function BuildWizard({
                   >
                     <span>{surface.label}</span>
                     {active && <Check size={15} />}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -370,7 +347,7 @@ export default function BuildWizard({
                 {PLUGIN_NEEDS.map((need) => {
                   const active = plugin.needs.includes(need.id);
                   return (
-                    <button
+                    <Button
                       type="button"
                       key={need.id}
                       className={`bw-option${active ? " active" : ""}`}
@@ -380,12 +357,12 @@ export default function BuildWizard({
                     >
                       <span>{need.label}</span>
                       {active && <Check size={15} />}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
             </div>
-            <button
+            <Button
               type="button"
               className={`bw-btn bw-btn-ghost${plugin.needsAuto ? " active" : ""}`}
               onClick={() => {
@@ -398,9 +375,9 @@ export default function BuildWizard({
               }}
             >
               <WandSparkles size={14} />
-              I don't know, choose for me
+              I don&apos;t know, choose for me
               {plugin.needsAuto && <Check size={14} />}
-            </button>
+            </Button>
           </div>
         );
       case "panelDetails":
@@ -415,7 +392,7 @@ export default function BuildWizard({
         );
       case "commands":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={plugin.commands}
             onChange={(event) => updatePlugin({ commands: event.target.value })}
@@ -424,7 +401,7 @@ export default function BuildWizard({
         );
       case "networkUrl":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={plugin.networkUrl}
             onChange={(event) => updatePlugin({ networkUrl: event.target.value })}
@@ -433,7 +410,7 @@ export default function BuildWizard({
         );
       case "files":
         return (
-          <input
+          <Input
             className="bw-input bw-input-large"
             value={plugin.files}
             onChange={(event) => updatePlugin({ files: event.target.value })}
@@ -456,7 +433,7 @@ export default function BuildWizard({
             {MODES.map(({ value, label, icon: Icon }) => {
               const active = theme.mode === value;
               return (
-                <button
+                <Button
                   type="button"
                   key={value}
                   className={`bw-option bw-target${active ? " active" : ""}`}
@@ -466,7 +443,7 @@ export default function BuildWizard({
                   <Icon size={20} />
                   <strong>{label}</strong>
                   {active && <Check size={15} />}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -489,7 +466,7 @@ export default function BuildWizard({
                 const active = theme.base === base.id;
                 const seed = themeSeed(base.id);
                 return (
-                  <button
+                  <Button
                     type="button"
                     key={base.id}
                     className={`bw-option${active ? " active" : ""}`}
@@ -509,7 +486,7 @@ export default function BuildWizard({
                     </span>
                     <span>{base.label}</span>
                     {active && <Check size={15} />}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -539,7 +516,7 @@ export default function BuildWizard({
                 </div>
               ))}
             </div>
-            <button
+            <Button
               type="button"
               className={`bw-btn bw-btn-ghost${theme.autoColors ? " active" : ""}`}
               onClick={() => {
@@ -550,26 +527,94 @@ export default function BuildWizard({
               <WandSparkles size={14} />
               Choose for me
               {theme.autoColors && <Check size={14} />}
-            </button>
+            </Button>
+          </div>
+        );
+      case "feel":
+        return (
+          <textarea
+            className="bw-input"
+            value={appTheme.feel}
+            onChange={(event) => updateAppTheme({ feel: event.target.value })}
+            rows={5}
+            placeholder="Compact, square controls with quiet chrome and fast, subtle motion."
+          />
+        );
+      case "appBase":
+        return (
+          <div className="bw-list">
+            <div className="bw-options">
+              {APP_THEME_BASES.map((base) => {
+                const active = appTheme.base === base.id;
+                return (
+                  <Button
+                    type="button"
+                    key={base.id}
+                    className={`bw-option${active ? " active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => updateAppTheme({ base: base.id })}
+                  >
+                    <span>{base.label}</span>
+                    {active && <Check size={15} />}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      case "traits":
+        return (
+          <div className="bw-options">
+            {APP_THEME_TRAITS.map((trait) => {
+              const active = appTheme.traits.includes(trait);
+              return (
+                <Button
+                  type="button"
+                  key={trait}
+                  className={`bw-option${active ? " active" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    updateAppTheme({
+                      traits: active
+                        ? appTheme.traits.filter((entry) => entry !== trait)
+                        : [...appTheme.traits, trait],
+                    });
+                  }}
+                >
+                  <span>{trait}</span>
+                  {active && <Check size={15} />}
+                </Button>
+              );
+            })}
           </div>
         );
       case "notes":
         return (
           <textarea
             className="bw-input"
-            value={theme.notes}
-            onChange={(event) => updateTheme({ notes: event.target.value })}
+            value={target === "app-theme" ? appTheme.notes : theme.notes}
+            onChange={(event) =>
+              target === "app-theme"
+                ? updateAppTheme({ notes: event.target.value })
+                : updateTheme({ notes: event.target.value })
+            }
             rows={5}
-            placeholder="Avoid pure white text. Accent should work for selection."
+            placeholder={
+              target === "app-theme"
+                ? "Keep the tree compact. Soften the active tab without moving it."
+                : "Avoid pure white text. Accent should work for selection."
+            }
           />
         );
-      case "review":
+      case "review": {
+        const targetMeta = TARGETS[target ?? "plugin"];
+        const TargetIcon = targetMeta.icon;
         return (
           <div className="bw-review">
             <div className="bw-review-grid">
               <div>
-                {target === "plugin" ? <Puzzle size={15} /> : <Palette size={15} />}
-                <span>{target === "plugin" ? "Plugin" : "Theme"}</span>
+                <TargetIcon size={15} />
+                <span>{targetMeta.label}</span>
               </div>
               <div>
                 <Type size={15} />
@@ -580,9 +625,13 @@ export default function BuildWizard({
                 <code>{output}</code>
               </div>
               <div>
-                <Terminal size={15} />
-                <span>{AGENT_LABELS[settings.agentCli]}</span>
+                <Bot size={15} />
+                <span>Agents chat</span>
               </div>
+            </div>
+            <div className="bw-note">
+              <Info size={15} />
+              <span>Launch opens a chat in Agents with these instructions in the composer. Pick a provider and model first, then send.</span>
             </div>
             <textarea
               className="bw-input bw-brief"
@@ -592,7 +641,7 @@ export default function BuildWizard({
               spellCheck={false}
             />
             <div className="bw-free-actions">
-              <button
+              <Button
                 type="button"
                 className="bw-btn bw-btn-secondary"
                 title="Copy the brief and Arc docs for any free chat AI"
@@ -600,8 +649,8 @@ export default function BuildWizard({
               >
                 <Copy size={14} />
                 {copiedPrompt ? "Copied" : "Copy for any AI"}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 className="bw-btn bw-btn-secondary"
                 title="Save a self-contained prompt file"
@@ -610,19 +659,17 @@ export default function BuildWizard({
               >
                 <Download size={14} />
                 {savedPrompt ? "Saved" : "Save prompt"}
-              </button>
+              </Button>
             </div>
-            {!agentReady && (
-              <div className="bw-error">Set a custom agent command in Settings first.</div>
-            )}
             {launched && (
               <div className="bw-success">
                 <Check size={15} />
-                <span>Agent launched.</span>
+                <span>Chat opened in Agents.</span>
               </div>
             )}
           </div>
         );
+      }
     }
   };
 
@@ -633,17 +680,6 @@ export default function BuildWizard({
       <header className="bw-header">
         <Sparkles size={14} />
         <span>Build</span>
-        <span className="bw-dot">·</span>
-        <Terminal size={13} />
-        <span>{AGENT_LABELS[settings.agentCli]}</span>
-        <button
-          className="bw-icon"
-          onClick={onOpenSettings}
-          title="Change default terminal agent"
-          aria-label="Change default terminal agent"
-        >
-          <Settings2 size={14} />
-        </button>
       </header>
 
       <div className="bw-scroll">
@@ -666,28 +702,28 @@ export default function BuildWizard({
         </div>
         <div className="bw-nav-slot">
           {index > 0 && (
-            <button className="bw-btn bw-btn-secondary" onClick={goBack}>
+            <Button className="bw-btn bw-btn-secondary" onClick={goBack}>
               <ArrowLeft size={14} />
               Back
-            </button>
+            </Button>
           )}
         </div>
         <span className="bw-count">{index + 1} / {questions.length}</span>
         <div className="bw-nav-slot end">
           {current === "review" ? (
-            <button
+            <Button
               className="bw-btn bw-btn-primary"
-              disabled={!agentReady || launching}
+              disabled={launching}
               onClick={() => void launch()}
             >
               {launching ? <LoaderCircle size={14} className="bw-spin" /> : <Rocket size={14} />}
               {launched ? "Launch again" : "Launch"}
-            </button>
+            </Button>
           ) : current !== "target" ? (
-            <button className="bw-btn bw-btn-primary" onClick={goNext}>
+            <Button className="bw-btn bw-btn-primary" onClick={goNext}>
               Next
               <ArrowRight size={14} />
-            </button>
+            </Button>
           ) : null}
         </div>
       </footer>

@@ -1,44 +1,58 @@
-import type { AgentCli } from "./agent/kit";
 
 export type UpdateChannel = "stable" | "beta";
 
-export type AppTheme = "arc-classic" | "arc-modern";
+export type AppTheme = string;
+
+export const APP_THEME_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export type AppThemeDefinition = {
-  id: AppTheme;
+  id: string;
   name: string;
+  description: string;
+  tags: string[];
   interfaceFont: string;
   editorFont: string;
   terminalFont: string;
   defaultColorTheme: string;
+  source: "builtin" | "custom";
+  css?: string;
 };
+
+const UI_FONT_STACK =
+  '"Allo", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const CODE_FONT_STACK =
+  '"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 
 export const APP_THEMES: AppThemeDefinition[] = [
   {
     id: "arc-modern",
     name: "Arc Modern",
-    interfaceFont:
-      '"Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
-    editorFont:
-      '"Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace',
-    terminalFont:
-      '"Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace',
+    description: "Linear-inspired chrome with soft radii and quiet depth.",
+    tags: ["Fluid", "Rounded", "Glass chrome"],
+    interfaceFont: UI_FONT_STACK,
+    editorFont: CODE_FONT_STACK,
+    terminalFont: CODE_FONT_STACK,
     defaultColorTheme: "modern",
+    source: "builtin",
   },
   {
     id: "arc-classic",
     name: "Arc Classic",
-    interfaceFont: "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace",
-    editorFont: "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace",
-    terminalFont: "'JetBrains Mono', monospace",
+    description: "The default Arc layout with flat chrome and tight spacing.",
+    tags: ["Dense", "Square", "Minimal chrome"],
+    interfaceFont: UI_FONT_STACK,
+    editorFont: CODE_FONT_STACK,
+    terminalFont: CODE_FONT_STACK,
     defaultColorTheme: "midnight",
+    source: "builtin",
   },
 ];
 
-export const APP_THEME_OPTIONS = APP_THEMES.map(({ id, name }) => ({
-  value: id,
-  label: name,
-}));
+const appThemeRegistry: AppThemeDefinition[] = [];
+
+export function setAppThemeRegistry(themes: AppThemeDefinition[]): void {
+  appThemeRegistry.splice(0, appThemeRegistry.length, ...themes);
+}
 
 export type AppSettings = {
   prettierOnSave: boolean;
@@ -52,6 +66,7 @@ export type AppSettings = {
   autoIndent: boolean;
   showHiddenFiles: boolean;
   sidebarWidth: number;
+  resizeSmoothness: number;
   notificationsEnabled: boolean;
   notificationAutoDismiss: boolean;
   notificationDuration: number;
@@ -73,6 +88,7 @@ export type AppSettings = {
   titleBarEnabled: boolean;
   editorGlassEnabled: boolean;
   nativeBackgroundBlurEnabled: boolean;
+  themeTransitionEnabled: boolean;
   editorGlassTransparency: number;
   editorBackgroundImage: string;
   editorBackgroundTransparency: number;
@@ -87,18 +103,26 @@ export type AppSettings = {
   updateChannel: UpdateChannel;
   autoCheckUpdates: boolean;
   autoInstallUpdates: boolean;
-  agentCli: AgentCli;
-  agentCommand: string;
   agentEnabledProviderIds: string[];
   agentSidebarWidth: number;
   agentSidebarHidden: boolean;
+  agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
   agentConfirmDirtyFiles: boolean;
   agentNotifications: boolean;
+  agentSpeechToTextEnabled: boolean;
+  agentSpeechToTextModel: SpeechToTextModelId;
+  agentSpeechToTextActivation: SpeechToTextActivation;
+  agentSpeechToTextShortcut: string;
+  closeToTray: boolean;
 };
 
-export const APP_SETTINGS_VERSION = 9;
+export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-en", "whisper-small-en", "whisper-medium-en", "whisper-large-v3"] as const;
+export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
+export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const GLASS_BLUR = 18;
+export const APP_SETTINGS_VERSION = 13;
+
+const GLASS_BLUR = 18;
 
 export type ThemeColors = {
   background: string;
@@ -137,9 +161,104 @@ export type ThemeColors = {
   input: string;
   warning: string;
   error: string;
+  success?: string;
 };
 
 export type ThemeDefinition = { id: string; name: string; colors: ThemeColors };
+
+/** Shared bounds for stored settings and the controls that edit them. */
+export const SETTINGS_LIMITS = {
+  zoomLevel: { min: 0.5, max: 2, step: 0.05 },
+  fontSize: { min: 8, max: 32, step: 1 },
+  lineHeight: { min: 1.2, max: 2.2, step: 0.1 },
+  terminalFontSize: { min: 10, max: 24, step: 1 },
+  terminalScrollback: { min: 500, max: 5000, step: 500 },
+  terminalPadding: { min: 0, max: 24, step: 2 },
+  editorBackgroundBlur: { min: 0, max: 40, step: 1 },
+  transparency: { min: 0, max: 100, step: 1 },
+  notificationDuration: { min: 1, max: 30, step: 1 },
+  sidebarWidth: { min: 140, max: 480 },
+  resizeSmoothness: { min: 0, max: 100, step: 5 },
+  agentSidebarWidth: { min: 200, max: 520 },
+} as const;
+
+export const TAB_SIZES = [2, 4, 8] as const;
+
+type SettingRule =
+  | { kind: "bool" }
+  | { kind: "num"; min: number; max: number }
+  | { kind: "oneOf"; values: readonly (string | number)[] }
+  | { kind: "str"; max: number }
+  | { kind: "strArray" };
+
+const bool = (): SettingRule => ({ kind: "bool" });
+const num = (min: number, max: number): SettingRule => ({ kind: "num", min, max });
+const oneOf = (values: readonly (string | number)[]): SettingRule => ({ kind: "oneOf", values });
+const str = (max: number): SettingRule => ({ kind: "str", max });
+const strArray = (): SettingRule => ({ kind: "strArray" });
+
+/** One rule per stored field. Keep this in sync with `AppSettings`. */
+const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
+  prettierOnSave: bool(),
+  lineNumbers: bool(),
+  indentGuides: bool(),
+  activeLine: bool(),
+  wordWrap: bool(),
+  autoCloseBrackets: bool(),
+  bracketMatching: bool(),
+  autocomplete: bool(),
+  autoIndent: bool(),
+  showHiddenFiles: bool(),
+  sidebarWidth: num(SETTINGS_LIMITS.sidebarWidth.min, SETTINGS_LIMITS.sidebarWidth.max),
+  resizeSmoothness: num(SETTINGS_LIMITS.resizeSmoothness.min, SETTINGS_LIMITS.resizeSmoothness.max),
+  notificationsEnabled: bool(),
+  notificationAutoDismiss: bool(),
+  notificationDuration: num(SETTINGS_LIMITS.notificationDuration.min, SETTINGS_LIMITS.notificationDuration.max),
+  terminalFontFamily: str(200),
+  terminalFontSize: num(SETTINGS_LIMITS.terminalFontSize.min, SETTINGS_LIMITS.terminalFontSize.max),
+  terminalCursorStyle: oneOf(["block", "underline", "bar"]),
+  terminalScrollback: num(SETTINGS_LIMITS.terminalScrollback.min, SETTINGS_LIMITS.terminalScrollback.max),
+  terminalPadding: num(SETTINGS_LIMITS.terminalPadding.min, SETTINGS_LIMITS.terminalPadding.max),
+  terminalSelectionColor: str(64),
+  terminalShowTitle: bool(),
+  interfaceFontFamily: str(200),
+  fontFamily: str(200),
+  fontSize: num(SETTINGS_LIMITS.fontSize.min, SETTINGS_LIMITS.fontSize.max),
+  lineHeight: num(SETTINGS_LIMITS.lineHeight.min, SETTINGS_LIMITS.lineHeight.max),
+  tabSize: oneOf(TAB_SIZES),
+  zoomLevel: num(SETTINGS_LIMITS.zoomLevel.min, SETTINGS_LIMITS.zoomLevel.max),
+  selectedTheme: str(120),
+  appTheme: str(120),
+  titleBarEnabled: bool(),
+  editorGlassEnabled: bool(),
+  nativeBackgroundBlurEnabled: bool(),
+  themeTransitionEnabled: bool(),
+  editorGlassTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  editorBackgroundImage: str(4096),
+  editorBackgroundTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  editorBackgroundBlur: num(SETTINGS_LIMITS.editorBackgroundBlur.min, SETTINGS_LIMITS.editorBackgroundBlur.max),
+  glassAppTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassSidebarTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassTabsTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassTerminalTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassFloatingTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassSettingsTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  glassControlsTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
+  updateChannel: oneOf(["stable", "beta"]),
+  autoCheckUpdates: bool(),
+  autoInstallUpdates: bool(),
+  agentEnabledProviderIds: strArray(),
+  agentSidebarWidth: num(SETTINGS_LIMITS.agentSidebarWidth.min, SETTINGS_LIMITS.agentSidebarWidth.max),
+  agentSidebarHidden: bool(),
+  agentOpenInEditor: oneOf(["arc", "vscode", "cursor", "zed"]),
+  agentConfirmDirtyFiles: bool(),
+  agentNotifications: bool(),
+  agentSpeechToTextEnabled: bool(),
+  agentSpeechToTextModel: oneOf(STT_MODEL_IDS),
+  agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
+  agentSpeechToTextShortcut: str(64),
+  closeToTray: bool(),
+};
 
 export const DEFAULT_SETTINGS: AppSettings = {
   prettierOnSave: true,
@@ -153,6 +272,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoIndent: true,
   showHiddenFiles: false,
   sidebarWidth: 244,
+  resizeSmoothness: 30,
   notificationsEnabled: true,
   notificationAutoDismiss: true,
   notificationDuration: 6,
@@ -174,31 +294,38 @@ export const DEFAULT_SETTINGS: AppSettings = {
   titleBarEnabled: true,
   editorGlassEnabled: true,
   nativeBackgroundBlurEnabled: true,
-  editorGlassTransparency: 28,
+  themeTransitionEnabled: true,
+  editorGlassTransparency: 100,
   editorBackgroundImage: "",
   editorBackgroundTransparency: 55,
   editorBackgroundBlur: 6,
   glassAppTransparency: 20,
-  glassSidebarTransparency: 20,
-  glassTabsTransparency: 14,
-  glassTerminalTransparency: 28,
-  glassFloatingTransparency: 18,
+  glassSidebarTransparency: 100,
+  glassTabsTransparency: 100,
+  glassTerminalTransparency: 100,
+  glassFloatingTransparency: 100,
   glassSettingsTransparency: 12,
-  glassControlsTransparency: 12,
+  glassControlsTransparency: 100,
   updateChannel: "stable",
   autoCheckUpdates: true,
   autoInstallUpdates: false,
-  agentCli: "opencode",
-  agentCommand: "",
   agentEnabledProviderIds: ["opencode-default"],
   agentSidebarWidth: 258,
+  agentOpenInEditor: "arc",
   agentSidebarHidden: false,
   agentConfirmDirtyFiles: true,
   agentNotifications: true,
+  agentSpeechToTextEnabled: false,
+  agentSpeechToTextModel: "zipformer-en-live",
+  agentSpeechToTextActivation: "push-to-talk",
+  agentSpeechToTextShortcut: "",
+  closeToTray: true,
 };
 
 export function appThemeDefinition(id: AppTheme): AppThemeDefinition {
-  return APP_THEMES.find((theme) => theme.id === id) ?? APP_THEMES[0];
+  return appThemeRegistry.find((theme) => theme.id === id)
+    ?? APP_THEMES.find((theme) => theme.id === id)
+    ?? APP_THEMES[0];
 }
 
 export function resolveInterfaceFont(settings: Pick<AppSettings, "interfaceFontFamily" | "appTheme">): string {
@@ -224,7 +351,7 @@ export const DEFAULT_THEME: ThemeDefinition = {
     border: "#2a2d31",
     text: "#d5d9e0",
     secondaryText: "#a6abb2",
-    muted: "#747980",
+    muted: "#858c95",
     selected: "#292d32",
     hover: "#202326",
     lineNumber: "#858e9b",
@@ -248,14 +375,14 @@ export const DEFAULT_THEME: ThemeDefinition = {
     invalidBackground: "#e06c75",
     accent: "#61afef",
     accentStrong: "#61afef",
-    accentText: "#ffffff",
+    accentText: "#111315",
     input: "#1b1e21",
     warning: "#d19a66",
     error: "#e06c75",
   },
 };
 
-export const MODERN_THEME: ThemeDefinition = {
+const MODERN_THEME: ThemeDefinition = {
   id: "modern",
   name: "Modern",
   colors: {
@@ -305,8 +432,8 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
 
 export const THEME_COLOR_GROUPS: { name: string; keys: (keyof ThemeColors)[] }[] = [
   { name: "Interface", keys: ["background", "sidebar", "editor", "raised", "border", "text", "secondaryText", "muted", "selected", "hover"] },
-  { name: "Editor", keys: ["lineNumber", "activeLine", "cursor", "selection", "indentGuide"] },
-  { name: "Semantic", keys: ["accent", "accentStrong", "accentText", "input", "warning", "error"] },
+  { name: "Editor", keys: ["lineNumber", "activeLine", "cursor", "selection", "highlight", "indentGuide"] },
+  { name: "Semantic", keys: ["accent", "accentStrong", "accentText", "input", "warning", "error", "success"] },
   { name: "Syntax", keys: ["keyword", "control", "string", "number", "function", "type", "property", "tag", "attribute", "comment", "operator", "meta", "invalid", "invalidBackground"] },
 ];
 
@@ -328,95 +455,79 @@ export function migrateStorageNamespace(): void {
   }
 }
 
+type StoredSettings = Partial<AppSettings> & {
+  version?: number;
+  editorGlassSaturation?: unknown;
+  frameRateMode?: unknown;
+  frameRateLimit?: unknown;
+  panelZoom?: unknown;
+};
+
+/** Rename legacy ids and drop retired fields before validation. */
+function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
+  const saved: StoredSettings = { ...stored };
+  delete saved.version;
+  delete saved.editorGlassSaturation;
+  delete saved.frameRateMode;
+  delete saved.frameRateLimit;
+  delete saved.panelZoom;
+  if (saved.appTheme === "classic") saved.appTheme = "arc-classic";
+  else if (saved.appTheme === "modern" || saved.appTheme === "t3") saved.appTheme = "arc-modern";
+  if (saved.selectedTheme === "t3-code") saved.selectedTheme = "modern";
+  return saved;
+}
+
+function coerceSetting(rule: SettingRule, value: unknown, fallback: unknown): unknown {
+  switch (rule.kind) {
+    case "bool":
+      return typeof value === "boolean" ? value : fallback;
+    case "num":
+      return typeof value === "number" && Number.isFinite(value)
+        ? Math.min(rule.max, Math.max(rule.min, value))
+        : fallback;
+    case "oneOf":
+      return rule.values.includes(value as string | number) ? value : fallback;
+    case "str":
+      return typeof value === "string" ? value.slice(0, rule.max) : fallback;
+    case "strArray":
+      return Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string" && Boolean(item))
+        : fallback;
+  }
+}
+
 export function loadSettings(): AppSettings {
   try {
-    const stored = JSON.parse(localStorage.getItem("arc.settings") ?? "null") as (Partial<AppSettings> & { version?: number; editorGlassSaturation?: unknown; frameRateMode?: unknown; frameRateLimit?: unknown; panelZoom?: unknown }) | null;
-    if (!stored) return DEFAULT_SETTINGS;
-    const saved = { ...stored };
-    delete saved.editorGlassSaturation;
-    delete saved.frameRateMode;
-    delete saved.frameRateLimit;
-    delete saved.panelZoom;
-    const settings = { ...DEFAULT_SETTINGS, ...saved };
-    // Renamed app theme ids keep existing user selections.
-    const legacyAppTheme = ({
-      classic: "arc-classic",
-      modern: "arc-modern",
-      t3: "arc-modern",
-    } as Record<string, AppTheme>)[settings.appTheme as string];
-    if (legacyAppTheme) {
-      settings.appTheme = legacyAppTheme;
+    const stored = JSON.parse(localStorage.getItem("arc.settings") ?? "null") as StoredSettings | null;
+    if (!stored || typeof stored !== "object") return DEFAULT_SETTINGS;
+    const saved = migrateSettings(stored);
+    const settings = { ...DEFAULT_SETTINGS };
+    for (const key of Object.keys(SETTING_RULES) as (keyof AppSettings)[]) {
+      Object.assign(settings, {
+        [key]: coerceSetting(
+          SETTING_RULES[key],
+          saved[key],
+          DEFAULT_SETTINGS[key],
+        ),
+      });
     }
-    if (settings.selectedTheme === "t3-code") {
-      settings.selectedTheme = "modern";
-    }
-    if (!APP_THEME_OPTIONS.some((option) => option.value === settings.appTheme)) {
-      settings.appTheme = DEFAULT_SETTINGS.appTheme;
-    }
-    // App theme was not user-selectable before version 3; adopt the new default.
     if ((stored.version ?? 0) < 3) {
       settings.appTheme = "arc-modern";
     }
-    // The pre-versioned default made the entire app background fully transparent.
     if ((stored.version ?? 0) < 1 && stored.glassAppTransparency === 100) {
       settings.glassAppTransparency = DEFAULT_SETTINGS.glassAppTransparency;
     }
-    if (!["stable", "beta"].includes(settings.updateChannel)) {
-      settings.updateChannel = DEFAULT_SETTINGS.updateChannel;
+    if (!APP_THEME_ID_PATTERN.test(settings.appTheme)) {
+      settings.appTheme = DEFAULT_SETTINGS.appTheme;
     }
-    if (typeof settings.autoCheckUpdates !== "boolean") {
-      settings.autoCheckUpdates = DEFAULT_SETTINGS.autoCheckUpdates;
-    }
-    if (typeof settings.autoInstallUpdates !== "boolean") {
-      settings.autoInstallUpdates = DEFAULT_SETTINGS.autoInstallUpdates;
-    }
-    if (!["opencode", "claude", "codex", "custom"].includes(settings.agentCli)) {
-      settings.agentCli = DEFAULT_SETTINGS.agentCli;
-    }
-    settings.agentCommand = typeof settings.agentCommand === "string"
-      ? settings.agentCommand.slice(0, 500)
-      : DEFAULT_SETTINGS.agentCommand;
-    if (!Array.isArray(settings.agentEnabledProviderIds)) {
-      settings.agentEnabledProviderIds = DEFAULT_SETTINGS.agentEnabledProviderIds;
-    } else {
-      settings.agentEnabledProviderIds = settings.agentEnabledProviderIds.filter(
-        (id) => typeof id === "string" && id,
-      );
-    }
-    if (!Number.isFinite(settings.agentSidebarWidth)) {
-      settings.agentSidebarWidth = DEFAULT_SETTINGS.agentSidebarWidth;
-    }
-    settings.agentSidebarWidth = Math.min(520, Math.max(200, settings.agentSidebarWidth));
-    if (typeof settings.agentSidebarHidden !== "boolean") {
-      settings.agentSidebarHidden = DEFAULT_SETTINGS.agentSidebarHidden;
-    }
-    if (typeof settings.agentConfirmDirtyFiles !== "boolean") {
-      settings.agentConfirmDirtyFiles = DEFAULT_SETTINGS.agentConfirmDirtyFiles;
-    }
-    if (typeof settings.agentNotifications !== "boolean") {
-      settings.agentNotifications = DEFAULT_SETTINGS.agentNotifications;
-    }
-    if (typeof settings.notificationsEnabled !== "boolean") {
-      settings.notificationsEnabled = DEFAULT_SETTINGS.notificationsEnabled;
-    }
-    if (typeof settings.notificationAutoDismiss !== "boolean") {
-      settings.notificationAutoDismiss = DEFAULT_SETTINGS.notificationAutoDismiss;
-    }
-    if (!Number.isFinite(settings.notificationDuration)) {
-      settings.notificationDuration = DEFAULT_SETTINGS.notificationDuration;
-    }
-    settings.notificationDuration = Math.min(30, Math.max(1, settings.notificationDuration));
-    if (!Number.isFinite(settings.zoomLevel)) settings.zoomLevel = DEFAULT_SETTINGS.zoomLevel;
-    settings.zoomLevel = Math.min(2, Math.max(0.5, settings.zoomLevel));
-    settings.editorBackgroundImage = typeof settings.editorBackgroundImage === "string" ? settings.editorBackgroundImage : "";
-    if (!Number.isFinite(settings.editorBackgroundTransparency)) settings.editorBackgroundTransparency = DEFAULT_SETTINGS.editorBackgroundTransparency;
-    settings.editorBackgroundTransparency = Math.min(100, Math.max(0, settings.editorBackgroundTransparency));
-    if (!Number.isFinite(settings.editorBackgroundBlur)) settings.editorBackgroundBlur = DEFAULT_SETTINGS.editorBackgroundBlur;
-    settings.editorBackgroundBlur = Math.min(40, Math.max(0, settings.editorBackgroundBlur));
     return settings;
   } catch {
     return DEFAULT_SETTINGS;
   }
+}
+
+function isHex(color: unknown): color is string {
+  return typeof color === "string" && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(color);
 }
 
 export function normalizeThemeDefinition(value: unknown): ThemeDefinition | null {
@@ -446,21 +557,19 @@ export function normalizeThemeDefinition(value: unknown): ThemeDefinition | null
   ];
   if (!core.every((key) => typeof colors[key] === "string")) return null;
   const merged = { ...DEFAULT_THEME.colors };
-  const hex = (color: unknown): color is string =>
-    typeof color === "string" && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(color);
   const derived: Partial<Record<keyof ThemeColors, string>> = {
-    accent: hex(colors.function) ? colors.function : undefined,
-    accentStrong: hex(colors.accent)
+    accent: isHex(colors.function) ? colors.function : undefined,
+    accentStrong: isHex(colors.accent)
       ? colors.accent
-      : hex(colors.function) ? colors.function : undefined,
-    accentText: hex(colors.background) ? colors.background : undefined,
-    input: hex(colors.raised) ? colors.raised : undefined,
-    warning: hex(colors.number) ? colors.number : undefined,
-    error: hex(colors.control) ? colors.control : undefined,
+      : isHex(colors.function) ? colors.function : undefined,
+    accentText: isHex(colors.background) ? colors.background : undefined,
+    input: isHex(colors.raised) ? colors.raised : undefined,
+    warning: isHex(colors.number) ? colors.number : undefined,
+    error: isHex(colors.control) ? colors.control : undefined,
   };
   for (const key of Object.keys(merged) as (keyof ThemeColors)[]) {
     const color = colors[key];
-    if (hex(color)) {
+    if (isHex(color)) {
       merged[key] = color;
     } else if (derived[key]) {
       merged[key] = derived[key];
@@ -498,7 +607,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     ? 0.5 * (1 - transparency(settings.glassFloatingTransparency) / 100)
     : 0.55;
   return `
-    .app-shell { --bg:${c.background}; --panel:${c.sidebar}; --line:${c.border}; --muted:${c.muted}; --text:${c.text}; --subtle:${c.secondaryText}; --selected:${c.selected}; --hover:${c.hover}; --secondary-text:${c.secondaryText}; --bg-raised:${c.raised}; --fg:${c.text}; --fg-muted:${c.secondaryText}; --accent:${c.accent}; --accent-strong:${c.accentStrong ?? c.accent}; --accent-text:${c.accentText}; --warning:${c.warning}; --error:${c.error}; --string:${c.string}; --ai-danger:${c.error}; --ai-success:${c.string}; --settings-bg:${c.background}; --settings-muted:${c.muted}; --settings-secondary-text:${c.secondaryText}; --settings-text:${c.text}; --settings-raised:${c.raised}; --settings-border:${c.border}; --settings-accent:${c.accent}; --settings-track:${c.hover}; --settings-selected:${c.selected}; --settings-hover:${c.hover}; --app-accent:${c.accent}; --app-accent-strong:${c.accentStrong ?? c.accent}; --app-accent-text:${c.accentText}; --app-input:${c.input}; --app-warning:${c.warning}; --app-error:${c.error}; --app-canvas:${c.background}; --app-surface:${c.sidebar}; --app-raised:${c.raised}; --app-border:${c.border}; --app-text:${c.text}; --app-secondary:${c.secondaryText}; --app-muted:${c.muted}; --app-hover:${c.hover}; --app-selected:${c.selected}; --app-highlight:${c.highlight ?? themeColorWithOpacity(c.text, 0.07)}; --editor-background-opacity:${editorBackgroundOpacity}; --editor-background-blur:${editorBackgroundBlur}px; --editor-glass-blur:${GLASS_BLUR}px; --glass-app-transparency:${transparency(settings.glassAppTransparency)}%; --glass-sidebar-transparency:${transparency(settings.glassSidebarTransparency)}%; --glass-tabs-transparency:${transparency(settings.glassTabsTransparency)}%; --glass-terminal-transparency:${transparency(settings.glassTerminalTransparency)}%; --glass-floating-transparency:${transparency(settings.glassFloatingTransparency)}%; --glass-settings-transparency:${transparency(settings.glassSettingsTransparency)}%; --glass-controls-transparency:${transparency(settings.glassControlsTransparency)}%; --glass-overlay-alpha:${overlayAlpha}; background:${appBackground}; color:${c.text}; }
+    .app-shell { --bg:${c.background}; --panel:${c.sidebar}; --line:${c.border}; --muted:${c.muted}; --text:${c.text}; --subtle:${c.secondaryText}; --selected:${c.selected}; --hover:${c.hover}; --secondary-text:${c.secondaryText}; --bg-raised:${c.raised}; --fg:${c.text}; --fg-muted:${c.secondaryText}; --accent:${c.accent}; --accent-strong:${c.accentStrong ?? c.accent}; --accent-text:${c.accentText}; --warning:${c.warning}; --error:${c.error}; --string:${c.string}; --ai-danger:${c.error}; --ai-success:${c.success ?? c.string}; --app-accent:${c.accent}; --app-accent-strong:${c.accentStrong ?? c.accent}; --app-accent-text:${c.accentText}; --app-input:${c.input}; --app-warning:${c.warning}; --app-error:${c.error}; --app-success:${c.success ?? c.string}; --app-focus-ring:${c.accent}; --app-overlay:rgba(0,0,0,${overlayAlpha}); --app-shadow-sm:0 1px 2px rgba(0,0,0,0.25); --app-shadow-md:0 12px 32px rgba(0,0,0,0.45); --app-canvas:${c.background}; --app-surface:${c.sidebar}; --app-raised:${c.raised}; --app-border:${c.border}; --app-text:${c.text}; --app-secondary:${c.secondaryText}; --app-muted:${c.muted}; --app-hover:${c.hover}; --app-selected:${c.selected}; --app-highlight:${c.highlight ?? themeColorWithOpacity(c.text, 0.07)}; --app-chrome:${glass(c.background, settings.glassTabsTransparency)}; --editor-background-opacity:${editorBackgroundOpacity}; --editor-background-blur:${editorBackgroundBlur}px; --editor-glass-blur:${GLASS_BLUR}px; --glass-app-transparency:${transparency(settings.glassAppTransparency)}%; --glass-sidebar-transparency:${transparency(settings.glassSidebarTransparency)}%; --glass-tabs-transparency:${transparency(settings.glassTabsTransparency)}%; --glass-terminal-transparency:${transparency(settings.glassTerminalTransparency)}%; --glass-floating-transparency:${transparency(settings.glassFloatingTransparency)}%; --glass-settings-transparency:${transparency(settings.glassSettingsTransparency)}%; --glass-controls-transparency:${transparency(settings.glassControlsTransparency)}%; --glass-overlay-alpha:${overlayAlpha}; background:${appBackground}; color:${c.text}; }
     .settings-backdrop { background:rgba(0,0,0,${overlayAlpha}); }
     .file-explorer { background:${sidebarBackground}; border-color:${c.border}; }
     .terminal-stack,.terminal-host,.terminal-view { background:${terminalBackground}; }
@@ -515,6 +624,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .editor-pane { background:${editorBackground}; color:${c.text}; }
     .welcome-screen { background:${appBackground}; color:${c.text}; }
     .tab-strip,.editor-tab { background:${tabsBackground}; }
+    .editor-footer { background:${glass(c.sidebar, settings.glassTabsTransparency)}; }
     .context-menu { background:${floatingBackground}; }
     .settings-panel,.settings-header { background:${settingsBackground}; border-color:${c.border}; }
     .split-divider { background:${tabsBackground}; }
@@ -547,33 +657,8 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .settings-launch { color:${c.muted}; }
     .settings-launch:hover { color:${c.text}; }
     .editor-root,.editor-empty { background:${appBackground}; color:${c.secondaryText}; }
-    .cm-editor { background:${editorBackground}!important; color:${c.text}!important; }
-    .cm-scroller { font-family:${editorFont}; font-size:${settings.fontSize}px; line-height:${settings.lineHeight}; tab-size:${settings.tabSize}; }
-    .cm-gutters { color:${c.lineNumber}!important; }
-    .cm-activeLine { background:${c.activeLine}!important; }
-    .cm-activeLineGutter { color:${c.secondaryText}!important; background-color:${c.activeLine}!important; }
-    .cm-cursor,.cm-cursor-primary { border-left-color:${c.cursor}!important; }
-    .cm-content { caret-color:${c.cursor}!important; }
-    .cm-selectionBackground,.cm-focused .cm-selectionBackground,::selection { background:${c.selection}!important; }
-    .cm-indent-guide { background-image:linear-gradient(to right,transparent calc(${settings.tabSize}ch - 1px),${c.indentGuide} calc(${settings.tabSize}ch - 1px) ${settings.tabSize}ch)!important; background-size:${settings.tabSize}ch 100%!important; }
-    .cm-keyword { color:${c.keyword}!important; }
-    .cm-controlKeyword,.cm-definitionKeyword { color:${c.control}!important; }
-    .cm-string { color:${c.string}!important; }
-    .cm-number,.cm-bool,.cm-null { color:${c.number}!important; }
-    .cm-function { color:${c.function}!important; }
-    .cm-typeName,.cm-className,.cm-namespace { color:${c.type}!important; }
-    .cm-propertyName,.cm-attributeName { color:${c.property}!important; }
-    .cm-tagName { color:${c.tag}!important; }
-    .cm-attributeValue { color:${c.attribute}!important; }
-    .cm-comment { color:${c.comment}!important; font-style:italic; }
-    .cm-operator,.cm-punctuation,.cm-separator { color:${c.operator}!important; }
-    .cm-meta { color:${c.meta}!important; }
-    .cm-invalid { color:${c.invalid}!important; background:${c.invalidBackground}!important; }
-    .cm-tooltip-autocomplete { border-color:${c.border}!important; background:${floatingBackground}!important; color:${c.text}!important; }
-    .cm-tooltip-autocomplete ul li[aria-selected] { background:${glass(c.selected, settings.glassFloatingTransparency)}!important; color:${c.text}!important; }
-    .cm-tooltip-autocomplete .cm-completionLabel { color:${c.text}!important; }
-    .cm-tooltip-autocomplete .cm-completionDetail { color:${c.muted}!important; }
-    .cm-tooltip-autocomplete ul { font-family:${editorFont}; }
+    .editor-pane .monaco-editor,.editor-pane .monaco-editor .margin,.editor-pane .monaco-editor .monaco-editor-background,.editor-pane .monaco-editor .minimap { background:transparent!important; }
+    .editor-pane .monaco-editor { font-family:${editorFont}; }
     .settings-header span { color:${c.muted}; }
     .settings-action,.settings-reset,.welcome-open { border-color:${c.border}; }
   `;

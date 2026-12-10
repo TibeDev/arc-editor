@@ -1,7 +1,9 @@
+use crate::http::mime_type;
 use crate::remote::{
     auth, config::RemoteConfig, fs as workspace_fs, rpc, tailscale::TailscaleInfo, ws, Ctx,
     WorkspaceState,
 };
+use crate::sync::MutexExt;
 use axum::extract::{ConnectInfo, Query, Request, State, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
@@ -20,19 +22,25 @@ pub struct AppState {
     pub ctx: Arc<Ctx>,
 }
 
-const APP_ORIGINS: [&str; 6] = [
+const APP_ORIGINS: [&str; 4] = [
     "capacitor://localhost",
     "ionic://localhost",
     "https://localhost",
     "http://localhost",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
 ];
 
-fn is_app_origin(origin: &str) -> bool {
+const DEV_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
+const MAX_WS_MESSAGE_BYTES: usize = 12 * 1024 * 1024;
+
+fn is_app_origin_with(origin: &str, include_dev: bool) -> bool {
     APP_ORIGINS
         .iter()
+        .chain(DEV_ORIGINS.iter().filter(|_| include_dev))
         .any(|allowed| allowed.eq_ignore_ascii_case(origin))
+}
+
+fn is_app_origin(origin: &str) -> bool {
+    is_app_origin_with(origin, cfg!(debug_assertions))
 }
 
 fn cors_headers(response: &mut Response, origin: &str) {
@@ -138,7 +146,6 @@ fn host_is_allowed(host: &str, config: &RemoteConfig, tailscale: &TailscaleInfo)
     {
         return true;
     }
-    // Other *.ts.net names are never trusted; only the detected tailnet node is.
     tailscale
         .ips
         .iter()
@@ -147,12 +154,8 @@ fn host_is_allowed(host: &str, config: &RemoteConfig, tailscale: &TailscaleInfo)
 
 fn host_allowed(ctx: &Ctx, headers: &HeaderMap) -> Option<String> {
     let host = headers.get(header::HOST)?.to_str().ok()?.to_string();
-    let config = ctx
-        .config
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    let tailscale = crate::remote::tailscale::info();
+    let config = ctx.config.lock_or_recover().clone();
+    let tailscale = crate::remote::cached_tailscale(ctx);
     host_is_allowed(&host, &config, &tailscale).then_some(host)
 }
 
@@ -194,16 +197,10 @@ fn request_token(headers: &HeaderMap) -> Option<String> {
     bearer_token(headers).or_else(|| session_token(headers))
 }
 
-fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(String, Vec<String>), Response> {
-    let token = request_token(headers).ok_or_else(unauthorized)?;
-    let session = state
-        .ctx
-        .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .find(&token)
-        .ok_or_else(unauthorized)?;
-    Ok((token, session.scopes))
+fn authorize(state: &AppState, headers: &HeaderMap) -> Option<(String, Vec<String>)> {
+    let token = request_token(headers)?;
+    let session = state.ctx.auth.lock_or_recover().find(&token)?;
+    Some((token, session.scopes))
 }
 
 fn session_cookie(token: &str, headers: &HeaderMap) -> String {
@@ -234,8 +231,7 @@ async fn access(
     if !state
         .ctx
         .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .rate_limit_ok(&peer.ip().to_string())
     {
         return (
@@ -245,15 +241,8 @@ async fn access(
             .into_response();
     }
     let token = body.get("token").and_then(Value::as_str).unwrap_or("");
-    let expected = state
-        .ctx
-        .config
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .access_token
-        .clone()
-        .unwrap_or_default();
-    if expected.is_empty() || !auth::constant_time_eq(&expected, token) {
+    let config = state.ctx.config.lock_or_recover().clone();
+    if !access_token_valid(&config, token, crate::agent::ids::now_millis()) {
         return unauthorized();
     }
     let label = headers
@@ -263,12 +252,13 @@ async fn access(
         .chars()
         .take(80)
         .collect::<String>();
+    let device_id = body.get("deviceId").and_then(Value::as_str);
     let session = state
         .ctx
         .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .create_session(&label);
+        .lock_or_recover()
+        .create_session(&label, device_id);
+    crate::remote::sync_push_sessions(&state.ctx);
     let csrf = auth::csrf_for(&session);
     (
         StatusCode::OK,
@@ -278,6 +268,13 @@ async fn access(
         .into_response()
 }
 
+fn access_token_valid(config: &RemoteConfig, token: &str, now: u64) -> bool {
+    let expected = config.access_token.as_deref().unwrap_or("");
+    !expected.is_empty()
+        && auth::constant_time_eq(expected, token)
+        && !config.access_token_expired(now)
+}
+
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(host) = host_allowed(&state.ctx, &headers) else {
         return bad_request("Host is not allowed.");
@@ -285,30 +282,27 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if !origin_matches(&headers, &host) {
         return bad_request("Origin is not allowed.");
     }
-    let Ok((token, _)) = authorize(&state, &headers) else {
+    let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
-    let csrf = headers
-        .get("x-arc-csrf")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    if !rpc::csrf_ok(&token, csrf) {
-        return (StatusCode::FORBIDDEN, "Invalid CSRF token.").into_response();
+    if bearer_token(&headers).is_none() {
+        let csrf = headers
+            .get("x-arc-csrf")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if !rpc::csrf_ok(&token, csrf) {
+            return (StatusCode::FORBIDDEN, "Invalid CSRF token.").into_response();
+        }
     }
     let session_id = state
         .ctx
         .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .find(&token)
         .map(|session| session.id);
     if let Some(id) = session_id {
-        state
-            .ctx
-            .auth
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .revoke(&id);
+        state.ctx.auth.lock_or_recover().revoke(&id);
+        crate::remote::sync_push_sessions(&state.ctx);
     }
     (
         StatusCode::OK,
@@ -321,11 +315,21 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
         .into_response()
 }
 
-async fn bootstrap(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if host_allowed(&state.ctx, &headers).is_none() {
-        return bad_request("Host is not allowed.");
+fn check_request_origin(ctx: &Ctx, headers: &HeaderMap) -> Result<(), &'static str> {
+    let Some(host) = host_allowed(ctx, headers) else {
+        return Err("Host is not allowed.");
+    };
+    if !origin_matches(headers, &host) {
+        return Err("Origin is not allowed.");
     }
-    let Ok((token, _)) = authorize(&state, &headers) else {
+    Ok(())
+}
+
+async fn bootstrap(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some((token, _)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     let mut body = crate::remote::bootstrap(&state.ctx);
@@ -340,7 +344,10 @@ async fn tree(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {
@@ -361,7 +368,10 @@ async fn file(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {
@@ -391,7 +401,10 @@ async fn meta(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let Ok((_, scopes)) = authorize(&state, &headers) else {
+    if let Err(message) = check_request_origin(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some((_, scopes)) = authorize(&state, &headers) else {
         return unauthorized();
     };
     if !scopes.iter().any(|scope| scope == "files:read") {
@@ -419,32 +432,40 @@ async fn ws_upgrade(
     if headers.get(header::ORIGIN).is_none() || !origin_matches(&headers, &host) {
         return bad_request("Origin is not allowed.");
     }
-    let Some(token) = request_token(&headers).or_else(|| query.get("session").cloned()) else {
+    let Some(token) = upgrade_token(&headers, &query) else {
         return unauthorized();
     };
-    let known = state
-        .ctx
-        .auth
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .find(&token)
-        .is_some();
+    let known = state.ctx.auth.lock_or_recover().find(&token).is_some();
     if !known {
         return unauthorized();
     }
     let ctx = state.ctx.clone();
     upgrade
-        .max_message_size(1024 * 1024)
-        .max_frame_size(1024 * 1024)
+        .max_message_size(MAX_WS_MESSAGE_BYTES)
+        .max_frame_size(MAX_WS_MESSAGE_BYTES)
         .on_upgrade(move |socket| ws::run(ctx, socket, token))
+}
+
+fn upgrade_token(headers: &HeaderMap, query: &HashMap<String, String>) -> Option<String> {
+    if let Some(token) = request_token(headers) {
+        return Some(token);
+    }
+    let from_app = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(is_app_origin);
+    query
+        .get("session")
+        .filter(|_| from_app)
+        .filter(|token| !token.is_empty())
+        .cloned()
 }
 
 fn workspace_root(ctx: &Ctx) -> Option<PathBuf> {
     ctx.app
         .state::<WorkspaceState>()
         .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .lock_or_recover()
         .clone()
 }
 
@@ -459,25 +480,6 @@ fn dist_root(ctx: &Ctx) -> PathBuf {
         }
     }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("remote-dist")
-}
-
-fn content_type(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "html" => "text/html; charset=utf-8",
-        "js" => "text/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "json" => "application/json",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "ico" => "image/x-icon",
-        _ => "application/octet-stream",
-    }
 }
 
 fn resolve_static_asset(root: &Path, uri_path: &str) -> Option<PathBuf> {
@@ -501,17 +503,17 @@ fn resolve_static_asset(root: &Path, uri_path: &str) -> Option<PathBuf> {
     {
         return None;
     }
-    let canonical_root = root.canonicalize().ok()?;
+    let canonical_root = dunce::canonicalize(root).ok()?;
     let joined = canonical_root.join(relative);
-    let candidate = match joined.canonicalize() {
+    let candidate = match dunce::canonicalize(&joined) {
         Ok(candidate) if candidate.starts_with(&canonical_root) => candidate,
         Ok(_) => return None,
-        Err(_) => canonical_root.join("index.html").canonicalize().ok()?,
+        Err(_) => dunce::canonicalize(canonical_root.join("index.html")).ok()?,
     };
     if candidate.is_file() {
         return Some(candidate);
     }
-    let index = canonical_root.join("index.html").canonicalize().ok()?;
+    let index = dunce::canonicalize(canonical_root.join("index.html")).ok()?;
     index.starts_with(&canonical_root).then_some(index)
 }
 
@@ -535,7 +537,7 @@ async fn static_asset(State(state): State<AppState>, uri: Uri) -> Response {
     };
     let mut builder = Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type(&candidate))
+        .header(header::CONTENT_TYPE, mime_type(&candidate))
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header("cross-origin-resource-policy", "same-origin")
         .header(header::CACHE_CONTROL, cache);
@@ -563,6 +565,75 @@ mod tests {
             ips: vec!["100.64.1.2".to_string()],
             ..TailscaleInfo::default()
         }
+    }
+
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.insert(*name, HeaderValue::from_str(value).unwrap());
+        }
+        map
+    }
+
+    #[test]
+    fn query_session_token_is_only_accepted_from_app_origins() {
+        let query = HashMap::from([("session".to_string(), "abc".to_string())]);
+        assert_eq!(upgrade_token(&headers(&[]), &query), None);
+        assert_eq!(
+            upgrade_token(&headers(&[("origin", "http://192.168.1.5:4780")]), &query),
+            None
+        );
+        assert_eq!(
+            upgrade_token(&headers(&[("origin", "capacitor://localhost")]), &query),
+            Some("abc".to_string())
+        );
+        assert_eq!(
+            upgrade_token(
+                &headers(&[
+                    ("origin", "http://192.168.1.5:4780"),
+                    ("cookie", "arc_session=cookie-token")
+                ]),
+                &query
+            ),
+            Some("cookie-token".to_string())
+        );
+    }
+
+    #[test]
+    fn dev_origins_are_debug_only() {
+        assert!(!is_app_origin_with("http://localhost:5173", false));
+        assert!(!is_app_origin_with("http://127.0.0.1:5173", false));
+        assert!(is_app_origin_with("http://localhost:5173", true));
+        assert!(is_app_origin_with("capacitor://localhost", false));
+    }
+
+    #[test]
+    fn rejects_disallowed_host_and_origin() {
+        let config = RemoteConfig::default();
+        assert!(!host_is_allowed("evil.example.com", &config, &info()));
+        assert!(!origin_matches(
+            &headers(&[("origin", "http://evil.example.com")]),
+            "127.0.0.1:4780"
+        ));
+        assert!(origin_matches(
+            &headers(&[("origin", "http://127.0.0.1:4780")]),
+            "127.0.0.1:4780"
+        ));
+    }
+
+    #[test]
+    fn expired_pairing_tokens_are_rejected() {
+        let now = crate::agent::ids::now_millis();
+        let mut config = RemoteConfig {
+            access_token: Some("pair".to_string()),
+            access_token_created_at: Some(now),
+            ..RemoteConfig::default()
+        };
+        assert!(access_token_valid(&config, "pair", now));
+        assert!(!access_token_valid(&config, "other", now));
+        config.access_token_created_at =
+            Some(now - config.access_token_ttl_days * 24 * 60 * 60 * 1000 - 1);
+        assert!(!access_token_valid(&config, "pair", now));
     }
 
     #[test]
@@ -621,7 +692,10 @@ mod tests {
     fn serves_a_file_under_the_static_root() {
         let root = static_root("file");
         let resolved = resolve_static_asset(&root, "/assets/app.js").expect("asset");
-        assert_eq!(resolved, root.join("assets/app.js").canonicalize().unwrap());
+        assert_eq!(
+            resolved,
+            dunce::canonicalize(root.join("assets/app.js")).unwrap()
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -629,7 +703,10 @@ mod tests {
     fn falls_back_to_index_for_a_missing_asset() {
         let root = static_root("missing");
         let resolved = resolve_static_asset(&root, "/missing.js").expect("index");
-        assert_eq!(resolved, root.join("index.html").canonicalize().unwrap());
+        assert_eq!(
+            resolved,
+            dunce::canonicalize(root.join("index.html")).unwrap()
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -645,6 +722,17 @@ mod tests {
     fn rejects_absolute_static_paths() {
         let root = static_root("absolute");
         assert!(resolve_static_asset(&root, "//etc/passwd").is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn serves_the_service_worker_with_javascript_content_type() {
+        let root = static_root("service-worker");
+        std::fs::write(root.join("sw.js"), "self").unwrap();
+        let resolved = resolve_static_asset(&root, "/sw.js").expect("service worker");
+        assert_eq!(resolved, dunce::canonicalize(root.join("sw.js")).unwrap());
+        assert_eq!(mime_type(&resolved), "text/javascript; charset=utf-8");
+        assert!(resolve_static_asset(&root, "/../sw.js").is_none());
         let _ = std::fs::remove_dir_all(root);
     }
 

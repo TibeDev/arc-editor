@@ -54,8 +54,8 @@ Install the folder from **Plugins → Install from folder**. `activate(api)` run
 | `api.events` | Subscribe to app events or publish plugin-scoped events |
 | `api.storage` | Persistent key/value storage scoped to this plugin |
 | `api.localServer` | Start and stop plugin-owned local HTTP server |
-| `api.codemirror` | Shared CodeMirror/Lezer modules for language plugins |
-| `api.languages`, `api.diagnostics` | Register languages, providers, grammars, and diagnostic collections |
+| `api.monaco` | Lazy access to the bundled Monaco namespace |
+| `api.languages`, `api.diagnostics` | Register languages, providers, and diagnostic collections |
 | `api.paths`, `api.workspaceFolders`, `api.workspaceTrust` | Path helpers and workspace metadata |
 | `api.process`, `api.pty`, `api.ipc`, `api.net` | Owned processes, terminals, sockets, HTTP servers, fetch, WebSockets, downloads |
 | `api.icons`, `api.assets` | Register SVG icons and read bundled plugin assets |
@@ -63,6 +63,8 @@ Install the folder from **Plugins → Install from folder**. `activate(api)` run
 | `api.keybindings`, `api.plugins`, `api.services` | Shortcuts, installed-plugin metadata, and cross-plugin services |
 | `api.git`, `api.tasks`, `api.tests`, `api.debug`, `api.auth`, `api.links` | Git, tasks, test controllers, debugging, authentication, and URI links |
 | `api.mcp` | MCP stdio/HTTP client, tools, resources, prompts, and exposure |
+| `api.agents` | Create, message, and follow Agents chats the plugin owns |
+| `api.speech` | Local speech to text with the user's speech settings |
 | `api.lifecycle`, `api.timers`, `api.disposables` | Automatic plugin cleanup lifecycle |
 | `api.invoke` | Invoke a Tauri command directly |
 | `api.openUrl`, `api.openPreview`, `api.openTerminal`, `api.notify` | Convenience aliases for common UI actions |
@@ -75,13 +77,24 @@ Workspace file paths use paths relative to current workspace, such as `src/main.
 const state = api.app.getState();
 console.log(state.workspace, state.activeFile, state.openFiles, state.terminals);
 
-await api.app.openWorkspace();
+await api.app.openWorkspace();                 // folder picker
+await api.app.openWorkspace("/home/me/project"); // opens the folder directly
 api.app.openSettings();
 api.app.openGithub();
 api.app.openPlugins();
 api.app.openPanel("my-panel");
 api.app.setTitle("Arc — My Plugin");
+
+const views = api.app.views();          // { explorer: true, search: false, agents: true, ... }
+api.app.setView("explorer", false);     // hide the file tree
+api.app.setView("agents");              // toggle the Agents tab
+
+const guide = await api.app.creationGuide("theme"); // "theme" | "app-theme" | "plugin"
 ```
+
+`creationGuide(kind)` returns the format rules from Arc's agent kit for a color theme, app theme, or plugin, the same contract the Build tab uses.
+
+`setView(view, open?)` opens or closes a built-in view; leaving `open` out toggles it. Views: `explorer` (file tree), `search`, `settings`, `themeMaker`, `preview`, `agents`, `github`, `issues`, `plugins`, `builder`, and `remote`. Closing `preview` closes every preview tab.
 
 `getState()` returns workspace path, active file, open files and dirty flags, terminal sessions, settings, and active theme.
 
@@ -119,7 +132,12 @@ await api.editor.open("src/main.js");
 api.editor.setText("console.log('Hello');\n");
 api.editor.focus();
 await api.editor.format();
+const saved = await api.editor.saveAll();    // number of files saved
+await api.editor.close("src/main.js");       // false when the file is not open
+api.editor.split("down");                    // "right" (default) or "down"
 ```
+
+`close` saves a file with unsaved changes first, like closing its tab.
 
 Editor methods accept optional workspace-relative file path. Without a path, methods use active editor. `getActive()` returns `null` when no file editor is active.
 
@@ -146,9 +164,15 @@ api.settings.update({ wordWrap: true, tabSize: 4 });
 
 const themes = api.themes.list();
 api.themes.set(themes[0].id);
+
+await api.themes.install({ id: "night-owl", name: "Night Owl", colors: { background: "#011627" /* ... */ } }, { apply: true });
+await api.themes.installAppTheme({ manifest: { id: "square-slate", name: "Square Slate", description: "" }, css: ".app-theme-square-slate { --radius-md: 2px; }" }, { apply: true });
+
+const described = api.settings.describe();
+// [{ id: "wordWrap", label: "Word wrap", section: "Display", description: "...", value: false }, ...]
 ```
 
-`settings.update` accepts partial app settings. `themes.set(id)` returns `false` when theme ID does not exist.
+`settings.update` accepts partial app settings. `themes.set(id)` returns `false` when theme ID does not exist. Theme changes through `themes.set` or `settings.update` (`selectedTheme`, `appTheme`) play the theme switch animation when the user has it on. `themes.install` and `themes.installAppTheme` validate with the same rules as the Theme Maker and app theme loader, save the result, and reload it at once; `apply` switches to it and `replace` overwrites an existing custom theme with the same id. They reject built-in ids and throw a readable error for a broken theme. `settings.describe()` returns each setting from the Settings panel with its label, section, description, and current value; `selectedTheme` and `appTheme` also list their `options`.
 
 ## Dialogs and clipboard
 
@@ -273,7 +297,7 @@ api.ui.registerCommand({
 await api.commands.execute("format-active");
 ```
 
-Use `api.commands.execute("plugin-id:command-id")` to execute another enabled plugin's command.
+Use `api.commands.execute("plugin-id:command-id")` to execute another enabled plugin's command. `api.commands.list()` also returns Arc's built-in command palette commands with ids that start with `arc:`, such as `arc:toggle-file-explorer`, `arc:save-all`, or `arc:split-editor-right`; `execute` runs them the same way.
 
 ## Events
 
@@ -317,13 +341,14 @@ The local HTTP server is scoped to your plugin ID and stops when plugin deactiva
 - Plugin source is a self-contained JavaScript ES module. Do not use bare package imports.
 - `activate(api)` may be asynchronous and may return a cleanup function.
 - Contributions, event subscriptions, and styles disappear when plugin disables.
-- Plugin JavaScript runs with broad access to Arc and Tauri APIs. Install plugins only from trusted sources.
+- Plugin JavaScript runs with broad access to Arc and Tauri APIs. Install plugins only from trusted sources. Arc asks for confirmation before it installs, imports, or updates a plugin. Built-in plugins skip that prompt.
 - Prefer public `api.*` methods over direct `api.invoke` calls. Native command names may change.
+- `api.invoke` refuses host-only commands and throws `Command <name> is not available to plugins.` The blocked commands are `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, `agent_thread_create_owned`, `agent_thread_set_instructions`, `agent_thread_mcp_set`, `agent_thread_mcp_clear` (use `api.agents`), and every command that starts with `plugin_secret_`, `remote_`, `push_`, or `stt_` (local speech to text uses the microphone). Use `api.secrets` for plugin secrets.
 - Plugin IDs and contribution IDs use lowercase letters, numbers, dots, underscores, and hyphens.
 
 ## Extended API
 
-The following namespaces extend the plugin API. They follow the same lifecycle rules: registrations, subscriptions, timers, workers, processes, sockets, servers, and MCP sessions created by a plugin are released when the plugin is disabled or uninstalled. Functions that register a contribution return a disposable function.
+The following namespaces extend the plugin API. They follow the same lifecycle rules: registrations, subscriptions, timers, workers, processes, sockets, servers, and MCP sessions created by a plugin are released when the plugin is disabled or uninstalled, or when `activate` throws (`onDeactivate` handlers run then too). Functions that register a contribution return a disposable function.
 
 ### Lifecycle and capabilities
 
@@ -406,17 +431,37 @@ api.editor.onWillSave(async ({ path, content }) => content.trimEnd() + "\n");
 ### Languages and diagnostics
 
 ```js
+const monaco = await api.monaco.load();
+
 api.languages.register({
   id: "csharp",
   name: "C#",
+  aliases: ["cs"],
   extensions: ["cs"],
   filenames: ["*.csproj"],
-  load: () => importExtension,
+  monarch: {
+    keywords: ["class", "public", "void"],
+    tokenizer: {
+      root: [
+        [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
+        [/\d+/, "number"],
+      ],
+    },
+  },
+  configuration: {
+    comments: { lineComment: "//", blockComment: ["/*", "*/"] },
+    brackets: [["{", "}"], ["[", "]"], ["(", ")"]],
+    autoClosingPairs: [
+      { open: "{", close: "}" },
+      { open: "[", close: "]" },
+      { open: "(", close: ")" },
+    ],
+  },
 });
 
 api.languages.registerCompletionProvider({ language: "csharp" }, {
   provideCompletionItems: async ({ text, offset }) => [
-    { label: "Console", type: "class" },
+    { label: "Console", kind: "class" },
   ],
 });
 api.languages.registerHoverProvider({ language: "csharp" }, {
@@ -430,7 +475,7 @@ api.languages.registerReferenceProvider({ language: "csharp" }, {
 });
 api.languages.registerRenameProvider({ language: "csharp" }, {
   provideRename: async ({ path, offset, newName }) => ({
-    changes: { [path]: [{ from: offset, to: offset + 3, text: newName }] },
+    changes: { [path]: [{ range: { from: offset, to: offset + 3 }, text: newName }] },
   }),
 });
 api.languages.registerFormattingProvider({ language: "csharp" }, {
@@ -449,22 +494,21 @@ api.languages.registerSignatureHelpProvider({ language: "csharp" }, {
   provideRanges: async () => [{ label: "WriteLine(string value)" }],
 });
 api.languages.registerDocumentSymbolProvider({ language: "csharp" }, {
-  provideRanges: async () => [{ name: "Main", from: 0, to: 10 }],
+  provideRanges: async () => [{ name: "Main", kind: "method", range: { from: 0, to: 10 } }],
 });
 api.languages.registerWorkspaceSymbolProvider({
   provideLocations: async () => [{ path: "src/Program.cs", from: 0, to: 4, name: "Program" }],
 });
 api.languages.registerSemanticTokensProvider({ language: "csharp" }, {
   provideRanges: async () => [{ from: 0, to: 6, type: "keyword" }],
+}, {
+  legend: { tokenTypes: ["keyword", "type", "function"], tokenModifiers: [] },
 });
 api.languages.registerFoldingProvider({ language: "csharp" }, {
-  provideFoldingRange: ({ line }) => ({ from: line, to: line + 4 }),
+  provideFoldingRanges: async ({ text }) => [{ from: 0, to: 40, kind: "region" }],
 });
 api.languages.registerSelectionRangeProvider({ language: "csharp" }, {
   provideRanges: async () => [{ from: 0, to: 20 }],
-});
-api.languages.registerGrammar("csharp", {
-  load: async () => grammarExtension,
 });
 
 const server = await api.languages.startServer({
@@ -499,11 +543,12 @@ Provider behavior:
 | documentSymbol / workspaceSymbol | Command palette entries. |
 | codeLens / inlayHints / semanticTokens | Rendered in the editor. |
 | selectionRange | `Shift+Alt+Right` expands the selection. |
-| grammar | Combined with the registered language extension. |
 
 Language providers may return results synchronously or as promises. A failing provider is isolated and does not disable other providers. `api.languages.startServer` returns an LSP-shaped handle with `request`, `notify`, `onNotification`, `onRequest`, and `shutdown` in addition to process methods.
 
-All language provider registrations return disposables. `api.codemirror` exposes Arc's own `language`, `view`, `state`, `autocomplete`, and `highlight` modules so plugins do not bundle duplicate CodeMirror or Lezer instances.
+Language ids are namespaced as `${pluginId}:${id}` and become the Monaco model language id. Selectors also match the plain id suffix, aliases, extensions, and filenames. Older `load()`-based languages are rejected; return `monarch` and `configuration` instead. Monaco cannot unregister a language, so deactivating a plugin removes its contributions and providers but leaves the language id inert.
+
+All language provider registrations return disposables. `api.monaco.load()` returns the bundled Monaco namespace so advanced plugins can build editor features without bundling their own copy.
 
 ### Files, workspace, and paths
 
@@ -583,6 +628,10 @@ console.log(server.url);
 await server.close();
 ```
 
+`socket.onData` receives a `Uint8Array`. Arc moves socket bytes as base64 internally, so large reads no longer arrive as JSON number arrays.
+
+When an HTTP server listens on a loopback address, Arc answers `403` to requests whose `Host` header is not `127.0.0.1`, `localhost`, or `[::1]` (with an optional port). This blocks DNS rebinding from web pages. Servers bound to other addresses receive every request.
+
 ### Networking
 
 ```js
@@ -659,6 +708,25 @@ api.ui.showNotification("Deploy complete", {
 
 ```
 
+### Arc controls
+
+Mount Arc's own controls into plugin DOM so plugin panels match Arc. Each call returns `{ update(props), dispose() }` and is removed when the plugin disables.
+
+```js
+const model = api.ui.controls.select(holder, {
+  value: "fast",
+  options: [{ value: "fast", label: "Fast" }, { value: "smart", label: "Smart" }],
+  ariaLabel: "Model",
+  onChange: (value) => model.update({ value }),
+});
+api.ui.controls.colorPicker(holder, { label: "Accent", value: "#7c9cff", onChange: (hex) => {} });
+api.ui.controls.shortcut(holder, { value: "ctrl+alt+a", ariaLabel: "Ask shortcut", onChange: (shortcut) => {} });
+```
+
+Arc's settings row classes (`settings-section`, `settings-section-title`, `settings-card`, `settings-row`, `settings-row--toggle`, `settings-row-label`, `settings-row-title`, `settings-row-description`, `settings-row-control`) are available to plugin panels. Put `arc-plugin-scroll` on a plugin panel's scrolling element so color pickers open upward near its bottom edge.
+
+`api.keybindings.matches(event, shortcut)`, `api.keybindings.releases(event, shortcut)` (true when a key of a held shortcut is let go, for push-to-talk), and `api.keybindings.format(shortcut)` work with the same shortcut strings as `api.keybindings.register`.
+
 ### Configuration, storage, secrets, and services
 
 ```js
@@ -704,6 +772,8 @@ const installed = api.plugins.list();
 const plugin = api.plugins.get("other-plugin");
 const stopWatchingPlugins = api.plugins.onChanged(() => console.log("plugins changed"));
 await api.plugins.whenAvailable("other-plugin");
+await api.plugins.setEnabled("other-plugin", false); // same as the Plugins tab toggle
+const installed = await api.plugins.install({ files: { "plugin.json": manifestText, "main.js": source } }); // null if the user cancels
 
 const colors = api.themes.getColors();
 api.themes.onChanged((theme) => console.log(theme.name));
@@ -714,6 +784,8 @@ console.log(api.window.getVisibility());
 api.window.onVisibilityChanged((visibility) => console.log(visibility));
 console.log(api.window.getIdleTime()); // milliseconds since last Arc input activity
 ```
+
+`plugins.install` takes text files keyed by relative path, validates `plugin.json` like a ZIP import, always shows Arc's install consent dialog, and enables the plugin.
 
 ### Git, tasks, tests, debugging, auth, and links
 
@@ -816,10 +888,71 @@ disposeTool();
 
 Remote MCP servers use Streamable HTTP when `type: "http"` and a `url` are supplied. Local servers use stdio with the configured executable, arguments, working directory, and environment. Connections, notifications, cancellation, timeouts, tools, resources, prompts, completion, roots, sampling/elicitation handlers, and exposure registration are routed through Arc's plugin lifecycle.
 
-Arc starts a loopback MCP streamable-HTTP endpoint when the first exposure is registered. `api.mcp.getExposure()` returns the exposed definitions plus `serverUrl` and the required `authorization` header value. The endpoint supports `initialize`, `ping`, tools, resources, resource templates, prompts, and the corresponding list/read/call/get methods. It deliberately does not expose every editor command, file, or secret. Resource-update notifications are delivered locally through `notifyResourceChanged`; external HTTP clients must re-read resources because the HTTP bridge is request/response only.
+Arc starts a loopback MCP streamable-HTTP endpoint when the first exposure is registered. `api.mcp.getExposure()` returns the exposed definitions plus `serverUrl`, `pluginServerUrl`, and the required `authorization` header value. `pluginServerUrl` (`<serverUrl>/plugin/<plugin-id>`) lists only this plugin's entries and drops the `<plugin-id>:` prefix from their names, because model providers reject `:` in tool names. Tool calls on that endpoint may wait up to 15 minutes, so a handler can ask the user before it answers. The endpoint supports `initialize`, `ping`, tools, resources, resource templates, prompts, and the corresponding list/read/call/get methods. It deliberately does not expose every editor command, file, or secret. Resource-update notifications are delivered locally through `notifyResourceChanged`; external HTTP clients must re-read resources because the HTTP bridge is request/response only.
+
+### Agents
+
+`api.agents` reaches the Agents chats a plugin creates or opens explicitly. Provider login, models, approvals, and questions stay with the Agents provider the user already runs.
+
+```js
+const providers = await api.agents.providers();         // protocol and terminal providers
+const status = await api.agents.providerStatus();
+await api.agents.startProvider(providerId);              // one provider process runs at a time
+const models = await api.agents.models(providerId);
+const project = await api.agents.project(api.workspace); // adds the folder; asks the user to trust it, or null
+const chats = await api.agents.threads(project.id);
+const projects = await api.agents.projects();          // every project in the Agents tab
+
+const thread = await api.agents.create({
+  projectId: project.id,
+  providerInstanceId: providerId,
+  model,                       // optional { providerID, modelID }
+  instructions: "You are...",  // sent ahead of every message, never shown in the transcript
+  permissionMode: "supervised",
+  owned: true,                 // default: hidden, unsaved, no worktree
+});
+const stop = api.agents.subscribe(thread.id, { onItem, onRun, onApproval, onQuestion, onThread, onDeleted });
+await api.agents.send(thread.id, "Explain this file");
+await api.agents.interrupt(thread.id);
+await api.agents.delete(thread.id);
+await api.agents.setPermissionMode(thread.id, "yolo");  // "supervised" | "smart" | "yolo"
+const detail = await api.agents.detail(thread.id);       // own chats only
+await api.agents.open(otherThreadId);                    // explicitly reach a user chat
+await api.agents.respondApproval(approval.id, "once");   // "once" | "always" | "reject"
+await api.agents.respondQuestion(question.id, { [promptId]: "answer" });
+await api.agents.rejectQuestion(question.id);
+await api.agents.setInstructions(thread.id, "New role text");
+await api.app.openAgents(thread.id);
+await api.app.openAgents({ projectId: project.id });   // show a project
+const newChatId = await api.app.openAgents({ projectId: project.id, newChat: true, prompt: "Review src/", send: false });
+```
+
+`openAgents` with `newChat: true` creates a normal chat in the Agents tab and puts `prompt` in its composer; `send: true` sends it. `providerId` picks the provider; the active one is the default.
+
+`subscribe` delivers only that chat's events. `send`, `interrupt`, and approval or question answers refuse chats the plugin did not create or open. Owned chats carry `owner: "<plugin-id>"`, live in memory only, and stay out of the Agents tab: they are not listed, their thread updates are not broadcast, nothing is written to disk, and they raise no completion notifications. They end when Arc quits, so a plugin that keeps history stores it itself and replays what the provider needs. Pass `owned: false` to create a normal chat that appears in the Agents tab. Terminal providers (FreePi, Freebuff) cannot be used.
+
+Give a chat Arc tools with `api.agents.setMcpServers(thread.id, [{ name, type: "http", url, headers }])`, usually with `pluginServerUrl` and `authorization` from `api.mcp.getExposure()`. Servers live in memory only, are never written to chat files, and are removed when the plugin disables; set them again after each app start. ACP providers (Claude, Cursor, Grok, Antigravity, Muse Code, Pi) get them per chat session. Codex receives them as a thread config override. OpenCode attaches them to the provider process for the project folder, so other OpenCode chats in that folder can call the same tools while the plugin is active. A provider that rejects the servers still runs the chat without them and records a note in the transcript.
+
+### Speech
+
+```js
+const status = await api.speech.status();
+// { enabled, model, installed, recording, activation: "push-to-talk" | "toggle", reason }
+const session = await api.speech.start({
+  onPartial: (text) => {},  // live text for the current segment
+  onFinal: (text) => {},    // each finished segment; segments add up to the transcript
+  onError: (message) => {},
+  onLevel: (level) => {},   // microphone loudness 0..1, about every 60 ms
+  onEnd: () => {},
+});
+await session.stop();       // finishes and delivers the last segment
+await session.cancel();     // discards
+```
+
+`api.speech` uses the model and activation mode from **Settings → Agents → Speech to text**. It refuses with a readable `reason` when speech is off, no model is installed, or the microphone is busy. Arc never writes audio or transcripts to disk. Plugins cannot install or choose speech models.
 
 ## Publishing a plugin
 
-The community marketplace reads from [github.com/TibeDev/arc-plugins](https://github.com/TibeDev/arc-plugins). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
+The community marketplace reads from [github.com/TibeDev/arc-marketplace](https://github.com/TibeDev/arc-marketplace). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
 
 The same marketplace lists themes. A theme entry uses `"type": "theme"`, lives under `themes/<id>/theme.json`, and has no `plugin.json` or `main.js`. Registry entries may include `"type": "plugin"` (default) or `"type": "theme"`, plus optional `icon`, `iconGlyph`, `iconColor`, and `tags`.

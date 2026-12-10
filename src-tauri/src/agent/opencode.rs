@@ -1,19 +1,88 @@
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::OnceLock;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::ids::{base64, percent_encode_path};
-use super::permissions::supervised_ruleset;
+use super::permissions::{supervised_ruleset, supervised_ruleset_v2};
 use super::types::{AgentModel, AgentModelRef, AgentOption, ProviderCommand, ProviderSkill};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(60);
+const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn request_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(CONNECT_TIMEOUT)
+            .timeout_read(REQUEST_READ_TIMEOUT)
+            .build()
+    })
+}
+
+fn stream_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(CONNECT_TIMEOUT)
+            .timeout_read(STREAM_READ_TIMEOUT)
+            .build()
+    })
+}
+
+fn is_timeout(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    )
+}
 
 #[derive(Clone)]
 pub enum StreamMessage {
     Event(Value),
     Disconnected,
+}
+
+#[derive(Clone)]
+pub struct Api {
+    pub port: u16,
+    pub password: String,
+    pub major: u64,
+}
+
+impl Api {
+    pub fn new(port: u16, password: &str, version: &str) -> Self {
+        let major = version
+            .trim()
+            .trim_start_matches(['v', 'V'])
+            .split('.')
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1);
+        Self {
+            port,
+            password: password.to_string(),
+            major,
+        }
+    }
+
+    pub fn v2(&self) -> bool {
+        self.major >= 2
+    }
+
+    fn path(&self, path: &str) -> String {
+        if self.v2() {
+            format!("/api{path}")
+        } else {
+            path.to_string()
+        }
+    }
 }
 
 fn auth_header(password: &str) -> String {
@@ -35,25 +104,32 @@ fn url(port: u16, path: &str, directory: Option<&str>) -> String {
 }
 
 pub fn request(
-    port: u16,
-    password: &str,
+    api: &Api,
     method: &str,
     path: &str,
     directory: Option<&str>,
     body: Option<Value>,
 ) -> Result<Value, String> {
-    let target = url(port, path, directory);
-    let auth = auth_header(password);
+    let target = url(api.port, path, directory);
+    let auth = auth_header(&api.password);
     let body = serde_json::to_string(&body.unwrap_or(Value::Null))
         .map_err(|error| format!("Could not encode request for {path}: {error}"))?;
+    let agent = request_agent();
     let response = match method {
-        "GET" => ureq::get(&target).set("Authorization", &auth).call(),
-        "DELETE" => ureq::delete(&target).set("Authorization", &auth).call(),
-        "PATCH" => ureq::patch(&target)
+        "GET" => agent.get(&target).set("Authorization", &auth).call(),
+        "DELETE" => agent.delete(&target).set("Authorization", &auth).call(),
+        "PUT" => agent
+            .put(&target)
             .set("Authorization", &auth)
             .set("Content-Type", "application/json")
             .send_string(&body),
-        _ => ureq::post(&target)
+        "PATCH" => agent
+            .patch(&target)
+            .set("Authorization", &auth)
+            .set("Content-Type", "application/json")
+            .send_string(&body),
+        _ => agent
+            .post(&target)
             .set("Authorization", &auth)
             .set("Content-Type", "application/json")
             .send_string(&body),
@@ -87,38 +163,46 @@ fn truncate(value: &str, limit: usize) -> String {
     }
 }
 
-pub fn health(port: u16, password: &str) -> Result<(), String> {
-    request(port, password, "GET", "/global/health", None, None).map(|_| ())
+pub fn health(api: &Api) -> Result<(), String> {
+    let path = if api.v2() {
+        "/api/info".to_string()
+    } else {
+        "/global/health".to_string()
+    };
+    request(api, "GET", &path, None, None).map(|_| ())
 }
 
 pub fn create_session(
-    port: u16,
-    password: &str,
+    api: &Api,
     directory: &str,
     title: &str,
     model: Option<&AgentModelRef>,
 ) -> Result<String, String> {
-    let mut body = json!({
-        "title": title,
-        "permission": supervised_ruleset(),
-    });
+    let mut body = if api.v2() {
+        json!({
+            "title": title,
+            "permissions": supervised_ruleset_v2(),
+            "location": { "directory": directory },
+        })
+    } else {
+        json!({
+            "title": title,
+            "permission": supervised_ruleset(),
+        })
+    };
     if let Some(model) = model {
         body["model"] = json!({
             "providerID": model.provider_id,
             "id": model.model_id,
         });
     }
-    let response = request(
-        port,
-        password,
-        "POST",
-        "/session",
-        Some(directory),
-        Some(body),
-    )?;
+    let path = api.path("/session");
+    let response = request(api, "POST", &path, Some(directory), Some(body))?;
     response
-        .get("id")
+        .get("data")
+        .and_then(|data| data.get("id"))
         .and_then(Value::as_str)
+        .or_else(|| response.get("id").and_then(Value::as_str))
         .or_else(|| {
             response
                 .get("info")
@@ -129,129 +213,295 @@ pub fn create_session(
         .ok_or_else(|| "OpenCode did not return a session id.".to_string())
 }
 
+pub fn switch_model(
+    api: &Api,
+    directory: &str,
+    session_id: &str,
+    model: Option<&AgentModelRef>,
+) -> Result<(), String> {
+    if !api.v2() {
+        return Ok(());
+    }
+    let Some(model) = model else {
+        return Ok(());
+    };
+    let path = api.path(&format!("/session/{session_id}/model"));
+    request(
+        api,
+        "POST",
+        &path,
+        Some(directory),
+        Some(json!({
+            "model": { "providerID": model.provider_id, "id": model.model_id },
+        })),
+    )
+    .map(|_| ())
+}
+
 pub fn send_prompt(
-    port: u16,
-    password: &str,
+    api: &Api,
     directory: &str,
     session_id: &str,
     text: &str,
     model: Option<&AgentModelRef>,
 ) -> Result<Option<String>, String> {
-    let mut body = json!({
-        "parts": [{ "type": "text", "text": text }],
-    });
-    if let Some(model) = model {
-        body["model"] = json!({
-            "providerID": model.provider_id,
-            "modelID": model.model_id,
+    let (path, body) = if api.v2() {
+        (
+            format!("/api/session/{session_id}/prompt"),
+            json!({ "text": text }),
+        )
+    } else {
+        let mut body = json!({
+            "parts": [{ "type": "text", "text": text }],
         });
-    }
-    let response = request(
-        port,
-        password,
-        "POST",
-        &format!("/session/{session_id}/prompt_async"),
-        Some(directory),
-        Some(body),
-    )?;
+        if let Some(model) = model {
+            body["model"] = json!({
+                "providerID": model.provider_id,
+                "modelID": model.model_id,
+            });
+        }
+        (format!("/session/{session_id}/prompt_async"), body)
+    };
+    let response = request(api, "POST", &path, Some(directory), Some(body))?;
     Ok(message_id_from(&response))
 }
 
 fn message_id_from(response: &Value) -> Option<String> {
     response
-        .get("info")
-        .and_then(|info| info.get("id"))
+        .get("data")
+        .and_then(|data| data.get("id"))
         .and_then(Value::as_str)
+        .or_else(|| {
+            response
+                .get("info")
+                .and_then(|info| info.get("id"))
+                .and_then(Value::as_str)
+        })
         .or_else(|| response.get("messageID").and_then(Value::as_str))
         .or_else(|| response.get("id").and_then(Value::as_str))
         .map(str::to_string)
 }
 
-pub fn abort(port: u16, password: &str, directory: &str, session_id: &str) -> Result<(), String> {
-    request(
-        port,
-        password,
-        "POST",
-        &format!("/session/{session_id}/abort"),
-        Some(directory),
-        Some(json!({})),
-    )
-    .map(|_| ())
+pub fn abort(api: &Api, directory: &str, session_id: &str) -> Result<(), String> {
+    let path = if api.v2() {
+        format!("/api/session/{session_id}/interrupt")
+    } else {
+        format!("/session/{session_id}/abort")
+    };
+    request(api, "POST", &path, Some(directory), Some(json!({}))).map(|_| ())
 }
 
-pub fn delete_session(
-    port: u16,
-    password: &str,
+pub fn delete_session(api: &Api, directory: &str, session_id: &str) -> Result<(), String> {
+    let path = api.path(&format!("/session/{session_id}"));
+    request(api, "DELETE", &path, Some(directory), None).map(|_| ())
+}
+
+#[derive(Clone, Debug)]
+pub struct ChildSession {
+    pub id: String,
+    pub title: Option<String>,
+    pub agent: Option<String>,
+}
+
+fn child_session(value: &Value) -> Option<ChildSession> {
+    let info = value.get("info").unwrap_or(value);
+    let id = info.get("id").and_then(Value::as_str)?.to_string();
+    let agent = info.get("agent").and_then(|agent| {
+        agent.as_str().map(str::to_string).or_else(|| {
+            agent
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+    });
+    Some(ChildSession {
+        id,
+        title: info
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|title| !title.trim().is_empty())
+            .map(str::to_string),
+        agent,
+    })
+}
+
+pub fn session_children(
+    api: &Api,
     directory: &str,
-    session_id: &str,
-) -> Result<(), String> {
-    request(
-        port,
-        password,
-        "DELETE",
-        &format!("/session/{session_id}"),
-        Some(directory),
-        None,
-    )
-    .map(|_| ())
+    parent_id: &str,
+) -> Result<Vec<ChildSession>, String> {
+    let (path, query_directory) = if api.v2() {
+        (
+            format!(
+                "/api/session?parentID={}&directory={}",
+                percent_encode_path(parent_id),
+                percent_encode_path(directory)
+            ),
+            None,
+        )
+    } else {
+        (
+            format!("/session/{}/children", percent_encode_path(parent_id)),
+            Some(directory),
+        )
+    };
+    let response = request(api, "GET", &path, query_directory, None)?;
+    let list = response
+        .as_array()
+        .or_else(|| response.get("data").and_then(Value::as_array))
+        .or_else(|| response.get("children").and_then(Value::as_array))
+        .cloned()
+        .unwrap_or_default();
+    Ok(list.iter().filter_map(child_session).collect())
 }
 
 pub fn reply_permission(
-    port: u16,
-    password: &str,
+    api: &Api,
     directory: &str,
     session_id: &str,
     request_id: &str,
     decision: &str,
     feedback: Option<&str>,
 ) -> Result<(), String> {
-    let mut body = json!({ "response": decision });
-    if let Some(feedback) = feedback.filter(|value| !value.trim().is_empty()) {
-        body["feedback"] = json!(feedback);
-    }
-    request(
-        port,
-        password,
-        "POST",
-        &format!("/session/{session_id}/permissions/{request_id}"),
-        Some(directory),
-        Some(body),
-    )
-    .map(|_| ())
+    let (path, body) = if api.v2() {
+        let mut body = json!({ "decision": decision });
+        if let Some(feedback) = feedback.filter(|value| !value.trim().is_empty()) {
+            body["message"] = json!(feedback);
+        }
+        (
+            format!("/api/session/{session_id}/permission/{request_id}/reply"),
+            body,
+        )
+    } else {
+        let mut body = json!({ "response": decision });
+        if let Some(feedback) = feedback.filter(|value| !value.trim().is_empty()) {
+            body["feedback"] = json!(feedback);
+        }
+        (
+            format!("/session/{session_id}/permissions/{request_id}"),
+            body,
+        )
+    };
+    request(api, "POST", &path, Some(directory), Some(body)).map(|_| ())
 }
 
 pub fn reply_question(
-    port: u16,
-    password: &str,
+    api: &Api,
+    directory: Option<&str>,
+    session_id: &str,
     request_id: &str,
     answers: Value,
 ) -> Result<(), String> {
-    request(
-        port,
-        password,
-        "POST",
-        &format!("/question/{request_id}/reply"),
-        None,
-        Some(json!({ "answers": answers })),
-    )
-    .map(|_| ())
+    let (path, body) = if api.v2() {
+        (
+            format!("/api/session/{session_id}/form/{request_id}/reply"),
+            json!({ "answer": answers }),
+        )
+    } else {
+        (
+            format!("/question/{request_id}/reply"),
+            json!({ "answers": answers }),
+        )
+    };
+    request(api, "POST", &path, directory, Some(body)).map(|_| ())
 }
 
-pub fn reject_question(port: u16, password: &str, request_id: &str) -> Result<(), String> {
-    request(
-        port,
-        password,
-        "POST",
-        &format!("/question/{request_id}/reject"),
-        None,
-        Some(json!({})),
-    )
-    .map(|_| ())
+pub fn reject_question(
+    api: &Api,
+    directory: Option<&str>,
+    session_id: &str,
+    request_id: &str,
+) -> Result<(), String> {
+    if api.v2() {
+        let path = format!("/api/session/{session_id}/form/{request_id}");
+        request(api, "DELETE", &path, directory, None).map(|_| ())
+    } else {
+        let path = format!("/question/{request_id}/reject");
+        request(api, "POST", &path, directory, Some(json!({}))).map(|_| ())
+    }
 }
 
-pub fn models(port: u16, password: &str) -> Result<Vec<AgentModel>, String> {
-    let value = request(port, password, "GET", "/config/providers", None, None)?;
+pub fn models(api: &Api) -> Result<Vec<AgentModel>, String> {
+    models_until(api, false)
+}
+
+pub fn models_settled(api: &Api) -> Result<Vec<AgentModel>, String> {
+    models_until(api, true)
+}
+
+fn models_until(api: &Api, settle: bool) -> Result<Vec<AgentModel>, String> {
+    if api.v2() {
+        let providers = request(api, "GET", "/api/provider", None, None).ok();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut previous = 0;
+        loop {
+            let value = request(api, "GET", "/api/model", None, None)?;
+            let models = extract_models_v2(&value, providers.as_ref());
+            let done = !models.is_empty() && (!settle || models.len() == previous);
+            if done || Instant::now() >= deadline {
+                return Ok(models);
+            }
+            previous = models.len();
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
+    let value = request(api, "GET", "/config/providers", None, None)?;
     Ok(extract_models(&value))
+}
+
+fn extract_models_v2(value: &Value, providers: Option<&Value>) -> Vec<AgentModel> {
+    let provider_names: HashMap<String, String> = providers
+        .and_then(|providers| providers.get("data").and_then(Value::as_array))
+        .map(|list| {
+            list.iter()
+                .filter_map(|provider| {
+                    let id = provider.get("id").and_then(Value::as_str)?;
+                    let name = provider.get("name").and_then(Value::as_str)?;
+                    Some((id.to_string(), name.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut seen = HashSet::new();
+    let mut models = Vec::new();
+    for model in value
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let provider_id = model
+            .get("providerID")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let model_id = model
+            .get("modelID")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if provider_id.is_empty() || model_id.is_empty() {
+            continue;
+        }
+        if !seen.insert((provider_id.clone(), model_id.clone())) {
+            continue;
+        }
+        models.push(AgentModel {
+            provider_name: provider_names
+                .get(&provider_id)
+                .cloned()
+                .unwrap_or_else(|| provider_id.clone()),
+            name: model
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or(&model_id)
+                .to_string(),
+            provider_id,
+            model_id,
+            context_window: None,
+        });
+    }
+    models
 }
 
 fn extract_models(value: &Value) -> Vec<AgentModel> {
@@ -321,11 +571,13 @@ fn extract_models(value: &Value) -> Vec<AgentModel> {
     models
 }
 
-pub fn agents(port: u16, password: &str) -> Result<Vec<AgentOption>, String> {
-    let value = request(port, password, "GET", "/agent", None, None)?;
+pub fn agents(api: &Api) -> Result<Vec<AgentOption>, String> {
+    let value = request(api, "GET", &api.path("/agent"), None, None)?;
     let list = value
-        .as_array()
+        .get("data")
+        .and_then(Value::as_array)
         .cloned()
+        .or_else(|| value.as_array().cloned())
         .or_else(|| value.get("agents").and_then(Value::as_array).cloned())
         .unwrap_or_default();
     Ok(list
@@ -355,11 +607,13 @@ pub fn agents(port: u16, password: &str) -> Result<Vec<AgentOption>, String> {
         .collect())
 }
 
-pub fn commands(port: u16, password: &str) -> Result<Vec<ProviderCommand>, String> {
-    let value = request(port, password, "GET", "/command", None, None)?;
+pub fn commands(api: &Api) -> Result<Vec<ProviderCommand>, String> {
+    let value = request(api, "GET", &api.path("/command"), None, None)?;
     let list = value
-        .as_array()
+        .get("data")
+        .and_then(Value::as_array)
         .cloned()
+        .or_else(|| value.as_array().cloned())
         .or_else(|| value.get("commands").and_then(Value::as_array).cloned())
         .unwrap_or_default();
     Ok(list
@@ -381,11 +635,13 @@ pub fn commands(port: u16, password: &str) -> Result<Vec<ProviderCommand>, Strin
         .collect())
 }
 
-pub fn skills(port: u16, password: &str) -> Result<Vec<ProviderSkill>, String> {
-    let value = request(port, password, "GET", "/skill", None, None)?;
+pub fn skills(api: &Api) -> Result<Vec<ProviderSkill>, String> {
+    let value = request(api, "GET", &api.path("/skill"), None, None)?;
     let list = value
-        .as_array()
+        .get("data")
+        .and_then(Value::as_array)
         .cloned()
+        .or_else(|| value.as_array().cloned())
         .or_else(|| value.get("skills").and_then(Value::as_array).cloned())
         .unwrap_or_default();
     Ok(list
@@ -408,25 +664,37 @@ pub fn skills(port: u16, password: &str) -> Result<Vec<ProviderSkill>, String> {
 }
 
 pub fn event_stream_loop(
-    port: u16,
-    password: &str,
+    api: &Api,
     stop: &AtomicBool,
     project_stop: &AtomicBool,
     sender: Sender<StreamMessage>,
     directory: Option<&str>,
 ) {
-    let target = url(port, "/event", directory);
-    let auth = auth_header(password);
+    let path = if api.v2() { "/api/event" } else { "/event" };
+    let target = url(api.port, path, directory);
+    let auth = auth_header(&api.password);
     let mut backoff = Duration::from_millis(250);
     while !stop.load(Ordering::Relaxed) && !project_stop.load(Ordering::Relaxed) {
-        match ureq::get(&target).set("Authorization", &auth).call() {
+        match stream_agent()
+            .get(&target)
+            .set("Authorization", &auth)
+            .call()
+        {
             Ok(response) => {
                 backoff = Duration::from_millis(250);
                 let reader = BufReader::new(response.into_reader());
-                for line in reader.lines().map_while(Result::ok) {
+                let mut timed_out = false;
+                for line in reader.lines() {
                     if stop.load(Ordering::Relaxed) || project_stop.load(Ordering::Relaxed) {
                         return;
                     }
+                    let line = match line {
+                        Ok(line) => line,
+                        Err(error) => {
+                            timed_out = is_timeout(&error);
+                            break;
+                        }
+                    };
                     let Some(data) = line.strip_prefix("data:") else {
                         continue;
                     };
@@ -445,6 +713,9 @@ pub fn event_stream_loop(
                         }
                     }
                 }
+                if timed_out {
+                    continue;
+                }
                 let _ = sender.send(StreamMessage::Disconnected);
             }
             Err(error) => {
@@ -458,6 +729,95 @@ pub fn event_stream_loop(
         thread::sleep(backoff);
         backoff = (backoff * 2).min(Duration::from_secs(10));
     }
+}
+
+pub(crate) fn form_questions(data: &Value) -> Value {
+    let form = data.get("form").unwrap_or(data);
+    let required_fields = form
+        .get("required")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let questions: Vec<Value> = form
+        .get("fields")
+        .and_then(Value::as_array)
+        .map(|fields| {
+            fields
+                .iter()
+                .filter_map(|field| {
+                    let key = field.get("key").and_then(Value::as_str)?;
+                    let title = field.get("title").and_then(Value::as_str).unwrap_or(key);
+                    let field_type = field.get("type").and_then(Value::as_str).unwrap_or("text");
+                    let options = field.get("options").and_then(Value::as_array).map(|options| {
+                        options
+                            .iter()
+                            .filter_map(|option| {
+                                let value = option.get("value").and_then(Value::as_str);
+                                let label = option
+                                    .get("label")
+                                    .and_then(Value::as_str)
+                                    .or(value)?;
+                                let mut entry = json!({ "label": label });
+                                if let Some(value) = value {
+                                    entry["value"] = json!(value);
+                                }
+                                if let Some(description) =
+                                    option.get("description").and_then(Value::as_str)
+                                {
+                                    entry["description"] = json!(description);
+                                }
+                                Some(entry)
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                    let kind = match field_type {
+                        "select" => "select",
+                        "multiselect" => "multiselect",
+                        "number" | "integer" => "number",
+                        "boolean" | "bool" => "boolean",
+                        _ if options.is_some() => "select",
+                        _ => "text",
+                    };
+                    let required = field
+                        .get("required")
+                        .and_then(Value::as_bool)
+                        .unwrap_or_else(|| {
+                            required_fields
+                                .iter()
+                                .any(|value| value.as_str() == Some(key))
+                        });
+                    let allow_custom = field
+                        .get("allowCustom")
+                        .or_else(|| field.get("allow_custom"))
+                        .or_else(|| field.get("other"))
+                        .or_else(|| field.get("freeform"))
+                        .or_else(|| field.get("custom"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let secret = field
+                        .get("secret")
+                        .or_else(|| field.get("isSecret"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    Some(json!({
+                        "id": key,
+                        "header": title,
+                        "question": field.get("description").and_then(Value::as_str).unwrap_or(title),
+                        "options": options,
+                        "multiple": field_type == "multiselect",
+                        "kind": kind,
+                        "required": required,
+                        "allowCustom": allow_custom,
+                        "secret": secret,
+                        "defaultValue": field.get("default").cloned(),
+                        "min": field.get("min").or_else(|| field.get("minimum")).cloned(),
+                        "max": field.get("max").or_else(|| field.get("maximum")).cloned(),
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Value::Array(questions)
 }
 
 #[cfg(test)]
@@ -479,6 +839,14 @@ mod tests {
     }
 
     #[test]
+    fn detects_api_generation() {
+        assert!(!Api::new(1, "p", "1.19.6").v2());
+        assert_eq!(Api::new(1, "p", "1.19.6").path("/agent"), "/agent");
+        assert!(Api::new(1, "p", "v2.4.3").v2());
+        assert_eq!(Api::new(1, "p", "v2.4.3").path("/agent"), "/api/agent");
+    }
+
+    #[test]
     fn extracts_models_tolerantly() {
         let value = json!({
             "providers": [{
@@ -496,7 +864,17 @@ mod tests {
     }
 
     #[test]
-    fn builds_basic_auth_header() {
-        assert_eq!(auth_header("abc"), "Basic b3BlbmNvZGU6YWJj");
+    fn extracts_v2_models_with_provider_names() {
+        let value = json!({
+            "data": [
+                { "providerID": "opencode-go", "modelID": "flash", "name": "Flash" },
+                { "providerID": "opencode-go", "modelID": "flash", "name": "Flash dup" }
+            ]
+        });
+        let providers = json!({ "data": [{ "id": "opencode-go", "name": "OpenCode Go" }] });
+        let models = extract_models_v2(&value, Some(&providers));
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].provider_name, "OpenCode Go");
+        assert_eq!(models[0].model_id, "flash");
     }
 }

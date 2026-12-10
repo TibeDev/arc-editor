@@ -1,6 +1,6 @@
 [package]
 name = "arc"
-version = "0.1.4"
+version = "0.1.5"
 description = "A focused workspace for building the web"
 authors = ["Arc"]
 edition = "2021"
@@ -13,12 +13,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-updater = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
 portable-pty = "0.9"
 notify-debouncer-full = "0.5"
 ignore = "0.4"
@@ -33,21 +35,30 @@ tokio = { version = "1", features = ["net", "sync", "time", "rt", "macros"] }
 futures-util = "0.3"
 sha2 = "0.10"
 base64 = "0.22"
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4"] }
 if-addrs = "0.13"
+web-push = { version = "0.11", default-features = false }
+p256 = "0.13"
+dunce = "1"
+sherpa-onnx = "2.0.3"
+cpal = "0.18"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 window-vibrancy-wayland = { package = "window-vibrancy", git = "https://github.com/tauri-apps/window-vibrancy.git", rev = "0d2bf22b77318690b54a27fa0505437718fd69f6" }
 gtk = "0.18.2"
 gdk = "0.18.2"
+webkit2gtk = "2.0.2"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 window-vibrancy = "0.8.1"
+# Compile OpenSSL (used by web-push) into the app: CI runners and user machines have none.
+openssl = { version = "0.10", features = ["vendored"] }
 
 [profile.release]
 opt-level = 3

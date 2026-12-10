@@ -40,6 +40,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const urlInput = useRef<HTMLInputElement>(null);
 
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the URL draft with the active tab.
   useEffect(() => setDraft(tab.url), [tab.url]);
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
 
   useEffect(() => {
     if (!tab.url || !isTauri()) {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets the blocked state after a frame check.
       setBlocked(false);
       return;
     }
@@ -138,8 +140,8 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
         { root: workspace, entry: "" },
       );
       commit(info.url, true);
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setServing(false);
     }
@@ -151,8 +153,8 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
       window.open(tab.url, "_blank", "noopener");
       return;
     }
-    void invoke("open_external_url", { url: tab.url }).catch((cause) =>
-      setError(String(cause)),
+    void invoke("open_external_url", { url: tab.url }).catch((error_: unknown) =>
+      setError(String(error_)),
     );
   };
 
@@ -199,7 +201,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
             setReloadKey((value) => value + 1);
           }}
         >
-          <RotateCw size={13} />
+          <RotateCw size={15} />
         </button>
         <input
           ref={urlInput}
@@ -231,7 +233,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
           disabled={!tab.url}
           onClick={openExternal}
         >
-          <ExternalLink size={13} />
+          <ExternalLink size={15} />
         </button>
       </form>
       {error && <div className="web-preview-error">{error}</div>}

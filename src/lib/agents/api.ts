@@ -10,12 +10,21 @@ import type {
   AgentProviderInstance,
   AgentQuestion,
   AgentRun,
+  AgentSubagent,
+  AgentSubagentDetail,
+  AgentTerminalLaunch,
   AgentThread,
   AgentThreadDetail,
   AgentThreadSummary,
+  GithubCliStatus,
+  GithubRepo,
+  McpServerConfig,
+  OpenInEditor,
+  ProviderAvailability,
   ProviderCommand,
   ProviderSkill,
   ProviderStatus,
+  PushStatus,
 } from "./types";
 
 export const agentsApi = {
@@ -37,6 +46,8 @@ export const agentsApi = {
     invoke<ProviderStatus>("agent_provider_restart", {
       providerInstanceId: providerInstanceId ?? null,
     }),
+  detectProviders: (refresh = false) =>
+    invoke<ProviderAvailability[]>("agent_provider_detect", { refresh }),
   listThreads: (projectId?: string) =>
     invoke<AgentThreadSummary[]>("agent_thread_list", {
       projectId: projectId ?? null,
@@ -51,8 +62,30 @@ export const agentsApi = {
       providerInstanceId,
       model: model ?? null,
     }),
+  createOwnedThread: (
+    projectId: string,
+    providerInstanceId: string,
+    owner: string,
+    model?: AgentModelRef,
+    instructions?: string,
+  ) =>
+    invoke<AgentThread>("agent_thread_create_owned", {
+      projectId,
+      providerInstanceId,
+      owner,
+      model: model ?? null,
+      instructions: instructions ?? null,
+    }),
+  setThreadInstructions: (threadId: string, instructions: string | null) =>
+    invoke<AgentThread>("agent_thread_set_instructions", { threadId, instructions }),
+  setThreadMcp: (threadId: string, servers: McpServerConfig[]) =>
+    invoke<void>("agent_thread_mcp_set", { threadId, servers }),
+  clearThreadMcp: (threadId: string) =>
+    invoke<void>("agent_thread_mcp_clear", { threadId }),
   openThread: (threadId: string) =>
     invoke<AgentThreadDetail>("agent_thread_open", { threadId }),
+  openSubagent: (subagentId: string) =>
+    invoke<AgentSubagentDetail>("agent_subagent_open", { subagentId }),
   renameThread: (threadId: string, title: string) =>
     invoke<void>("agent_thread_rename", { threadId, title }),
   setThreadModel: (threadId: string, model: AgentModelRef | null) =>
@@ -74,10 +107,17 @@ export const agentsApi = {
       text,
       model: model ?? null,
     }),
+  terminalLaunch: (threadId: string, fresh = false) =>
+    invoke<AgentTerminalLaunch>("agent_terminal_launch", { threadId, fresh }),
+  terminalSession: (threadId: string, advance = false) =>
+    invoke<string>("agent_terminal_session", { threadId, advance }),
+  terminalClose: (id: string) => invoke<void>("terminal_close", { id }),
   interrupt: (threadId: string) =>
     invoke<void>("agent_thread_interrupt", { threadId }),
   models: (providerInstanceId: string) =>
     invoke<AgentModel[]>("agent_model_list", { providerInstanceId }),
+  modelCache: () =>
+    invoke<Record<string, AgentModel[]>>("agent_model_cache"),
   agents: (providerInstanceId: string) =>
     invoke<AgentOption[]>("agent_agent_list", { providerInstanceId }),
   commands: (providerInstanceId: string) =>
@@ -99,18 +139,39 @@ export const agentsApi = {
   rejectQuestion: (questionId: string) =>
     invoke<void>("agent_question_reject", { questionId }),
   reconcile: () => invoke<void>("agent_reconcile"),
+  setNotificationPrefs: (enabled: boolean) =>
+    invoke<void>("agent_notification_prefs_set", { enabled }),
+  setActiveThread: (threadId: string | null) =>
+    invoke<void>("agent_active_thread_set", { threadId }),
+  testNotification: () => invoke<void>("agent_notification_test"),
+  pushStatus: () => invoke<PushStatus>("push_status"),
+  testPush: () => invoke<string>("push_test"),
+  githubCliStatus: () => invoke<GithubCliStatus>("github_cli_status"),
+  githubListRepos: () => invoke<GithubRepo[]>("github_list_repos"),
+  githubCloneRepo: (slug: string, parent?: string | null) =>
+    invoke<string>("github_clone_repo", { slug, parent: parent ?? null }),
+  githubCloneProject: (slug: string) =>
+    invoke<AgentProject>("github_clone_repo", { slug }),
+  openProjectInEditor: (path: string, editor: OpenInEditor) =>
+    invoke<void>("open_project_in_editor", { path, editor }),
 };
 
 export type AgentsEventHandlers = {
   onThread?: (thread: AgentThread) => void;
+  onThreadDeleted?: (deleted: { threadId: string; projectId: string }) => void;
   onRun?: (run: AgentRun) => void;
   onItem?: (item: AgentItem) => void;
   onApprovalRequested?: (approval: AgentApproval) => void;
   onApprovalResolved?: (approval: AgentApproval) => void;
   onQuestionRequested?: (question: AgentQuestion) => void;
   onQuestionResolved?: (question: AgentQuestion) => void;
+  onSubagent?: (subagent: AgentSubagent) => void;
   onProviderStatus?: (status: ProviderStatus) => void;
   onNotice?: (notice: { kind?: string }) => void;
+  onModelsUpdated?: (update: {
+    providerInstanceId: string;
+    models: AgentModel[];
+  }) => void;
 };
 
 export async function subscribeAgents(
@@ -124,6 +185,8 @@ export async function subscribeAgents(
     unlisteners.push(await listen<T>(name, callback));
   };
   if (handlers.onThread) await add("agent://thread-updated", handlers.onThread);
+  if (handlers.onThreadDeleted)
+    await add("agent://thread-deleted", handlers.onThreadDeleted);
   if (handlers.onRun) await add("agent://run-updated", handlers.onRun);
   if (handlers.onItem) await add("agent://item-updated", handlers.onItem);
   if (handlers.onApprovalRequested)
@@ -134,9 +197,13 @@ export async function subscribeAgents(
     await add("agent://question-requested", handlers.onQuestionRequested);
   if (handlers.onQuestionResolved)
     await add("agent://question-resolved", handlers.onQuestionResolved);
+  if (handlers.onSubagent)
+    await add("agent://subagent-updated", handlers.onSubagent);
   if (handlers.onProviderStatus)
     await add("agent://provider-status", handlers.onProviderStatus);
   if (handlers.onNotice) await add("agent://notice", handlers.onNotice);
+  if (handlers.onModelsUpdated)
+    await add("agent://models-updated", handlers.onModelsUpdated);
   return () => {
     for (const unlisten of unlisteners) unlisten();
   };

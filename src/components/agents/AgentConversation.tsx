@@ -1,17 +1,30 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { PanelLeftClose, PanelLeftOpen, SquareTerminal, X } from "lucide-react";
+import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentModel,
   AgentModelRef,
+  AgentProject,
   AgentProviderInstance,
+  AgentSubagentDetail,
   AgentThreadDetail,
+  ComposerSeed,
+  OpenInEditor,
   ProviderCommand,
   ProviderSkill,
   ProviderStatus,
 } from "../../lib/agents/types";
 import { store } from "../../lib/agents/store";
+import { samePath } from "../../lib/agents/paths";
+import { ensureProjectTrusted } from "../../lib/agents/trust";
+import AgentApprovalCard from "./AgentApprovalCard";
 import AgentComposer from "./AgentComposer";
+import AgentQuestionCard from "./AgentQuestionCard";
+import { useAgentsHost } from "./host";
+import ProviderIcon from "./ProviderIcon";
 import AgentTranscript from "./AgentTranscript";
+import OpenInEditorButton from "./OpenInEditorButton";
 
 
 function formatWorked(startedAt: string, endedAt: string): string {
@@ -26,7 +39,18 @@ function formatWorked(startedAt: string, endedAt: string): string {
 
 export default function AgentConversation({
   detail,
+  subagentDetail,
+  onCloseSubagent,
+  project,
+  projectName,
   projectPath,
+  sidebarOpen = true,
+  onToggleSidebar,
+  openInEditor,
+  onOpenInEditorChange,
+  onOpenInEditor,
+  editors,
+  allowWorktreeOpen = true,
   providers,
   status,
   modelsByProvider,
@@ -36,9 +60,24 @@ export default function AgentConversation({
   dirtyPaths,
   confirmDirtyFiles,
   onSaveAllDirty,
+  visible = true,
+  seed = null,
+  onClosePane,
+  focused = true,
 }: {
   detail: AgentThreadDetail;
+  subagentDetail: AgentSubagentDetail | null;
+  onCloseSubagent: () => void;
+  project: AgentProject;
+  projectName: string;
   projectPath: string;
+  sidebarOpen?: boolean;
+  onToggleSidebar?: () => void;
+  openInEditor: OpenInEditor;
+  onOpenInEditorChange: (editor: OpenInEditor) => void;
+  onOpenInEditor: (editor: OpenInEditor, path: string) => void;
+  editors: OpenInEditor[];
+  allowWorktreeOpen?: boolean;
   providers: AgentProviderInstance[];
   status: ProviderStatus | null;
   modelsByProvider: Record<string, AgentModel[]>;
@@ -48,6 +87,10 @@ export default function AgentConversation({
   dirtyPaths: string[];
   confirmDirtyFiles: boolean;
   onSaveAllDirty: () => Promise<boolean>;
+  visible?: boolean;
+  seed?: ComposerSeed | null;
+  onClosePane?: () => void;
+  focused?: boolean;
 }) {
   const thread = detail.thread;
   const [providerId, setProviderId] = useState(thread.providerInstanceId);
@@ -57,12 +100,14 @@ export default function AgentConversation({
     thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
   );
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the selected provider and model to the thread.
     setProviderId(thread.providerInstanceId);
     setModelKey(
       thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
     );
   }, [thread.id, thread.model, thread.providerInstanceId]);
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets handoff state for a new thread.
     setHandoffActive(false);
     handoffBaselineRef.current = null;
   }, [thread.id]);
@@ -75,6 +120,24 @@ export default function AgentConversation({
   const models = modelsByProvider[providerId] ?? [];
   const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
+  const host = useAgentsHost();
+  const openPath = allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath;
+  const selectedProvider = providers.find((entry) => entry.id === providerId);
+  const terminalProvider =
+    selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
+  const started = detail.items.length > 0;
+  const composerProviders = started
+    ? providers.filter((entry) => entry.kind !== "terminal")
+    : providers;
+  const changeProvider = (nextProviderId: string) => {
+    setProviderId(nextProviderId);
+    setModelKey(
+      nextProviderId === thread.providerInstanceId && thread.model
+        ? `${thread.model.providerID}/${thread.model.modelID}`
+        : "",
+    );
+    void store.loadProviderModels(nextProviderId);
+  };
   const activeRun = [...detail.runs]
     .reverse()
     .find((run) =>
@@ -82,11 +145,13 @@ export default function AgentConversation({
     );
   const busy = thread.uiStatus === "working" || Boolean(activeRun);
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Clears handoff once the thread is idle.
     if (!busy) setHandoffActive(false);
   }, [busy]);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!busy) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Starts a clock while the thread is busy.
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -97,7 +162,7 @@ export default function AgentConversation({
         Math.floor((now - Date.parse(activeRun.startedAt)) / 1000),
       )
     : 0;
-  const lastItem = detail.items[detail.items.length - 1];
+  const lastItem = detail.items.at(-1);
   const activity = handoffActive
     ? "Handing over context"
     : lastItem?.kind === "tool" && lastItem.status === "running"
@@ -120,6 +185,27 @@ export default function AgentConversation({
           entry.modelID === thread.model?.modelID,
       )
     : undefined;
+  const child =
+    subagentDetail && subagentDetail.subagent.threadId === thread.id
+      ? subagentDetail
+      : null;
+  const pending = [
+    ...detail.approvals
+      .filter((approval) => !approval.decision)
+      .map((approval) => ({
+        kind: "approval" as const,
+        createdAt: approval.createdAt,
+        approval,
+      })),
+    ...detail.questions
+      .filter((question) => question.status === "pending")
+      .map((question) => ({
+        kind: "question" as const,
+        createdAt: question.createdAt,
+        question,
+      })),
+  ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
   const selectedModel: AgentModelRef | undefined = (() => {
     const model = models.find(
       (entry) => `${entry.providerID}/${entry.modelID}` === modelKey,
@@ -129,10 +215,11 @@ export default function AgentConversation({
   })();
 
   const send = async (text: string) => {
+    if (!(await ensureProjectTrusted(project))) return;
     if (
       confirmDirtyFiles &&
       dirtyPaths.length > 0 &&
-      editorWorkspace === projectPath
+      samePath(editorWorkspace, projectPath)
     ) {
       const choice = await showArcDialog({
         title: "Unsaved editor changes",
@@ -161,44 +248,143 @@ export default function AgentConversation({
     }
   };
 
+  const [composerInsert, setComposerInsert] = useState<{
+    id: number;
+    text: string;
+  } | null>(null);
+  const applySeed = useEffectEvent((next: ComposerSeed) => {
+    if (next.autoSend) void send(next.text);
+    else setComposerInsert({ id: next.id, text: next.text });
+  });
+  useEffect(() => {
+    if (seed?.threadId !== thread.id) return;
+    const next = store.takeComposerSeed(thread.id);
+    // eslint-disable-next-line react/set-state-in-effect -- Applies this thread's one-time composer seed.
+    if (next) applySeed(next);
+  }, [seed, thread.id]);
+
   return (
     <section className="agents-conversation" aria-label="Conversation">
-      <AgentTranscript
-        items={detail.items}
-        approvals={detail.approvals}
-        questions={detail.questions}
-        activity={
-          busy
-            ? { status: thread.uiStatus, elapsed, label: activity }
-            : undefined
-        }
-        workedFor={busy ? "" : workedFor}
-        onApproval={(approvalId, decision) =>
-          void store.respondApproval(approvalId, decision)
-        }
-        onQuestion={(questionId, answers) =>
-          void store.respondQuestion(questionId, answers)
-        }
-        onRejectQuestion={(questionId) => void store.rejectQuestion(questionId)}
-      />
+      <div className="agents-chat-topbar">
+        {onToggleSidebar ? (
+          <IconButton
+            label={sidebarOpen ? "Hide projects" : "Show projects"}
+            className="agents-chat-sidebar-toggle"
+            title={sidebarOpen ? "Hide projects" : "Show projects"}
+            onClick={onToggleSidebar}
+          >
+            {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+          </IconButton>
+        ) : null}
+        <span className="agents-chat-topbar-title">{projectName}</span>
+        {host.openTerminal ? (
+          <IconButton
+            label="Open terminal in project"
+            title="Open terminal in project"
+            onClick={() => host.openTerminal?.(openPath)}
+          >
+            <SquareTerminal size={16} />
+          </IconButton>
+        ) : null}
+        <OpenInEditorButton
+          editor={openInEditor}
+          editors={editors}
+          targetPath={openPath}
+          onOpen={onOpenInEditor}
+          onChange={onOpenInEditorChange}
+        />
+        {onClosePane ? (
+          <IconButton label="Close split" title="Close split" onClick={onClosePane}>
+            <X size={16} />
+          </IconButton>
+        ) : null}
+      </div>
+      {child ? (
+        <>
+          <div className="agents-subagent-breadcrumb">
+            <Button variant="ghost" size="sm" onClick={onCloseSubagent}>
+              Back
+            </Button>
+            <span>Parent chat / {child.subagent.title}</span>
+          </div>
+          <AgentTranscript items={child.items} />
+        </>
+      ) : terminalProvider ? (
+        host.renderTerminalPane ? (
+          <Fragment key={`${thread.id}:${terminalProvider.id}`}>
+            {host.renderTerminalPane({
+              thread,
+              project,
+              provider: terminalProvider,
+              providers,
+              started,
+              workingPath: thread.worktreePath ?? projectPath,
+              visible,
+              onProviderChange: changeProvider,
+            })}
+          </Fragment>
+        ) : (
+          <section className="agents-empty-conversation">
+            <ProviderIcon driver={terminalProvider.driver} size={28} />
+            <h2>{terminalProvider.label}</h2>
+            <p>
+              {terminalProvider.label} chats run in a terminal on the desktop.
+              Open this chat in Arc on your computer.
+            </p>
+          </section>
+        )
+      ) : (
+        <>
+          <AgentTranscript
+            items={detail.items}
+            questions={detail.questions}
+            activity={
+              busy
+                ? { status: thread.uiStatus, elapsed, label: activity }
+                : undefined
+            }
+            workedFor={busy ? "" : workedFor}
+          />
+          {pending.length ? (
+            <div className="agents-pending">
+              {pending.map((entry) =>
+                entry.kind === "approval" ? (
+                  <AgentApprovalCard
+                    key={entry.approval.id}
+                    approval={entry.approval}
+                    onRespond={(decision) =>
+                      void store.respondApproval(entry.approval.id, decision)
+                    }
+                  />
+                ) : (
+                  <AgentQuestionCard
+                    key={entry.question.id}
+                    question={entry.question}
+                    onRespond={(answers) =>
+                      void store.respondQuestion(entry.question.id, answers)
+                    }
+                    onReject={() =>
+                      void store.rejectQuestion(entry.question.id)
+                    }
+                  />
+                ),
+              )}
+            </div>
+          ) : null}
       <AgentComposer
+        seedText={composerInsert}
+        shortcutEnabled={focused}
         onSend={(text) => void send(text)}
         onStop={() => void store.interrupt(thread.id)}
         busy={busy}
         commands={commands}
         skills={skills}
-        providers={providers}
+        providers={composerProviders}
         providerId={providerId}
         projectPath={projectPath}
         onProviderChange={(nextProviderId) => {
           if (busy) return;
-          setProviderId(nextProviderId);
-          setModelKey(
-            nextProviderId === thread.providerInstanceId && thread.model
-              ? `${thread.model.providerID}/${thread.model.modelID}`
-              : "",
-          );
-          void store.loadProviderModels(nextProviderId);
+          changeProvider(nextProviderId);
         }}
         models={models}
         modelKey={modelKey}
@@ -227,6 +413,8 @@ export default function AgentConversation({
           thread.contextUsage?.size ?? conversationModelEntry?.contextWindow
         }
       />
+        </>
+      )}
     </section>
   );
 }

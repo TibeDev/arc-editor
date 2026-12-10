@@ -1,147 +1,114 @@
 # AGENTS.md
 
-Guide for AI coding agents working on Arc. Read this before exploring the codebase; it maps the project so you don't have to.
+Brief for AI coding agents working on Arc. Subsystem detail lives in nested `AGENTS.md` files and project skills; the routing table below says when to load each.
 
 ## What this project is
 
-**Arc** is a desktop workspace for web development: file browser, code editor (CodeMirror 6), terminal (rioterm + PTY), web preview, GitHub panel (git/gh integration), a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
+**Arc** is a desktop workspace for web development: file browser, Monaco editor, terminal (rioterm + PTY), web preview, GitHub panel, Agents, a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
 
-- Package name: `arc-ide`, version `0.1.2`, identifier `dev.arc.ide`
-- Stack: **Tauri 2** (Rust backend) + **React 19** + **TypeScript** (strict) + **Vite 6** frontend
-- Editor: **CodeMirror 6**. Terminal: **rioterm** (WASM) + **portable-pty**. Formatting: **Prettier 3** embedded in the app
-- Other frontend libraries: **JSZip** (plugin ZIP import), **react-markdown** + **remark-gfm** (plugin API docs), **lucide-react** icons
-- Primary dev/target platform: **Linux (Omarchy/Arch)**. Release builds also target Windows and macOS via CI
-- No router, no state library, no frontend test framework. Backend tests live in `src-tauri/src/lib.rs`
+- Package `arc-ide`, version `0.1.5-beta.1`, identifier `dev.arc.ide`
+- Tauri 2 (Rust) + React 19 + TypeScript (strict) + Vite 6. Prettier 3 is embedded for formatting
+- Primary platform: Linux (Omarchy/Arch). CI also builds and tests Windows and macOS
+- No router, no state library. Vitest for frontend tests (`src/**/*.test.ts`), `#[cfg(test)]` modules for Rust
 
-## Repository layout
+## Repository map
 
 ```
-index.html               Vite entry
-src/                     Frontend (React + TS)
-  App.tsx                App shell and most UI
-  components/            React components with colocated CSS
-  lib/                   Plugin runtime, settings, agent kit, agents workspace, terminal and updater logic
-  lib/agents/            Agent store, typed IPC wrappers, event listeners, sanitization
-  components/agents/     Agents editor panel UI (sidebar, transcript, composer, approvals, questions)
-  styles/                Global and shared CSS
-src-tauri/               Rust backend (Tauri 2)
-  src/lib.rs             ALL Tauri commands + tests (~4100 lines)
-  src/process.rs         Managed child-process registry (process groups / Windows job objects)
-  src/agent/             Rust AgentManager, OpenCode adapter, persistence, recovery, permissions
-  src/main.rs            Entry: NVIDIA/Wayland workaround + app-data migration
-  capabilities/          Tauri permission scopes
-plugins/                 Built-in plugin sources (none currently bundled)
-research/                Design research notes (currently webview-panel.md)
-graphify-out/            Knowledge graph output
-install-appimage.sh      Linux AppImage installer + launcher entry
-.github/workflows/       release.yml — tag-driven release pipeline
-dist/                    Build output (gitignored)
+src/App.tsx              Composition root: state wiring plus a small render tree
+src/app/                 App shell modules: types, constants, helpers, leaf components, render blocks
+src/app/hooks/           App domain hooks (settings, themes, updater, editor layout, terminals and previews)
+src/components/          Panels (Settings, GitHub, Plugins, Build, Remote, WebPreview, ThemeMaker) + colocated CSS
+src/components/agents/   The one Agents UI, shared by desktop and remote
+src/lib/                 Plugin runtime, settings and themes, transport, Monaco, terminal buffers
+src/lib/agents/          Agents client store, IPC wrappers, types, trust
+src/ui/                  Shared primitives and the ?ui gallery
+src/remote/              Remote SPA (separate Vite build)
+src/dev/                 Dev-only preview harness: Tauri IPC mock and fixtures (never in production)
+src/styles/              tokens.css, fonts.css, global and theme CSS
+src-tauri/src/           Rust commands (lib.rs, workspace, github, terminal, watcher, preview, plugin, updater, tray)
+src-tauri/src/agent/     AgentManager, providers, persistence
+src-tauri/src/remote/    Remote Development server; src-tauri/src/push/ is Web Push
+src-tauri/src/stt/       Local speech to text: model catalog and download, mic capture, sherpa-onnx engine
+scripts/                 verify, build-remote, check-ui, check-docs, check-lint, check-bundle, hooks
+e2e/                     Playwright screenshots and visual tests
+docs/design/             Design guide references and reference screenshots
+docs/decisions/          Architecture decision records
+plans/, research/        Plans and research notes with status frontmatter (see their README.md)
 ```
-
-### Frontend files (`src/`)
-
-| File | Role |
-| --- | --- |
-| `App.tsx` | **Monolith (~6100 lines).** App shell, file tree, tabs, nested editor splits (`SplitContainer`, `EditorPane`), image viewer, command palette, context menus, search, workspace/watcher state, keybindings. Most UI work happens here |
-| `lib/pluginRuntime.ts` | Plugin loader + full plugin API (`api.files`, `api.editor`, `api.terminal`, `api.ui`, `api.events`, `api.storage`, `api.process`, `api.mcp`, ...). Plugin ZIP import, built-in plugin inlining via `import.meta.glob`, language/editor contributions |
-| `lib/marketplace.ts` | Plugin marketplace client: fetches and validates the GitHub-hosted registry, verifies SHA-256 checksums, caches the index, compares versions, loads icons |
-| `lib/settings.ts` | `AppSettings` type, `DEFAULT_SETTINGS`, `ThemeColors`/`ThemeDefinition`, `BUILTIN_THEMES`, app themes, theme CSS generation, settings persistence/migration |
-| `lib/terminalOutput.ts` | Global `terminal-output` event buffer (2 MB cap/session) so terminals survive tab switches |
-| `lib/updater.ts` | Shared updater types used by the Rust updater commands |
-| `lib/dialog.ts` | Native-looking Arc dialog wrapper around plugin-dialog |
-| `lib/agent/kit.ts`, `lib/agent/builders.ts` | Build tab prompts, agent CLI commands, plugin/theme brief generation |
-| `components/SettingsPanel.tsx` | Settings UI for editor, terminal, appearance, AI agent, updates, notifications, plugins |
-| `components/GithubPanel.tsx` | GitHub panel UI (calls `github_*` Tauri commands) |
-| `components/PluginPanel.tsx` | Plugin manager UI (installed/marketplace tabs, ZIP import, enable/disable, uninstall, API docs) |
-| `components/BuildWizard.tsx` | Plugin/theme brief wizard and AI launch/copy-prompt flow |
-| `components/WebPreview.tsx` | Iframe preview for dev servers and workspace files (calls `preview_*` commands) |
-| `components/ThemeMaker.tsx`, `components/ThemeColorPicker.tsx` | Custom theme editor |
-| `components/TerminalView.tsx` | rioterm terminal component (lazy loaded) |
-| `components/TitleBar.tsx`, `components/Select.tsx` | Custom title bar and shared select control |
-| `main.tsx` | React root |
-| `styles/` | Global styles, shared controls, theme CSS variables |
-| `components/*.css` | Colocated styles per component (e.g. `GithubPanel.auth.css`) |
-
-### Backend (`src-tauri/src/lib.rs`)
-
-All Tauri commands, registered in `run()` via `generate_handler!`:
-
-- **Terminal**: `terminal_spawn`, `terminal_write`, `terminal_resize`, `terminal_close` — portable-pty sessions, output streamed via `terminal-output` event
-- **Workspace access gating**: `workspace_pick`, `workspace_access_allowed`, `workspace_grant_access`, `workspace_allow_hidden_paths`, `save_builder_prompt` — persisted workspace permissions and Build-tab prompt files
-- **File watching**: `watch_project`, `unwatch_project` — notify-debouncer-full watcher, emits `fs-changed` delta events
-- **GitHub**: `github_status`, `github_diff`, `github_configure_identity`, `github_auth_status`, `github_stage`, `github_stage_all`, `github_unstage_all`, `github_commit`, `github_fetch`, `github_pull`, `github_push`, `github_switch_branch`, `github_create_branch`, `github_create_repo` — shell out to `git` and `gh` CLIs (external dependencies; panel shows setup instructions when missing)
-- **Plugin processes**: `plugin_process_is_running`, `plugin_process_spawn`, `plugin_process_write`, `plugin_process_close_stdin`, `plugin_process_stop`, `plugin_process_exec`, `plugin_process_which` — managed by `process.rs`
-- **Plugin network/secrets**: `plugin_socket_connect`, `plugin_socket_write`, `plugin_socket_close`, `plugin_http_server_start`, `plugin_http_respond`, `plugin_http_server_stop`, `plugin_secret_set`, `plugin_secret_get`, `plugin_secret_delete` (keyring)
-- **Plugin files**: `plugin_trash_path`
-- **Local servers and preview**: `plugin_local_server_start`/`stop` (live-reload injection, path-traversal protection), `preview_server_start`/`stop`, `preview_frame_check`, `open_external_url`
-- **Updates**: `updater_check`, `updater_install` — signed GitHub release endpoints, Stable/Beta channels
-- **Window**: `set_native_background_blur` (window-vibrancy; Linux build pins a git rev, see `Cargo.toml`)
-
-Unit tests live in `#[cfg(test)] mod tests` at the bottom of `lib.rs` (git status parsing, GitHub remote URLs, local server serving/traversal/reload, URL encoding, frame headers, connection limits, watcher event mapping/ignore rules, updater channels/events, AppImage env handling).
-
-`main.rs` sets `__NV_DISABLE_EXPLICIT_SYNC=1` on NVIDIA/Wayland and migrates app data dir `dev.glasswing.ide` → `dev.arc.ide`.
 
 ## Commands
 
-Run from repo root:
-
 ```sh
-npm install                 # frontend deps
-npm run tauri dev           # dev app (Vite on :1420, hot reload)
-npm run build               # typecheck (tsc -b) + production frontend build
-npm run tauri build         # full release build (installers)
-(cd src-tauri && cargo test)             # Rust unit tests
-(cd src-tauri && cargo fmt && cargo clippy) # Rust lint/format
+npm run verify          # everything: tsc, oxlint, vitest, check-ui, check-docs, both builds, bundle check, cargo fmt/clippy/test
+npm run verify:fast     # frontend checks only (tsc, oxlint, vitest, check-ui, check-docs), no builds
+npm run lint            # oxlint (oxlint.config.ts on @cloudflare/oxlint-config, type-aware) + warnings ratchet; needs Node 22.18+
+npm run tauri dev       # dev app (Vite on 127.0.0.1:1420)
+npm run dev             # Vite only; /?ui is the primitive gallery, /?preview=<surface> the preview harness
+npm run screenshots     # PNGs of every preview surface into test-results/screens/; compare with docs/design/screens/
+npm run test:visual     # screenshot regression against docs/design/screens/ (Linux)
+npm run check:unused    # knip report, not part of verify yet
 ```
 
-There is **no frontend test runner**; `npm run build` doubles as the typecheck gate. Verify frontend changes with `npm run build` plus manual testing via `npm run tauri dev`. Verify Rust changes with `cargo test` in `src-tauri/`.
+Run `npm run verify` before saying a change is done. CI runs the same script (`node scripts/verify.mjs --frontend` and `--rust`). Lower a ratchet baseline with `node scripts/check-ui.mjs --update` or `node scripts/check-lint.mjs --update`; both refuse increases. An opt-in pre-commit hook (`verify:fast` + `cargo fmt --check`) lives in `.githooks/pre-commit`; enable it with `git config core.hooksPath .githooks`.
 
-## Conventions and gotchas
+## Invariants that apply everywhere
 
-- **TypeScript is strict** with `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax` (use `import type` for types).
-- **`App.tsx` is deliberately a monolith.** Follow the existing pattern; don't split it or introduce a state library unless asked.
-- **Frontend reads/writes files directly via `@tauri-apps/plugin-fs`**, not custom commands. Custom Rust commands exist only for what plugin-fs can't do (PTY, git/gh, HTTP servers, watcher, child processes, secrets, blur, gating).
-- **Tauri capability scopes are security-relevant.** `src-tauri/capabilities/default.json` restricts fs access to `$HOME`, `$DOCUMENT`, `$DOWNLOAD`, `$APPDATA` and allows opening URLs only for `http://127.0.0.1:*`, `github.com`, `cli.github.com`, `git-scm.com`. Update scopes deliberately; don't widen them casually. CSP is `null` (plugin system needs broad JS).
-- **Built-in plugins are bundled raw**: files under `plugins/*/main.js` are self-contained ES modules (no bare package imports), read as strings at build time and executed in the plugin runtime. Keep them dependency-free.
-- **Plugin ZIP import lives in `lib/pluginRuntime.ts`.** It uses JSZip, accepts `plugin.json`/`main.js` at the ZIP root or inside one folder, and must reject imports missing either file. Startup loading also rejects installed plugins with no `main.js`. Preserve both checks.
-- **Agents state lives in Rust, not React.** `AgentManager` owns projects, threads, runs, transcripts, approvals, and the OpenCode provider process. App data lives under `$APPDATA/dev.arc.ide/agent/` as JSON indexes plus per-thread JSONL. Do not put agent projects, threads, or messages in settings or `localStorage`. `App.tsx` opens Agents as an editor tab (`internal:agents`) from the footer toolbar, the command palette, or Ctrl+Shift+A. Provider switching requires a new thread.
-- **Agents support OpenCode, Codex, Claude, Cursor, Grok, Antigravity, Muse Code, and Pi behind one manager.** `src/agent/opencode.rs` pins the OpenCode 1.x legacy `/session` surface (`>=1.19.5, <2.0.0`, loopback, Basic auth). `src/agent/codex.rs` speaks the Codex `app-server` JSON-RPC protocol over stdio. `src/agent/acp.rs` speaks ACP v1 JSON-RPC over stdio; `acp_launch` in `manager.rs` maps each ACP driver to its command (`claude`, `cursor-agent acp`, `grok agent stdio`, `agy acp`, `muse acp` with `MUSE_EXPERIMENTAL_ACP=on`, `npx pi-acp`). ACP providers need each provider's own CLI login (the `npx` fallbacks also need Node). One provider process runs at a time. Supervised mode maps to native provider approvals; it is not a sandbox. Keep prompts, passwords, and environment values out of logs and JSON files.
-- **Chat worktrees:** after the first chat in a Git project, new chats get a detached `git worktree` under `$APPDATA/dev.arc.ide/agent/worktrees/<thread-id>`. Provider `cwd` uses that worktree when it exists. Deleting the chat or removing the project force-removes the worktree, so the UI confirms that worktree changes are discarded. Keep the main project path for the first chat so the workspace opens normally.
-- **Settings shape is versioned** (`APP_SETTINGS_VERSION` in `lib/settings.ts`, currently `9`). When adding a setting, add it to `AppSettings`, `DEFAULT_SETTINGS`, and the settings merge/migration logic, then wire UI in `components/SettingsPanel.tsx`. `agentEnabledProviderIds` controls which providers appear in Agents and which starts automatically.
-- **Themes** are `ThemeDefinition` objects (35 color slots). `appTheme` controls interface style, `selectedTheme` controls editor colors. Themes apply by generating CSS (`themeCss`). New UI colors should map to theme slots, not hardcoded hex.
-- **Remote Development lives in `src-tauri/src/remote/`** and runs an axum HTTP + WebSocket server inside the Arc process. `WorkspaceState` (set by `workspace_set_current` from `App.tsx`) is the authoritative root for the read-only Files API; it is not `localStorage`. A persistent access token in `remote.json` is embedded in the share link fragment; first visit exchanges it for a session. Sessions are stored as hashes in `remote-sessions.json`, use an HttpOnly `arc_session` cookie, and are checked per WebSocket method scope. The server always binds `0.0.0.0`. RPC methods call the existing `agent::manager` command functions through `AppHandle::state`. Agent events are forwarded from Tauri listeners to a bounded broadcast channel. The remote SPA is a separate Vite build (`vite.remote.config.ts`, `src/remote/index.html`) emitted to `src-tauri/remote-dist/` and bundled as a Tauri resource; it must not import the plugin runtime, terminal WASM, updater, or Tauri-only modules. `npm run build` builds both bundles. Never expose the remote port directly to the internet; TLS terminates in Tailscale or a reverse proxy.
-- **Versions must stay in sync** across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml` — the release workflow enforces this on tags.
-- **The updater** uses signed GitHub releases. Stable tags point at `releases/latest`; hyphenated pre-release tags publish to a `beta` release pointer. Do not change endpoints without updating `tauri.conf.json` and the release workflow.
-- `dist/`, `src-tauri/remote-dist/`, `src-tauri/target/`, `src-tauri/gen/` are build artifacts (gitignored). Don't edit.
-- Linux-only features (`plugin_process_is_running`, native background blur) are gated at runtime; don't assume cross-platform.
+- TypeScript is strict (`noUnusedLocals`, `noUnusedParameters`, `verbatimModuleSyntax`): use `import type` for types.
+- `App.tsx` is the composition root. App-specific code lives in `src/app/`: `types.ts`/`constants.ts` -> `helpers.ts`/`monacoOptions.ts` -> leaf components -> render components -> hooks -> `App.tsx`. No module imports from `App.tsx` and no import cycles. Do not add a state library. Find the remaining regions with `grep -n "#region" src/App.tsx`.
+- The frontend reads and writes files through `@tauri-apps/plugin-fs`. Custom Rust commands exist only for what plugin-fs cannot do.
+- Rust canonicalizes paths with `dunce::canonicalize`, never `std::fs::canonicalize`.
+- `src-tauri/capabilities/default.json` scopes are security-relevant. Widen them only deliberately.
+- Plugin-facing class names are public API: `.action-button`, `.icon-button`, `.arc-plugin-*`, `.arc-dialog*`, `.arc-select*`.
+- Versions stay in sync across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. `@tauri-apps/*` JS packages use `~` ranges to match the Rust crates' minor. Workflow actions are pinned to commit SHAs.
+- New settings bump `APP_SETTINGS_VERSION` in `src/lib/settings.ts` (currently `13`).
+- Never put prompts, passwords, tokens, or environment values in logs, JSON files, or docs.
+- Do not edit build output: `dist/`, `src-tauri/remote-dist/`, `src-tauri/target/`, `src-tauri/gen/`.
+- UI uses `src/ui` primitives and `--app-*` tokens only. Interface text uses `--font-ui` (Allo); code surfaces use `--font-code`.
 
-## Docs in the repo
+## App.tsx regions
+
+Inside `App`: App state, Themes and updates, Plugin toolbar and status actions, Settings, viewer resize, and theme files, Workspace watcher events, Terminals, panels, and previews, Workspace refresh, File copy and move, Open, save, and close files, File tree create, rename, and delete, Tabs and keybindings, File tree drag and drop, Search and file tree rendering, Plugin host, Command palette, Editor layout rendering, Toolbar, Render. Module-scope code lives in `src/app/`.
+
+## Before you change X, load Y
+
+| Change | Load first |
+| --- | --- |
+| Any new or changed UI | `.claude/skills/arc-ui/SKILL.md`, then `DESIGN_SYSTEM.md` |
+| Add, rename, or remove a Tauri command or remote RPC method | `.claude/skills/arc-tauri-command/SKILL.md` |
+| Add or change a setting | `.claude/skills/arc-setting/SKILL.md` |
+| Anything plugins can call or see | `.claude/skills/arc-plugin-api/SKILL.md` |
+| Add or change an Agents provider | `.claude/skills/arc-agent-provider/SKILL.md` |
+| Write a plan or research note | `.claude/skills/arc-plan/SKILL.md` |
+| Finished work in Agents, Remote, or `src/ui/` | `.claude/skills/arc-mobile-parity/SKILL.md` |
+| Rust backend, command list, tests | `src-tauri/AGENTS.md` |
+| Agents backend | `src-tauri/src/agent/AGENTS.md` |
+| Remote server, auth, push | `src-tauri/src/remote/AGENTS.md` |
+| Agents UI | `src/components/agents/AGENTS.md` |
+| Agents client store | `src/lib/agents/AGENTS.md` |
+| Plugin runtime, settings, themes | `src/lib/AGENTS.md` |
+| Remote SPA | `src/remote/AGENTS.md` |
+| Primitives | `src/ui/AGENTS.md` |
+
+Nested files stand alone. If an agent does not auto-load them, open the file in the table.
+
+## Arc Mobile parity
+
+Arc Mobile (`/home/tibevdb/Documents/Apps/arc-mobile`, a separate repo) copies `src/components/agents/`, `src/lib/agents/`, `src/remote/`, and `src/ui/` and talks to the remote RPC. After a feature or fix in those folders, `src-tauri/src/agent/`, or `src-tauri/src/remote/`, decide whether arc-mobile needs the same change. If it might, ask the user before ending the turn: "This change may also apply to arc-mobile: <reason>. Update the mobile app too?" When unsure, ask. Desktop-only work does not need the question.
+
+## Sources of truth
+
+- Code wins over plans. `plans/archive/` is history; only plans with `status: approved` or `in-progress` describe intended work.
+- `DESIGN_SYSTEM.md` and `docs/design/` are the only design sources. Do not create a `DESIGN.md`.
+- Lasting decisions live in `docs/decisions/`. Read them before reopening one.
+
+## Docs
 
 | File | Purpose |
 | --- | --- |
-| `README.md` | User-facing overview, shortcuts, install, plugin import |
-| `PLUGIN_API.md` | Full plugin API reference (keep in sync when changing the plugin API) |
-| `ARC_AGENT_KIT.md` | Agent-facing contract for the Build tab wizard (plugin + theme generation, install handshake). Keep in sync with plugin and theme formats |
-| `research/webview-panel.md` | Research notes for the web preview feature, including Linux child-webview limits |
-| `graphify-out/GRAPH_REPORT.md` | Generated knowledge graph report; see the graphify section below |
-
-## Release process
-
-1. Bump version in all three files (`package.json`, `tauri.conf.json`, `Cargo.toml`) to match.
-2. Stable release: tag on `main` as `vX.Y.Z`. Pre-release: use a hyphenated tag such as `vX.Y.Z-beta.1`; the workflow requires it on the `pre-release` branch.
-3. `.github/workflows/release.yml` builds Linux (deb/rpm/AppImage), Windows (msi/nsis), macOS (universal dmg) and publishes a GitHub Release with generated notes.
-4. Hyphenated releases also update the `beta` release pointer used by the Beta update channel.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
-
-Rules:
-- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
-- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
+| `README.md` | User-facing overview, shortcuts, install |
+| `DESIGN_SYSTEM.md` | Token contract, primitives, patterns, UI checklist |
+| `docs/design/README.md` | Design guide index, preview harness, screenshots |
+| `PLUGIN_API.md` | Plugin API reference (keep in sync with `src/lib/pluginRuntime.ts`) |
+| `ARC_AGENT_KIT.md` | Build tab wizard contract for plugin and theme generation |
+| `RELEASE_GUIDE.md` | Release steps, tags, channels, version bumps |
+| `THIRD_PARTY_NOTICES.md` | Third-party licenses |

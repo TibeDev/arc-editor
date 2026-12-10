@@ -7,9 +7,12 @@ export type AgentProject = {
   updatedAt: string;
 };
 
+export type AgentProviderKind = "protocol" | "terminal";
+
 export type AgentProviderInstance = {
   id: string;
-  driver: "opencode" | "codex" | "claude";
+  driver: string;
+  kind: AgentProviderKind;
   label: string;
   binaryPath?: string;
   configDir?: string;
@@ -46,6 +49,18 @@ export type AgentThread = {
   lastVisitedAt?: string;
   archivedAt?: string;
   contextUsage?: AgentContextUsage;
+  /** Plugin id when a plugin created the chat. */
+  owner?: string;
+  /** Role text sent to the provider ahead of each message, never shown in the transcript. */
+  instructions?: string;
+};
+
+/** Per-chat MCP server. Desktop memory only; never persisted. */
+export type McpServerConfig = {
+  name: string;
+  type: "http";
+  url: string;
+  headers?: Record<string, string>;
 };
 
 export type AgentThreadSummary = Pick<
@@ -59,7 +74,42 @@ export type AgentThreadSummary = Pick<
   | "worktreePath"
   | "updatedAt"
   | "archivedAt"
-> & { hasMessages: boolean };
+  | "lastVisitedAt"
+> & { hasMessages: boolean; subagents: AgentSubagentSummary[] };
+
+export type AgentSubagent = {
+  id: string;
+  threadId: string;
+  parentSubagentId?: string;
+  title: string;
+  agent?: string;
+  status: "starting" | "running" | "waiting" | "idle" | "completed" | "failed" | "unknown";
+  lastActivity?: string;
+  startedAt: string;
+  updatedAt: string;
+};
+
+export type AgentSubagentSummary = Omit<AgentSubagent, "startedAt">;
+
+export type AgentSubagentDetail = {
+  subagent: AgentSubagent;
+  items: AgentItem[];
+};
+
+export type OpenInEditor = "arc" | "vscode" | "cursor" | "zed";
+
+export type GithubCliStatus = {
+  gitInstalled: boolean;
+  ghInstalled: boolean;
+  authenticated: boolean;
+};
+
+export type GithubRepo = {
+  nameWithOwner: string;
+  description?: string;
+  isPrivate: boolean;
+  updatedAt: string;
+};
 
 export type AgentRun = {
   id: string;
@@ -81,7 +131,9 @@ export type AgentItem = {
   output?: unknown;
   status?: "running" | "success" | "failed";
   message?: string;
+  subagentId?: string;
   createdAt: string;
+  threadId?: string;
 };
 
 export type AgentApproval = {
@@ -94,6 +146,9 @@ export type AgentApproval = {
   action?: string;
   resources?: string[];
   decision?: "once" | "always" | "reject" | "expired";
+  subagentId?: string;
+  providerSessionId?: string;
+  sourceTitle?: string;
   createdAt: string;
   resolvedAt?: string;
 };
@@ -101,7 +156,15 @@ export type AgentApproval = {
 export type AgentQuestionOption = {
   label: string;
   description?: string;
+  value?: string;
 };
+
+export type AgentQuestionKind =
+  | "text"
+  | "number"
+  | "boolean"
+  | "select"
+  | "multiselect";
 
 export type AgentQuestionPrompt = {
   id: string;
@@ -109,6 +172,13 @@ export type AgentQuestionPrompt = {
   question: string;
   options?: AgentQuestionOption[];
   multiple?: boolean;
+  kind?: AgentQuestionKind;
+  required?: boolean;
+  allowCustom?: boolean;
+  secret?: boolean;
+  defaultValue?: unknown;
+  min?: number;
+  max?: number;
 };
 
 export type AgentQuestion = {
@@ -119,6 +189,9 @@ export type AgentQuestion = {
   questions: AgentQuestionPrompt[];
   answers?: unknown;
   status: "pending" | "answered" | "rejected" | "expired";
+  sourceSubagentId?: string;
+  sourceTitle?: string;
+  driver?: string;
   createdAt: string;
 };
 
@@ -128,6 +201,7 @@ export type AgentThreadDetail = {
   items: AgentItem[];
   approvals: AgentApproval[];
   questions: AgentQuestion[];
+  subagents: AgentSubagentSummary[];
 };
 
 export type AgentModel = {
@@ -163,4 +237,54 @@ export type ProviderStatus = {
   error?: string;
   activeRuns: number;
   startedAt?: string;
+};
+
+export type PushStatus = {
+  webSubscriptions: number;
+};
+
+export type ProviderInstallStep = {
+  command: string;
+  shell: "sh" | "powershell" | "cmd";
+  needsNpm: boolean;
+};
+
+export type ProviderAvailabilityStatus =
+  | "installed"
+  | "npx"
+  | "missing"
+  | "missingDependency";
+
+export type ProviderAvailability = {
+  providerId: string;
+  driver: string;
+  status: ProviderAvailabilityStatus;
+  binaryPath?: string;
+  missing: string[];
+  install?: ProviderInstallStep;
+  npmMissing: boolean;
+  nodeInstall?: ProviderInstallStep;
+  docsUrl: string;
+  nodeDocsUrl: string;
+  loginHint?: string;
+};
+
+export type IssueChatSeed = {
+  projectId: string;
+  prompt: string;
+  autoSend: boolean;
+};
+
+export type ComposerSeed = {
+  id: number;
+  threadId: string;
+  text: string;
+  autoSend: boolean;
+};
+
+export type AgentTerminalLaunch = {
+  sessionId: string;
+  cwd: string;
+  command: string;
+  resumed: boolean;
 };

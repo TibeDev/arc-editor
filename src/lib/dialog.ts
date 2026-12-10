@@ -1,3 +1,5 @@
+import "../ui/ui.css";
+
 type DialogButton = {
   label: string;
   value: string;
@@ -12,8 +14,8 @@ export function showArcDialog(options: {
 }): Promise<string | null> {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
-    overlay.className = "arc-plugin-overlay";
-    overlay.style.zIndex = "500";
+    overlay.className = "arc-plugin-overlay arc-dialog-overlay";
+    const trigger = document.activeElement as HTMLElement | null;
     const panel = document.createElement("div");
     panel.className = "arc-plugin-modal arc-dialog";
     const title = document.createElement("div");
@@ -27,6 +29,7 @@ export function showArcDialog(options: {
     const close = (value: string | null) => {
       document.removeEventListener("keydown", onKey);
       overlay.remove();
+      trigger?.focus();
       resolve(value);
     };
     const onKey = (event: KeyboardEvent) => {
@@ -46,7 +49,7 @@ export function showArcDialog(options: {
     overlay.addEventListener("click", (event) => {
       if (event.target === overlay) close(null);
     });
-    document.body.append(overlay);
+    (document.querySelector(".app-shell") ?? document.body).append(overlay);
     actions.querySelector("button")?.focus();
   });
 }
@@ -59,8 +62,8 @@ export function showArcPrompt(options: {
 }): Promise<string | null> {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
-    overlay.className = "arc-plugin-overlay";
-    overlay.style.zIndex = "500";
+    overlay.className = "arc-plugin-overlay arc-dialog-overlay";
+    const trigger = document.activeElement as HTMLElement | null;
     const panel = document.createElement("div");
     panel.className = "arc-plugin-modal arc-dialog";
     const title = document.createElement("div");
@@ -76,6 +79,7 @@ export function showArcPrompt(options: {
     const close = (value: string | null) => {
       document.removeEventListener("keydown", onKey);
       overlay.remove();
+      trigger?.focus();
       resolve(value);
     };
     const submit = () => {
@@ -103,7 +107,7 @@ export function showArcPrompt(options: {
     overlay.addEventListener("click", (event) => {
       if (event.target === overlay) close(null);
     });
-    document.body.append(overlay);
+    (document.querySelector(".app-shell") ?? document.body).append(overlay);
     input.focus();
     input.select();
   });

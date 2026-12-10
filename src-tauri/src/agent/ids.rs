@@ -51,7 +51,6 @@ pub fn iso_from_millis(millis: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{sub_millis:03}Z")
 }
 
-// Howard Hinnant's days-to-civil algorithm; avoids a date-time dependency.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;

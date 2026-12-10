@@ -3,7 +3,16 @@ import type { Transport } from "../lib/transport";
 type Pending = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
+  timer: number;
 };
+
+const DEFAULT_TIMEOUT_MS = 60_000;
+const LONG_TIMEOUT_MS = 10 * 60_000;
+const LONG_COMMANDS = new Set(["github_clone_repo", "agent_provider_start", "stt_transcribe"]);
+
+function requestTimeout(command: string): number {
+  return LONG_COMMANDS.has(command) ? LONG_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+}
 
 export type ConnectionStatus = "open" | "closed";
 
@@ -17,12 +26,15 @@ export function createWebSocketTransport(
   let nextId = 1;
   let attempts = 0;
   let reconnectTimer: number | null = null;
-  let closedByUser = false;
+  const closedByUser = false;
 
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`;
 
   const failPending = (message: string) => {
-    for (const entry of pending.values()) entry.reject(new Error(message));
+    for (const entry of pending.values()) {
+      window.clearTimeout(entry.timer);
+      entry.reject(new Error(message));
+    }
     pending.clear();
   };
 
@@ -70,6 +82,7 @@ export function createWebSocketTransport(
           payload?: unknown;
         };
         try {
+          // eslint-disable-next-line typescript/no-unsafe-assignment -- JSON shape is checked below.
           message = JSON.parse(String(event.data));
         } catch {
           return;
@@ -78,6 +91,7 @@ export function createWebSocketTransport(
           const entry = pending.get(message.id);
           if (!entry) return;
           pending.delete(message.id);
+          window.clearTimeout(entry.timer);
           if (message.error) entry.reject(new Error(message.error));
           else entry.resolve(message.result ?? null);
           return;
@@ -102,9 +116,14 @@ export function createWebSocketTransport(
       const ws = await connect();
       const id = nextId++;
       return new Promise<T>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          if (!pending.delete(id)) return;
+          reject(new Error(`Arc did not answer ${command} in time.`));
+        }, requestTimeout(command));
         pending.set(id, {
           resolve: resolve as (value: unknown) => void,
           reject,
+          timer,
         });
         ws.send(JSON.stringify({ id, method: command, params: args ?? {} }));
       });

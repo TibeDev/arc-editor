@@ -46,23 +46,34 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
             _ => return Err("Path traversal is not allowed.".to_string()),
         }
     }
-    let canonical_root = root
-        .canonicalize()
-        .map_err(|error| format!("Workspace unavailable: {error}"))?;
+    let canonical_root =
+        dunce::canonicalize(root).map_err(|error| format!("Workspace unavailable: {error}"))?;
     let joined = canonical_root.join(relative);
-    let canonical = joined
-        .canonicalize()
-        .map_err(|error| format!("File not found: {error}"))?;
+    let canonical =
+        dunce::canonicalize(joined).map_err(|error| format!("File not found: {error}"))?;
     if !canonical.starts_with(&canonical_root) {
         return Err("Path is outside the workspace.".to_string());
+    }
+    if has_hidden_component(&canonical_root, &canonical) {
+        return Err("Hidden files are not available remotely.".to_string());
     }
     Ok(canonical)
 }
 
+fn has_hidden_component(root: &Path, canonical: &Path) -> bool {
+    canonical
+        .strip_prefix(root)
+        .map(|relative| {
+            relative
+                .components()
+                .any(|component| component.as_os_str().to_string_lossy().starts_with('.'))
+        })
+        .unwrap_or(true)
+}
+
 pub fn list(root: &Path, relative: &str) -> Result<Vec<Entry>, String> {
-    let root_canonical = root
-        .canonicalize()
-        .map_err(|error| format!("Workspace unavailable: {error}"))?;
+    let root_canonical =
+        dunce::canonicalize(root).map_err(|error| format!("Workspace unavailable: {error}"))?;
     let directory = if relative.trim_matches('/').is_empty() {
         root_canonical.clone()
     } else {
@@ -81,10 +92,12 @@ pub fn list(root: &Path, relative: &str) -> Result<Vec<Entry>, String> {
         let Ok(metadata) = item.metadata() else {
             continue;
         };
-        let Ok(canonical) = item.path().canonicalize() else {
+        let Ok(canonical) = dunce::canonicalize(item.path()) else {
             continue;
         };
-        if !canonical.starts_with(&root_canonical) {
+        if !canonical.starts_with(&root_canonical)
+            || has_hidden_component(&root_canonical, &canonical)
+        {
             continue;
         }
         let Ok(stripped) = canonical.strip_prefix(&root_canonical) else {
@@ -226,6 +239,22 @@ mod tests {
         assert!(resolve(&root, "/etc/passwd").is_err());
         assert!(resolve(&root, ".env").is_err());
         assert!(resolve(&root, "src/main.ts").is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_to_hidden_files_are_not_readable() {
+        let root = workspace();
+        std::os::unix::fs::symlink("../.env", root.join("src").join("link")).unwrap();
+        assert!(resolve(&root, "src/link").is_err());
+        assert!(read_file(&root, "src/link").is_err());
+        let names: Vec<String> = list(&root, "src")
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert!(!names.contains(&"link".to_string()));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

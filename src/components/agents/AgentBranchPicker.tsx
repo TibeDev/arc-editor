@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { Check, ChevronDown, GitBranch } from "lucide-react";
+import { invoke } from "../../lib/transport";
+import { errorMessage } from "../../lib/errors";
+import { Check, GitBranch } from "lucide-react";
 import usePopoverMaxHeight from "./usePopoverMaxHeight";
+import { Button } from "../../ui";
 
 type BranchStatus = {
   isRepo: boolean;
@@ -27,11 +29,12 @@ export default function AgentBranchPicker({ root }: { root: string }) {
     } catch (loadError) {
       if (request !== requestRef.current) return;
       setStatus(null);
-      setError(loadError instanceof Error ? loadError.message : String(loadError));
+      setError(errorMessage(loadError));
     }
   };
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets picker state when the repository root changes.
     setStatus(null);
     setOpen(false);
     setError("");
@@ -67,15 +70,16 @@ export default function AgentBranchPicker({ root }: { root: string }) {
       await load();
     } catch (switchError) {
       setError(
-        switchError instanceof Error ? switchError.message : String(switchError),
+        errorMessage(switchError),
       );
     }
   };
 
   return (
     <div className="agents-branch-picker" ref={rootRef}>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="sm"
         className="agents-model-trigger agents-branch-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -85,10 +89,9 @@ export default function AgentBranchPicker({ root }: { root: string }) {
           setOpen((value) => !value);
         }}
       >
-        <GitBranch size={13} />
+        <GitBranch size={15} />
         <span>{status.branch || "No branch"}</span>
-        <ChevronDown size={12} />
-      </button>
+      </Button>
       {open ? (
         <div
           className="agents-branch-popover"
@@ -106,7 +109,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
               onClick={() => void choose(branch)}
             >
               <span>{branch}</span>
-              {branch === status.branch ? <Check size={13} /> : null}
+              {branch === status.branch ? <Check size={15} /> : null}
             </button>
           ))}
           {status.branches.length === 0 ? (

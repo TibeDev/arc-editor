@@ -1,10 +1,14 @@
+import "./lib/tauriTransport";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { migrateStorageNamespace } from "./lib/settings";
+import "./styles/fonts.css";
+import "./styles/tokens.css";
 import "./styles/styles.css";
 
 migrateStorageNamespace();
+void document.fonts.load('400 13px Allo');
 
 const disableBrowserBehaviors = () => {
   window.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -29,8 +33,33 @@ const disableBrowserBehaviors = () => {
 
 disableBrowserBehaviors();
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+async function start() {
+  const params = new URLSearchParams(window.location.search);
+  const gallery = import.meta.env.DEV && params.has("ui");
+  const preview = import.meta.env.DEV && params.has("preview");
+  const rootElement = document.getElementById("root");
+  if (!rootElement) throw new Error("Missing #root element.");
+  const root = ReactDOM.createRoot(rootElement);
+  if (preview) {
+    const { renderPreview } = await import("./dev/preview");
+    await renderPreview(root, params);
+    return;
+  }
+  if (gallery) {
+    const { default: UiGallery } = await import("./ui/gallery/UiGallery");
+    root.render(
+      <React.StrictMode>
+        <UiGallery />
+      </React.StrictMode>,
+    );
+    return;
+  }
+  root.render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+}
+
+// eslint-disable-next-line unicorn/prefer-top-level-await
+void start();

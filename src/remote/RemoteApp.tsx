@@ -1,26 +1,52 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
-import AgentsWorkspace from "./agents/AgentsWorkspace";
+import { CircleDot, FolderTree, MessagesSquare, PanelLeft, Pencil, Settings } from "lucide-react";
+import AgentsWorkspace from "../components/agents/AgentsWorkspace";
+import { browserAgentsHost } from "../components/agents/host";
+import IssuesPanel from "../components/IssuesPanel";
 import { showArcDialog } from "../lib/dialog";
+import { errorMessage } from "../lib/errors";
 import { store } from "../lib/agents/store";
 import { useAgentsStore } from "../lib/agents/useAgentsStore";
+import type { IssueChatSeed, OpenInEditor } from "../lib/agents/types";
 import { listen, setTransport } from "../lib/transport";
 import { createWebSocketTransport } from "./transport";
-import { establishSession, type Bootstrap } from "./session";
+import { establishSession } from './session';
+import type { Bootstrap } from './session';
 import FileBrowser from "./files/FileBrowser";
+import { disablePush, enablePush, pushAvailability } from './notifications';
+import type { PushAvailability } from './notifications';
+import { createRemoteSpeechAdapter, effectiveSpeechMode, readSpeechMode, saveSpeechMode } from './speech';
+import type { RemoteSpeechMode } from './speech';
+import { Button, IconButton, Input, Select } from "../ui";
+
+const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
 export default function RemoteApp() {
   const [session, setSession] = useState<Bootstrap | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"files" | "agents" | "settings">("agents");
+  const [tab, setTab] = useState<"files" | "agents" | "issues" | "settings">(
+    "agents",
+  );
   const [connection, setConnection] = useState<"open" | "closed">("open");
   const [wide, setWide] = useState(() =>
     window.matchMedia("(min-width: 1000px)").matches,
   );
   const [sidebarWidth, setSidebarWidth] = useState(260);
   const [sidebarHidden, setSidebarHidden] = useState(!wide);
+  const [openInEditor, setOpenInEditor] = useState<OpenInEditor>(() => {
+    const saved = localStorage.getItem("arc.remote.agentOpenInEditor");
+    return saved === "vscode" || saved === "cursor" || saved === "zed"
+      ? saved
+      : "vscode";
+  });
   const [disconnecting, setDisconnecting] = useState(false);
   const [disconnectError, setDisconnectError] = useState("");
+  const [pushState, setPushState] = useState<PushAvailability | "loading">(
+    "loading",
+  );
+  const [pushError, setPushError] = useState("");
+  const [pushBusy, setPushBusy] = useState(false);
+  const [speechMode, setSpeechMode] = useState<RemoteSpeechMode>(readSpeechMode);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const renameCancelRef = useRef(false);
@@ -29,20 +55,24 @@ export default function RemoteApp() {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const body = await establishSession();
         setTransport(createWebSocketTransport(setConnection));
         if (!cancelled) setSession(body);
-      } catch (cause) {
+      } catch (error_) {
         if (!cancelled)
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(errorMessage(error_));
       }
     })();
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem("arc.remote.agentOpenInEditor", openInEditor);
+  }, [openInEditor]);
 
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1000px)");
@@ -98,6 +128,59 @@ export default function RemoteApp() {
     return () => dispose?.();
   }, [session]);
 
+  useEffect(() => {
+    if (!session) return;
+    const params = new URLSearchParams(window.location.search);
+    const threadId = params.get("thread");
+    if (!threadId) return;
+  // eslint-disable-next-line react/set-state-in-effect -- Opens the thread named in the URL.
+    setTab("agents");
+    void store.openThread(threadId);
+    params.delete("thread");
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, [session]);
+
+  useEffect(() => {
+    if (!session) return;
+    void pushAvailability()
+      .then(setPushState)
+      .catch(() => setPushState("unsupported"));
+  }, [session]);
+
+  const changePush = async (enable: boolean) => {
+    setPushBusy(true);
+    setPushError("");
+    try {
+      if (enable) await enablePush();
+      else await disablePush();
+      setPushState(await pushAvailability());
+    } catch (error_) {
+      setPushError(errorMessage(error_));
+      setPushState(await pushAvailability().catch(() => "unsupported"));
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const speech = session?.speechToText;
+  const activeSpeechMode = effectiveSpeechMode(speech, speechMode);
+  const changeSpeechMode = (mode: RemoteSpeechMode) => {
+    setSpeechMode(mode);
+    saveSpeechMode(mode);
+  };
+  const agentsHost = useMemo(
+    () => ({
+      ...browserAgentsHost,
+      windowsPaths: session?.platform === "windows",
+      speechToText: createRemoteSpeechAdapter(speech, activeSpeechMode),
+    }),
+    [session?.platform, speech, activeSpeechMode],
+  );
   const enabledProviderIds = useMemo(() => {
     const providers = state.providers.length
       ? state.providers
@@ -127,8 +210,8 @@ export default function RemoteApp() {
     (state.detail?.questions.filter((question) => question.status === "pending")
       .length ?? 0);
 
-  const panelOpen = tab === "agents" && !sidebarHidden;
   const chatActive = tab === "agents" && (wide || sidebarHidden);
+  const panelOpen = tab === "agents" && !wide && !sidebarHidden;
 
   const activeProject = state.projects.find(
     (project) => project.id === state.activeProjectId,
@@ -141,26 +224,40 @@ export default function RemoteApp() {
   const title =
     tab === "settings"
       ? "Settings"
-      : tab === "files"
-        ? workspaceName || "Files"
-        : activeThread?.title || activeProject?.name || "Arc";
+      : tab === "issues"
+        ? "Issues"
+        : tab === "files"
+          ? workspaceName || "Files"
+          : activeThread?.title || activeProject?.name || "Arc";
   const subtitle =
     tab === "settings"
       ? "Settings"
-      : tab === "files"
-        ? "Files"
-        : activeThread
-          ? activeProject?.name || "Chat"
-          : "Chat";
+      : tab === "issues"
+        ? "Issues"
+        : tab === "files"
+          ? "Files"
+          : activeThread
+            ? activeProject?.name || "Chat"
+            : "Chat";
 
   const showAgents = () => {
     setTab("agents");
-    setSidebarHidden(true);
+    if (!wide) setSidebarHidden(true);
   };
 
   const showFiles = () => {
     setTab("files");
     setSidebarHidden(true);
+  };
+
+  const showIssues = () => {
+    setTab("issues");
+    setSidebarHidden(true);
+  };
+
+  const startIssueChat = (seed: IssueChatSeed) => {
+    store.queueChatSeed(seed);
+    showAgents();
   };
 
   const showSettings = () => {
@@ -189,9 +286,9 @@ export default function RemoteApp() {
       });
       if (!response.ok) throw new Error(`Arc returned ${response.status}.`);
       location.assign("/");
-    } catch (cause) {
+    } catch (error_) {
       setDisconnectError(
-        cause instanceof Error ? cause.message : String(cause),
+        errorMessage(error_),
       );
     } finally {
       setDisconnecting(false);
@@ -242,6 +339,7 @@ export default function RemoteApp() {
   };
 
   useEffect(() => {
+  // eslint-disable-next-line react/set-state-in-effect -- Resets rename state when the active thread changes.
     setRenaming(false);
     renameCancelRef.current = false;
   }, [activeThread?.id]);
@@ -273,9 +371,10 @@ export default function RemoteApp() {
       <header className="remote-topbar">
         <div className="remote-topbar-text">
           {renaming && activeThread ? (
-            <input
+            <Input
+              ref={focusOnMount}
               className="remote-topbar-rename"
-              autoFocus
+
               value={renameValue}
               aria-label="Chat name"
               enterKeyHint="done"
@@ -297,15 +396,13 @@ export default function RemoteApp() {
           )}
         </div>
         {tab === "agents" && activeThread && !renaming ? (
-          <button
-            type="button"
-            className="remote-topbar-action"
-            aria-label="Rename chat"
+          <IconButton
+            label="Rename chat"
             title="Rename chat"
             onClick={startRenameThread}
           >
             <Pencil size={18} />
-          </button>
+          </IconButton>
         ) : null}
       </header>
       <div className="remote-banners">
@@ -323,6 +420,12 @@ export default function RemoteApp() {
       <main className="remote-main">
         {tab === "files" ? (
           <FileBrowser workspace={session.workspace} />
+        ) : tab === "issues" ? (
+          <IssuesPanel
+            workspace={session.workspace ?? ""}
+            onStartChat={startIssueChat}
+            host={agentsHost}
+          />
         ) : tab === "settings" ? (
           <section className="remote-settings remote-settings-page">
             <div className="remote-settings-section">
@@ -351,6 +454,80 @@ export default function RemoteApp() {
               </dl>
             </div>
             <div className="remote-settings-section">
+              <h2>Notifications</h2>
+              {pushState === "unsupported" ? (
+                <p>
+                  Open Arc through HTTPS (Tailscale) to enable phone
+                  notifications. Plain HTTP has no secure context for browser
+                  push.
+                </p>
+              ) : pushState === "denied" ? (
+                <p>
+                  Notifications are blocked for this site. Allow them in the
+                  browser settings, then reload this page.
+                </p>
+              ) : (
+                <div className="remote-settings-notifications">
+                  <p>
+                    Get a notification when a chat finishes while this tab is
+                    hidden.
+                  </p>
+                  <Button
+                    size="sm"
+                    disabled={pushBusy || pushState === "loading"}
+                    onClick={() => void changePush(pushState !== "subscribed")}
+                  >
+                    {pushState === "subscribed"
+                      ? "Disable notifications"
+                      : "Enable notifications"}
+                  </Button>
+                </div>
+              )}
+              {pushError && (
+                <p className="remote-error" role="alert">
+                  {pushError}
+                </p>
+              )}
+            </div>
+            <div className="remote-settings-section">
+              <h2>Dictation</h2>
+              {speech?.enabled ? (
+                <>
+                  <dl className="remote-settings-list">
+                    <div className="remote-settings-row">
+                      <dt>Model</dt>
+                      <dd>{speech.modelName}</dd>
+                    </div>
+                    <div className="remote-settings-row">
+                      <dt>Text appears</dt>
+                      <dd>
+                        <Select
+                          size="sm"
+                          ariaLabel="When dictated text appears"
+                          value={activeSpeechMode}
+                          disabled={!speech.live}
+                          options={[
+                            { value: "after-stop", label: "After you stop" },
+                            ...(speech.live ? [{ value: "live", label: "While you speak" }] : []),
+                          ]}
+                          onChange={(next) => changeSpeechMode(next === "live" ? "live" : "after-stop")}
+                        />
+                      </dd>
+                    </div>
+                  </dl>
+                  <p>
+                    Audio goes to Arc on your desktop and is transcribed there. On a plain
+                    LAN link it is not encrypted, so use Tailscale.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Turn on speech to text and install a model in Arc on your desktop, then
+                  reload this page.
+                </p>
+              )}
+            </div>
+            <div className="remote-settings-section">
               <h2>Session</h2>
               <dl className="remote-settings-list">
                 <div className="remote-settings-row">
@@ -368,45 +545,51 @@ export default function RemoteApp() {
                 {disconnectError}
               </div>
             )}
-            <button
-              type="button"
+            <Button
+              variant="danger"
               className="remote-settings-danger"
               disabled={disconnecting}
               onClick={() => void confirmDisconnect()}
             >
               {disconnecting ? "Disconnecting…" : "Disconnect this browser"}
-            </button>
+            </Button>
           </section>
         ) : (
           <AgentsWorkspace
             editorWorkspace={session.workspace ?? ""}
             editorDirtyPaths={[]}
             confirmDirtyFiles={false}
-            onOpenProjectInEditor={() => undefined}
             onSaveAllDirty={async () => true}
             enabledProviderIds={enabledProviderIds}
             sidebarWidth={sidebarWidth}
             sidebarHidden={sidebarHidden}
             onSidebarWidthChange={setSidebarWidth}
             onSidebarHiddenChange={setSidebarHidden}
-            stopProviderOnUnmount={false}
+            onOpenProjectInEditor={() => undefined}
+            openInEditor={openInEditor}
+            onOpenInEditorChange={setOpenInEditor}
             allowOpenInEditor={false}
+            allowWorktreeOpen={false}
+            showSidebarToggle={wide}
             addProjectMode="path"
+            host={agentsHost}
           />
         )}
       </main>
       <nav className="remote-bottom-nav" aria-label="Arc navigation">
-        <button
-          type="button"
-          className={`remote-nav-item ${panelOpen && !wide ? "active" : ""}`}
-          onClick={toggleChats}
-          aria-label="Projects"
-          aria-expanded={panelOpen}
-          aria-current={panelOpen && !wide ? "page" : undefined}
-        >
-          <PanelLeft size={20} />
-          <span>Projects</span>
-        </button>
+        {!wide ? (
+          <button
+            type="button"
+            className={`remote-nav-item ${panelOpen ? "active" : ""}`}
+            onClick={toggleChats}
+            aria-label="Projects"
+            aria-expanded={panelOpen}
+            aria-current={panelOpen ? "page" : undefined}
+          >
+            <PanelLeft size={20} />
+            <span>Projects</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className={`remote-nav-item ${chatActive ? "active" : ""}`}
@@ -422,6 +605,15 @@ export default function RemoteApp() {
             </span>
           )}
         </button>
+        <IconButton
+          label="Issues"
+          className={`remote-nav-item ${tab === "issues" ? "active" : ""}`}
+          onClick={showIssues}
+          aria-current={tab === "issues" ? "page" : undefined}
+        >
+          <CircleDot size={20} />
+          <span>Issues</span>
+        </IconButton>
         <button
           type="button"
           className={`remote-nav-item ${tab === "files" ? "active" : ""}`}

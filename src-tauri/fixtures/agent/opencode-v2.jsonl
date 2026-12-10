@@ -1,0 +1,8 @@
+{"type":"session.execution.started","data":{"sessionID":"sess-1"}}
+{"type":"session.text.delta","data":{"sessionID":"sess-1","assistantMessageID":"msg-1","ordinal":0,"delta":"Hello"}}
+{"type":"session.tool.input.started","data":{"sessionID":"sess-1","assistantMessageID":"msg-1","id":"call-1","name":"shell"}}
+{"type":"session.tool.called","data":{"sessionID":"sess-1","assistantMessageID":"msg-1","id":"call-1","input":{"command":"ls"},"executed":false}}
+{"type":"session.tool.success","data":{"sessionID":"sess-1","assistantMessageID":"msg-1","id":"call-1","content":[{"type":"text","text":"ok"}],"executed":false}}
+{"type":"permission.asked","data":{"sessionID":"sess-1","id":"per-1","action":"shell","resources":["*"]}}
+{"type":"form.created","data":{"form":{"id":"frm-1","sessionID":"sess-1","title":"Pick","fields":[{"key":"choice","title":"Choose one","type":"select","options":[{"value":"a","label":"A"}]}]}}}
+{"type":"session.execution.failed","data":{"sessionID":"sess-1","error":{"message":"Provider failed."}}}

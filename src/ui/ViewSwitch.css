@@ -1,0 +1,28 @@
+.ui-view-switch {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xl);
+  background: var(--app-surface);
+  color: var(--app-muted);
+  cursor: pointer;
+}
+.ui-view-switch span {
+  width: 26px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--app-muted);
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+.ui-view-switch span.active {
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+.ui-view-switch:hover span:not(.active) {
+  color: var(--app-text);
+}

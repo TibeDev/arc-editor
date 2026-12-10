@@ -1,0 +1,25 @@
+const BLOCKED_COMMANDS = new Set([
+  "workspace_grant_access",
+  "workspace_allow_hidden_paths",
+  "updater_check",
+  "updater_install",
+  "agent_provider_detect",
+  "agent_thread_create_owned",
+  "agent_thread_set_instructions",
+  "agent_thread_mcp_set",
+  "agent_thread_mcp_clear",
+]);
+
+const BLOCKED_PREFIXES = ["plugin_secret_", "remote_", "push_", "stt_"];
+
+export function isPluginCommandBlocked(command: string): boolean {
+  return (
+    BLOCKED_COMMANDS.has(command) ||
+    BLOCKED_PREFIXES.some((prefix) => command.startsWith(prefix))
+  );
+}
+
+export function assertPluginCommandAllowed(command: string): void {
+  if (isPluginCommandBlocked(command))
+    throw new Error(`Command ${command} is not available to plugins.`);
+}

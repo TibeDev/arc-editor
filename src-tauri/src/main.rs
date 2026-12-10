@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // Avoid WebKitGTK/NVIDIA Wayland explicit-sync failures; honor explicit user overrides.
     #[cfg(target_os = "linux")]
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         let nvidia_loaded = std::path::Path::new("/sys/module/nvidia").exists();

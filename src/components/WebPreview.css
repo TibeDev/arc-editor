@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
@@ -42,7 +42,7 @@
   flex: 1;
   min-width: 0;
   height: 26px;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg);
@@ -54,10 +54,10 @@
   color: var(--muted);
 }
 .web-preview-error {
-  padding: 5px 9px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
-  color: var(--error, #e0a0a0);
+  color: var(--error, var(--app-error));
   font-size: var(--font-sm);
 }
 .web-preview-stage {
@@ -65,14 +65,14 @@
   min-height: 0;
   flex: 1;
   display: flex;
-  background: #fff;
+  background: var(--app-accent-text);
 }
 .web-preview-frame {
   flex: 1;
   width: 100%;
   height: 100%;
   border: 0;
-  background: #fff;
+  background: var(--app-accent-text);
 }
 .web-preview-shield {
   position: absolute;
@@ -94,7 +94,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   padding: 24px;
   text-align: center;
   background: var(--bg);
@@ -109,8 +109,8 @@
 .web-preview-blocked button {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 8px;
+  padding: 8px 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--panel);

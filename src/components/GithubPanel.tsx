@@ -6,24 +6,24 @@ import {
   ArrowDownToLine, ArrowUpFromLine, Check, ExternalLink, Frown, GitBranch, Github,
   LoaderCircle, Plus, RefreshCw, Upload,
 } from "lucide-react";
-import "../styles/controls.css";
 import "./GithubPanel.css";
 import "./GithubPanel.controls.css";
 import "./GithubPanel.updates.css";
 import "./GithubPanel.auth.css";
 import "./GithubPanel.setup.css";
 
-import Select from "./Select";
-import { forgetTerminalOutput, subscribeTerminalOutput, terminalOutputReady } from "../lib/terminalOutput";
+import Select from "../ui/Select";
+import { Badge, Button, Card, EmptyState, IconButton, Input } from "../ui";
+import { startGithubDeviceAuth } from "../lib/githubAuth";
 
-type GithubChange = {
+export type GithubChange = {
   path: string;
   status: string;
   staged: boolean;
   unstaged: boolean;
 };
 
-type GithubStatus = {
+export type GithubStatus = {
   platform: string;
   gitInstalled: boolean;
   ghInstalled: boolean;
@@ -82,8 +82,8 @@ function SetupRequirement({ name, command, url, onOpen }: {
   const [copied, setCopied] = useState(false);
   return <div className="github-setup-requirement">
     <div className="github-setup-requirement-heading"><strong>{name}</strong><span>Required</span></div>
-    {command && <div className="github-install-command"><code>{command}</code><button className="action-button action-button--secondary" onClick={() => void writeText(command).then(() => setCopied(true)).catch(() => setCopied(false))}>{copied ? "Copied" : "Copy"}</button></div>}
-    <button className="github-text-button" onClick={() => onOpen(url)}>Official installation instructions <ExternalLink size={12} /></button>
+    {command && <div className="github-install-command"><code>{command}</code><Button variant="secondary" size="sm" onClick={() => void writeText(command).then(() => setCopied(true)).catch(() => setCopied(false))}>{copied ? "Copied" : "Copy"}</Button></div>}
+    <Button variant="ghost" size="sm" className="github-text-button" onClick={() => onOpen(url)}>Official installation instructions <ExternalLink size={14} /></Button>
   </div>;
 }
 
@@ -101,13 +101,12 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
   const [branchName, setBranchName] = useState("");
   const [commitMessage, setCommitMessage] = useState("");
   const [commitDescription, setCommitDescription] = useState("");
-  const [authSessionId, setAuthSessionId] = useState<string | null>(null);
+  const [authActive, setAuthActive] = useState(false);
   const [authDeviceCode, setAuthDeviceCode] = useState("");
   const [authError, setAuthError] = useState("");
   const [platformOverride, setPlatformOverride] = useState<SetupPlatform | "">("");
   const [linuxDistro, setLinuxDistro] = useState<LinuxDistro>("debian");
-  const authSession = useRef<{ id: string; unsubscribe: () => void; enterSent: boolean } | null>(null);
-  const authOutput = useRef("");
+  const authSession = useRef<(() => void) | null>(null);
   const requestRef = useRef(0);
 
   const refresh = useCallback(async (fetchRemote = false): Promise<GithubStatus | null> => {
@@ -141,17 +140,17 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
           setStatus(next);
           setGitName((value) => value || next.userName);
           setGitEmail((value) => value || next.userEmail);
-        } catch (cause) {
-          if (isCurrent()) setError(`Could not fetch from GitHub: ${String(cause)}`);
+        } catch (error_) {
+          if (isCurrent()) setError(`Could not fetch from GitHub: ${String(error_)}`);
           return null;
         }
       }
       return next;
-    } catch (cause) {
+    } catch (error_) {
       if (isCurrent()) {
         githubLoadedWorkspaces.add(workspace);
         githubFailedWorkspaces.add(workspace);
-        setError(String(cause));
+        setError(String(error_));
         setConnectionFailed(true);
       }
       return null;
@@ -160,97 +159,62 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
     }
   }, [workspace]);
 
-  const finishAuth = useCallback(async (id: string) => {
-    const session = authSession.current;
-    if (!session || session.id !== id) return;
-    session.unsubscribe();
+  const finishAuth = useCallback(async () => {
+    const stop = authSession.current;
+    if (!stop) return;
     authSession.current = null;
-    setAuthSessionId(null);
-    await invoke("terminal_close", { id }).catch(() => undefined);
-    forgetTerminalOutput(id);
+    setAuthActive(false);
+    stop();
     const next = await refresh();
     if (next?.authenticated) setNotice("GitHub account connected.");
   }, [refresh]);
 
   useEffect(() => {
-    if (!authSessionId) return;
+    if (!authActive) return;
     let inFlight = false;
     const interval = window.setInterval(() => {
       if (inFlight) return;
       inFlight = true;
       void invoke<boolean>("github_auth_status", { root: workspace }).then((authenticated) => {
-        if (authenticated) void finishAuth(authSessionId);
+        if (authenticated) void finishAuth();
       }).catch(() => undefined).finally(() => {
         inFlight = false;
       });
     }, 1500);
     return () => window.clearInterval(interval);
-  }, [authSessionId, finishAuth, workspace]);
+  }, [authActive, finishAuth, workspace]);
 
   useEffect(() => () => {
-    const session = authSession.current;
-    if (!session) return;
-    session.unsubscribe();
-    void invoke("terminal_close", { id: session.id });
-    forgetTerminalOutput(session.id);
+    authSession.current?.();
     authSession.current = null;
   }, []);
 
   const beginAuth = async () => {
-    const id = `github-auth-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    authOutput.current = "";
     setAuthDeviceCode("");
     setAuthError("");
     setNotice("");
     setBusy(true);
     try {
-      await terminalOutputReady();
-      const unsubscribe = subscribeTerminalOutput(id, (data) => {
-        authOutput.current = `${authOutput.current}${data}`.slice(-12000);
-        const plain = authOutput.current
-          .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-          .replace(/\r/g, "\n");
-        const match = plain.match(/one-time code\s*:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/i)
-          ?? plain.match(/\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/i);
-        const session = authSession.current;
-        if (match && session?.id === id) {
-          setAuthDeviceCode(match[1].toUpperCase());
-          if (!session.enterSent) {
-            session.enterSent = true;
-            void invoke("terminal_write", { id, data: "\r" });
-          }
-        }
-        if (plain.includes("__ARC_GH_AUTH_FAILED__")) {
-          setAuthError("GitHub sign-in did not complete. Try again.");
-        }
-      });
-      authSession.current = { id, unsubscribe, enterSent: false };
-      setAuthSessionId(id);
-      await invoke("terminal_spawn", {
-        id,
+      const stop = await startGithubDeviceAuth({
         cwd: workspace || null,
-        command: "gh auth login --hostname github.com --git-protocol https --web && echo __ARC_GH_AUTH_DONE__ || echo __ARC_GH_AUTH_FAILED__",
+        onCode: setAuthDeviceCode,
+        onFailed: () => setAuthError("GitHub sign-in did not complete. Try again."),
       });
-    } catch (cause) {
-      authSession.current?.unsubscribe();
-      authSession.current = null;
-      setAuthSessionId(null);
-      setAuthError(String(cause));
-      await invoke("terminal_close", { id }).catch(() => undefined);
-      forgetTerminalOutput(id);
+      authSession.current = stop;
+      setAuthActive(true);
+    } catch (error_) {
+      setAuthError(String(error_));
     } finally {
       setBusy(false);
     }
   };
 
-  const cancelAuth = async () => {
-    const session = authSession.current;
-    if (!session) return;
-    session.unsubscribe();
+  const cancelAuth = () => {
+    const stop = authSession.current;
+    if (!stop) return;
     authSession.current = null;
-    setAuthSessionId(null);
-    await invoke("terminal_close", { id: session.id }).catch(() => undefined);
-    forgetTerminalOutput(session.id);
+    setAuthActive(false);
+    stop();
   };
 
   const checkForUpdates = useCallback(async () => {
@@ -270,6 +234,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
 
   useEffect(() => {
     touchGithubWorkspace(workspace);
+  // eslint-disable-next-line react/set-state-in-effect -- Refreshes the workspace when it changes.
     setRepoName(workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? "my-project");
     const cached = githubStatusCache.get(workspace) ?? null;
     const loaded = githubLoadedWorkspaces.has(workspace);
@@ -308,8 +273,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
       await action();
       if (success) setNotice(success);
       await refresh();
-    } catch (cause) {
-      setError(String(cause));
+    } catch (error_) {
+      setError(String(error_));
     } finally {
       setBusy(false);
     }
@@ -326,8 +291,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
   const openLink = async (url: string) => {
     try {
       await openUrl(url);
-    } catch (cause) {
-      setError(`Could not open browser: ${String(cause)}`);
+    } catch (error_) {
+      setError(`Could not open browser: ${String(error_)}`);
     }
   };
 
@@ -355,8 +320,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
     <header className="github-header">
       <div className="github-heading"><GitBranch size={17} /><strong title={displayedRepoName}>{displayedRepoName}</strong></div>
       <div className="github-header-actions">
-        {status?.repoUrl && <button className="icon-button" title="Open repository in browser" aria-label="Open repository in browser" onClick={() => void openLink(status.repoUrl!)}><ExternalLink size={15} /></button>}
-        <button className="icon-button" title="Fetch and refresh repository" aria-label="Fetch and refresh repository" disabled={busy} onClick={() => void checkForUpdates()}>{busy ? <LoaderCircle size={15} className="github-spin" /> : <RefreshCw size={15} />}</button>
+        {status?.repoUrl && <IconButton label="Open repository in browser" onClick={() => status.repoUrl && void openLink(status.repoUrl)}><ExternalLink size={15} /></IconButton>}
+        <IconButton label="Fetch and refresh repository" disabled={busy} onClick={() => void checkForUpdates()}>{busy ? <LoaderCircle size={15} className="github-spin" /> : <RefreshCw size={15} />}</IconButton>
       </div>
     </header>
 
@@ -378,16 +343,16 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
     </section> : !status.authenticated ? <section className="github-setup-card">
       <div className="github-setup-icon"><Github size={24} /></div>
       <h2>Set up GitHub with Arc</h2>
-      {authSessionId ? <div className="github-auth-flow">
+      {authActive ? <div className="github-auth-flow">
         <p>{authDeviceCode ? "Enter this one-time code on GitHub:" : "Starting secure GitHub sign-in…"}</p>
-        {authDeviceCode && <div className="github-device-code"><code>{authDeviceCode}</code><button className="action-button action-button--secondary" onClick={() => void writeText(authDeviceCode).then(() => setNotice("Device code copied." )).catch((cause) => setAuthError(String(cause)))}>Copy code</button></div>}
+        {authDeviceCode && <div className="github-device-code"><code>{authDeviceCode}</code><Button variant="secondary" onClick={() => void writeText(authDeviceCode).then(() => setNotice("Device code copied." )).catch((error_: unknown) => setAuthError(String(error_)))}>Copy code</Button></div>}
         <span className="github-help">Browser opens automatically. Arc waits here until you approve sign-in.</span>
-        {authDeviceCode && <button className="action-button action-button--secondary" onClick={() => void openLink("https://github.com/login/device")}><ExternalLink size={13} /> Open GitHub device page</button>}
+        {authDeviceCode && <Button variant="secondary" onClick={() => void openLink("https://github.com/login/device")}><ExternalLink size={15} /> Open GitHub device page</Button>}
         {authError && <span className="github-auth-error">{authError}</span>}
-        <button className="github-text-button" onClick={() => void cancelAuth()}>Cancel sign-in</button>
+        <Button variant="ghost" size="sm" className="github-text-button" onClick={cancelAuth}>Cancel sign-in</Button>
       </div> : <>
         <p>Sign in once. Arc completes GitHub’s device authorization inside this panel.</p>
-        <button className="action-button action-button--primary" disabled={busy} onClick={() => void beginAuth()}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Github size={15} />} Sign in to GitHub</button>
+        <Button variant="primary" disabled={busy} onClick={() => void beginAuth()}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Github size={15} />} Sign in to GitHub</Button>
         {authError && <span className="github-auth-error">{authError}</span>}
       </>}
     </section> : !status.isGithubRepo ? <>
@@ -399,24 +364,24 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
         onEmail={setGitEmail}
         onSave={() => void perform(() => invoke("github_configure_identity", { name: gitName, email: gitEmail }), "Git identity saved.")}
       /> : null}
-      <section className="github-setup-card publish-card">
+      <Card className="github-setup-card publish-card">
         <div className="github-setup-icon"><Upload size={22} /></div>
         <h2>{status.isRepo ? "Publish this repository" : "Create a GitHub repository"}</h2>
         <p>{status.isRepo
           ? "This folder has Git history but no GitHub remote. Create a repository and connect it."
           : "Create a GitHub repository from this folder. Arc initializes Git when needed."}</p>
-        <label className="github-field"><span>Repository name</span><input value={repoName} onChange={(event) => setRepoName(event.target.value)} placeholder="my-project" /></label>
+        <label className="github-field"><span>Repository name</span><Input value={repoName} onChange={(event) => setRepoName(event.target.value)} placeholder="my-project" /></label>
         <label className="github-field"><span>Visibility</span><Select value={visibility} onChange={setVisibility} options={[{ value: "private", label: "Private" }, { value: "public", label: "Public" }]} /></label>
-        <button className="action-button action-button--primary" disabled={busy || !repoName.trim()} onClick={() => void perform(
+        <Button variant="primary" disabled={busy || !repoName.trim()} onClick={() => void perform(
           () => invoke("github_create_repo", { root: workspace, name: repoName.trim(), visibility }),
           "GitHub repository created.",
-        )}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Plus size={14} />} Create repository</button>
-      </section>
+        )}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Plus size={14} />} Create repository</Button>
+      </Card>
     </> : <>
       {status.behind > 0 && <div className="github-incoming-banner">
         <ArrowDownToLine size={15} />
         <span><strong>{status.behind} new commit{status.behind === 1 ? "" : "s"}</strong> available to pull from GitHub.</span>
-        <button className="action-button action-button--secondary" disabled={busy} onClick={() => void perform(() => invoke("github_pull", { root: workspace }), "Pulled changes.")}>Pull now</button>
+        <Button variant="secondary" disabled={busy} onClick={() => void perform(() => invoke("github_pull", { root: workspace }), "Pulled changes.")}>Pull now</Button>
       </div>}
       {status.ahead > 0 && <div className="github-feedback"><ArrowUpFromLine size={14} /> <strong>{status.ahead} local commit{status.ahead === 1 ? "" : "s"}</strong> ready to push.</div>}
       {status.remote && status.ahead === 0 && status.behind === 0 && <div className="github-feedback success">Branch is up to date with GitHub.</div>}
@@ -432,34 +397,34 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
 
       <section className="github-section github-branch-row">
         <label className="github-field"><span>Current branch</span><Select value={status.branch ?? ""} disabled={busy || !status.branches.length} onChange={(next) => void perform(() => invoke("github_switch_branch", { root: workspace, branch: next }))} options={[...(!status.branch ? [{ value: "", label: "No branch" }] : []), ...status.branches.map((branch) => ({ value: branch, label: branch }))]} /></label>
-        <div className="github-create-branch"><input value={branchName} onChange={(event) => setBranchName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void perform(async () => { await invoke("github_create_branch", { root: workspace, branch: branchName }); setBranchName(""); }); }} placeholder="New branch" aria-label="New branch name" />
-          <button className="icon-button" title="Create and switch branch" disabled={busy || !branchName.trim()} onClick={() => void perform(async () => { await invoke("github_create_branch", { root: workspace, branch: branchName }); setBranchName(""); })}><Plus size={15} /></button></div>
+        <div className="github-create-branch"><Input value={branchName} onChange={(event) => setBranchName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void perform(async () => { await invoke("github_create_branch", { root: workspace, branch: branchName }); setBranchName(""); }); }} placeholder="New branch" aria-label="New branch name" />
+          <IconButton label="Create and switch branch" disabled={busy || !branchName.trim()} onClick={() => void perform(async () => { await invoke("github_create_branch", { root: workspace, branch: branchName }); setBranchName(""); })}><Plus size={15} /></IconButton></div>
       </section>
       <section className="github-sync-row">
-        <button className="action-button action-button--secondary" disabled={busy || !status.remote} onClick={() => void perform(() => invoke("github_pull", { root: workspace }))}><ArrowDownToLine size={14} /> Pull</button>
-        <button className="action-button action-button--primary" disabled={busy || !status.remote || !status.branch} onClick={() => void perform(() => invoke("github_push", { root: workspace }))}><ArrowUpFromLine size={14} /> Push</button>
+        <Button variant="secondary" disabled={busy || !status.remote} onClick={() => void perform(() => invoke("github_pull", { root: workspace }))}><ArrowDownToLine size={14} /> Pull</Button>
+        <Button variant="primary" disabled={busy || !status.remote || !status.branch} onClick={() => void perform(() => invoke("github_push", { root: workspace }))}><ArrowUpFromLine size={14} /> Push</Button>
       </section>
 
       <section className="github-section github-changes">
         <div className="github-section-heading"><strong>Changes</strong><span>{status.changes.length}</span>
-          {status.changes.length > 0 && <button className="github-text-button" disabled={busy} onClick={() => void stageAll()}>{status.changes.every((change) => change.staged) ? "Unstage all" : "Stage all"}</button>}
+          {status.changes.length > 0 && <Button variant="ghost" size="sm" className="github-text-button" disabled={busy} onClick={() => void stageAll()}>{status.changes.every((change) => change.staged) ? "Unstage all" : "Stage all"}</Button>}
         </div>
         {status.changes.length ? <div className="github-change-list">{status.changes.map((change) => <label className="github-change" key={change.path} title={change.path}>
           <input type="checkbox" checked={change.staged} disabled={busy} onChange={(event) => void perform(() => invoke("github_stage", { root: workspace, path: change.path, stage: event.target.checked }))} />
-          <span className={`github-change-status ${change.status.toLowerCase()}`}>{change.status.slice(0, 1)}</span>
+          <Badge className={`github-change-status ${change.status.toLowerCase()}`} tone={change.status === "A" ? "success" : change.status === "D" ? "danger" : change.status === "M" ? "warning" : "neutral"}>{change.status.slice(0, 1)}</Badge>
           <span className="github-change-path">{change.path}</span>
           <span className="github-change-kind">{change.staged && change.unstaged ? "Staged + modified" : change.status}</span>
-        </label>)}</div> : <div className="github-empty-changes"><Check size={15} /> No local changes</div>}
+        </label>)}</div> : <EmptyState compact icon={<Check size={15} />} title="No local changes" className="github-empty-changes" />}
       </section>
 
       <section className="github-commit-section">
-        <input value={commitMessage} onChange={(event) => setCommitMessage(event.target.value)} placeholder="Summary (required)" aria-label="Commit summary" />
+        <Input value={commitMessage} onChange={(event) => setCommitMessage(event.target.value)} placeholder="Summary (required)" aria-label="Commit summary" />
         <textarea value={commitDescription} onChange={(event) => setCommitDescription(event.target.value)} placeholder="Description (optional)" aria-label="Commit description" rows={3} />
-        <button className="action-button action-button--primary github-commit-button" disabled={busy || !commitMessage.trim() || !status.changes.some((change) => change.staged) || !status.userName || !status.userEmail} onClick={() => void perform(async () => {
+        <Button variant="primary" className="github-commit-button" disabled={busy || !commitMessage.trim() || !status.changes.some((change) => change.staged) || !status.userName || !status.userEmail} onClick={() => void perform(async () => {
           await invoke("github_commit", { root: workspace, message: commitMessage, description: commitDescription });
           setCommitMessage("");
           setCommitDescription("");
-        }, "Changes committed.")}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Check size={14} />} Commit staged changes</button>
+        }, "Changes committed.")}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Check size={14} />} Commit staged changes</Button>
       </section>
 
     </>}
@@ -475,11 +440,10 @@ function IdentitySetup({ name, email, disabled, onName, onEmail, onSave }: {
   onEmail: (value: string) => void;
   onSave: () => void;
 }) {
-  return <section className="github-identity-card">
-    <strong>Set up commit identity</strong>
+  return <Card className="github-identity-card" header="Set up commit identity">
     <span>Git uses this name and email on your commits. Arc saves them to your global Git config.</span>
-    <input value={name} onChange={(event) => onName(event.target.value)} placeholder="Your name" aria-label="Git name" />
-    <input value={email} onChange={(event) => onEmail(event.target.value)} placeholder="you@example.com" aria-label="Git email" />
-    <button className="action-button action-button--secondary" disabled={disabled || !name.trim() || !email.trim()} onClick={onSave}>Save identity</button>
-  </section>;
+    <Input value={name} onChange={(event) => onName(event.target.value)} placeholder="Your name" aria-label="Git name" />
+    <Input value={email} onChange={(event) => onEmail(event.target.value)} placeholder="you@example.com" aria-label="Git email" />
+    <Button variant="secondary" disabled={disabled || !name.trim() || !email.trim()} onClick={onSave}>Save identity</Button>
+  </Card>;
 }

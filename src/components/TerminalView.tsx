@@ -1,8 +1,11 @@
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ColorResolver, defaultTheme, open, type RioTermHandle, type Theme } from "rioterm";
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
+import { ColorResolver, defaultTheme, open } from 'rioterm';
+import type { RioTermHandle, Theme } from 'rioterm';
 import { subscribeTerminalOutput, terminalOutputReady } from "../lib/terminalOutput";
-import { resolveTerminalFont, themeColorWithOpacity, type AppSettings, type ThemeDefinition } from "../lib/settings";
+import { resolveTerminalFont, themeColorWithOpacity } from '../lib/settings';
+import type { AppSettings, ThemeDefinition } from '../lib/settings';
 
 type TerminalSession = { id: string; cwd: string; command?: string };
 type TerminalSettings = Pick<AppSettings,
@@ -36,12 +39,13 @@ function isDark(color: string): boolean {
   return channels !== undefined && Math.max(...channels) < 96;
 }
 
+// eslint-disable-next-line typescript/unbound-method
 const resolveCellColor = ColorResolver.prototype.resolve;
 ColorResolver.prototype.resolve = function (this: ColorResolver, packed: number, isForeground: boolean) {
   const color = resolveCellColor.call(this, packed, isForeground);
   const alpha = backgroundAlpha(this.theme.background);
   if (alpha >= 1) return color;
-  if (!isForeground) return withCellAlpha(color, alpha);
+  if (!isForeground) return color === this.theme.background ? color : withCellAlpha(color, 1 - (1 - alpha) / 3);
   return isDark(this.theme.background) && isDark(color) ? withCellAlpha(color, alpha) : color;
 };
 
@@ -112,7 +116,7 @@ export default function TerminalView({ session, active, theme, settings, onTitle
           if (!inputBuffer) return;
           const pending = inputBuffer;
           inputBuffer = "";
-          void invoke("terminal_write", { id: session.id, data: pending }).catch((error) => {
+          void invoke("terminal_write", { id: session.id, data: pending }).catch((error: unknown) => {
             if (!disposed) term.write(`\r\nTerminal input failed: ${String(error)}\r\n`);
           });
         };
@@ -140,7 +144,7 @@ export default function TerminalView({ session, active, theme, settings, onTitle
           const cols = Math.max(2, Math.floor(width / baseCellWidth));
           const rows = Math.max(2, Math.floor(height / baseCellHeight));
           const cellWidth = width / cols;
-          (renderer as unknown as { cellWidth: number }).cellWidth = cellWidth;
+          Reflect.set(renderer, "cellWidth", cellWidth);
           term.setCellSize(cellWidth, baseCellHeight);
           if (cols !== term.options.cols || rows !== term.options.rows) term.resize(cols, rows);
           if (renderer.element instanceof HTMLCanvasElement) {
@@ -159,7 +163,26 @@ export default function TerminalView({ session, active, theme, settings, onTitle
         fitObserver.observe(element);
         fitToSurface();
 
+        const onKeyDownCapture = (event: KeyboardEvent) => {
+          if (event.type !== "keydown" || event.metaKey || event.altKey) return;
+          if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "v") {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            void readText().then((text) => {
+              if (text && !disposed) term.paste(text);
+            }).catch(() => undefined);
+            return;
+          }
+          if (event.shiftKey && !event.ctrlKey && event.key === "Enter" && event.isTrusted && event.target instanceof HTMLTextAreaElement) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            event.target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", ctrlKey: true, repeat: event.repeat }));
+          }
+        };
+        element.addEventListener("keydown", onKeyDownCapture, true);
+
         const disposables = [
+          { dispose: () => element.removeEventListener("keydown", onKeyDownCapture, true) },
           term.onUpdate(() => syncSize()),
           term.onTitleChange((title) => onTitleChange(session.id, title.trim() || "Terminal")),
           term.onData((bytes) => {
