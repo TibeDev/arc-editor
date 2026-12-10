@@ -966,14 +966,30 @@
   color: var(--app-muted, var(--app-muted));
 }
 
-.agents-reasoning {
+.agents-activity-group {
   margin-bottom: 8px;
-  color: var(--app-muted, var(--app-muted));
   font-size: var(--font-md);
 }
 
-.agents-reasoning summary {
+.agents-activity-group summary {
   cursor: pointer;
+  color: var(--app-muted, var(--app-muted));
+}
+
+.agents-activity-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+  padding-left: var(--space-sm);
+  border-left: 2px solid var(--app-border, var(--app-border));
+}
+
+.agents-activity-group-reasoning {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--app-muted, var(--app-muted));
 }
 
 .agents-tool {
