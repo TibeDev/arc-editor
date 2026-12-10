@@ -6,7 +6,7 @@ Brief for AI coding agents working on Arc. Subsystem detail lives in nested `AGE
 
 **Arc** is a desktop workspace for web development: file browser, Monaco editor, terminal (rioterm + PTY), web preview, GitHub panel, Agents, a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
 
-- Package `arc-ide`, version `0.1.5-beta.1`, identifier `dev.arc.ide`
+- Package `arc-ide`, version `0.1.6-beta.1`, identifier `dev.arc.ide`
 - Tauri 2 (Rust) + React 19 + TypeScript (strict) + Vite 6. Prettier 3 is embedded for formatting
 - Primary platform: Linux (Omarchy/Arch). CI also builds and tests Windows and macOS
 - No router, no state library. Vitest for frontend tests (`src/**/*.test.ts`), `#[cfg(test)]` modules for Rust

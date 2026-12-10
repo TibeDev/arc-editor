@@ -31,7 +31,10 @@ import {
 } from "../lib/splitLayout";
 import type { GroupId, SplitPlacement } from "../lib/splitLayout";
 import type { AppSettings, ThemeDefinition } from "../lib/settings";
-import type { PreviewTab } from "../components/WebPreview";
+import type {
+  PreviewBrowserTab,
+  PreviewTab,
+} from "../components/WebPreview";
 import {
   AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
@@ -73,6 +76,7 @@ export function EditorPane({
   onSelect,
   onTerminalTitleChange,
   workspace,
+  groupActive,
   diskConflict,
   onConflictReload,
   onConflictKeep,
@@ -85,6 +89,10 @@ export function EditorPane({
   pluginViews,
   previews,
   onPreviewChange,
+  onPreviewAddTab,
+  onPreviewCloseTab,
+  onPreviewActivateTab,
+  previewObscured,
   editorViews,
   onSelectionChange,
   settings,
@@ -104,6 +112,7 @@ export function EditorPane({
   onSelect: (id: GroupId, path: string) => void;
   onTerminalTitleChange: (id: string, title: string) => void;
   workspace: string;
+  groupActive: boolean;
   diskConflict?: boolean;
   onConflictReload?: (path: string) => void;
   onConflictKeep?: (path: string) => void;
@@ -117,8 +126,13 @@ export function EditorPane({
   previews: PreviewTab[];
   onPreviewChange: (
     key: string,
-    patch: Partial<Pick<PreviewTab, "url" | "title">>,
+    tabId: string,
+    patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>,
   ) => void;
+  onPreviewAddTab: (key: string, url?: string) => void;
+  onPreviewCloseTab: (key: string, tabId: string) => void;
+  onPreviewActivateTab: (key: string, tabId: string) => void;
+  previewObscured: boolean;
   editorViews: {
     current: Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>;
   };
@@ -546,7 +560,18 @@ export function EditorPane({
                               : pluginView
                                 ? pluginView.title
                                 : preview
-                                  ? preview.title || preview.url || "Preview"
+                                  ? (() => {
+                                      const browserTab =
+                                        preview.tabs.find(
+                                          (entry) =>
+                                            entry.id === preview.activeId,
+                                        ) ?? preview.tabs[0];
+                                      return (
+                                        browserTab?.title ||
+                                        browserTab?.url ||
+                                        "Preview"
+                                      );
+                                    })()
                                   : (tab?.name ?? "")}
               </span>
               {tab?.dirty ? (
@@ -609,7 +634,16 @@ export function EditorPane({
               <WebPreview
                 tab={preview}
                 workspace={workspace}
-                onChange={(patch) => onPreviewChange(key, patch)}
+                active={groupActive && group.activePath === key}
+                obscured={previewObscured}
+                appZoom={settings.zoomLevel}
+                onChange={(tabId, patch) =>
+                  onPreviewChange(key, tabId, patch)
+                }
+                onAddTab={(url) => onPreviewAddTab(key, url)}
+                onCloseTab={(tabId) => onPreviewCloseTab(key, tabId)}
+                onActivateTab={(tabId) => onPreviewActivateTab(key, tabId)}
+                onClosePanel={() => onClose(group.id, key)}
               />
             </Suspense>
           </div>

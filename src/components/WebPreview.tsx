@@ -1,22 +1,73 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   ArrowLeft,
   ArrowRight,
   ExternalLink,
   FolderOpen,
+  Globe,
+  Minus,
+  Plus,
   RotateCw,
+  X,
 } from "lucide-react";
+import { Button, EmptyState, IconButton, Input } from "../ui";
 import "./WebPreview.css";
 
-export type PreviewTab = { key: string; url: string; title: string };
+export type PreviewBrowserTab = {
+  id: string;
+  url: string;
+  title: string;
+};
+
+export type PreviewTab = {
+  key: string;
+  tabs: PreviewBrowserTab[];
+  activeId: string;
+};
 
 type Props = {
   tab: PreviewTab;
   workspace: string;
-  onChange: (patch: Partial<Pick<PreviewTab, "url" | "title">>) => void;
+  active: boolean;
+  obscured: boolean;
+  appZoom: number;
+  onChange: (
+    tabId: string,
+    patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>,
+  ) => void;
+  onAddTab: (url?: string) => void;
+  onCloseTab: (tabId: string) => void;
+  onActivateTab: (tabId: string) => void;
+  onClosePanel: () => void;
 };
+
+type TabViewProps = {
+  panelKey: string;
+  browserTab: PreviewBrowserTab;
+  workspace: string;
+  active: boolean;
+  obscured: boolean;
+  appZoom: number;
+  onChange: (patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>) => void;
+};
+
+type PreviewBounds = { x: number; y: number; width: number; height: number };
+
+type PreviewNavigation = {
+  label: string;
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  error?: string;
+};
+
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 5;
 
 function normalizeUrl(value: string): string | null {
   const trimmed = value.trim();
@@ -28,24 +79,101 @@ function normalizeUrl(value: string): string | null {
   return `https://${trimmed}`;
 }
 
-export default function WebPreview({ tab, workspace, onChange }: Props) {
-  const [draft, setDraft] = useState(tab.url);
-  const [history, setHistory] = useState<{ entries: string[]; index: number }>(
-    () => ({ entries: tab.url ? [tab.url] : [], index: tab.url ? 0 : -1 }),
-  );
-  const [reloadKey, setReloadKey] = useState(0);
-  const [blocked, setBlocked] = useState(false);
-  const [error, setError] = useState("");
-  const [serving, setServing] = useState(false);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const urlInput = useRef<HTMLInputElement>(null);
+function previewLabel(key: string): string {
+  return `preview-${key.replaceAll(/[^a-zA-Z0-9\-/_]/g, "-")}`;
+}
 
-  // eslint-disable-next-line react/set-state-in-effect -- Syncs the URL draft with the active tab.
-  useEffect(() => setDraft(tab.url), [tab.url]);
+function BrowserTabView({
+  panelKey,
+  browserTab,
+  workspace,
+  active,
+  obscured,
+  appZoom,
+  onChange,
+}: TabViewProps) {
+  const label = useMemo(
+    () => previewLabel(`${panelKey}:${browserTab.id}`),
+    [browserTab.id, panelKey],
+  );
+  const [draft, setDraft] = useState(browserTab.url);
+  const [loading, setLoading] = useState(false);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [serving, setServing] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [urlFocused, setUrlFocused] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const urlInput = useRef<HTMLInputElement>(null);
+  const visibleRef = useRef(false);
+  const requestedUrl = useRef("");
+  const ensurePromise = useRef<Promise<void> | null>(null);
+  const closeTimer = useRef<number | null>(null);
+  const browserTabRef = useRef(browserTab);
+  const onChangeRef = useRef(onChange);
 
   useEffect(() => {
-    const start = () => document.body.classList.add("arc-dragging");
-    const end = () => document.body.classList.remove("arc-dragging");
+    browserTabRef.current = browserTab;
+    onChangeRef.current = onChange;
+  }, [browserTab, onChange]);
+
+  // eslint-disable-next-line react/set-state-in-effect -- Syncs the URL draft with the active browserTab.
+  useEffect(() => setDraft(browserTab.url), [browserTab.url]);
+
+  const focusUrl = useCallback(() => {
+    urlInput.current?.focus();
+    urlInput.current?.select();
+  }, []);
+
+  useEffect(() => {
+    if (!active || browserTab.url) return;
+    const frame = requestAnimationFrame(focusUrl);
+    return () => cancelAnimationFrame(frame);
+  }, [active, browserTab.url, focusUrl]);
+
+  const measure = useCallback((): PreviewBounds | null => {
+    const element = stage.current;
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return null;
+    const scale =
+      (window.devicePixelRatio || 1) * (Number.isFinite(appZoom) && appZoom > 0 ? appZoom : 1);
+    return {
+      x: rect.x * scale,
+      y: rect.y * scale,
+      width: rect.width * scale,
+      height: rect.height * scale,
+    };
+  }, [appZoom]);
+
+  const setVisible = useCallback(() => {
+    if (!isTauri()) return;
+    void invoke("preview_webview_set_visible", {
+      label,
+      visible: visibleRef.current && Boolean(measure()),
+    }).catch(() => undefined);
+  }, [label, measure]);
+
+  const ensure = useCallback(
+    (url: string) => {
+      if (!isTauri() || !url) return;
+      const bounds = measure();
+      if (!bounds) return;
+      const pending = invoke("preview_webview_ensure", { label, url, bounds })
+        .then(() => setVisible())
+        .catch((error_: unknown) => setError(String(error_)));
+      ensurePromise.current = pending;
+      void pending;
+    },
+    [label, measure, setVisible],
+  );
+
+  useEffect(() => {
+    const start = () => setDragging(true);
+    const end = () => setDragging(false);
     document.addEventListener("dragstart", start);
     document.addEventListener("dragend", end);
     document.addEventListener("drop", end);
@@ -53,45 +181,144 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
       document.removeEventListener("dragstart", start);
       document.removeEventListener("dragend", end);
       document.removeEventListener("drop", end);
-      document.body.classList.remove("arc-dragging");
     };
   }, []);
 
   useEffect(() => {
-    if (!tab.url || !isTauri()) {
-  // eslint-disable-next-line react/set-state-in-effect -- Resets the blocked state after a frame check.
-      setBlocked(false);
-      return;
+    if (!isTauri()) return;
+    return () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+      closeTimer.current = window.setTimeout(() => {
+        closeTimer.current = null;
+        const pending = ensurePromise.current;
+        if (pending) {
+          void (async () => {
+            try {
+              await pending;
+            } finally {
+              void invoke("preview_webview_close", { label }).catch(
+                () => undefined,
+              );
+            }
+          })();
+        } else {
+          void invoke("preview_webview_close", { label }).catch(
+            () => undefined,
+          );
+        }
+      }, 0);
+    };
+  }, [label]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
     }
+    if (!active || !browserTab.url) return;
+    if (requestedUrl.current === browserTab.url) return;
+    requestedUrl.current = browserTab.url;
+    ensure(browserTab.url);
+  }, [active, ensure, browserTab.url]);
+
+  useEffect(() => {
+    visibleRef.current = Boolean(
+      active && !obscured && !dragging && !urlFocused && browserTab.url,
+    );
+    setVisible();
+  }, [active, obscured, dragging, setVisible, browserTab.url, urlFocused]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const element = stage.current;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const bounds = measure();
+      if (!bounds) {
+        setVisible();
+        return;
+      }
+      void invoke("preview_webview_set_bounds", { label, bounds }).catch(
+        () => undefined,
+      );
+      setVisible();
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(update);
+    };
+    schedule();
+    const observer = new ResizeObserver(schedule);
+    if (element) observer.observe(element);
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", schedule);
+    };
+  }, [label, measure, setVisible]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
     let cancelled = false;
-    void invoke<boolean>("preview_frame_check", { url: tab.url })
-      .then((allowed) => {
-        if (!cancelled) setBlocked(!allowed);
-      })
-      .catch(() => {
-        if (!cancelled) setBlocked(false);
-      });
+    const unlisten = [
+      listen<PreviewNavigation>("preview:navigation", (event) => {
+        if (cancelled || event.payload.label !== label) return;
+        const update = event.payload;
+        setLoading(update.loading);
+        setCanGoBack(update.canGoBack);
+        setCanGoForward(update.canGoForward);
+        setLoadError(update.error ?? "");
+        if (update.url) {
+          requestedUrl.current = update.url;
+          setDraft(update.url);
+        }
+        const patch: Partial<Pick<PreviewBrowserTab, "url" | "title">> = {};
+        if (update.url && update.url !== browserTabRef.current.url) patch.url = update.url;
+        const title = update.title.trim();
+        if (title && title !== browserTabRef.current.title) patch.title = title.slice(0, 80);
+        if (patch.url || patch.title) onChangeRef.current(patch);
+      }),
+      listen<{ label: string }>("preview:focus-url", (event) => {
+        if (cancelled || event.payload.label !== label) return;
+        setUrlFocused(true);
+        if (isTauri())
+          void invoke("preview_webview_set_visible", { label, visible: false })
+            .catch(() => undefined)
+            .then(() => window.setTimeout(focusUrl, 30));
+        else requestAnimationFrame(focusUrl);
+      }),
+      listen<{ label: string; scale: number }>("preview:zoom", (event) => {
+        if (cancelled || event.payload.label !== label) return;
+        setZoom(event.payload.scale);
+      }),
+    ];
     return () => {
       cancelled = true;
+      for (const listener of unlisten) {
+        void listener.then((stop) => stop()).catch(() => undefined);
+      }
     };
-  }, [tab.url]);
+  }, [focusUrl, label]);
 
-  const commit = (url: string, push: boolean) => {
-    setDraft(url);
-    setBlocked(false);
+  const action = (name: "back" | "forward" | "reload" | "stop") => {
+    if (!isTauri() || !browserTab.url) return;
     setError("");
-    if (push) {
-      setHistory((current) => {
-        const entries =
-          current.index >= 0
-            ? current.entries.slice(0, current.index + 1)
-            : [];
-        if (entries.at(-1) === url) return current;
-        const next = [...entries, url];
-        return { entries: next, index: next.length - 1 };
-      });
-    }
-    onChange({ url });
+    if (name === "reload") setLoadError("");
+    void invoke("preview_webview_action", { label, action: name }).catch(
+      (error_: unknown) => setError(String(error_)),
+    );
+  };
+
+  const applyZoom = (next: number) => {
+    const scale = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(next * 100) / 100));
+    setZoom(scale);
+    if (!isTauri() || !browserTab.url) return;
+    void invoke("preview_webview_set_zoom", { label, scale }).catch(
+      (error_: unknown) => setError(String(error_)),
+    );
   };
 
   const navigate = (value: string) => {
@@ -100,7 +327,20 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
       setError("Enter a valid http:// or https:// URL.");
       return;
     }
-    commit(url, true);
+    if (!url) return;
+    setError("");
+    setLoadError("");
+    setUrlFocused(false);
+    urlInput.current?.blur();
+    if (url === browserTab.url) {
+      requestedUrl.current = url;
+      if (isTauri())
+        void invoke("preview_webview_navigate", { label, url }).catch(
+          (error_: unknown) => setError(String(error_)),
+        );
+      return;
+    }
+    onChange({ url });
   };
 
   const pasteClipboard = async () => {
@@ -120,13 +360,6 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
     }
   };
 
-  const move = (offset: number) => {
-    const index = history.index + offset;
-    if (index < 0 || index >= history.entries.length) return;
-    setHistory({ ...history, index });
-    commit(history.entries[index], false);
-  };
-
   const serveWorkspace = async () => {
     if (!isTauri()) {
       setError("Preview server is available in Arc desktop.");
@@ -134,12 +367,13 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
     }
     setServing(true);
     setError("");
+    setLoadError("");
     try {
       const info = await invoke<{ root: string; url: string }>(
         "preview_server_start",
         { root: workspace, entry: "" },
       );
-      commit(info.url, true);
+      onChange({ url: info.url });
     } catch (error_) {
       setError(String(error_));
     } finally {
@@ -148,27 +382,66 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
   };
 
   const openExternal = () => {
-    if (!tab.url) return;
+    if (!browserTab.url) return;
     if (!isTauri()) {
-      window.open(tab.url, "_blank", "noopener");
+      window.open(browserTab.url, "_blank", "noopener");
       return;
     }
-    void invoke("open_external_url", { url: tab.url }).catch((error_: unknown) =>
+    void invoke("open_external_url", { url: browserTab.url }).catch((error_: unknown) =>
       setError(String(error_)),
     );
   };
 
-  const handleLoad = () => {
-    try {
-      const title = frame.current?.contentDocument?.title.trim();
-      if (title && title !== tab.title) onChange({ title: title.slice(0, 80) });
-    } catch {
-      // Cross-origin frames do not expose the document title.
+  const retry = () => {
+    if (!browserTab.url) return;
+    setError("");
+    action("reload");
+  };
+
+  const handleShortcut = (event: React.KeyboardEvent) => {
+    const control = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (event.altKey && event.key === "ArrowLeft") {
+      event.preventDefault();
+      action("back");
+      return;
+    }
+    if (event.altKey && event.key === "ArrowRight") {
+      event.preventDefault();
+      action("forward");
+      return;
+    }
+    if (control && key === "r") {
+      event.preventDefault();
+      action(loading ? "stop" : "reload");
+      return;
+    }
+    if (control && (event.key === "+" || event.key === "=" || key === "+")) {
+      event.preventDefault();
+      applyZoom(zoom + 0.1);
+      return;
+    }
+    if (control && (event.key === "-" || key === "-")) {
+      event.preventDefault();
+      applyZoom(zoom - 0.1);
+      return;
+    }
+    if (control && event.key === "0") {
+      event.preventDefault();
+      applyZoom(1);
+      return;
+    }
+    if (control && key === "l") {
+      event.preventDefault();
+      urlInput.current?.focus();
+      urlInput.current?.select();
     }
   };
 
+  const message = error || loadError;
+
   return (
-    <div className="web-preview">
+    <div className="web-preview-pane">
       <form
         className="web-preview-bar"
         onSubmit={(event) => {
@@ -176,40 +449,46 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
           navigate(draft);
         }}
       >
-        <button
-          type="button"
-          title="Back"
-          disabled={history.index <= 0}
-          onClick={() => move(-1)}
+        <IconButton
+          label="Back"
+          size="sm"
+          onKeyDown={handleShortcut}
+          disabled={!canGoBack}
+          onClick={() => action("back")}
         >
-          <ArrowLeft size={14} />
-        </button>
-        <button
-          type="button"
-          title="Forward"
-          disabled={history.index >= history.entries.length - 1}
-          onClick={() => move(1)}
+          <ArrowLeft size={15} />
+        </IconButton>
+        <IconButton
+          label="Forward"
+          size="sm"
+          onKeyDown={handleShortcut}
+          disabled={!canGoForward}
+          onClick={() => action("forward")}
         >
-          <ArrowRight size={14} />
-        </button>
-        <button
-          type="button"
-          title="Reload"
-          disabled={!tab.url}
-          onClick={() => {
-            setBlocked(false);
-            setReloadKey((value) => value + 1);
-          }}
+          <ArrowRight size={15} />
+        </IconButton>
+        <IconButton
+          label={loading ? "Stop loading" : "Reload"}
+          size="sm"
+          onKeyDown={handleShortcut}
+          disabled={!browserTab.url}
+          onClick={() => action(loading ? "stop" : "reload")}
         >
-          <RotateCw size={15} />
-        </button>
-        <input
+          {loading ? <X size={15} /> : <RotateCw size={15} />}
+        </IconButton>
+        <Input
           ref={urlInput}
+          className="web-preview-url"
           value={draft}
           spellCheck={false}
           placeholder="http://localhost:5173"
           aria-label="Preview URL"
           onKeyDown={(event) => {
+            handleShortcut(event);
+            if (event.key === "Escape") {
+              setUrlFocused(false);
+              event.currentTarget.blur();
+            }
             if (
               isTauri() &&
               (event.ctrlKey || event.metaKey) &&
@@ -219,6 +498,7 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
               void pasteClipboard();
             }
           }}
+          onBlur={() => setUrlFocused(false)}
           onPaste={(event) => {
             if (isTauri()) {
               event.preventDefault();
@@ -227,54 +507,179 @@ export default function WebPreview({ tab, workspace, onChange }: Props) {
           }}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <button
-          type="button"
-          title="Open in browser"
-          disabled={!tab.url}
+        <IconButton
+          label="Zoom out"
+          size="sm"
+          onKeyDown={handleShortcut}
+          disabled={!browserTab.url || zoom <= ZOOM_MIN}
+          onClick={() => applyZoom(zoom - 0.1)}
+        >
+          <Minus size={15} />
+        </IconButton>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="web-preview-zoom"
+          onKeyDown={handleShortcut}
+          aria-label="Reset zoom"
+          title="Reset zoom"
+          disabled={!browserTab.url}
+          onClick={() => applyZoom(1)}
+        >
+          {Math.round(zoom * 100)}%
+        </Button>
+        <IconButton
+          label="Zoom in"
+          size="sm"
+          onKeyDown={handleShortcut}
+          disabled={!browserTab.url || zoom >= ZOOM_MAX}
+          onClick={() => applyZoom(zoom + 0.1)}
+        >
+          <Plus size={15} />
+        </IconButton>
+        <IconButton
+          label="Open in browser"
+          size="sm"
+          onKeyDown={handleShortcut}
+          disabled={!browserTab.url}
           onClick={openExternal}
         >
           <ExternalLink size={15} />
-        </button>
+        </IconButton>
       </form>
-      {error && <div className="web-preview-error">{error}</div>}
-      <div className="web-preview-stage">
-        <div className="web-preview-shield" />
-        {!tab.url ? (
-          <div className="web-preview-empty">
-            <span>Enter a dev server URL above.</span>
-            <button
-              type="button"
-              disabled={!workspace || serving}
-              onClick={() => void serveWorkspace()}
-            >
-              <FolderOpen size={14} />
-              {serving ? "Starting server..." : "Serve workspace files"}
-            </button>
-            <span>Local URLs and workspace HTML work in the preview.</span>
-          </div>
-        ) : blocked ? (
-          <div className="web-preview-blocked">
-            <span>This site does not allow embedding.</span>
-            <button type="button" onClick={openExternal}>
-              <ExternalLink size={14} />
-              Open in browser
-            </button>
-            <button type="button" onClick={() => setBlocked(false)}>
-              Try anyway
-            </button>
-          </div>
-        ) : (
-          <iframe
-            ref={frame}
-            key={`${tab.url}:${reloadKey}`}
-            className="web-preview-frame"
-            src={tab.url}
-            title={tab.title || "Web preview"}
-            allow="clipboard-read; clipboard-write; fullscreen"
-            referrerPolicy="no-referrer"
-            onLoad={handleLoad}
+      {message && (
+        <div className="web-preview-error" role="alert">
+          <span>{message}</span>
+          {browserTab.url && (
+            <Button variant="ghost" size="sm" onClick={retry}>
+              Retry
+            </Button>
+          )}
+          <IconButton
+            label="Dismiss preview error"
+            size="sm"
+            onClick={() => {
+              setError("");
+              setLoadError("");
+            }}
+          >
+            <X size={15} />
+          </IconButton>
+        </div>
+      )}
+      {loading && (
+        <div
+          className="web-preview-progress"
+          role="progressbar"
+          aria-label="Page loading"
+        />
+      )}
+      <div className="web-preview-stage" ref={stage}>
+        {!browserTab.url && (
+          <EmptyState
+            icon={<Globe size={20} />}
+            title="Enter a dev server URL above."
+            description="Local URLs and workspace HTML work in the preview."
+            action={
+              <Button
+                variant="secondary"
+                disabled={!workspace || serving}
+                loading={serving}
+                onClick={() => void serveWorkspace()}
+              >
+                <FolderOpen size={14} />
+                {serving ? "Starting server..." : "Serve workspace files"}
+              </Button>
+            }
           />
         )}
+      </div>
+    </div>
+  );
+}
+
+export default function WebPreview({
+  tab,
+  workspace,
+  active,
+  obscured,
+  appZoom,
+  onChange,
+  onAddTab,
+  onCloseTab,
+  onActivateTab,
+  onClosePanel,
+}: Props) {
+  const activeTab =
+    tab.tabs.find((browserTab) => browserTab.id === tab.activeId) ??
+    tab.tabs[0];
+
+  return (
+    <div className="web-preview">
+      <div className="web-preview-tabs" role="tablist" aria-label="Preview tabs">
+        {tab.tabs.map((browserTab) => {
+          const selected = browserTab.id === tab.activeId;
+          const title = browserTab.title.trim() || browserTab.url || "New tab";
+          return (
+            <div
+              key={browserTab.id}
+              className={`web-preview-tab ${selected ? "active" : ""}`}
+            >
+              <Button
+                variant="ghost"
+                size="sm"
+                className="web-preview-tab-label"
+                role="tab"
+                aria-selected={selected}
+                title={title}
+                onClick={() => onActivateTab(browserTab.id)}
+              >
+                <Globe size={14} />
+                <span>{title}</span>
+              </Button>
+              <IconButton
+                label="Close preview tab"
+                size="sm"
+                onClick={() =>
+                  tab.tabs.length > 1
+                    ? onCloseTab(browserTab.id)
+                    : onClosePanel()
+                }
+              >
+                <X size={14} />
+              </IconButton>
+            </div>
+          );
+        })}
+        <IconButton
+          label="New preview tab"
+          size="sm"
+          onClick={() => onAddTab()}
+        >
+          <Plus size={15} />
+        </IconButton>
+      </div>
+      <div className="web-preview-bodies">
+        {activeTab &&
+          tab.tabs.map((browserTab) => (
+            <div
+              key={browserTab.id}
+              className={`web-preview-tab-host ${
+                browserTab.id === tab.activeId ? "active" : ""
+              }`}
+              aria-hidden={browserTab.id !== tab.activeId}
+            >
+              <BrowserTabView
+                panelKey={tab.key}
+                browserTab={browserTab}
+                workspace={workspace}
+                active={active && browserTab.id === tab.activeId}
+                obscured={obscured}
+                appZoom={appZoom}
+                onChange={(patch) => onChange(browserTab.id, patch)}
+              />
+            </div>
+          ))}
       </div>
     </div>
   );

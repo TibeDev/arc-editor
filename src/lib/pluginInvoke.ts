@@ -11,7 +11,13 @@ const BLOCKED_COMMANDS = new Set([
   "usage_overview",
 ]);
 
-const BLOCKED_PREFIXES = ["plugin_secret_", "remote_", "push_", "stt_"];
+const BLOCKED_PREFIXES = [
+  "plugin_secret_",
+  "preview_webview_",
+  "remote_",
+  "push_",
+  "stt_",
+];
 
 export function isPluginCommandBlocked(command: string): boolean {
   return (
