@@ -182,7 +182,7 @@
 }
 .app-theme-arc-modern .command-palette-dialog > div > button {
   min-height: 40px;
-  padding: 8px 8px;
+  padding: 8px;
   border-radius: var(--radius-sm);
 }
 .app-theme-arc-modern .command-palette-dialog small,

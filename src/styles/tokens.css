@@ -58,7 +58,6 @@
   --z-resizer: 3;
   --z-tools: 12;
   --z-popover: 20;
-  --z-settings: 40;
   --z-titlebar: 60;
   --z-window-resize: 70;
   --z-overlay: 80;
@@ -91,7 +90,6 @@
   --glass-surface-filter: blur(var(--editor-glass-blur, 18px))
     saturate(var(--editor-glass-saturation, 130%));
   --glass-settings-filter: blur(26px) saturate(140%);
-  --glass-settings-panel-filter: blur(32px) saturate(140%);
   --glass-overlay-filter: blur(4px);
 }
 

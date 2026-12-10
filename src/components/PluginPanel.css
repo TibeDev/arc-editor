@@ -218,11 +218,6 @@
   font-size: var(--font-xs);
   text-align: center;
 }
-.plugin-empty {
-  padding: 16px 0;
-  color: var(--muted);
-  font-size: var(--font-sm);
-}
 .plugin-section-tools {
   display: flex;
   align-items: center;

@@ -44,27 +44,6 @@
 .bw-header svg {
   color: var(--app-accent);
 }
-.bw-dot {
-  color: var(--app-muted);
-}
-.bw-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--app-muted);
-  cursor: pointer;
-}
-.bw-icon:hover {
-  background: var(--app-hover);
-  color: var(--app-text);
-}
-
 .bw-scroll,
 .bw-list {
   scrollbar-width: thin;
@@ -256,7 +235,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 8px;
+  padding: 8px;
   min-width: 0;
   background: var(--app-raised);
   border: 1px solid var(--app-border);
@@ -296,7 +275,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 8px 8px;
+  padding: 8px;
   background: var(--app-raised);
   border: 1px solid var(--app-border);
   border-radius: 8px;

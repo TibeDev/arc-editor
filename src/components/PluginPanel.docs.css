@@ -72,7 +72,7 @@
 .plugin-docs-markdown pre {
   overflow: auto;
   margin: 14px 0;
-  padding: 16px 16px;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--app-canvas);
@@ -100,7 +100,7 @@
 }
 .plugin-docs-markdown th,
 .plugin-docs-markdown td {
-  padding: 8px 8px;
+  padding: 8px;
   border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
