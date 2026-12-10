@@ -1,18 +1,18 @@
-.web-preview {
+.browser {
   min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
   background: var(--app-canvas);
 }
-.web-preview-pane {
+.browser-pane {
   min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
   background: var(--app-canvas);
 }
-.web-preview-tabs {
+.browser-tabs {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -22,37 +22,37 @@
   overflow-x: auto;
   flex: none;
 }
-.web-preview-tab {
+.browser-tab {
   display: flex;
   align-items: center;
   min-width: 0;
   border-radius: var(--radius-sm);
 }
-.web-preview-tab.active {
+.browser-tab.active {
   background: var(--app-hover);
 }
-.web-preview-tab-label {
+.browser-tab-label {
   min-width: 0;
   max-width: 220px;
   justify-content: flex-start;
   overflow: hidden;
 }
-.web-preview-tab-label span {
+.browser-tab-label span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.web-preview-bodies {
+.browser-bodies {
   min-height: 0;
   flex: 1;
   display: flex;
 }
-.web-preview-tab-host {
+.browser-tab-host {
   display: none;
   flex: 1;
   min-height: 0;
 }
-.web-preview-tab-host.active {
+.browser-tab-host.active {
   display: flex;
 }
 .preview-host {
@@ -63,7 +63,7 @@
 .preview-host.active {
   display: flex;
 }
-.web-preview-bar {
+.browser-bar {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -71,15 +71,15 @@
   border-bottom: 1px solid var(--app-border);
   background: var(--app-surface);
 }
-.web-preview-url {
+.browser-url {
   flex: 1;
 }
-.web-preview-zoom {
+.browser-zoom {
   min-width: max-content;
   color: var(--app-secondary);
   font-variant-numeric: tabular-nums;
 }
-.web-preview-error {
+.browser-error {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -89,18 +89,18 @@
   color: var(--app-error);
   font-size: var(--font-sm);
 }
-.web-preview-error span {
+.browser-error span {
   flex: 1;
   min-width: 0;
 }
-.web-preview-progress {
+.browser-progress {
   height: 2px;
   flex: none;
   background: var(--app-accent);
   transform-origin: left center;
-  animation: web-preview-progress calc(var(--motion-base) * 8) var(--ease-standard) infinite;
+  animation: browser-progress calc(var(--motion-base) * 8) var(--ease-standard) infinite;
 }
-@keyframes web-preview-progress {
+@keyframes browser-progress {
   0% {
     transform: scaleX(0.05);
     opacity: 0.5;
@@ -114,13 +114,13 @@
     opacity: 0.5;
   }
 }
-.web-preview-stage {
+.browser-stage {
   position: relative;
   min-height: 0;
   flex: 1;
   display: flex;
   background: var(--app-canvas);
 }
-.web-preview-stage > .ui-empty-state {
+.browser-stage > .ui-empty-state {
   flex: 1;
 }

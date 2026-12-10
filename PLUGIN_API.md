@@ -98,7 +98,7 @@ const guide = await api.app.creationGuide("theme"); // "theme" | "app-theme" | "
 
 `getState()` returns workspace path, active file, open files and dirty flags, terminal sessions, settings, and active theme.
 
-`api.openPreview(url)` opens the built-in web preview tab for a URL, for example the result of `api.localServer.start(...)`.
+`api.openPreview(url)` opens the built-in browser tab for a URL, for example the result of `api.localServer.start(...)`.
 
 ## Workspace files
 

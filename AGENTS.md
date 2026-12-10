@@ -4,7 +4,7 @@ Brief for AI coding agents working on Arc. Subsystem detail lives in nested `AGE
 
 ## What this project is
 
-**Arc** is a desktop workspace for web development: file browser, Monaco editor, terminal (rioterm + PTY), web preview, GitHub panel, Agents, a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
+**Arc** is a desktop workspace for web development: file browser, Monaco editor, terminal (rioterm + PTY), browser, GitHub panel, Agents, a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
 
 - Package `arc-ide`, version `0.1.6-beta.1`, identifier `dev.arc.ide`
 - Tauri 2 (Rust) + React 19 + TypeScript (strict) + Vite 6. Prettier 3 is embedded for formatting
@@ -17,7 +17,7 @@ Brief for AI coding agents working on Arc. Subsystem detail lives in nested `AGE
 src/App.tsx              Composition root: state wiring plus a small render tree
 src/app/                 App shell modules: types, constants, helpers, leaf components, render blocks
 src/app/hooks/           App domain hooks (settings, themes, updater, editor layout, terminals and previews)
-src/components/          Panels (Settings, GitHub, Plugins, Build, Remote, WebPreview, ThemeMaker) + colocated CSS
+src/components/          Panels (Settings, GitHub, Plugins, Build, Remote, Browser, ThemeMaker) + colocated CSS
 src/components/agents/   The one Agents UI, shared by desktop and remote
 src/lib/                 Plugin runtime, settings and themes, transport, Monaco, terminal buffers
 src/lib/agents/          Agents client store, IPC wrappers, types, trust

@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { Button, EmptyState, IconButton, Input } from "../ui";
-import "./WebPreview.css";
+import "./Browser.css";
 
 export type PreviewBrowserTab = {
   id: string;
@@ -441,9 +441,9 @@ function BrowserTabView({
   const message = error || loadError;
 
   return (
-    <div className="web-preview-pane">
+    <div className="browser-pane">
       <form
-        className="web-preview-bar"
+        className="browser-bar"
         onSubmit={(event) => {
           event.preventDefault();
           navigate(draft);
@@ -478,11 +478,11 @@ function BrowserTabView({
         </IconButton>
         <Input
           ref={urlInput}
-          className="web-preview-url"
+          className="browser-url"
           value={draft}
           spellCheck={false}
           placeholder="http://localhost:5173"
-          aria-label="Preview URL"
+          aria-label="Browser URL"
           onKeyDown={(event) => {
             handleShortcut(event);
             if (event.key === "Escape") {
@@ -519,7 +519,7 @@ function BrowserTabView({
         <Button
           variant="ghost"
           size="sm"
-          className="web-preview-zoom"
+          className="browser-zoom"
           onKeyDown={handleShortcut}
           aria-label="Reset zoom"
           title="Reset zoom"
@@ -548,7 +548,7 @@ function BrowserTabView({
         </IconButton>
       </form>
       {message && (
-        <div className="web-preview-error" role="alert">
+        <div className="browser-error" role="alert">
           <span>{message}</span>
           {browserTab.url && (
             <Button variant="ghost" size="sm" onClick={retry}>
@@ -556,7 +556,7 @@ function BrowserTabView({
             </Button>
           )}
           <IconButton
-            label="Dismiss preview error"
+            label="Dismiss browser error"
             size="sm"
             onClick={() => {
               setError("");
@@ -569,17 +569,17 @@ function BrowserTabView({
       )}
       {loading && (
         <div
-          className="web-preview-progress"
+          className="browser-progress"
           role="progressbar"
           aria-label="Page loading"
         />
       )}
-      <div className="web-preview-stage" ref={stage}>
+      <div className="browser-stage" ref={stage}>
         {!browserTab.url && (
           <EmptyState
             icon={<Globe size={20} />}
-            title="Enter a dev server URL above."
-            description="Local URLs and workspace HTML work in the preview."
+            title="Open a URL above."
+            description="Paste any http or https address, or serve workspace files."
             action={
               <Button
                 variant="secondary"
@@ -598,7 +598,7 @@ function BrowserTabView({
   );
 }
 
-export default function WebPreview({
+export default function Browser({
   tab,
   workspace,
   active,
@@ -615,20 +615,20 @@ export default function WebPreview({
     tab.tabs[0];
 
   return (
-    <div className="web-preview">
-      <div className="web-preview-tabs" role="tablist" aria-label="Preview tabs">
+    <div className="browser">
+      <div className="browser-tabs" role="tablist" aria-label="Browser tabs">
         {tab.tabs.map((browserTab) => {
           const selected = browserTab.id === tab.activeId;
           const title = browserTab.title.trim() || browserTab.url || "New tab";
           return (
             <div
               key={browserTab.id}
-              className={`web-preview-tab ${selected ? "active" : ""}`}
+              className={`browser-tab ${selected ? "active" : ""}`}
             >
               <Button
                 variant="ghost"
                 size="sm"
-                className="web-preview-tab-label"
+                className="browser-tab-label"
                 role="tab"
                 aria-selected={selected}
                 title={title}
@@ -638,7 +638,7 @@ export default function WebPreview({
                 <span>{title}</span>
               </Button>
               <IconButton
-                label="Close preview tab"
+                label="Close browser tab"
                 size="sm"
                 onClick={() =>
                   tab.tabs.length > 1
@@ -652,19 +652,19 @@ export default function WebPreview({
           );
         })}
         <IconButton
-          label="New preview tab"
+          label="New browser tab"
           size="sm"
           onClick={() => onAddTab()}
         >
           <Plus size={15} />
         </IconButton>
       </div>
-      <div className="web-preview-bodies">
+      <div className="browser-bodies">
         {activeTab &&
           tab.tabs.map((browserTab) => (
             <div
               key={browserTab.id}
-              className={`web-preview-tab-host ${
+              className={`browser-tab-host ${
                 browserTab.id === tab.activeId ? "active" : ""
               }`}
               aria-hidden={browserTab.id !== tab.activeId}

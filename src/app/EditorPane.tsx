@@ -34,7 +34,7 @@ import type { AppSettings, ThemeDefinition } from "../lib/settings";
 import type {
   PreviewBrowserTab,
   PreviewTab,
-} from "../components/WebPreview";
+} from "../components/Browser";
 import {
   AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
@@ -58,7 +58,7 @@ import type {
 
 const TerminalView = lazy(() => import("../components/TerminalView"));
 const GithubPanel = lazy(() => import("../components/GithubPanel"));
-const WebPreview = lazy(() => import("../components/WebPreview"));
+const Browser = lazy(() => import("../components/Browser"));
 
 export const applyingExternalModelEdit = { active: false };
 
@@ -631,7 +631,7 @@ export function EditorPane({
             aria-hidden={group.activePath !== key}
           >
             <Suspense fallback={<div className="editor-empty" />}>
-              <WebPreview
+              <Browser
                 tab={preview}
                 workspace={workspace}
                 active={groupActive && group.activePath === key}

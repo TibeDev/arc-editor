@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import type {
   PreviewBrowserTab,
   PreviewTab,
-} from "../../components/WebPreview";
+} from "../../components/Browser";
 import type { GroupId } from "../../lib/splitLayout";
 import type { EditorGroup, TerminalSession } from "../types";
 import { AGENTS_TAB_KEY, PREVIEW_PREFIX } from "../constants";
