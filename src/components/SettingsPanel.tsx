@@ -218,6 +218,15 @@ function SettingRow({ id, label, description, wide = false, children }: {
   </div>;
 }
 
+function SettingsToggleInput({ checked, disabled = false, ariaLabel, onChange }: {
+  checked: boolean;
+  disabled?: boolean;
+  ariaLabel?: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return <input type="checkbox" checked={checked} disabled={disabled} aria-label={ariaLabel} onChange={(event) => onChange(event.target.checked)} />;
+}
+
 function SettingToggleRow({ id, label, description, checked, disabled = false, onChange }: {
   id: string;
   label?: string;
@@ -235,7 +244,7 @@ function SettingToggleRow({ id, label, description, checked, disabled = false, o
       {detail && <span className="settings-row-description">{detail}</span>}
     </span>
     <span className="settings-row-control">
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <SettingsToggleInput checked={checked} disabled={disabled} onChange={onChange} />
     </span>
   </label>;
 }
@@ -572,7 +581,7 @@ export default function SettingsPanel({
     [agentProviders, settings.agentEnabledProviderIds],
   );
   const selectedAgentProvider =
-    enabledAgentProviders.find((provider) => provider.id === agentTab) ?? enabledAgentProviders[0];
+    agentProviders.find((provider) => provider.id === agentTab) ?? enabledAgentProviders[0] ?? agentProviders[0];
   const selectedAgentProviderId = selectedAgentProvider?.id ?? "";
   useEffect(() => {
     if (activeCategory !== "ai") return;
@@ -688,8 +697,8 @@ export default function SettingsPanel({
     setAgentModelQuery("");
   };
   const handleAgentTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
-    const next = keyTarget(event, index, enabledAgentProviders.length);
-    const provider = next === null ? null : enabledAgentProviders[next];
+    const next = keyTarget(event, index, agentProviders.length);
+    const provider = next === null ? null : agentProviders[next];
     if (!provider) return;
     event.preventDefault();
     selectAgentProvider(provider.id);
@@ -708,10 +717,22 @@ export default function SettingsPanel({
   const matchingModelCount = modelQuery
     ? selectedAgentModels.filter(modelMatches).length
     : selectedAgentModels.length;
+  const setShownModelsVisible = (visible: boolean) => {
+    const keys = selectedAgentModels
+      .filter(modelMatches)
+      .map((model) => `${model.providerID}/${model.modelID}`);
+    if (!keys.length) return;
+    const hidden = new Set(settings.agentHiddenModelIds);
+    for (const key of keys) {
+      if (visible) hidden.delete(key);
+      else hidden.add(key);
+    }
+    onChange({ agentHiddenModelIds: [...hidden] });
+  };
 
   const settingsIndex = useMemo<SettingsIndexEntry[]>(() => [
     ...SETTINGS_INDEX,
-    ...selectedAgentModels.map((model) => ({
+    ...Object.values(agentModels).flat().map((model) => ({
       id: `agentModel:${model.providerID}/${model.modelID}`,
       label: model.name,
       description: `${model.providerName} model in the Agents picker.`,
@@ -736,15 +757,19 @@ export default function SettingsPanel({
       section: contribution.title,
       keywords: [contribution.pluginName],
     }))),
-  ], [pluginConfigurations, updateAvailable, selectedAgentModels]);
+  ], [pluginConfigurations, updateAvailable, agentModels]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     const rendered = new Set(Array.from(document.querySelectorAll<HTMLElement>("[data-setting-id]"), (row) => row.dataset.settingId ?? ""));
     const expected = new Set(settingsIndex.filter((entry) => entry.when?.(settings) !== false).map((entry) => entry.id));
-    for (const id of expected) if (!rendered.has(id)) console.warn(`[settings] Missing row for search entry "${id}".`);
+    const selectedPrefix = selectedAgentProviderId ? `agentModel:${selectedAgentProviderId}/` : null;
+    for (const id of expected) {
+      if (id.startsWith("agentModel:") && !id.startsWith(selectedPrefix ?? "")) continue;
+      if (!rendered.has(id)) console.warn(`[settings] Missing row for search entry "${id}".`);
+    }
     for (const id of rendered) if (!expected.has(id)) console.warn(`[settings] Row "${id}" is missing from the search index.`);
-  }, [settings, settingsIndex]);
+  }, [settings, settingsIndex, selectedAgentProviderId]);
 
   const availableFonts = useMemo(() => ({
     interface: interfaceFonts.filter((option) => !option.value || isFontAvailable(option.value)),
@@ -799,8 +824,15 @@ export default function SettingsPanel({
     setActiveResult(0);
     setActiveCategory(entry.category);
     setNavOpen(false);
-    if (entry.id === "agentHiddenModelIds" || entry.id.startsWith("agentModel:")) {
+    if (entry.id === "agentHiddenModelIds") {
       setAgentModelQuery("");
+    }
+    if (entry.id.startsWith("agentModel:")) {
+      setAgentModelQuery("");
+      const providerId = entry.id.slice("agentModel:".length).split("/")[0];
+      if (providerId && agentProviders.some((provider) => provider.id === providerId)) {
+        setAgentTab(providerId);
+      }
     }
     setPendingJump(entry.id);
   };
@@ -1119,126 +1151,143 @@ export default function SettingsPanel({
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Agents" description="Providers, remaining usage, and model visibility." hidden={activeCategory !== "ai"}>
-              <SettingsSection title="Providers">
-                <SettingRow id="agentEnabledProviderIds" wide>
-                  <div className="settings-provider-grid">
-                    {agentProviders.map((provider) => {
-                      const enabled = settings.agentEnabledProviderIds.includes(provider.id);
-                      const terminal = provider.kind === "terminal";
-                      return <Button
-                        variant="ghost"
-                        key={provider.id}
-                        aria-pressed={enabled}
-                        title={terminal ? TERMINAL_PROVIDER_NOTE : undefined}
-                        className={`settings-provider-card${enabled ? " enabled" : ""}`}
-                        onClick={() => setProviderEnabled(provider.id, !enabled)}
-                      >
-                        <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong>{terminal && <Badge>Terminal</Badge>}</span>
-                        <span className="settings-provider-switch" aria-hidden="true"><i /></span>
-                      </Button>;
-                    })}
-                    {agentProviders.length === 0 && <p className="settings-note">Open Agents once to load providers.</p>}
-                  </div>
-                  {agentProviders.some((provider) => provider.kind === "terminal") && <p className="settings-note">Terminal providers: {TERMINAL_PROVIDER_NOTE}</p>}
-                </SettingRow>
-              </SettingsSection>
-              <SettingsSection title="Usage">
-                <div className="settings-agent-usage">
-                  {enabledAgentProviders.length === 0 ? (
-                    <p className="settings-note">
-                      {agentProviders.length === 0
-                        ? "Open Agents once to load providers."
-                        : "Enable a provider above to see usage and choose models."}
-                    </p>
-                  ) : (
-                    <div className="settings-agent-tabs" role="tablist" aria-label="Providers" aria-orientation="vertical">
-                      {enabledAgentProviders.map((provider, index) => {
+              <SettingsSection
+                title="Providers"
+                description={agentProviders.length > 0 ? `${enabledAgentProviders.length} of ${agentProviders.length} enabled. Select a provider to see its usage and models.` : undefined}
+              >
+                {agentProviders.length === 0 ? (
+                  <p className="settings-note">Open Agents once to load providers.</p>
+                ) : (
+                  <div className="settings-agent-layout">
+                    <div className="settings-agent-providers" role="tablist" aria-label="Agent providers" aria-orientation="vertical" data-setting-id="agentEnabledProviderIds">
+                      {agentProviders.map((provider, index) => {
+                        const enabled = settings.agentEnabledProviderIds.includes(provider.id);
                         const active = provider.id === selectedAgentProviderId;
-                        return <Button
-                          key={provider.id}
-                          role="tab"
-                          aria-selected={active}
-                          tabIndex={active ? 0 : -1}
-                          data-agent-tab={provider.id}
-                          variant={active ? "secondary" : "ghost"}
-                          size="sm"
-                          className="settings-agent-tab"
-                          onClick={() => selectAgentProvider(provider.id)}
-                          onKeyDown={(event) => handleAgentTabKeyDown(event, index)}
-                        >
-                          <ProviderIcon driver={provider.driver} size={14} />
-                          <span>{provider.label}</span>
-                        </Button>;
+                        const models = agentModels[provider.id];
+                        const shown = models?.filter((model) => !hiddenModelSet.has(`${model.providerID}/${model.modelID}`)).length;
+                        const meta = provider.kind === "terminal"
+                          ? "Terminal provider"
+                          : models
+                            ? `${shown} of ${models.length} models shown`
+                            : enabled ? "Models load on first use" : "Not enabled";
+                        return <div key={provider.id} role="presentation" className={`settings-agent-provider-row${active ? " active" : ""}${enabled ? "" : " off"}`}>
+                          <Button
+                            id={`settings-agent-tab-${provider.id}`}
+                            role="tab"
+                            aria-selected={active}
+                            tabIndex={active ? 0 : -1}
+                            data-agent-tab={provider.id}
+                            variant="ghost"
+                            size="sm"
+                            className="settings-agent-provider"
+                            title={provider.kind === "terminal" ? TERMINAL_PROVIDER_NOTE : undefined}
+                            onClick={() => selectAgentProvider(provider.id)}
+                            onKeyDown={(event) => handleAgentTabKeyDown(event, index)}
+                          >
+                            <ProviderIcon driver={provider.driver} size={15} />
+                            <span className="settings-agent-provider-text">
+                              <strong>{provider.label}</strong>
+                              <small>{meta}</small>
+                            </span>
+                          </Button>
+                          <span className="settings-row--toggle settings-agent-provider-toggle">
+                            <SettingsToggleInput
+                              checked={enabled}
+                              ariaLabel={`Enable ${provider.label}`}
+                              onChange={(next) => {
+                                setProviderEnabled(provider.id, next);
+                                if (next) selectAgentProvider(provider.id);
+                              }}
+                            />
+                          </span>
+                        </div>;
                       })}
                     </div>
-                  )}
-                  {selectedAgentProvider && (
-                    <div className="settings-agent-main">
-                      <div data-setting-id="providerUsage">
-                        <ProviderUsage enabledProviderIds={settings.agentEnabledProviderIds} providerId={selectedAgentProvider.id} />
-                      </div>
-                      <div className="settings-agent-models" data-setting-id="agentHiddenModelIds">
-                        <div className="settings-agent-models-header">
-                          <div>
-                            <h4 className="settings-agent-models-title">Models</h4>
-                            <p className="settings-note settings-agent-models-note">Unchecked models stay out of the model picker. Open chats keep their current model.</p>
-                          </div>
-                          {selectedAgentProvider.kind !== "terminal" && (
-                            <div className="settings-agent-models-search">
-                              <Input
-                                type="search"
-                                leading={<Search size={14} />}
-                                value={agentModelQuery}
-                                onChange={(event) => setAgentModelQuery(event.target.value)}
-                                placeholder="Search models"
-                                aria-label={`Search ${selectedAgentProvider.label} models`}
-                              />
-                            </div>
+                    {selectedAgentProvider && (
+                      <div className="settings-agent-detail" role="tabpanel" aria-labelledby={`settings-agent-tab-${selectedAgentProvider.id}`} tabIndex={0}>
+                        <div className="settings-agent-detail-head">
+                          <ProviderIcon driver={selectedAgentProvider.driver} size={16} />
+                          <h4>{selectedAgentProvider.label}</h4>
+                          {selectedAgentProvider.kind === "terminal" && <Badge>Terminal</Badge>}
+                          {!settings.agentEnabledProviderIds.includes(selectedAgentProvider.id) && (
+                            <Button size="sm" onClick={() => setProviderEnabled(selectedAgentProvider.id, true)}>Enable provider</Button>
                           )}
                         </div>
-                        {selectedAgentProvider.kind === "terminal" ? (
-                          <div className="settings-agent-model-state">
-                            <p className="settings-note">{selectedAgentProvider.label} picks its model in its own terminal.</p>
-                          </div>
-                        ) : selectedAgentModelsLoading ? (
-                          <div className="settings-agent-model-state">
-                            <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
-                            <span>Loading models…</span>
-                          </div>
-                        ) : selectedAgentModels.length === 0 ? (
-                          <div className="settings-agent-empty">
-                            <EmptyState
-                              compact
-                              title="No models loaded"
-                              description="Open a chat with this provider to load its models."
-                              action={<Button size="sm" onClick={() => reloadAgentModels(selectedAgentProvider.id)}>Retry</Button>}
-                            />
+                        {settings.agentEnabledProviderIds.includes(selectedAgentProvider.id) ? (
+                          <div data-setting-id="providerUsage">
+                            <ProviderUsage enabledProviderIds={settings.agentEnabledProviderIds} providerId={selectedAgentProvider.id} />
                           </div>
                         ) : (
-                          <div className="settings-agent-models-list">
-                            {selectedAgentModels.map((model) => {
-                              const key = `${model.providerID}/${model.modelID}`;
-                              return <div key={key} hidden={!modelMatches(model)}>
-                                <SettingToggleRow
-                                  id={`agentModel:${key}`}
-                                  label={model.name}
-                                  description={model.contextWindow
-                                    ? `${model.providerName} · ${Math.round(model.contextWindow / 1000)}k context`
-                                    : model.providerName}
-                                  checked={!hiddenModelSet.has(key)}
-                                  onChange={(visible) => setModelVisible(key, visible)}
-                                />
-                              </div>;
-                            })}
-                            {matchingModelCount === 0 && (
-                              <p className="settings-note settings-agent-models-empty">No models match &ldquo;{agentModelQuery.trim()}&rdquo;.</p>
-                            )}
-                          </div>
+                          <p className="settings-note settings-agent-detail-note">
+                            {selectedAgentProvider.label} is off. Enable it to see usage{selectedAgentProvider.kind === "terminal" ? "" : " and forecasts"}.
+                          </p>
                         )}
+                        <div className="settings-agent-models" data-setting-id="agentHiddenModelIds">
+                          {selectedAgentProvider.kind === "terminal" ? (
+                            <div className="settings-agent-model-state">
+                              <p className="settings-note">{selectedAgentProvider.label} picks its model in its own terminal. {TERMINAL_PROVIDER_NOTE}</p>
+                            </div>
+                          ) : selectedAgentModelsLoading ? (
+                            <div className="settings-agent-model-state">
+                              <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
+                              <span>Loading models…</span>
+                            </div>
+                          ) : selectedAgentModels.length === 0 ? (
+                            <div className="settings-agent-empty">
+                              <EmptyState
+                                compact
+                                title="No models loaded"
+                                description="Open a chat with this provider to load its models."
+                                action={<Button size="sm" onClick={() => reloadAgentModels(selectedAgentProvider.id)}>Retry</Button>}
+                              />
+                            </div>
+                          ) : (
+                            <>
+                              <div className="settings-agent-models-actions">
+                                <Button size="sm" variant="ghost" disabled={matchingModelCount === 0} onClick={() => setShownModelsVisible(true)}>Show all</Button>
+                                <Button size="sm" variant="ghost" disabled={matchingModelCount === 0} onClick={() => setShownModelsVisible(false)}>Hide all</Button>
+                                <div className="settings-agent-models-search">
+                                  <Input
+                                    type="search"
+                                    leading={<Search size={14} />}
+                                    value={agentModelQuery}
+                                    onChange={(event) => setAgentModelQuery(event.target.value)}
+                                    placeholder="Search models"
+                                    aria-label={`Search ${selectedAgentProvider.label} models`}
+                                  />
+                                </div>
+                              </div>
+                              <div className="settings-agent-models-list">
+                                {selectedAgentModels.map((model) => {
+                                  const key = `${model.providerID}/${model.modelID}`;
+                                  return <label
+                                    key={key}
+                                    hidden={!modelMatches(model)}
+                                    className="settings-row--toggle settings-agent-model"
+                                    data-setting-id={`agentModel:${key}`}
+                                  >
+                                    <span className="settings-agent-model-name">{model.name}</span>
+                                    {model.contextWindow ? (
+                                      <span className="settings-agent-model-meta">{Math.round(model.contextWindow / 1000)}k context</span>
+                                    ) : null}
+                                    <SettingsToggleInput
+                                      checked={!hiddenModelSet.has(key)}
+                                      ariaLabel={`Show ${model.name} in model picker`}
+                                      onChange={(next) => setModelVisible(key, next)}
+                                    />
+                                  </label>;
+                                })}
+                                {matchingModelCount === 0 && (
+                                  <p className="settings-note settings-agent-models-empty">No models match &ldquo;{agentModelQuery.trim()}&rdquo;.</p>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Speech" description="Dictation for the Agents composer." hidden={activeCategory !== "speech"}>

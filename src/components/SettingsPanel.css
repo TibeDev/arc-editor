@@ -750,116 +750,114 @@
   white-space: nowrap;
 }
 
-.settings-provider-grid {
+.settings-agent-layout {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: var(--space-sm);
-  width: 100%;
-}
-
-.settings-provider-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg);
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-sm);
-  background: var(--app-raised);
-  color: var(--app-text);
-  text-align: left;
-}
-
-.settings-provider-card:hover:not(:disabled) {
-  border-color: var(--app-muted);
-}
-
-.settings-provider-card.enabled {
-  border-color: var(--app-accent);
-  background: color-mix(in srgb, var(--app-accent) 10%, var(--app-raised));
-}
-
-.settings-provider-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.settings-provider-card strong {
-  font-size: var(--font-md);
-}
-
-.settings-provider-switch {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 20px;
-  padding: 2px;
-  border-radius: var(--radius-pill);
-  background: var(--app-border);
-}
-
-.settings-provider-switch i {
-  display: block;
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-circle);
-  background: var(--app-muted);
-  transition: transform var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
-}
-
-.settings-provider-card.enabled .settings-provider-switch {
-  background: var(--app-accent);
-}
-
-.settings-provider-card.enabled .settings-provider-switch i {
-  transform: translateX(14px);
-  background: var(--app-accent-text);
-}
-
-.settings-provider-card .ui-button-content {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-}
-
-.settings-agent-usage {
-  display: grid;
-  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
-  gap: var(--space-lg);
+  grid-template-columns: minmax(200px, 248px) minmax(0, 1fr);
+  gap: var(--space-2xl);
   align-items: start;
   padding: var(--space-xl);
 }
 
-.settings-agent-tabs {
+.settings-agent-providers {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
   min-width: 0;
 }
 
-.settings-agent-tabs .action-button {
-  width: 100%;
+.settings-agent-provider-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
+}
+
+.settings-agent-provider-row:hover {
+  background: var(--app-hover);
+}
+
+.settings-agent-provider-row.active {
+  background: var(--app-selected);
+}
+
+.settings-agent-provider-row.off .settings-agent-provider-text strong {
+  color: var(--app-secondary);
+}
+
+.settings-agent-provider {
+  flex: 1 1 auto;
+  min-width: 0;
   justify-content: flex-start;
   text-align: left;
 }
 
-.settings-agent-tab .ui-button-content {
+.settings-agent-provider .ui-button-content {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   gap: var(--space-sm);
+  width: 100%;
+  min-width: 0;
 }
 
-.settings-agent-main {
+.settings-agent-provider-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-agent-provider-text strong {
+  overflow: hidden;
+  color: var(--app-text);
+  font-size: var(--font-md);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-agent-provider-text small {
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-agent-provider-toggle {
+  flex: 0 0 auto;
+}
+
+.settings-agent-detail {
   display: flex;
   flex-direction: column;
   gap: var(--space-xl);
   min-width: 0;
-  max-height: 480px;
-  padding-left: var(--space-xl);
+  height: 0;
+  min-height: 100%;
+  padding-right: var(--space-sm);
   overflow-y: auto;
-  border-left: 1px solid var(--app-border);
+}
+
+.settings-agent-detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.settings-agent-detail-head h4 {
+  margin: 0;
+  color: var(--app-text);
+  font-size: var(--font-lg);
+  font-weight: 500;
+}
+
+.settings-agent-detail-head .action-button {
+  margin-left: auto;
+}
+
+.settings-agent-detail-note {
+  margin: 0;
 }
 
 .settings-agent-models {
@@ -869,32 +867,57 @@
   min-width: 0;
 }
 
-.settings-agent-models-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-lg);
-}
-
-.settings-agent-models-title {
-  margin: 0 0 var(--space-xs);
-  color: var(--app-secondary);
-  font-size: var(--font-md);
-  font-weight: 500;
-}
-
-.settings-agent-models-note {
-  margin: 0;
-}
-
 .settings-agent-models-search {
-  flex: 0 1 240px;
+  flex: 1 1 180px;
   min-width: 160px;
+}
+
+.settings-agent-models-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
 }
 
 .settings-agent-models-list {
   border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
+}
+
+.settings-agent-model {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  padding: var(--space-sm) var(--space-lg);
+  border-bottom: 1px solid var(--app-border);
+}
+
+.settings-agent-model:last-child {
+  border-bottom: 0;
+}
+
+.settings-agent-model:hover {
+  background: var(--app-hover);
+}
+
+.settings-agent-model-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-text);
+  font-size: var(--font-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-agent-model-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings-agent-models-empty {
@@ -916,23 +939,17 @@
 }
 
 @media (max-width: 720px) {
-  .settings-agent-usage {
+  .settings-agent-layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-xl);
+    padding: var(--space-lg);
   }
 
-  .settings-agent-tabs {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .settings-agent-main {
-    padding: var(--space-lg) 0 0;
-    border-top: 1px solid var(--app-border);
-    border-left: none;
-  }
-
-  .settings-agent-models-header {
-    flex-direction: column;
+  .settings-agent-detail {
+    height: auto;
+    min-height: 0;
+    padding-right: 0;
+    overflow-y: visible;
   }
 
   .settings-agent-models-search {
