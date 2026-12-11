@@ -26,6 +26,12 @@ import type {
   ProviderStatus,
 } from "./types";
 
+export type AgentCatalog = {
+  agentOptions: AgentOption[];
+  commands: ProviderCommand[];
+  skills: ProviderSkill[];
+};
+
 export type AgentsState = {
   loaded: boolean;
   loading: boolean;
@@ -45,6 +51,7 @@ export type AgentsState = {
   agentOptions: AgentOption[];
   commands: ProviderCommand[];
   skills: ProviderSkill[];
+  catalogs: Record<string, AgentCatalog>;
   availability: Record<string, ProviderAvailability>;
   installProviderId: string | null;
   chatSeed: IssueChatSeed | null;
@@ -70,6 +77,7 @@ const initialState: AgentsState = {
   agentOptions: [],
   commands: [],
   skills: [],
+  catalogs: {},
   availability: {},
   installProviderId: null,
   chatSeed: null,
@@ -403,10 +411,30 @@ async function loadCatalog(providerId?: string) {
       fail(error);
     },
   );
-  const optional = <T,>(load: Promise<T[]>, key: "agentOptions" | "commands" | "skills") =>
+  const catalog: AgentCatalog = state.catalogs[provider.id] ?? {
+    agentOptions: [],
+    commands: [],
+    skills: [],
+  };
+  const optional = <K extends keyof AgentCatalog>(
+    load: Promise<AgentCatalog[K]>,
+    key: K,
+  ) =>
     load.then(
-      (value) => setState({ [key]: value }),
-      () => setState({ [key]: [] }),
+      (value) => {
+        catalog[key] = value;
+        setState({
+          [key]: value,
+          catalogs: { ...state.catalogs, [provider.id]: { ...catalog } },
+        });
+      },
+      () => {
+        catalog[key] = [] as AgentCatalog[K];
+        setState({
+          [key]: [],
+          catalogs: { ...state.catalogs, [provider.id]: { ...catalog } },
+        });
+      },
     );
   await Promise.all([
     models,
@@ -734,8 +762,9 @@ export const store = {
     }
   },
   async ensureModels(providerId: string) {
-    if (!providerId || liveModels.has(providerId)) return;
+    if (!providerId) return;
     if (isTerminalProvider(providerId)) return;
+    if (liveModels.has(providerId) && state.catalogs[providerId]) return;
     if (!state.status?.running || state.status.instanceId !== providerId) {
       await store.startProvider(providerId, false);
       return;

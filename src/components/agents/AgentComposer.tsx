@@ -21,11 +21,36 @@ import AgentModelPicker from "./AgentModelPicker";
 
 const ARC_FILE_MIME = "application/x-arc-file";
 const DICTATION_PREVIEW_CHARS = 160;
+const MODEL_COMMAND: ProviderCommand = {
+  name: "model",
+  description: "Choose provider and model",
+};
 
 function formatCompactTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
   return String(value);
+}
+
+function rangeBounds(target: Range): DOMRect | null {
+  const rect = target.getBoundingClientRect();
+  return rect.width || rect.height ? rect : null;
+}
+
+function measureCaretRect(editor: HTMLElement, range: Range): DOMRect | null {
+  const direct = rangeBounds(range) ?? [...range.getClientRects()].at(0);
+  if (direct) return direct;
+  if (!range.collapsed || !editor.contains(range.startContainer)) return null;
+  const saved = range.cloneRange();
+  const marker = document.createElement("span");
+  marker.textContent = "\u200b";
+  range.cloneRange().insertNode(marker);
+  const box = marker.getBoundingClientRect();
+  marker.remove();
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(saved);
+  return box.width || box.height ? box : null;
 }
 
 function pathsFromTransfer(data: DataTransfer): string[] {
@@ -144,6 +169,7 @@ export default function AgentComposer({
   busy,
   commands,
   skills,
+  history = [],
   providers,
   providerId,
   onProviderChange,
@@ -164,6 +190,7 @@ export default function AgentComposer({
   busy: boolean;
   commands: ProviderCommand[];
   skills: ProviderSkill[];
+  history?: string[];
   providers: AgentProviderInstance[];
   providerId: string;
   onProviderChange: (providerId: string) => void;
@@ -180,7 +207,12 @@ export default function AgentComposer({
   shortcutEnabled?: boolean;
 }) {
   const [value, setValue] = useState("");
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const historyNavRef = useRef<{ index: number | null; draft: string }>({
+    index: null,
+    draft: "",
+  });
   const editorRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const attachmentsRef = useRef<Attachment[]>([]);
@@ -197,7 +229,10 @@ export default function AgentComposer({
     const trimmed = value.trimStart();
     if (trimmed.startsWith("/")) {
       const query = trimmed.slice(1).toLowerCase();
-      return commands
+      const available = commands.some((command) => command.name === "model")
+        ? commands
+        : [MODEL_COMMAND, ...commands];
+      return available
         .filter((command) => command.name.toLowerCase().includes(query))
         .slice(0, 8)
         .map((command) => ({
@@ -540,6 +575,27 @@ export default function AgentComposer({
     syncValue();
   };
 
+  const recallHistory = (direction: -1 | 1): boolean => {
+    if (!history.length || attachmentsRef.current.length) return false;
+    const nav = historyNavRef.current;
+    let index = nav.index;
+    if (index === null) {
+      if (direction === 1) return false;
+      nav.draft = editorRef.current?.innerText ?? "";
+      index = history.length;
+    }
+    const next = index + direction;
+    if (next >= history.length) {
+      nav.index = null;
+      replaceEditorText(nav.draft);
+      return true;
+    }
+    const clamped = Math.max(0, next);
+    nav.index = clamped;
+    replaceEditorText(history[clamped]);
+    return true;
+  };
+
   useEffect(() => {
     if (!seedText || appliedSeedIdRef.current === seedText.id) return;
     appliedSeedIdRef.current = seedText.id;
@@ -571,6 +627,14 @@ export default function AgentComposer({
     });
     const text = clone.innerText.trim();
     if (!text) return;
+    historyNavRef.current = { index: null, draft: "" };
+    if (text === "/model") {
+      editor.innerHTML = "";
+      setValue("");
+      applyAttachments([]);
+      setModelPickerOpen(true);
+      return;
+    }
     const paths = [
       ...new Set(
         [...editor.querySelectorAll<HTMLElement>("[data-file-path]")]
@@ -748,7 +812,10 @@ export default function AgentComposer({
           aria-placeholder="Ask anything. @ files, $ skills, / commands"
           enterKeyHint="send"
           data-placeholder="Ask anything. @ files, $ skills, / commands"
-          onInput={syncValue}
+          onInput={() => {
+            historyNavRef.current = { index: null, draft: "" };
+            syncValue();
+          }}
           onPaste={(event) => {
             const imageFiles = Array.from(event.clipboardData.files).filter(
               (file) => file.type.startsWith("image/"),
@@ -825,6 +892,38 @@ export default function AgentComposer({
               event.preventDefault();
               void speech.cancel();
               return;
+            }
+            if (
+              (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+              !event.shiftKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !hints.length &&
+              !modelPickerOpen
+            ) {
+              const selection = window.getSelection();
+              const editor = editorRef.current;
+              if (selection?.rangeCount && selection.isCollapsed && editor) {
+                const range = selection.getRangeAt(0);
+                const all = document.createRange();
+                all.selectNodeContents(editor);
+                const lines = [...all.getClientRects()].filter(
+                  (rect) => rect.height > 0,
+                );
+                const firstRect = lines.at(0);
+                const lastRect = lines.at(-1);
+                const caret = measureCaretRect(editor, range);
+                const atTop =
+                  !firstRect || !caret || caret.top <= firstRect.top + 2;
+                const atBottom =
+                  !lastRect || !caret || caret.bottom >= lastRect.bottom - 2;
+                const atEdge = event.key === "ArrowUp" ? atTop : atBottom;
+                if (atEdge && recallHistory(event.key === "ArrowUp" ? -1 : 1)) {
+                  event.preventDefault();
+                  return;
+                }
+              }
             }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
@@ -924,6 +1023,8 @@ export default function AgentComposer({
               modelKey={modelKey}
               onModelChange={onModelChange}
               providerRunning={providerRunning}
+              open={modelPickerOpen}
+              onOpenChange={setModelPickerOpen}
             />
             {busy ? (
               <IconButton

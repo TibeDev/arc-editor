@@ -540,14 +540,31 @@ export default function AgentsWorkspace({
         await store.openThreadForProject(projectId, draft.id);
       }
     } else {
-      const providers = current.providers.filter((provider) =>
+      const enabled = current.providers.filter((provider) =>
         enabledProviderIds.includes(provider.id),
       );
+      const providers = enabled.length ? enabled : current.providers;
+      const protocolProviders = providers.filter(
+        (entry) => entry.kind !== "terminal",
+      );
+      const previous =
+        current.detail?.thread ??
+        current.threads.find((thread) => thread.id === current.activeThreadId);
+      const previousProvider = previous
+        ? protocolProviders.find(
+            (entry) => entry.id === previous.providerInstanceId,
+          )
+        : undefined;
       const provider =
-        providers.find((entry) => entry.kind !== "terminal") ??
+        previousProvider ??
+        protocolProviders[0] ??
         (terminalAvailable ? providers[0] : undefined);
+      const model =
+        previous && provider && previous.providerInstanceId === provider.id
+          ? previous.model
+          : undefined;
       if (provider) {
-        threadId = await store.createThreadFor(projectId, provider.id);
+        threadId = await store.createThreadFor(projectId, provider.id, model);
       } else {
         store.setError(
           terminalAvailable
@@ -637,8 +654,7 @@ export default function AgentsWorkspace({
             providers={focused ? conversationProviders : providersFor(detail.thread.providerInstanceId)}
             status={state.status}
             modelsByProvider={state.modelsByProvider}
-            commands={state.commands}
-            skills={state.skills}
+            catalogs={state.catalogs}
             editorWorkspace={editorWorkspace}
             dirtyPaths={editorDirtyPaths}
             confirmDirtyFiles={confirmDirtyFiles}

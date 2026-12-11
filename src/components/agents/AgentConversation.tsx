@@ -11,11 +11,10 @@ import type {
   AgentThreadDetail,
   ComposerSeed,
   OpenInEditor,
-  ProviderCommand,
-  ProviderSkill,
   ProviderStatus,
 } from "../../lib/agents/types";
 import { store } from "../../lib/agents/store";
+import type { AgentCatalog } from "../../lib/agents/store";
 import { samePath } from "../../lib/agents/paths";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import AgentApprovalCard from "./AgentApprovalCard";
@@ -54,8 +53,7 @@ export default function AgentConversation({
   providers,
   status,
   modelsByProvider,
-  commands,
-  skills,
+  catalogs,
   editorWorkspace,
   dirtyPaths,
   confirmDirtyFiles,
@@ -81,8 +79,7 @@ export default function AgentConversation({
   providers: AgentProviderInstance[];
   status: ProviderStatus | null;
   modelsByProvider: Record<string, AgentModel[]>;
-  commands: ProviderCommand[];
-  skills: ProviderSkill[];
+  catalogs: Record<string, AgentCatalog>;
   editorWorkspace: string;
   dirtyPaths: string[];
   confirmDirtyFiles: boolean;
@@ -136,7 +133,7 @@ export default function AgentConversation({
         ? `${thread.model.providerID}/${thread.model.modelID}`
         : "",
     );
-    void store.loadProviderModels(nextProviderId);
+    void store.ensureModels(nextProviderId);
   };
   const activeRun = [...detail.runs]
     .reverse()
@@ -377,8 +374,11 @@ export default function AgentConversation({
         onSend={(text) => void send(text)}
         onStop={() => void store.interrupt(thread.id)}
         busy={busy}
-        commands={commands}
-        skills={skills}
+        commands={catalogs[providerId]?.commands ?? []}
+        skills={catalogs[providerId]?.skills ?? []}
+        history={detail.items
+          .filter((item) => item.kind === "user" && item.text)
+          .map((item) => item.text ?? "")}
         providers={composerProviders}
         providerId={providerId}
         projectPath={projectPath}
