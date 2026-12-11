@@ -175,6 +175,7 @@ export default function AgentComposer({
   onProviderChange,
   projectPath,
   models,
+  hiddenModelIds = [],
   modelKey,
   onModelChange,
   permissionMode,
@@ -196,6 +197,7 @@ export default function AgentComposer({
   onProviderChange: (providerId: string) => void;
   projectPath: string;
   models: AgentModel[];
+  hiddenModelIds?: string[];
   modelKey: string;
   onModelChange: (key: string) => void;
   permissionMode: AgentPermissionMode;
@@ -1020,6 +1022,7 @@ export default function AgentComposer({
               providerId={providerId}
               onProviderChange={onProviderChange}
               models={models}
+              hiddenModelIds={hiddenModelIds}
               modelKey={modelKey}
               onModelChange={onModelChange}
               providerRunning={providerRunning}

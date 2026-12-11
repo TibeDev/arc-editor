@@ -53,6 +53,7 @@ export default function AgentConversation({
   providers,
   status,
   modelsByProvider,
+  hiddenModelIds = [],
   catalogs,
   editorWorkspace,
   dirtyPaths,
@@ -79,6 +80,7 @@ export default function AgentConversation({
   providers: AgentProviderInstance[];
   status: ProviderStatus | null;
   modelsByProvider: Record<string, AgentModel[]>;
+  hiddenModelIds?: string[];
   catalogs: Record<string, AgentCatalog>;
   editorWorkspace: string;
   dirtyPaths: string[];
@@ -387,6 +389,7 @@ export default function AgentConversation({
           changeProvider(nextProviderId);
         }}
         models={models}
+        hiddenModelIds={hiddenModelIds}
         modelKey={modelKey}
         permissionMode={thread.permissionMode}
         onPermissionModeChange={(mode) =>

@@ -104,6 +104,7 @@ export type AppSettings = {
   autoCheckUpdates: boolean;
   autoInstallUpdates: boolean;
   agentEnabledProviderIds: string[];
+  agentHiddenModelIds: string[];
   agentSidebarWidth: number;
   agentSidebarHidden: boolean;
   agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
@@ -120,7 +121,7 @@ export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whispe
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 13;
+export const APP_SETTINGS_VERSION = 14;
 
 const GLASS_BLUR = 18;
 
@@ -248,6 +249,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   autoCheckUpdates: bool(),
   autoInstallUpdates: bool(),
   agentEnabledProviderIds: strArray(),
+  agentHiddenModelIds: strArray(),
   agentSidebarWidth: num(SETTINGS_LIMITS.agentSidebarWidth.min, SETTINGS_LIMITS.agentSidebarWidth.max),
   agentSidebarHidden: bool(),
   agentOpenInEditor: oneOf(["arc", "vscode", "cursor", "zed"]),
@@ -310,6 +312,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoCheckUpdates: true,
   autoInstallUpdates: false,
   agentEnabledProviderIds: ["opencode-default"],
+  agentHiddenModelIds: [],
   agentSidebarWidth: 258,
   agentOpenInEditor: "arc",
   agentSidebarHidden: false,

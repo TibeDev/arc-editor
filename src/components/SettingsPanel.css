@@ -825,6 +825,122 @@
   gap: var(--space-md);
 }
 
+.settings-agent-usage {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: start;
+  padding: var(--space-xl);
+}
+
+.settings-agent-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.settings-agent-tabs .action-button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.settings-agent-tab .ui-button-content {
+  justify-content: flex-start;
+  gap: var(--space-sm);
+}
+
+.settings-agent-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+  min-width: 0;
+  max-height: 480px;
+  padding-left: var(--space-xl);
+  overflow-y: auto;
+  border-left: 1px solid var(--app-border);
+}
+
+.settings-agent-models {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.settings-agent-models-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-lg);
+}
+
+.settings-agent-models-title {
+  margin: 0 0 var(--space-xs);
+  color: var(--app-secondary);
+  font-size: var(--font-md);
+  font-weight: 500;
+}
+
+.settings-agent-models-note {
+  margin: 0;
+}
+
+.settings-agent-models-search {
+  flex: 0 1 240px;
+  min-width: 160px;
+}
+
+.settings-agent-models-list {
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-md);
+}
+
+.settings-agent-models-empty {
+  margin: 0;
+  padding: var(--space-lg);
+}
+
+.settings-agent-model-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  color: var(--app-muted);
+  font-size: var(--font-md);
+}
+
+.settings-agent-empty {
+  padding: var(--space-sm);
+}
+
+@media (max-width: 720px) {
+  .settings-agent-usage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-agent-tabs {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .settings-agent-main {
+    padding: var(--space-lg) 0 0;
+    border-top: 1px solid var(--app-border);
+    border-left: none;
+  }
+
+  .settings-agent-models-header {
+    flex-direction: column;
+  }
+
+  .settings-agent-models-search {
+    width: 100%;
+    flex-basis: auto;
+  }
+}
+
 @media (max-width: 860px) {
   .settings-dialog {
     width: 100%;

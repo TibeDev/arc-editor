@@ -1,6 +1,6 @@
 import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
 import { appThemeDefinition, DEFAULT_SETTINGS, DEFAULT_THEME, SETTINGS_LIMITS, TAB_SIZES } from '../lib/settings';
 import type { AppSettings, AppThemeDefinition, SpeechToTextModelId, ThemeDefinition } from '../lib/settings';
@@ -12,17 +12,40 @@ import type { UpdateInfo } from "../lib/updater";
 import { remoteApi, useRemoteStatus } from "../lib/remote";
 import { errorMessage } from "../lib/errors";
 import { agentsApi } from "../lib/agents/api";
-import type { AgentProviderInstance, PushStatus } from "../lib/agents/types";
+import type { AgentModel, AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
 import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
 import ProviderUsage from "./ProviderUsage";
-import { Badge, Button, Dialog, IconButton, Input, Select } from "../ui";
+import { Badge, Button, Dialog, EmptyState, IconButton, Input, Select } from "../ui";
 import { SETTINGS_INDEX } from "../lib/settingsIndex";
 import type { SettingsCategoryId, SettingsIndexEntry } from "../lib/settingsIndex";
 import "./SettingsPanel.css";
 
 const TERMINAL_PROVIDER_NOTE = "Runs the CLI in the chat; no transcript or notifications.";
+const NO_MODELS: AgentModel[] = [];
+
+function focusAfterRender(selector: string) {
+  window.requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>(selector)?.focus();
+  });
+}
+
+function keyTarget(
+  event: ReactKeyboardEvent<HTMLButtonElement>,
+  index: number,
+  length: number,
+): number | null {
+  if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+    return index === length - 1 ? 0 : index + 1;
+  }
+  if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+    return index === 0 ? length - 1 : index - 1;
+  }
+  if (event.key === "Home") return 0;
+  if (event.key === "End") return length - 1;
+  return null;
+}
 
 type SettingsCategoryDefinition = {
   id: SettingsCategoryId;
@@ -163,12 +186,13 @@ function SettingsPage({ title, description, hidden, children }: {
   </section>;
 }
 
-function SettingsSection({ title, description, children }: {
+function SettingsSection({ title, description, hidden = false, children }: {
   title: string;
   description?: string;
+  hidden?: boolean;
   children: ReactNode;
 }) {
-  return <section className="settings-section">
+  return <section className="settings-section" hidden={hidden}>
     <h3 className="settings-section-title">{title}</h3>
     {description && <p className="settings-section-description">{description}</p>}
     <div className="settings-card">{children}</div>
@@ -516,6 +540,10 @@ export default function SettingsPanel({
   const [appThemeSearch, setAppThemeSearch] = useState("");
   const [themesRefreshing, setThemesRefreshing] = useState(false);
   const [agentProviders, setAgentProviders] = useState<AgentProviderInstance[]>([]);
+  const [agentModels, setAgentModels] = useState<Record<string, AgentModel[]>>({});
+  const [agentModelsLoading, setAgentModelsLoading] = useState("");
+  const [agentTab, setAgentTab] = useState("");
+  const [agentModelQuery, setAgentModelQuery] = useState("");
   const {
     status: remoteStatus,
     busy: remoteBusy,
@@ -539,6 +567,50 @@ export default function SettingsPanel({
   useEffect(() => {
     void agentsApi.listProviders().then(setAgentProviders).catch(() => {});
   }, []);
+  const enabledAgentProviders = useMemo(
+    () => agentProviders.filter((provider) => settings.agentEnabledProviderIds.includes(provider.id)),
+    [agentProviders, settings.agentEnabledProviderIds],
+  );
+  const selectedAgentProvider =
+    enabledAgentProviders.find((provider) => provider.id === agentTab) ?? enabledAgentProviders[0];
+  const selectedAgentProviderId = selectedAgentProvider?.id ?? "";
+  useEffect(() => {
+    if (activeCategory !== "ai") return;
+    void agentsApi
+      .modelCache()
+      .then((cache) => setAgentModels((current) => ({ ...cache, ...current })))
+      .catch(() => {});
+  }, [activeCategory]);
+  useEffect(() => {
+    if (
+      activeCategory !== "ai" ||
+      !selectedAgentProviderId ||
+      selectedAgentProvider?.kind === "terminal" ||
+      agentModels[selectedAgentProviderId]
+    ) {
+      return;
+    }
+    // eslint-disable-next-line react/set-state-in-effect -- Shows the loading state before the model fetch resolves.
+    setAgentModelsLoading(selectedAgentProviderId);
+    void agentsApi
+      .models(selectedAgentProviderId)
+      .then((models) =>
+        setAgentModels((current) => ({ ...current, [selectedAgentProviderId]: models })),
+      )
+      .catch(() =>
+        setAgentModels((current) => ({ ...current, [selectedAgentProviderId]: [] })),
+      )
+      .finally(() =>
+        setAgentModelsLoading((current) =>
+          current === selectedAgentProviderId ? "" : current,
+        ),
+      );
+  }, [
+    activeCategory,
+    agentModels,
+    selectedAgentProviderId,
+    selectedAgentProvider?.kind,
+  ]);
   useEffect(() => {
     localStorage.setItem(settingsCategoryStorageKey, activeCategory);
   }, [activeCategory]);
@@ -588,8 +660,65 @@ export default function SettingsPanel({
     document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(highlightedSetting)}"]`)?.setAttribute("data-setting-highlighted", "true");
   }, [highlightedSetting]);
 
+  const hiddenModelSet = new Set(settings.agentHiddenModelIds);
+  const setProviderEnabled = (providerId: string, enabled: boolean) => {
+    const ids = settings.agentEnabledProviderIds;
+    onChange({
+      agentEnabledProviderIds: enabled
+        ? ids.includes(providerId) ? ids : [...ids, providerId]
+        : ids.filter((id) => id !== providerId),
+    });
+  };
+  const setModelVisible = (key: string, visible: boolean) => {
+    onChange({
+      agentHiddenModelIds: visible
+        ? settings.agentHiddenModelIds.filter((id) => id !== key)
+        : [...settings.agentHiddenModelIds.filter((id) => id !== key), key],
+    });
+  };
+  const reloadAgentModels = (providerId: string) => {
+    setAgentModels((current) => {
+      const next = { ...current };
+      delete next[providerId];
+      return next;
+    });
+  };
+  const selectAgentProvider = (providerId: string) => {
+    setAgentTab(providerId);
+    setAgentModelQuery("");
+  };
+  const handleAgentTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = keyTarget(event, index, enabledAgentProviders.length);
+    const provider = next === null ? null : enabledAgentProviders[next];
+    if (!provider) return;
+    event.preventDefault();
+    selectAgentProvider(provider.id);
+    focusAfterRender(`[data-agent-tab="${CSS.escape(provider.id)}"]`);
+  };
+  const selectedAgentModels = selectedAgentProvider
+    ? agentModels[selectedAgentProvider.id] ?? NO_MODELS
+    : NO_MODELS;
+  const selectedAgentModelsLoading = selectedAgentProvider
+    ? agentModelsLoading === selectedAgentProvider.id
+    : false;
+  const modelQuery = agentModelQuery.trim().toLowerCase();
+  const modelMatches = (model: AgentModel) =>
+    !modelQuery ||
+    `${model.name} ${model.providerName} ${model.modelID}`.toLowerCase().includes(modelQuery);
+  const matchingModelCount = modelQuery
+    ? selectedAgentModels.filter(modelMatches).length
+    : selectedAgentModels.length;
+
   const settingsIndex = useMemo<SettingsIndexEntry[]>(() => [
     ...SETTINGS_INDEX,
+    ...selectedAgentModels.map((model) => ({
+      id: `agentModel:${model.providerID}/${model.modelID}`,
+      label: model.name,
+      description: `${model.providerName} model in the Agents picker.`,
+      category: "ai" as const,
+      section: "Models",
+      keywords: ["agent", "model", model.providerName],
+    })),
     {
       id: "updateAvailable",
       label: "Update available",
@@ -607,7 +736,7 @@ export default function SettingsPanel({
       section: contribution.title,
       keywords: [contribution.pluginName],
     }))),
-  ], [pluginConfigurations, updateAvailable]);
+  ], [pluginConfigurations, updateAvailable, selectedAgentModels]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -670,6 +799,9 @@ export default function SettingsPanel({
     setActiveResult(0);
     setActiveCategory(entry.category);
     setNavOpen(false);
+    if (entry.id === "agentHiddenModelIds" || entry.id.startsWith("agentModel:")) {
+      setAgentModelQuery("");
+    }
     setPendingJump(entry.id);
   };
   const transparency = (key: "glassAppTransparency" | "glassSidebarTransparency" | "editorGlassTransparency" | "glassTabsTransparency" | "glassTerminalTransparency" | "glassFloatingTransparency" | "glassSettingsTransparency" | "glassControlsTransparency") => <SettingSlider
@@ -986,7 +1118,7 @@ export default function SettingsPanel({
                 <SettingSlider id="terminalPadding" value={settings.terminalPadding} min={SETTINGS_LIMITS.terminalPadding.min} max={SETTINGS_LIMITS.terminalPadding.max} step={SETTINGS_LIMITS.terminalPadding.step} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Agents" description="Providers, remaining usage, and forecasts." hidden={activeCategory !== "ai"}>
+            <SettingsPage title="Agents" description="Providers, remaining usage, and model visibility." hidden={activeCategory !== "ai"}>
               <SettingsSection title="Providers">
                 <SettingRow id="agentEnabledProviderIds" wide>
                   <div className="settings-provider-grid">
@@ -999,11 +1131,7 @@ export default function SettingsPanel({
                         aria-pressed={enabled}
                         title={terminal ? TERMINAL_PROVIDER_NOTE : undefined}
                         className={`settings-provider-card${enabled ? " enabled" : ""}`}
-                        onClick={() => onChange({
-                          agentEnabledProviderIds: enabled
-                            ? settings.agentEnabledProviderIds.filter((id) => id !== provider.id)
-                            : [...settings.agentEnabledProviderIds, provider.id],
-                        })}
+                        onClick={() => setProviderEnabled(provider.id, !enabled)}
                       >
                         <span className="settings-provider-title"><ProviderIcon driver={provider.driver} size={14} /><strong>{provider.label}</strong>{terminal && <Badge>Terminal</Badge>}</span>
                         <span className="settings-provider-switch" aria-hidden="true"><i /></span>
@@ -1015,8 +1143,101 @@ export default function SettingsPanel({
                 </SettingRow>
               </SettingsSection>
               <SettingsSection title="Usage">
-                <div data-setting-id="providerUsage">
-                  <ProviderUsage enabledProviderIds={settings.agentEnabledProviderIds} />
+                <div className="settings-agent-usage">
+                  {enabledAgentProviders.length === 0 ? (
+                    <p className="settings-note">
+                      {agentProviders.length === 0
+                        ? "Open Agents once to load providers."
+                        : "Enable a provider above to see usage and choose models."}
+                    </p>
+                  ) : (
+                    <div className="settings-agent-tabs" role="tablist" aria-label="Providers" aria-orientation="vertical">
+                      {enabledAgentProviders.map((provider, index) => {
+                        const active = provider.id === selectedAgentProviderId;
+                        return <Button
+                          key={provider.id}
+                          role="tab"
+                          aria-selected={active}
+                          tabIndex={active ? 0 : -1}
+                          data-agent-tab={provider.id}
+                          variant={active ? "secondary" : "ghost"}
+                          size="sm"
+                          className="settings-agent-tab"
+                          onClick={() => selectAgentProvider(provider.id)}
+                          onKeyDown={(event) => handleAgentTabKeyDown(event, index)}
+                        >
+                          <ProviderIcon driver={provider.driver} size={14} />
+                          <span>{provider.label}</span>
+                        </Button>;
+                      })}
+                    </div>
+                  )}
+                  {selectedAgentProvider && (
+                    <div className="settings-agent-main">
+                      <div data-setting-id="providerUsage">
+                        <ProviderUsage enabledProviderIds={settings.agentEnabledProviderIds} providerId={selectedAgentProvider.id} />
+                      </div>
+                      <div className="settings-agent-models" data-setting-id="agentHiddenModelIds">
+                        <div className="settings-agent-models-header">
+                          <div>
+                            <h4 className="settings-agent-models-title">Models</h4>
+                            <p className="settings-note settings-agent-models-note">Unchecked models stay out of the model picker. Open chats keep their current model.</p>
+                          </div>
+                          {selectedAgentProvider.kind !== "terminal" && (
+                            <div className="settings-agent-models-search">
+                              <Input
+                                type="search"
+                                leading={<Search size={14} />}
+                                value={agentModelQuery}
+                                onChange={(event) => setAgentModelQuery(event.target.value)}
+                                placeholder="Search models"
+                                aria-label={`Search ${selectedAgentProvider.label} models`}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        {selectedAgentProvider.kind === "terminal" ? (
+                          <div className="settings-agent-model-state">
+                            <p className="settings-note">{selectedAgentProvider.label} picks its model in its own terminal.</p>
+                          </div>
+                        ) : selectedAgentModelsLoading ? (
+                          <div className="settings-agent-model-state">
+                            <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
+                            <span>Loading models…</span>
+                          </div>
+                        ) : selectedAgentModels.length === 0 ? (
+                          <div className="settings-agent-empty">
+                            <EmptyState
+                              compact
+                              title="No models loaded"
+                              description="Open a chat with this provider to load its models."
+                              action={<Button size="sm" onClick={() => reloadAgentModels(selectedAgentProvider.id)}>Retry</Button>}
+                            />
+                          </div>
+                        ) : (
+                          <div className="settings-agent-models-list">
+                            {selectedAgentModels.map((model) => {
+                              const key = `${model.providerID}/${model.modelID}`;
+                              return <div key={key} hidden={!modelMatches(model)}>
+                                <SettingToggleRow
+                                  id={`agentModel:${key}`}
+                                  label={model.name}
+                                  description={model.contextWindow
+                                    ? `${model.providerName} · ${Math.round(model.contextWindow / 1000)}k context`
+                                    : model.providerName}
+                                  checked={!hiddenModelSet.has(key)}
+                                  onChange={(visible) => setModelVisible(key, visible)}
+                                />
+                              </div>;
+                            })}
+                            {matchingModelCount === 0 && (
+                              <p className="settings-note settings-agent-models-empty">No models match &ldquo;{agentModelQuery.trim()}&rdquo;.</p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </SettingsSection>
             </SettingsPage>

@@ -13,6 +13,7 @@ export default function AgentModelPicker({
   providerId,
   onProviderChange,
   models,
+  hiddenModelIds = [],
   modelKey,
   onModelChange,
   providerRunning,
@@ -23,6 +24,7 @@ export default function AgentModelPicker({
   providerId: string;
   onProviderChange: (providerId: string) => void;
   models: AgentModel[];
+  hiddenModelIds?: string[];
   modelKey: string;
   onModelChange: (key: string) => void;
   providerRunning: boolean;
@@ -50,10 +52,13 @@ export default function AgentModelPicker({
     : modelKey
       ? modelKey.split("/").pop()
       : "";
-  const filtered = models.filter((model) =>
-    `${model.name} ${model.providerName}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+  const hidden = new Set(hiddenModelIds);
+  const filtered = models.filter(
+    (model) =>
+      !hidden.has(`${model.providerID}/${model.modelID}`) &&
+      `${model.name} ${model.providerName}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
 
   useEffect(() => {

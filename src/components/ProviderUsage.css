@@ -7,6 +7,15 @@
   overflow: hidden;
 }
 
+.usage-panel--single {
+  height: auto;
+  padding: 0;
+}
+
+.usage-panel--single .usage-detail {
+  gap: var(--space-lg);
+}
+
 .usage-layout {
   display: grid;
   flex: 1;
@@ -16,6 +25,11 @@
   grid-template-rows: minmax(0, 1fr);
   gap: var(--space-xl);
   align-items: stretch;
+}
+
+.usage-layout--single {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
 }
 
 .usage-tabs {

@@ -1790,6 +1790,7 @@ function App() {
         onRevealProject={(path) => void openPath(path)}
         onSaveAllDirty={() => saveDirtyRef.current()}
         enabledProviderIds={settings.agentEnabledProviderIds}
+        hiddenModelIds={settings.agentHiddenModelIds}
         sidebarWidth={settings.agentSidebarWidth}
         sidebarHidden={settings.agentSidebarHidden}
         onSidebarWidthChange={(width) =>

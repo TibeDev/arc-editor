@@ -152,6 +152,7 @@ export default function AgentsWorkspace({
   onRevealProject,
   onSaveAllDirty,
   enabledProviderIds,
+  hiddenModelIds = [],
   sidebarWidth,
   sidebarHidden,
   onSidebarWidthChange,
@@ -173,6 +174,7 @@ export default function AgentsWorkspace({
   onRevealProject?: (path: string) => void;
   onSaveAllDirty: () => Promise<boolean>;
   enabledProviderIds: string[];
+  hiddenModelIds?: string[];
   sidebarWidth: number;
   sidebarHidden: boolean;
   resizeSmoothness?: number;
@@ -654,6 +656,7 @@ export default function AgentsWorkspace({
             providers={focused ? conversationProviders : providersFor(detail.thread.providerInstanceId)}
             status={state.status}
             modelsByProvider={state.modelsByProvider}
+            hiddenModelIds={hiddenModelIds}
             catalogs={state.catalogs}
             editorWorkspace={editorWorkspace}
             dirtyPaths={editorDirtyPaths}
