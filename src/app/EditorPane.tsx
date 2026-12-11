@@ -634,7 +634,8 @@ export function EditorPane({
               <Browser
                 tab={preview}
                 workspace={workspace}
-                active={groupActive && group.activePath === key}
+                active={group.activePath === key}
+                focused={groupActive && group.activePath === key}
                 obscured={previewObscured}
                 appZoom={settings.zoomLevel}
                 onChange={(tabId, patch) =>

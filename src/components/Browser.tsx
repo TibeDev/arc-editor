@@ -32,6 +32,7 @@ type Props = {
   tab: PreviewTab;
   workspace: string;
   active: boolean;
+  focused: boolean;
   obscured: boolean;
   appZoom: number;
   onChange: (
@@ -49,6 +50,7 @@ type TabViewProps = {
   browserTab: PreviewBrowserTab;
   workspace: string;
   active: boolean;
+  focused: boolean;
   obscured: boolean;
   appZoom: number;
   onChange: (patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>) => void;
@@ -69,6 +71,34 @@ type PreviewNavigation = {
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 5;
 
+// Moving a preview between split panes remounts it under the same label; never
+// close the native webview while another mount still owns that label.
+const livePreviewMounts = new Map<string, number>();
+const pendingPreviewCloses = new Map<string, number>();
+
+function retainPreview(label: string) {
+  livePreviewMounts.set(label, (livePreviewMounts.get(label) ?? 0) + 1);
+  const timer = pendingPreviewCloses.get(label);
+  if (timer !== undefined) {
+    window.clearTimeout(timer);
+    pendingPreviewCloses.delete(label);
+  }
+}
+
+function releasePreview(label: string, close: () => void) {
+  const remaining = (livePreviewMounts.get(label) ?? 0) - 1;
+  if (remaining > 0) {
+    livePreviewMounts.set(label, remaining);
+    return;
+  }
+  livePreviewMounts.delete(label);
+  const timer = window.setTimeout(() => {
+    pendingPreviewCloses.delete(label);
+    close();
+  }, 0);
+  pendingPreviewCloses.set(label, timer);
+}
+
 function normalizeUrl(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return "";
@@ -88,6 +118,7 @@ function BrowserTabView({
   browserTab,
   workspace,
   active,
+  focused,
   obscured,
   appZoom,
   onChange,
@@ -111,7 +142,6 @@ function BrowserTabView({
   const visibleRef = useRef(false);
   const requestedUrl = useRef("");
   const ensurePromise = useRef<Promise<void> | null>(null);
-  const closeTimer = useRef<number | null>(null);
   const browserTabRef = useRef(browserTab);
   const onChangeRef = useRef(onChange);
 
@@ -129,10 +159,10 @@ function BrowserTabView({
   }, []);
 
   useEffect(() => {
-    if (!active || browserTab.url) return;
+    if (!focused || browserTab.url) return;
     const frame = requestAnimationFrame(focusUrl);
     return () => cancelAnimationFrame(frame);
-  }, [active, browserTab.url, focusUrl]);
+  }, [focused, browserTab.url, focusUrl]);
 
   const measure = useCallback((): PreviewBounds | null => {
     const element = stage.current;
@@ -186,10 +216,9 @@ function BrowserTabView({
 
   useEffect(() => {
     if (!isTauri()) return;
+    retainPreview(label);
     return () => {
-      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
-      closeTimer.current = window.setTimeout(() => {
-        closeTimer.current = null;
+      releasePreview(label, () => {
         const pending = ensurePromise.current;
         if (pending) {
           void (async () => {
@@ -206,16 +235,12 @@ function BrowserTabView({
             () => undefined,
           );
         }
-      }, 0);
+      });
     };
   }, [label]);
 
   useEffect(() => {
     if (!isTauri()) return;
-    if (closeTimer.current !== null) {
-      window.clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
     if (!active || !browserTab.url) return;
     if (requestedUrl.current === browserTab.url) return;
     requestedUrl.current = browserTab.url;
@@ -602,6 +627,7 @@ export default function Browser({
   tab,
   workspace,
   active,
+  focused,
   obscured,
   appZoom,
   onChange,
@@ -674,6 +700,7 @@ export default function Browser({
                 browserTab={browserTab}
                 workspace={workspace}
                 active={active && browserTab.id === tab.activeId}
+                focused={focused && browserTab.id === tab.activeId}
                 obscured={obscured}
                 appZoom={appZoom}
                 onChange={(patch) => onChange(browserTab.id, patch)}
