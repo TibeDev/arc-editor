@@ -143,16 +143,37 @@ export function EditorPane({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
+  const monacoRef = useRef<typeof Monaco | null>(null);
+  const [monacoReady, setMonacoReady] = useState(false);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const languageIdRef = useRef(languageId);
+  const onActivateRef = useRef(onActivate);
+  const onChangeRef = useRef(onChange);
+  const settingsRef = useRef(settings);
+  const themeRef = useRef(theme);
+  const fileRef = useRef(file);
+  const activeModelPathRef = useRef<string | null>(null);
+  const viewStates = useRef(
+    new Map<string, Monaco.editor.ICodeEditorViewState | null>(),
+  );
   useLayoutEffect(() => {
     onSelectionChangeRef.current = onSelectionChange;
     languageIdRef.current = languageId;
-  }, [onSelectionChange, languageId]);
-  const snapshot = useRef<{
-    path: string;
-    viewState: Monaco.editor.ICodeEditorViewState | null;
-  } | null>(null);
+    onActivateRef.current = onActivate;
+    onChangeRef.current = onChange;
+    settingsRef.current = settings;
+    themeRef.current = theme;
+    fileRef.current = file;
+  }, [
+    file,
+    languageId,
+    onActivate,
+    onChange,
+    onSelectionChange,
+    settings,
+    theme,
+  ]);
+  const hasEditor = Boolean(file && !isImageName(file.name));
   const [dropHint, setDropHint] = useState<string | null>(null);
 
   const paneDrop = (event: ReactDragEvent<HTMLElement>) => {
@@ -183,214 +204,278 @@ export function EditorPane({
   }, [dropHint]);
 
   useEffect(() => {
-    if (!file || !host.current || isImageName(file.name)) {
-      editorRef.current?.dispose();
-      editorRef.current = null;
-      return;
-    }
-
+    if (!hasEditor) return;
     let cancelled = false;
-    let editor: Monaco.editor.IStandaloneCodeEditor | null = null;
+    void getMonaco().then((monaco) => {
+      if (cancelled) return;
+      monacoRef.current = monaco;
+      setMonacoReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasEditor]);
+
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    const currentFile = fileRef.current;
+    if (!monacoReady || !hasEditor || !monaco || !currentFile || !host.current)
+      return;
+    registerMonacoCompletions(monaco);
+    applyMonacoTheme(monaco, themeRef.current);
+    const viewStateMap = viewStates.current;
+    const editorViewMap = editorViews.current;
+    const editor = monaco.editor.create(host.current, {
+      model: null,
+      automaticLayout: true,
+      editContext: false,
+      ...editorOptionsFor(settingsRef.current, currentFile.name),
+      wordBasedSuggestions: "off",
+      occurrencesHighlight: "singleFile",
+      selectionHighlight: true,
+      formatOnPaste: false,
+      formatOnType: false,
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+    });
     let contentSubscription: Monaco.IDisposable | null = null;
     let cursorSubscription: Monaco.IDisposable | null = null;
     let focusSubscription: Monaco.IDisposable | null = null;
     let blurSubscription: Monaco.IDisposable | null = null;
-
-    void getMonaco().then((monaco) => {
-      if (cancelled || !host.current) return;
-      registerMonacoCompletions(monaco);
-      const model = getOrCreateModel(
-        monaco,
-        workspace,
-        file.path,
-        file.content,
-        settings.tabSize,
-        languageIdRef.current,
-      );
-      const languageId = languageIdRef.current ?? languageIdForPath(file.path);
-      if (model.getLanguageId() !== languageId)
-        monaco.editor.setModelLanguage(model, languageId);
-      if (model.getValue() !== file.content) {
-        applyingExternalModelEdit.active = true;
-        try {
-          model.applyEdits([
-            { range: model.getFullModelRange(), text: file.content },
-          ]);
-        } finally {
-          applyingExternalModelEdit.active = false;
-        }
-      }
-      applyMonacoTheme(monaco, theme);
-      editor = monaco.editor.create(host.current, {
-        model,
-        automaticLayout: true,
-        editContext: false,
-        ...editorOptionsFor(settings, file.name),
-        wordBasedSuggestions: "off",
-        occurrencesHighlight: "singleFile",
-        selectionHighlight: true,
-        formatOnPaste: false,
-        formatOnType: false,
-        minimap: { enabled: false },
-        scrollBeyondLastLine: false,
-      });
-      model.updateOptions({
-        tabSize: settings.tabSize,
-        insertSpaces: true,
-      });
-      editorRef.current = editor;
-      editor.addCommand(monaco.KeyCode.F12, () => {
-        void editor?.getAction("editor.action.revealDefinition")?.run();
-      });
-      editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => {
-        void editor?.getAction("editor.action.referenceSearch.trigger")?.run();
-      });
-      editor.addCommand(monaco.KeyCode.F2, () => {
-        void editor?.getAction("editor.action.rename")?.run();
-      });
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => {
-        void editor?.getAction("editor.action.quickFix")?.run();
-      });
-      editor.addCommand(
-        monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.RightArrow,
-        () => {
-          void editor?.getAction("editor.action.smartSelect.expand")?.run();
-        },
-      );
-      editor.addCommand(
-        monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space,
-        () => {
-          void editor?.getAction("editor.action.triggerParameterHints")?.run();
-        },
-      );
-      const views =
-        editorViews.current.get(file.path) ??
-        new Map<GroupId, Monaco.editor.IStandaloneCodeEditor>();
-      views.set(group.id, editor);
-      editorViews.current.set(file.path, views);
-      if (snapshot.current?.path === file.path && snapshot.current.viewState)
-        editor.restoreViewState(snapshot.current.viewState);
-      requestAnimationFrame(() => {
-        if (!cancelled && editorRef.current === editor) editor?.focus();
-      });
-      const templateExtension = extensionOf(file.name);
+    let keyDownSubscription: Monaco.IDisposable | null = null;
+    editorRef.current = editor;
+    editor.addCommand(monaco.KeyCode.F12, () => {
+      void editor.getAction("editor.action.revealDefinition")?.run();
+    });
+    editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F12, () => {
+      void editor.getAction("editor.action.referenceSearch.trigger")?.run();
+    });
+    editor.addCommand(monaco.KeyCode.F2, () => {
+      void editor.getAction("editor.action.rename")?.run();
+    });
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Period, () => {
+      void editor.getAction("editor.action.quickFix")?.run();
+    });
+    editor.addCommand(
+      monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.RightArrow,
+      () => {
+        void editor.getAction("editor.action.smartSelect.expand")?.run();
+      },
+    );
+    editor.addCommand(
+      monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Space,
+      () => {
+        void editor.getAction("editor.action.triggerParameterHints")?.run();
+      },
+    );
+    keyDownSubscription = editor.onKeyDown((event) => {
+      if (
+        event.keyCode !== monaco.KeyCode.Tab ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      )
+        return;
+      const activeFile = fileRef.current;
+      const activeModel = editor.getModel();
+      if (!activeFile || !activeModel) return;
+      const templateExtension = extensionOf(activeFile.name);
       const templateLanguage =
         templateExtension === "php"
           ? "php"
           : templateExtension === "html" || templateExtension === "htm"
             ? "html"
             : null;
-      const template = templateLanguage
-        ? documentTemplateFor(templateLanguage)
-        : null;
-      editor.onKeyDown((event) => {
-        if (
-          event.keyCode !== monaco.KeyCode.Tab ||
-          event.altKey ||
-          event.ctrlKey ||
-          event.metaKey ||
-          event.shiftKey
-        )
-          return;
-        const activeModel = editor?.getModel();
-        if (!activeModel || !template || !templateLanguage) return;
-        if (
-          !shouldExpandDocumentTemplate(
-            activeModel.getValue(),
-            templateLanguage,
-          )
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        editor?.executeEdits("arc-template", [
-          { range: activeModel.getFullModelRange(), text: template.text },
-        ]);
-        const position = activeModel.getPositionAt(template.cursorOffset);
-        editor?.setPosition(position);
-        editor?.revealPositionInCenter(position);
-      });
-      contentSubscription = editor.onDidChangeModelContent(() => {
-        if (applyingExternalModelEdit.active) return;
-        onChange(file.path);
-        onSelectionChangeRef.current?.(file.path);
-      });
-      cursorSubscription = editor.onDidChangeCursorSelection(() =>
-        onSelectionChangeRef.current?.(file.path),
-      );
-      focusSubscription = editor.onDidFocusEditorText(() =>
-        onActivate(group.id),
-      );
-      blurSubscription = editor.onDidBlurEditorText(() => {
-        onSelectionChangeRef.current?.(file.path);
-      });
+      if (!templateLanguage) return;
+      const template = documentTemplateFor(templateLanguage);
+      if (!template) return;
+      if (
+        !shouldExpandDocumentTemplate(activeModel.getValue(), templateLanguage)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      editor.executeEdits("arc-template", [
+        { range: activeModel.getFullModelRange(), text: template.text },
+      ]);
+      const position = activeModel.getPositionAt(template.cursorOffset);
+      editor.setPosition(position);
+      editor.revealPositionInCenter(position);
+    });
+    contentSubscription = editor.onDidChangeModelContent(() => {
+      if (applyingExternalModelEdit.active) return;
+      const path = activeModelPathRef.current;
+      if (!path) return;
+      onChangeRef.current(path);
+      onSelectionChangeRef.current?.(path);
+    });
+    cursorSubscription = editor.onDidChangeCursorSelection(() => {
+      const path = activeModelPathRef.current;
+      if (path) onSelectionChangeRef.current?.(path);
+    });
+    focusSubscription = editor.onDidFocusEditorText(() =>
+      onActivateRef.current(group.id),
+    );
+    blurSubscription = editor.onDidBlurEditorText(() => {
+      const path = activeModelPathRef.current;
+      if (path) onSelectionChangeRef.current?.(path);
     });
 
     return () => {
-      cancelled = true;
       contentSubscription?.dispose();
       cursorSubscription?.dispose();
       focusSubscription?.dispose();
       blurSubscription?.dispose();
-      if (!editor) return;
-      onChange(file.path, editor.getModel()?.getValue());
-      snapshot.current = {
-        path: file.path,
-        viewState: editor.saveViewState(),
-      };
-      const views = editorViews.current.get(file.path);
-      if (views?.get(group.id) === editor) {
-        views.delete(group.id);
-        if (!views.size) editorViews.current.delete(file.path);
+      keyDownSubscription?.dispose();
+      const path = activeModelPathRef.current;
+      if (path) {
+        viewStateMap.set(path, editor.saveViewState());
+        const model = editor.getModel();
+        if (model) onChangeRef.current(path, model.getValue());
+        const views = editorViewMap.get(path);
+        if (views?.get(group.id) === editor) {
+          views.delete(group.id);
+          if (!views.size) editorViewMap.delete(path);
+        }
       }
+      activeModelPathRef.current = null;
       editor.dispose();
       if (editorRef.current === editor) editorRef.current = null;
     };
-  }, [editorViews, file?.path, group.id, onActivate, onChange, workspace]);
+  }, [editorViews, group.id, hasEditor, monacoReady]);
+
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    const editor = editorRef.current;
+    const currentFile = fileRef.current;
+    if (!monacoReady || !hasEditor || !monaco || !editor || !currentFile)
+      return;
+    if (currentFile.path !== file?.path) return;
+    const nextPath = currentFile.path;
+    const prevPath = activeModelPathRef.current;
+    if (prevPath && prevPath !== nextPath) {
+      const prevModel = editor.getModel();
+      if (prevModel) {
+        viewStates.current.set(prevPath, editor.saveViewState());
+        onChangeRef.current(prevPath, prevModel.getValue());
+      }
+      const prevViews = editorViews.current.get(prevPath);
+      if (prevViews?.get(group.id) === editor) {
+        prevViews.delete(group.id);
+        if (!prevViews.size) editorViews.current.delete(prevPath);
+      }
+    }
+    const model = getOrCreateModel(
+      monaco,
+      workspace,
+      nextPath,
+      currentFile.content,
+      settingsRef.current.tabSize,
+      languageIdRef.current,
+    );
+    const language = languageIdRef.current ?? languageIdForPath(nextPath);
+    if (model.getLanguageId() !== language)
+      monaco.editor.setModelLanguage(model, language);
+    if (model.getValue() !== currentFile.content) {
+      applyingExternalModelEdit.active = true;
+      try {
+        model.applyEdits([
+          { range: model.getFullModelRange(), text: currentFile.content },
+        ]);
+      } finally {
+        applyingExternalModelEdit.active = false;
+      }
+    }
+    if (editor.getModel() !== model) editor.setModel(model);
+    const views =
+      editorViews.current.get(nextPath) ??
+      new Map<GroupId, Monaco.editor.IStandaloneCodeEditor>();
+    views.set(group.id, editor);
+    editorViews.current.set(nextPath, views);
+    activeModelPathRef.current = nextPath;
+    const viewState = viewStates.current.get(nextPath);
+    if (viewState) editor.restoreViewState(viewState);
+    requestAnimationFrame(() => {
+      if (editorRef.current === editor && activeModelPathRef.current === nextPath)
+        editor.focus();
+    });
+  }, [editorViews, file?.path, group.id, hasEditor, monacoReady, workspace]);
 
   useEffect(() => {
     const editor = editorRef.current;
     const model = editor?.getModel();
-    if (!file || !editor || !model) return;
+    const path = activeModelPathRef.current;
+    if (
+      !hasEditor ||
+      !file?.name ||
+      !editor ||
+      !model ||
+      path !== file.path
+    )
+      return;
     editor.updateOptions(editorOptionsFor(settings, file.name));
     model.updateOptions({
       tabSize: settings.tabSize,
       insertSpaces: true,
     });
-  }, [file?.path, file?.name, settings]);
+  }, [file?.name, file?.path, hasEditor, monacoReady, settings]);
+
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    const currentFile = fileRef.current;
+    if (
+      !hasEditor ||
+      !currentFile ||
+      !monaco ||
+      !model ||
+      !languageId ||
+      activeModelPathRef.current !== currentFile.path
+    )
+      return;
+    if (model.getLanguageId() !== languageId)
+      monaco.editor.setModelLanguage(model, languageId);
+  }, [file?.path, hasEditor, languageId, monacoReady]);
+
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (!hasEditor || !monaco) return;
+    applyMonacoTheme(monaco, theme);
+  }, [hasEditor, monacoReady, theme]);
 
   useEffect(() => {
     const editor = editorRef.current;
     const model = editor?.getModel();
-    if (!file || !model || !languageId) return;
-    if (model.getLanguageId() === languageId) return;
-    void getMonaco().then((monaco) => {
-      if (model.getLanguageId() !== languageId)
-        monaco.editor.setModelLanguage(model, languageId);
-    });
-  }, [file?.path, languageId]);
-
-  useEffect(() => {
-    if (!file) return;
-    void getMonaco().then((monaco) => applyMonacoTheme(monaco, theme));
-  }, [file?.path, theme]);
-
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!file || !editor) return;
-    const model = editor.getModel();
-    if (!model || model.getValue() === file.content) return;
+    const currentFile = fileRef.current;
+    if (
+      !hasEditor ||
+      !currentFile ||
+      !editor ||
+      !model ||
+      activeModelPathRef.current !== currentFile.path
+    )
+      return;
+    if (model.getValue() === currentFile.content) return;
     const viewState = editor.saveViewState();
     applyingExternalModelEdit.active = true;
     try {
       model.applyEdits([
-        { range: model.getFullModelRange(), text: file.content },
+        { range: model.getFullModelRange(), text: currentFile.content },
       ]);
     } finally {
       applyingExternalModelEdit.active = false;
     }
     if (viewState) editor.restoreViewState(viewState);
-  }, [file?.path, file?.revision]);
+  }, [file?.path, file?.revision, hasEditor, monacoReady]);
+
+  useEffect(() => {
+    const tabs = new Set(group.tabs);
+    for (const path of viewStates.current.keys()) {
+      if (!tabs.has(path)) viewStates.current.delete(path);
+    }
+  }, [group.tabs]);
 
   const filesByPath = useMemo(
     () => new Map(files.map((entry) => [entry.path, entry])),

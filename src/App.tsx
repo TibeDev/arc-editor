@@ -47,7 +47,7 @@ import "./styles/pluginExtensions.css";
 import "./styles/layout-overrides.css";
 import "./styles/app-themes.css";
 import { forgetTerminalOutput } from "./lib/terminalOutput";
-import { getModel, disposeModel } from "./lib/monaco";
+import { getModel, disposeModel, trimModels } from "./lib/monaco";
 import { createResizeSmoother, setResizeCursor } from "./lib/resizeSmoother";
 import type { ResizeSmoother } from "./lib/resizeSmoother";
 import type {
@@ -793,6 +793,21 @@ function App() {
     openFilesRef.current = openFiles;
     groupsRef.current = groups;
   }, [openFiles, groups]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const pinned = new Set<string>();
+      for (const group of groupsRef.current) {
+        if (group.activePath) pinned.add(group.activePath);
+      }
+      for (const file of openFilesRef.current) {
+        if (file.dirty) pinned.add(file.path);
+      }
+      for (const path of pendingEditorContent.current) pinned.add(path);
+      trimModels(pinned);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [groups, openFiles]);
 
   // #endregion
 

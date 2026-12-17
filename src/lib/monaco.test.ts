@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { languageIdForPath } from './monaco';
+import { cleanModelsToEvict, languageIdForPath } from './monaco';
 
 describe('languageIdForPath', () => {
   it.each([
@@ -34,5 +34,25 @@ describe('languageIdForPath', () => {
   it('is case-insensitive', () => {
     expect(languageIdForPath('INDEX.HTML')).toBe('html');
     expect(languageIdForPath('App.TSX')).toBe('typescript');
+  });
+});
+
+describe('cleanModelsToEvict', () => {
+  it('evicts least-recently-used clean models over the limit', () => {
+    expect(cleanModelsToEvict(['a', 'b', 'c', 'd'], new Set(), 2)).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(cleanModelsToEvict(['a', 'b'], new Set(), 2)).toEqual([]);
+  });
+
+  it('never evicts pinned models', () => {
+    expect(
+      cleanModelsToEvict(['a', 'b', 'c', 'd'], new Set(['a', 'c']), 1),
+    ).toEqual(['b']);
+  });
+
+  it('clamps a negative limit to zero', () => {
+    expect(cleanModelsToEvict(['a', 'b'], new Set(['a']), -2)).toEqual(['b']);
   });
 });

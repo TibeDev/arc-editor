@@ -5,6 +5,8 @@ let configured = false;
 
 const models = new Map<string, Monaco.editor.ITextModel>();
 
+export const MAX_HOT_CLEAN_MODELS = 8;
+
 const LANGUAGE_BY_EXTENSION: Record<string, string> = { // eslint-disable-line quality/no-known-value-widening -- extensions come from arbitrary workspace paths.
   html: "html",
   htm: "html",
@@ -60,11 +62,34 @@ export function getOrCreateModel(
   languageId?: string,
 ): Monaco.editor.ITextModel {
   const existing = models.get(path);
-  if (existing) return existing;
+  if (existing) {
+    models.delete(path);
+    models.set(path, existing);
+    return existing;
+  }
   const model = monaco.editor.createModel(content, languageId ?? languageIdForPath(path), modelUri(monaco, workspaceRoot, path));
   model.updateOptions({ tabSize, insertSpaces: true });
   models.set(path, model);
   return model;
+}
+
+export function cleanModelsToEvict(
+  pathsInLruOrder: Iterable<string>,
+  pinned: ReadonlySet<string>,
+  maxClean = MAX_HOT_CLEAN_MODELS,
+): string[] {
+  const clean = [...pathsInLruOrder].filter((path) => !pinned.has(path));
+  const overflow = clean.length - Math.max(0, maxClean);
+  return overflow > 0 ? clean.slice(0, overflow) : [];
+}
+
+export function trimModels(
+  pinned: ReadonlySet<string>,
+  maxClean = MAX_HOT_CLEAN_MODELS,
+): void {
+  for (const path of cleanModelsToEvict(models.keys(), pinned, maxClean)) {
+    disposeModel(path);
+  }
 }
 
 export function disposeModel(path: string): void {
@@ -104,7 +129,17 @@ export async function getMonaco(): Promise<typeof Monaco> {
           allowJs: true,
         };
         monaco.typescript.typescriptDefaults.setCompilerOptions(compilerOptions);
+        monaco.typescript.typescriptDefaults.setDiagnosticsOptions({
+          noSemanticValidation: false,
+          noSyntaxValidation: false,
+          onlyVisible: true,
+        });
         monaco.typescript.javascriptDefaults.setCompilerOptions(compilerOptions);
+        monaco.typescript.javascriptDefaults.setDiagnosticsOptions({
+          noSemanticValidation: true,
+          noSyntaxValidation: false,
+          onlyVisible: true,
+        });
         monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true });
       }
       return monaco;
