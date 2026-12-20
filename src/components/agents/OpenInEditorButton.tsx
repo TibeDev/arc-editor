@@ -17,12 +17,14 @@ export default function OpenInEditorButton({
   targetPath,
   onOpen,
   onChange,
+  lightSurface = false,
 }: {
   editor: OpenInEditor;
   editors: OpenInEditor[];
   targetPath: string;
   onOpen: (editor: OpenInEditor, path: string) => void;
   onChange: (editor: OpenInEditor) => void;
+  lightSurface?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -52,7 +54,7 @@ export default function OpenInEditorButton({
         className="agents-open-in-main"
         onClick={() => onOpen(editor, targetPath)}
       >
-        <EditorIcon editor={editor} size={15} />
+        <EditorIcon editor={editor} size={15} lightSurface={lightSurface} />
         Open in {LABELS[editor]}
       </Button>
       <IconButton
@@ -79,7 +81,7 @@ export default function OpenInEditorButton({
                 onOpen(entry, targetPath);
               }}
             >
-              <EditorIcon editor={entry} size={16} />
+              <EditorIcon editor={entry} size={16} lightSurface={lightSurface} />
               <span>{LABELS[entry]}</span>
             </button>
           ))}

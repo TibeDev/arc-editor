@@ -60,6 +60,7 @@ export default function AgentConversation({
   confirmDirtyFiles,
   onSaveAllDirty,
   visible = true,
+  lightSurface = false,
   seed = null,
   onClosePane,
   focused = true,
@@ -87,6 +88,7 @@ export default function AgentConversation({
   confirmDirtyFiles: boolean;
   onSaveAllDirty: () => Promise<boolean>;
   visible?: boolean;
+  lightSurface?: boolean;
   seed?: ComposerSeed | null;
   onClosePane?: () => void;
   focused?: boolean;
@@ -291,6 +293,7 @@ export default function AgentConversation({
           targetPath={openPath}
           onOpen={onOpenInEditor}
           onChange={onOpenInEditorChange}
+          lightSurface={lightSurface}
         />
         {onClosePane ? (
           <IconButton label="Close split" title="Close split" onClick={onClosePane}>
