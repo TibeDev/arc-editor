@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "../../lib/transport";
 import { errorMessage } from "../../lib/errors";
 import { Check, GitBranch } from "lucide-react";
-import usePopoverMaxHeight from "./usePopoverMaxHeight";
+import usePopoverLayout from "./usePopoverLayout";
 import { Button } from "../../ui";
 
 type BranchStatus = {
@@ -17,7 +17,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
   const [error, setError] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef(0);
-  const maxHeight = usePopoverMaxHeight(open, rootRef);
+  const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
 
   const load = async () => {
     const request = ++requestRef.current;
@@ -97,7 +97,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
           className="agents-branch-popover"
           role="menu"
           aria-label="Branches"
-          style={maxHeight ? { maxHeight } : undefined}
+          style={{ maxHeight, maxWidth }}
         >
           {status.branches.map((branch) => (
             <button

@@ -187,6 +187,22 @@ describe("agents catalog loading", () => {
     expect(api.models).not.toHaveBeenCalled();
   });
 
+  it("loads the catalog when models are cached but the provider catalog is missing", async () => {
+    api.providerStatus.mockResolvedValue({ running: false, instanceId: provider.id });
+    api.commands.mockResolvedValue([{ name: "model" }]);
+    vi.resetModules();
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    await store.loadProviderModels(provider.id);
+    api.providerStatus.mockResolvedValue(status);
+    await store.refreshStatus();
+    await store.ensureModels(provider.id);
+    expect(api.commands).toHaveBeenCalledWith(provider.id);
+    expect(store.getSnapshot().catalogs[provider.id].commands).toEqual([
+      { name: "model" },
+    ]);
+  });
+
   it("opens the install dialog when a provider binary is missing", async () => {
     api.providerStart.mockRejectedValue(
       new Error("claude-agent-acp was not found. Install Claude, or set its binary path in the provider instance."),

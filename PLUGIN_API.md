@@ -221,7 +221,7 @@ api.ui.registerAction({
 });
 ```
 
-Toolbar icons: `puzzle`, `globe`, or `server`. Unknown icon values use the puzzle icon.
+Toolbar icons: `puzzle`, `globe`, or `server`. Unknown icon values use the puzzle icon. Users can right-click a plugin toolbar icon to hide it and show hidden icons again from the Plugins panel.
 
 ### Context menu items
 

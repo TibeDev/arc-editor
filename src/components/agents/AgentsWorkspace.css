@@ -71,28 +71,43 @@
 .agents-sidebar-search {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-height: 44px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   border: 1px solid var(--app-border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: var(--app-input, var(--app-raised));
   color: var(--app-muted);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    outline-color var(--motion-fast) var(--ease-standard);
 }
 
-.agents-sidebar-search input {
+.agents-sidebar-search .ui-input,
+.agents-sidebar-search .ui-input:hover:not(:disabled),
+.agents-sidebar-search .ui-input:focus-visible {
   flex: 1;
   min-width: 0;
+  height: 100%;
+  padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--app-text);
   font: inherit;
   font-size: var(--font-xl);
   outline: none;
 }
 
+.agents-sidebar-search .ui-input::placeholder {
+  color: var(--app-muted);
+}
+
 .agents-sidebar-search:focus-within {
-  border-color: var(--app-accent);
+  border-color: var(--app-focus-ring);
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 0;
 }
 
 .agents-sidebar-search button {
@@ -546,9 +561,9 @@
 .agents-clone-search input {
   width: 100%;
   height: 36px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   border: 1px solid var(--app-border);
-  border-radius: 6px;
+  border-radius: var(--radius-lg);
   outline: 0;
   background: var(--app-input, var(--app-raised));
   color: var(--app-text);
@@ -556,7 +571,7 @@
 }
 
 .agents-clone-search input:focus {
-  border-color: var(--app-accent);
+  border-color: var(--app-focus-ring);
 }
 
 .agents-repo-list {
@@ -1251,6 +1266,7 @@
 }
 
 .agents-composer-toolbar {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1284,7 +1300,7 @@
   right: 0;
   bottom: calc(100% + 8px);
   z-index: 8;
-  width: min(240px, calc(100cqw - 32px));
+  width: 240px;
   max-height: 300px;
   overflow-y: auto;
   padding: 8px;
@@ -1328,7 +1344,7 @@
   right: 0;
   bottom: calc(100% + 8px);
   z-index: 8;
-  width: min(220px, calc(100cqw - 32px));
+  width: 220px;
   overflow-y: auto;
   padding: 8px;
   border: 1px solid var(--app-border);
@@ -1408,7 +1424,7 @@
   right: 0;
   bottom: calc(100% + 8px);
   z-index: 8;
-  width: min(540px, calc(100cqw - 32px));
+  width: 540px;
   height: min(380px, 60vh);
   display: grid;
   grid-template-columns: minmax(0, 1fr) 190px;
@@ -1433,25 +1449,44 @@
   flex: 0 0 32px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 8px;
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm);
   height: 32px;
   min-height: 32px;
   border: 1px solid var(--app-border);
-  border-radius: 6px;
+  border-radius: var(--radius-lg);
   background: var(--app-surface);
   color: var(--app-muted);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    outline-color var(--motion-fast) var(--ease-standard);
 }
 
-.agents-model-search input {
+.agents-model-search:focus-within {
+  border-color: var(--app-focus-ring);
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 0;
+}
+
+.agents-model-search .ui-input,
+.agents-model-search .ui-input:hover:not(:disabled),
+.agents-model-search .ui-input:focus-visible {
   flex: 1;
   min-width: 0;
+  height: 100%;
+  padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--app-text);
   font: inherit;
   font-size: var(--font-md);
   outline: none;
+}
+
+.agents-model-search .ui-input::placeholder {
+  color: var(--app-muted);
 }
 
 .agents-model-popover-list {

@@ -1,9 +1,11 @@
 import { Puzzle, Settings as SettingsIcon, Terminal as TerminalIcon } from "lucide-react";
 import { IconButton } from "../ui";
+import { brandAssets } from "./brand";
 
 export function WelcomeScreen({
   message,
   notificationsEnabled,
+  light,
   onOpenTerminal,
   onOpenPlugins,
   onOpenSettings,
@@ -11,6 +13,7 @@ export function WelcomeScreen({
 }: {
   message: string;
   notificationsEnabled: boolean;
+  light: boolean;
   onOpenTerminal: () => void;
   onOpenPlugins: () => void;
   onOpenSettings: () => void;
@@ -45,7 +48,12 @@ export function WelcomeScreen({
         </IconButton>
       </div>
       <div className="welcome-content">
-        <div className="welcome-name">Arc</div>
+        <img
+          className="welcome-logo"
+          src={brandAssets(light).logo}
+          alt="Arc"
+          draggable={false}
+        />
         <button
           type="button"
           className="welcome-open"

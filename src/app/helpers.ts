@@ -17,6 +17,35 @@ export function pathRemap(from: string, to: string, isDirectory: boolean) {
         : path;
 }
 
+export const HIDDEN_TOOLBAR_ACTIONS_KEY =
+  "arc.plugins.hidden-toolbar-actions";
+
+export function parseHiddenToolbarActions(raw: string | null): string[] {
+  try {
+    const value: unknown = JSON.parse(raw ?? "[]");
+    return Array.isArray(value)
+      ? [
+          ...new Set(
+            value.filter(
+              (id): id is string => typeof id === "string" && id.length > 0,
+            ),
+          ),
+        ]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setHiddenToolbarAction(
+  current: string[],
+  id: string,
+  hidden: boolean,
+): string[] {
+  if (hidden) return current.includes(id) ? current : [...current, id];
+  return current.filter((entry) => entry !== id);
+}
+
 export function toolbarDropTarget(footer: HTMLDivElement, clientX: number) {
   let targetId = "";
   let after = false;
@@ -47,6 +76,20 @@ export const IMAGE_MIME: Record<string, string> = {
 
 export const isImageName = (name: string) =>
   extensionOf(name) in IMAGE_MIME;
+
+export function shouldActivatePaneOnHover({
+  enabled,
+  pointerType,
+  buttons,
+  resizing,
+}: {
+  enabled: boolean;
+  pointerType: string;
+  buttons: number;
+  resizing: boolean;
+}): boolean {
+  return enabled && pointerType !== "touch" && buttons === 0 && !resizing;
+}
 
 export function editorFlushDelay(documentLength: number): number {
   if (documentLength >= 1024 * 1024) return 500;

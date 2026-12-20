@@ -5,7 +5,7 @@ import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { Button, Input } from "../../ui";
 import ProviderIcon from "./ProviderIcon";
-import usePopoverMaxHeight from "./usePopoverMaxHeight";
+import usePopoverLayout from "./usePopoverLayout";
 import { useAgentsHost } from "./host";
 
 export default function AgentModelPicker({
@@ -13,24 +13,29 @@ export default function AgentModelPicker({
   providerId,
   onProviderChange,
   models,
+  hiddenModelIds = [],
   modelKey,
   onModelChange,
   providerRunning,
+  open,
+  onOpenChange,
 }: {
   providers: AgentProviderInstance[];
   providerId: string;
   onProviderChange: (providerId: string) => void;
   models: AgentModel[];
+  hiddenModelIds?: string[];
   modelKey: string;
   onModelChange: (key: string) => void;
   providerRunning: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const host = useAgentsHost();
   const { availability } = useAgentsStore();
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
-  const maxHeight = usePopoverMaxHeight(open, rootRef);
+  const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
   const selected = models.find(
     (model) => `${model.providerID}/${model.modelID}` === modelKey,
   );
@@ -47,19 +52,22 @@ export default function AgentModelPicker({
     : modelKey
       ? modelKey.split("/").pop()
       : "";
-  const filtered = models.filter((model) =>
-    `${model.name} ${model.providerName}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+  const hidden = new Set(hiddenModelIds);
+  const filtered = models.filter(
+    (model) =>
+      !hidden.has(`${model.providerID}/${model.modelID}`) &&
+      `${model.name} ${model.providerName}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      if (!rootRef.current?.contains(event.target as Node)) onOpenChange(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") onOpenChange(false);
     };
     window.addEventListener("mousedown", onPointerDown, true);
     window.addEventListener("keydown", onKey);
@@ -67,7 +75,7 @@ export default function AgentModelPicker({
       window.removeEventListener("mousedown", onPointerDown, true);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, onOpenChange]);
 
   const renderProvider = (entry: AgentProviderInstance) => {
     const missing = providerNeedsInstall(availability[entry.id]);
@@ -80,7 +88,7 @@ export default function AgentModelPicker({
         onClick={() => {
           setQuery("");
           if (missing) {
-            setOpen(false);
+            onOpenChange(false);
             store.requestInstall(entry.id);
             return;
           }
@@ -105,7 +113,7 @@ export default function AgentModelPicker({
 
   const choose = (key: string) => {
     onModelChange(key);
-    setOpen(false);
+    onOpenChange(false);
   };
 
   return (
@@ -117,7 +125,7 @@ export default function AgentModelPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         title={selected?.name || fallbackName || "Select model"}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => onOpenChange(!open)}
       >
         <ProviderIcon driver={provider?.driver ?? "opencode"} />
         <span>{selected?.name || fallbackName || "Select model"}</span>
@@ -127,7 +135,7 @@ export default function AgentModelPicker({
           className="agents-model-popover"
           role="dialog"
           aria-label="Model"
-          style={maxHeight ? { maxHeight } : undefined}
+          style={{ maxHeight, maxWidth }}
         >
           <div className="agents-model-popover-main">
             {terminal ? (

@@ -2,7 +2,7 @@
 
 Anatomy of each surface type, measured from the code on 2026-12-04. Copy the reference file's structure and classes; do not invent a new layout. Reference images live in `screens/` as `<surface>-<theme>-<wide|narrow>.png`.
 
-## Editor-tab panel (GitHub, Plugins, Remote, Build, Agents)
+## Editor-tab panel (Git, Plugins, Remote, Build, Agents)
 
 Opens as an editor tab inside `.editor-pane`.
 

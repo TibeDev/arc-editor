@@ -67,6 +67,7 @@ export type AppSettings = {
   showHiddenFiles: boolean;
   sidebarWidth: number;
   resizeSmoothness: number;
+  activatePaneOnHover: boolean;
   notificationsEnabled: boolean;
   notificationAutoDismiss: boolean;
   notificationDuration: number;
@@ -104,6 +105,7 @@ export type AppSettings = {
   autoCheckUpdates: boolean;
   autoInstallUpdates: boolean;
   agentEnabledProviderIds: string[];
+  agentHiddenModelIds: string[];
   agentSidebarWidth: number;
   agentSidebarHidden: boolean;
   agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
@@ -120,7 +122,7 @@ export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whispe
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 13;
+export const APP_SETTINGS_VERSION = 15;
 
 const GLASS_BLUR = 18;
 
@@ -211,6 +213,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   showHiddenFiles: bool(),
   sidebarWidth: num(SETTINGS_LIMITS.sidebarWidth.min, SETTINGS_LIMITS.sidebarWidth.max),
   resizeSmoothness: num(SETTINGS_LIMITS.resizeSmoothness.min, SETTINGS_LIMITS.resizeSmoothness.max),
+  activatePaneOnHover: bool(),
   notificationsEnabled: bool(),
   notificationAutoDismiss: bool(),
   notificationDuration: num(SETTINGS_LIMITS.notificationDuration.min, SETTINGS_LIMITS.notificationDuration.max),
@@ -248,6 +251,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   autoCheckUpdates: bool(),
   autoInstallUpdates: bool(),
   agentEnabledProviderIds: strArray(),
+  agentHiddenModelIds: strArray(),
   agentSidebarWidth: num(SETTINGS_LIMITS.agentSidebarWidth.min, SETTINGS_LIMITS.agentSidebarWidth.max),
   agentSidebarHidden: bool(),
   agentOpenInEditor: oneOf(["arc", "vscode", "cursor", "zed"]),
@@ -273,6 +277,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showHiddenFiles: false,
   sidebarWidth: 244,
   resizeSmoothness: 30,
+  activatePaneOnHover: true,
   notificationsEnabled: true,
   notificationAutoDismiss: true,
   notificationDuration: 6,
@@ -310,6 +315,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoCheckUpdates: true,
   autoInstallUpdates: false,
   agentEnabledProviderIds: ["opencode-default"],
+  agentHiddenModelIds: [],
   agentSidebarWidth: 258,
   agentOpenInEditor: "arc",
   agentSidebarHidden: false,
@@ -611,7 +617,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .settings-backdrop { background:rgba(0,0,0,${overlayAlpha}); }
     .file-explorer { background:${sidebarBackground}; border-color:${c.border}; }
     .terminal-stack,.terminal-host,.terminal-view { background:${terminalBackground}; }
-    .explorer-heading,.tab-strip,.editor-tab,.tree-create-row,.search-row,.context-menu,.split-divider { border-color:${c.border}; }
+    .explorer-heading,.tab-strip,.editor-tab,.tree-edit-row,.search-row,.context-menu,.split-divider { border-color:${c.border}; }
     .explorer-heading,.empty-hint,.tree-row,.welcome-shortcuts>div { color:${c.secondaryText}; }
     .search-row,.tab-close,.show-file-explorer { color:${c.muted}; }
     .tree-row:hover { background:${glass(c.hover, settings.glassSidebarTransparency)}; }
@@ -629,8 +635,8 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .settings-panel,.settings-header { background:${settingsBackground}; border-color:${c.border}; }
     .split-divider { background:${tabsBackground}; }
     .editor-tab { color:${c.secondaryText}; }
-    .editor-tab.active,.tab-name,.welcome-name,.context-menu button,.settings-panel { color:${c.text}; }
-    .settings-section,.settings-header,.tree-create-row,.search-row { border-color:${c.border}; }
+    .editor-tab.active,.tab-name,.context-menu button,.settings-panel { color:${c.text}; }
+    .settings-section,.settings-header,.tree-edit-row,.search-row { border-color:${c.border}; }
     .settings-section h3,.setting-toggle strong,.setting-field>span { color:${c.secondaryText}; }
     .settings-action,.settings-reset,.welcome-open { background-color:${controlsBackground}; border-color:${c.border}; color:${c.text}; }
     .setting-field input[type=range] { accent-color:${c.accent}; background:${glass(c.border, settings.glassControlsTransparency)}; }
@@ -649,10 +655,8 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .tree-row.selected,.editor-tab.active { color:${c.text}; }
     .welcome-open { border:1px solid ${c.border}; }
     .welcome-shortcuts kbd { background:${controlsBackground}; border-color:${c.border}; color:${c.secondaryText}; }
-    .rename-row input,.tree-create-row input,.search-row input { color:${c.text}; }
-    .rename-row input { background:${controlsBackground}; border-color:${c.border}; }
-    .tree-create-row { background:${glass(c.raised, settings.glassSidebarTransparency)}; border-color:${c.border}; }
-    .editor-pane.drop-target { outline-color:${c.secondaryText}; background:${editorBackground}; }
+    .tree-inline-input,.search-row .ui-input { color:${c.text}; }
+    .tree-inline-input { background:${controlsBackground}; border-color:${c.border}; }
     .theme-choice-name small { color:${c.muted}; }
     .settings-launch { color:${c.muted}; }
     .settings-launch:hover { color:${c.text}; }

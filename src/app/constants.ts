@@ -6,6 +6,7 @@ export const REMOTE_TAB_KEY = "internal:remote";
 export const PLUGIN_VIEW_PREFIX = "internal:plugin-view:";
 export const BUILDER_TAB_KEY = "internal:builder";
 export const PREVIEW_PREFIX = "internal:preview:";
+export const TERMINAL_PREFIX = "terminal:";
 export const THEME_RULES =
   "Invalid theme: it needs an id matching ^[a-z0-9]+(?:-[a-z0-9]+)*$, a name, and colors with at least background, editor, text, border, sidebar, raised, muted, secondaryText, selected, and hover as hex strings.";
 export const VIEW_TABS = {

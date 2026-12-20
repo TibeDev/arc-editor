@@ -20,7 +20,7 @@ import "./ProviderUsage.css";
 
 const AUTO_REFRESH_MS = 60_000;
 
-export default function ProviderUsage({ enabledProviderIds }: { enabledProviderIds: string[] }) {
+export default function ProviderUsage({ enabledProviderIds, providerId }: { enabledProviderIds: string[]; providerId?: string }) {
   const [overview, setOverview] = useState<UsageOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -73,8 +73,12 @@ export default function ProviderUsage({ enabledProviderIds }: { enabledProviderI
 
   const enabledSet = useMemo(() => new Set(enabledKey.split("\u0000")), [enabledKey]);
   const providers = useMemo(
-    () => (overview?.providers ?? []).filter((provider) => enabledSet.has(provider.providerId)),
-    [enabledSet, overview],
+    () => (overview?.providers ?? []).filter(
+      (provider) =>
+        enabledSet.has(provider.providerId) &&
+        (!providerId || provider.providerId === providerId),
+    ),
+    [enabledSet, overview, providerId],
   );
 
   const selected = providers.find((provider) => provider.providerId === selectedId) ?? providers[0];
@@ -96,7 +100,7 @@ export default function ProviderUsage({ enabledProviderIds }: { enabledProviderI
     document.getElementById(`usage-tab-${target.providerId}`)?.focus();
   };
 
-  return <div className="usage-panel" aria-busy={busy}>
+  return <div className={providerId ? "usage-panel usage-panel--single" : "usage-panel"} aria-busy={busy}>
     {error && <div className={providers.length ? "usage-state usage-state--compact" : "usage-state"}>
       <EmptyState
         compact
@@ -114,8 +118,8 @@ export default function ProviderUsage({ enabledProviderIds }: { enabledProviderI
         description={enabledKey ? "Usage will appear after the first check." : "Enable a provider above to see its usage."}
       />
     </div>}
-    {providers.length > 0 && <div className="usage-layout">
-      <div className="usage-tabs" role="tablist" aria-label="Provider usage">
+    {providers.length > 0 && <div className={`usage-layout${providerId ? " usage-layout--single" : ""}`}>
+      {!providerId && <div className="usage-tabs" role="tablist" aria-label="Provider usage">
         {providers.map((provider) => {
           const active = provider.providerId === selected?.providerId;
           return <Button
@@ -135,13 +139,13 @@ export default function ProviderUsage({ enabledProviderIds }: { enabledProviderI
             <span>{provider.label}</span>
           </Button>;
         })}
-      </div>
-      <span className="usage-divider" aria-hidden="true" />
+      </div>}
+      {!providerId && <span className="usage-divider" aria-hidden="true" />}
       {selected && <div
         key={selected.providerId}
         id={`usage-panel-${selected.providerId}`}
         role="tabpanel"
-        aria-labelledby={`usage-tab-${selected.providerId}`}
+        aria-labelledby={providerId ? undefined : `usage-tab-${selected.providerId}`}
         tabIndex={0}
         className="usage-panel-body"
       >

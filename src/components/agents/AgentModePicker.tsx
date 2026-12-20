@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import type { AgentPermissionMode } from "../../lib/agents/types";
 import { Button } from "../../ui";
-import usePopoverMaxHeight from "./usePopoverMaxHeight";
+import usePopoverLayout from "./usePopoverLayout";
 
 const MODES: Array<{
   value: AgentPermissionMode;
@@ -34,7 +34,7 @@ export default function AgentModePicker({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const maxHeight = usePopoverMaxHeight(open, rootRef);
+  const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
   const selected = MODES.find((entry) => entry.value === mode) ?? MODES[0];
   const SelectedIcon = selected.icon;
 
@@ -73,7 +73,7 @@ export default function AgentModePicker({
           className="agents-mode-popover"
           role="menu"
           aria-label="Permission mode"
-          style={maxHeight ? { maxHeight } : undefined}
+          style={{ maxHeight, maxWidth }}
         >
           {MODES.map((entry) => {
             const Icon = entry.icon;
