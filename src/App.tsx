@@ -79,6 +79,7 @@ import { useEditorLayout } from "./app/hooks/useEditorLayout";
 import { useFileClipboard } from "./app/hooks/useFileClipboard";
 import { useFileTreeActions } from "./app/hooks/useFileTreeActions";
 import { useKeyboard } from "./app/hooks/useKeyboard";
+import { useMarketplaceDeepLinks } from "./app/hooks/useMarketplaceDeepLinks";
 import { usePluginHost } from "./app/hooks/usePluginHost";
 import { useSettings } from "./app/hooks/useSettings";
 import { useTerminalsAndPreviews } from "./app/hooks/useTerminalsAndPreviews";
@@ -1742,6 +1743,13 @@ function App() {
     getAppCommands: () => appCommands,
     showTab,
     lastActiveEditorPath,
+  });
+
+  useMarketplaceDeepLinks({
+    openPluginPanel,
+    installPlugin: pluginRuntime.installFromMarketplace,
+    installTheme: installMarketplaceTheme,
+    notify: setMessage,
   });
 
   useEffect(() => {
