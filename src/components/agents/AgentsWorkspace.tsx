@@ -166,6 +166,7 @@ export default function AgentsWorkspace({
   onOpenInEditorChange = () => undefined,
   showSidebarToggle = true,
   host = browserAgentsHost,
+  lightSurface = false,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -188,6 +189,7 @@ export default function AgentsWorkspace({
   onOpenInEditorChange?: (editor: OpenInEditor) => void;
   showSidebarToggle?: boolean;
   host?: AgentsHost;
+  lightSurface?: boolean;
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
@@ -663,6 +665,7 @@ export default function AgentsWorkspace({
             confirmDirtyFiles={confirmDirtyFiles}
             onSaveAllDirty={onSaveAllDirty}
             visible={visible !== false}
+            lightSurface={lightSurface}
             seed={state.composerSeed}
             onClosePane={paneThreadIds.length > 1 ? () => closePane(threadId) : undefined}
             focused={focused}

@@ -313,3 +313,21 @@ export function compareVersions(a: string, b: string): number {
   }
   return comparePrerelease(left.prerelease, right.prerelease);
 }
+
+export function parseMarketplaceInstallLink(url: string): { id: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "arc:" || parsed.hostname !== "install") return null;
+  if (url.includes("?") || url.includes("#")) return null;
+  if (parsed.username || parsed.password || parsed.port) return null;
+  if (!parsed.pathname.startsWith("/")) return null;
+  const segments = parsed.pathname.slice(1).split("/");
+  if (segments.length !== 1) return null;
+  const id = segments[0];
+  if (!ID_PATTERN.test(id)) return null;
+  return { id };
+}

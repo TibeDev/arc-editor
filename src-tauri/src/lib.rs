@@ -171,6 +171,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             tray::show_main_window(app);
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .manage(process::ProcessManager::default())
         .manage(TerminalState::default())
         .manage(LocalHttpServerState::default())
@@ -326,6 +327,13 @@ pub fn run() {
         .setup(|app| {
             start_tool_path_capture();
             restore_workspace_access(app.handle());
+            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.handle().deep_link().register_all() {
+                    eprintln!("[deep-link] registration failed error={error}");
+                }
+            }
             #[cfg(target_os = "linux")]
             linux_webview::install(app)?;
             let agent = agent::AgentManager::new(app.handle())

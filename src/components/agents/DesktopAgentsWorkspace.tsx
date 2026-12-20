@@ -12,6 +12,7 @@ import { store } from "../../lib/agents/store";
 import { startGithubDeviceAuth } from "../../lib/githubAuth";
 import { sttApi } from "../../lib/sttCommands";
 import type { AppSettings, ThemeDefinition } from "../../lib/settings";
+import { isLightTheme } from "../../app/brand";
 import AgentTerminalPane from "./AgentTerminalPane";
 import IssuesPanel from "../IssuesPanel";
 import AgentsWorkspace from "./AgentsWorkspace";
@@ -146,5 +147,12 @@ export default function DesktopAgentsWorkspace({
   onOpenTerminal: (path: string) => void;
 }) {
   const host = useDesktopAgentsHost(theme, terminalSettings, onOpenTerminal);
-  return <AgentsWorkspace {...props} resizeSmoothness={terminalSettings.resizeSmoothness} host={host} />;
+  return (
+    <AgentsWorkspace
+      {...props}
+      resizeSmoothness={terminalSettings.resizeSmoothness}
+      host={host}
+      lightSurface={isLightTheme(theme)}
+    />
+  );
 }
