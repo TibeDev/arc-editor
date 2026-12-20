@@ -100,7 +100,7 @@ export function useCommandPalette({
       title: "Create Plugin or Theme",
       run: openBuilderPanel,
     },
-    { id: "open-github", title: "Open GitHub", run: openGithubPanel },
+    { id: "open-github", title: "Open Git", run: openGithubPanel },
     { id: "open-issues", title: "Open Issues", run: openIssuesPanel },
     {
       id: "open-remote",

@@ -5,15 +5,7 @@ import {
   pruneLayout,
 } from "../lib/splitLayout";
 import type { GroupId, LayoutNode } from "../lib/splitLayout";
-import {
-  AGENTS_TAB_KEY,
-  BUILDER_TAB_KEY,
-  GITHUB_TAB_KEY,
-  ISSUES_TAB_KEY,
-  PLUGIN_TAB_KEY,
-  PLUGIN_VIEW_PREFIX,
-  REMOTE_TAB_KEY,
-} from "./constants";
+import { classifyTabKey, isRestorableViewTab } from "./tabs";
 import { isImageName } from "./helpers";
 import type { EditorGroup, OpenFile } from "./types";
 
@@ -35,14 +27,32 @@ export type RestoredEditorSession = {
 const SESSION_VERSION = 1;
 const SESSION_KEY_PREFIX = "arc.editorSession:";
 const MAX_RESTORED_FILE_BYTES = 5 * 1024 * 1024;
-const VIEW_TABS = new Set([
-  AGENTS_TAB_KEY,
-  BUILDER_TAB_KEY,
-  GITHUB_TAB_KEY,
-  ISSUES_TAB_KEY,
-  PLUGIN_TAB_KEY,
-  REMOTE_TAB_KEY,
-]);
+
+/** Keeps a workspace restore from being overwritten by stale saves or restores. */
+export class EditorSessionGate {
+  private generation = 0;
+  private readyWorkspace: string | null = null;
+
+  begin(): number {
+    this.readyWorkspace = null;
+    this.generation += 1;
+    return this.generation;
+  }
+
+  isCurrent(token: number): boolean {
+    return token === this.generation;
+  }
+
+  complete(workspace: string, token: number): boolean {
+    if (token !== this.generation) return false;
+    this.readyWorkspace = workspace;
+    return true;
+  }
+
+  canSave(workspace: string): boolean {
+    return this.readyWorkspace === workspace;
+  }
+}
 
 const sessionKey = (workspace: string) => `${SESSION_KEY_PREFIX}${workspace}`;
 
@@ -138,10 +148,6 @@ function isRestorablePath(path: string): boolean {
   return parts.every((part) => part.length > 0 && part !== "." && part !== "..");
 }
 
-function isRestorableView(tab: string): boolean {
-  return VIEW_TABS.has(tab) || tab.startsWith(PLUGIN_VIEW_PREFIX);
-}
-
 export async function restoreEditorSession(
   workspace: string,
   session: EditorSession,
@@ -152,10 +158,11 @@ export async function restoreEditorSession(
   const contents = new Map<string, string>();
   await Promise.all(
     tabs.map(async (tab) => {
-      if (isRestorableView(tab)) {
+      if (isRestorableViewTab(tab)) {
         restorable.add(tab);
         return;
       }
+      if (classifyTabKey(tab) !== "file") return;
       if (!isRestorablePath(tab)) return;
       const name = tab.replaceAll("\\", "/").split("/").pop() ?? tab;
       try {

@@ -1,18 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, ReactNode } from "react";
 import type * as Monaco from "monaco-editor";
-import {
-  Circle,
-  CircleDot,
-  Github,
-  Globe,
-  MessagesSquare,
-  MonitorSmartphone,
-  Puzzle,
-  Terminal as TerminalIcon,
-  WandSparkles,
-  X,
-} from "lucide-react";
+import { Circle, X } from "lucide-react";
 import {
   documentTemplateFor,
   registerMonacoCompletions,
@@ -23,11 +12,12 @@ import { getMonaco, getOrCreateModel, languageIdForPath } from "../lib/monaco";
 import { applyMonacoTheme } from "../lib/monacoTheme";
 import type { PluginPanelContribution } from "../lib/pluginRuntime";
 import {
-  EDITOR_TAB_DRAG_TYPE,
-  FILE_DRAG_TYPE,
-  TREE_DIR_DRAG_TYPE,
+  dropPlacementKey,
+  isPaneDropEvent,
+  readPaneDropPath,
   soleTabDragType,
   splitPlacementFor,
+  writeEditorTabDrag,
 } from "../lib/splitLayout";
 import type { GroupId, SplitPlacement } from "../lib/splitLayout";
 import type { AppSettings, ThemeDefinition } from "../lib/settings";
@@ -44,11 +34,12 @@ import {
   PLUGIN_VIEW_PREFIX,
   REMOTE_TAB_KEY,
 } from "./constants";
-import { FileIcon } from "./FileIcon";
-import { isImageName } from "./helpers";
+import { isImageName, shouldActivatePaneOnHover } from "./helpers";
 import { ImageView } from "./ImageView";
 import { editorOptionsFor } from "./monacoOptions";
 import { PluginViewHost } from "./PluginViewHost";
+import { TabIcon } from "./TabIcon";
+import { classifyTabKey, isPanelTabKey, tabLabel } from "./tabs";
 import type {
   EditorFile,
   EditorGroup,
@@ -107,7 +98,12 @@ export function EditorPane({
   onActivate: (id: GroupId) => void;
   onChange: (path: string, content?: string) => void;
   onClose: (id: GroupId, path: string) => void;
-  onDropFile: (id: GroupId, path: string, placement?: SplitPlacement) => void;
+  onDropFile: (
+    id: GroupId,
+    path: string,
+    placement?: SplitPlacement,
+    selfSoleTab?: boolean,
+  ) => void;
   canCreateSplit: boolean;
   onSelect: (id: GroupId, path: string) => void;
   onTerminalTitleChange: (id: string, title: string) => void;
@@ -174,34 +170,59 @@ export function EditorPane({
     theme,
   ]);
   const hasEditor = Boolean(file && !isImageName(file.name));
-  const [dropHint, setDropHint] = useState<string | null>(null);
-
+  const [dropPreview, setDropPreview] = useState<{
+    placement: SplitPlacement | null;
+    visible: boolean;
+  }>({ placement: null, visible: false });
+  const dropPreviewRef = useRef(dropPreview);
+  const dragDepth = useRef(0);
+  const updateDropPreview = (next: {
+    placement: SplitPlacement | null;
+    visible: boolean;
+  }) => {
+    const current = dropPreviewRef.current;
+    if (
+      current.visible === next.visible &&
+      dropPlacementKey(current.placement) ===
+        dropPlacementKey(next.placement)
+    )
+      return;
+    dropPreviewRef.current = next;
+    setDropPreview(next);
+  };
   const paneDrop = (event: ReactDragEvent<HTMLElement>) => {
-    const { types } = event.dataTransfer;
-    const editorTab = types.includes(EDITOR_TAB_DRAG_TYPE);
-    if (!editorTab && !types.includes(FILE_DRAG_TYPE)) return null;
-    if (types.includes(TREE_DIR_DRAG_TYPE)) return null;
-    if (types.includes(soleTabDragType(group.id))) return null;
-    const placement = splitPlacementFor(
-      event.currentTarget.getBoundingClientRect(),
-      event.clientX,
-      event.clientY,
-      canCreateSplit,
-      editorTab,
-    );
+    if (!isPaneDropEvent(event.dataTransfer)) return null;
+    const target = event.target as HTMLElement | null;
+    const placement = target?.closest(".tab-strip")
+      ? null
+      : splitPlacementFor(
+          event.currentTarget.getBoundingClientRect(),
+          event.clientX,
+          event.clientY,
+          canCreateSplit,
+          dropPreviewRef.current.visible
+            ? dropPreviewRef.current.placement
+            : null,
+        );
     return { placement: placement ?? undefined };
   };
 
   useEffect(() => {
-    if (!dropHint) return;
-    const clear = () => setDropHint(null);
+    const clear = () => {
+      dragDepth.current = 0;
+      const current = dropPreviewRef.current;
+      if (!current.visible) return;
+      const next = { placement: current.placement, visible: false };
+      dropPreviewRef.current = next;
+      setDropPreview(next);
+    };
     window.addEventListener("dragend", clear, true);
-    window.addEventListener("drop", clear, true);
+    window.addEventListener("drop", clear);
     return () => {
       window.removeEventListener("dragend", clear, true);
-      window.removeEventListener("drop", clear, true);
+      window.removeEventListener("drop", clear);
     };
-  }, [dropHint]);
+  }, []);
 
   useEffect(() => {
     if (!hasEditor) return;
@@ -501,14 +522,9 @@ export function EditorPane({
       group.tabs
         .map((key) => ({
           key,
+          internal: classifyTabKey(key) === "internal",
           file: filesByPath.get(key),
           terminal: terminalsByKey.get(key),
-          github: key === GITHUB_TAB_KEY,
-          issues: key === ISSUES_TAB_KEY,
-          agents: key === AGENTS_TAB_KEY,
-          plugins: key === PLUGIN_TAB_KEY,
-          remote: key === REMOTE_TAB_KEY,
-          builder: key === BUILDER_TAB_KEY,
           pluginView: pluginViewsByKey.get(key),
           preview: previewsByKey.get(key),
         }))
@@ -516,12 +532,7 @@ export function EditorPane({
           (entry) =>
             entry.file ||
             entry.terminal ||
-            entry.github ||
-            entry.issues ||
-            entry.agents ||
-            entry.plugins ||
-            entry.remote ||
-            entry.builder ||
+            entry.internal ||
             entry.pluginView ||
             entry.preview,
         ),
@@ -533,132 +544,133 @@ export function EditorPane({
 
   return (
     <section
-      className={`editor-pane ${dropHint ? `drop-target ${dropHint}` : ""}`}
+      className={`editor-pane ${dropPreview.visible ? "drop-target" : ""}`}
       onMouseDown={() => onActivate(group.id)}
+      onPointerEnter={(event) => {
+        const root = event.currentTarget.ownerDocument.documentElement;
+        const resizing =
+          root.classList.contains("arc-resizing-col") ||
+          root.classList.contains("arc-resizing-row");
+        if (
+          !shouldActivatePaneOnHover({
+            enabled: settings.activatePaneOnHover,
+            pointerType: event.pointerType,
+            buttons: event.buttons,
+            resizing,
+          })
+        )
+          return;
+        onActivate(group.id);
+        if (!groupActive) editorRef.current?.focus();
+      }}
+      onDragEnter={(event) => {
+        if (!isPaneDropEvent(event.dataTransfer)) return;
+        dragDepth.current += 1;
+      }}
       onDragOver={(event) => {
         const drop = paneDrop(event);
         if (!drop) {
-          setDropHint(null);
+          updateDropPreview({
+            placement: dropPreviewRef.current.placement,
+            visible: false,
+          });
           return;
         }
         event.preventDefault();
-        const hint = drop.placement
-          ? `split-${drop.placement.direction}-${drop.placement.after ? "after" : "before"}`
-          : "center";
-        setDropHint((current) => (current === hint ? current : hint));
+        if (dragDepth.current === 0) dragDepth.current = 1;
+        updateDropPreview({
+          placement: drop.placement ?? null,
+          visible: true,
+        });
       }}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-          setDropHint(null);
+        const rect = event.currentTarget.getBoundingClientRect();
+        const outside =
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom;
+        if (
+          outside ||
+          (event.relatedTarget instanceof Node &&
+            !event.currentTarget.contains(event.relatedTarget))
+        ) {
+          dragDepth.current = 0;
+          updateDropPreview({
+            placement: dropPreviewRef.current.placement,
+            visible: false,
+          });
+          return;
+        }
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0)
+          updateDropPreview({
+            placement: dropPreviewRef.current.placement,
+            visible: false,
+          });
       }}
       onDrop={(event) => {
-        setDropHint(null);
         const drop = paneDrop(event);
+        dragDepth.current = 0;
+        updateDropPreview({
+          placement: dropPreviewRef.current.placement,
+          visible: false,
+        });
         if (!drop) return;
         event.preventDefault();
-        const path =
-          event.dataTransfer.getData(EDITOR_TAB_DRAG_TYPE) ||
-          event.dataTransfer.getData(FILE_DRAG_TYPE);
-        if (path) onDropFile(group.id, path, drop.placement);
+        const path = readPaneDropPath(event.dataTransfer);
+        if (path) {
+          const selfSoleTab = Boolean(
+            event.dataTransfer.getData(soleTabDragType(group.id)),
+          );
+          onDropFile(group.id, path, drop.placement, selfSoleTab);
+        }
       }}
     >
       <div
         className="tab-strip"
-        onDragOver={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setDropHint(null);
-        }}
         onDrop={(event) => {
+          if (!isPaneDropEvent(event.dataTransfer)) return;
           event.preventDefault();
           event.stopPropagation();
-          setDropHint(null);
-          const path =
-            event.dataTransfer.getData(EDITOR_TAB_DRAG_TYPE) ||
-            event.dataTransfer.getData(FILE_DRAG_TYPE);
+          dragDepth.current = 0;
+          updateDropPreview({
+            placement: dropPreviewRef.current.placement,
+            visible: false,
+          });
+          const path = readPaneDropPath(event.dataTransfer);
           if (path) onDropFile(group.id, path);
         }}
       >
-        {tabItems.map(
-          ({
+        {tabItems.map(({ key, file: tab, terminal, pluginView, preview }) => {
+          const previewTab = preview
+            ? (preview.tabs.find((entry) => entry.id === preview.activeId) ??
+              preview.tabs[0])
+            : undefined;
+          const label = tabLabel({
             key,
-            file: tab,
-            terminal,
-            github,
-            issues,
-            agents,
-            plugins,
-            remote,
-            builder,
-            pluginView,
-            preview,
-          }) => (
+            terminalTitle: terminal?.title,
+            showTerminalTitle: settings.terminalShowTitle,
+            pluginViewTitle: pluginView?.title,
+            previewTitle: previewTab?.title || previewTab?.url,
+            fileName: tab?.name,
+          });
+          return (
             <button
               type="button"
               key={key}
               className={`editor-tab ${key === group.activePath ? "active" : ""}`}
-              draggable={!pluginView}
+              draggable
               onDragStart={(event) => {
-                event.dataTransfer.setData(EDITOR_TAB_DRAG_TYPE, key);
-                if (group.tabs.length === 1)
-                  event.dataTransfer.setData(soleTabDragType(group.id), key);
-                event.dataTransfer.effectAllowed = "move";
+                writeEditorTabDrag(event.dataTransfer, key, {
+                  groupId: group.id,
+                  soleTab: group.tabs.length === 1,
+                });
               }}
               onClick={() => onSelect(group.id, key)}
             >
-              {terminal ? (
-                <TerminalIcon size={14} className="file-icon" />
-              ) : github ? (
-                <Github size={14} className="file-icon" />
-              ) : issues ? (
-                <CircleDot size={14} className="file-icon" />
-              ) : agents ? (
-                <MessagesSquare size={14} className="file-icon" />
-              ) : builder ? (
-                <WandSparkles size={14} className="file-icon" />
-              ) : remote ? (
-                <MonitorSmartphone size={14} className="file-icon" />
-              ) : plugins || pluginView ? (
-                <Puzzle size={14} className="file-icon" />
-              ) : preview ? (
-                <Globe size={14} className="file-icon" />
-              ) : (
-                <FileIcon name={tab?.name ?? ""} />
-              )}
-              <span className="tab-name">
-                {terminal
-                  ? settings.terminalShowTitle
-                    ? terminal.title
-                    : "Terminal"
-                  : github
-                    ? "GitHub"
-                    : issues
-                      ? "Issues"
-                      : agents
-                        ? "Agents"
-                        : plugins
-                          ? "Plugins"
-                          : remote
-                            ? "Remote"
-                            : builder
-                              ? "Build"
-                              : pluginView
-                                ? pluginView.title
-                                : preview
-                                  ? (() => {
-                                      const browserTab =
-                                        preview.tabs.find(
-                                          (entry) =>
-                                            entry.id === preview.activeId,
-                                        ) ?? preview.tabs[0];
-                                      return (
-                                        browserTab?.title ||
-                                        browserTab?.url ||
-                                        "Preview"
-                                      );
-                                    })()
-                                  : (tab?.name ?? "")}
-              </span>
+              <TabIcon tabKey={key} fileName={tab?.name} />
+              <span className="tab-name">{label}</span>
               {tab?.dirty ? (
                 <Circle size={8} className="dirty-dot" fill="currentColor" />
               ) : null}
@@ -673,8 +685,8 @@ export function EditorPane({
                 <X size={15} />
               </span>
             </button>
-          ),
-        )}
+          );
+        })}
         <div className="tab-spacer" />
       </div>
       {file && diskConflict && (
@@ -753,14 +765,7 @@ export function EditorPane({
       )}
       {!file &&
         !activeTerminal &&
-        group.activePath !== GITHUB_TAB_KEY &&
-        group.activePath !== ISSUES_TAB_KEY &&
-        group.activePath !== AGENTS_TAB_KEY &&
-        group.activePath !== PLUGIN_TAB_KEY &&
-        group.activePath !== REMOTE_TAB_KEY &&
-        group.activePath !== BUILDER_TAB_KEY &&
-        !pluginViewsByKey.has(group.activePath) &&
-        !previewsByKey.has(group.activePath) && (
+        !isPanelTabKey(group.activePath) && (
           <div className="editor-empty">
             <span>Choose a file to begin.</span>
             <span>Drop a file on an edge to split the editor.</span>
@@ -786,6 +791,12 @@ export function EditorPane({
           ))}
         </div>
       )}
+      <div
+        className="editor-drop-preview"
+        data-placement={dropPlacementKey(dropPreview.placement)}
+        data-visible={dropPreview.visible ? "true" : "false"}
+        aria-hidden="true"
+      />
     </section>
   );
 }

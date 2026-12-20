@@ -61,7 +61,7 @@ const settingsCategories: SettingsCategoryDefinition[] = [
   { id: "ai", label: "Agents", description: "Providers, remaining usage, and forecasts." },
   { id: "speech", label: "Speech", description: "Dictation for the Agents composer." },
   { id: "remote", label: "Remote", description: "Remote server and Tailscale access." },
-  { id: "general", label: "General", description: "File explorer and background behavior." },
+  { id: "general", label: "General", description: "File explorer, split panes, and background behavior." },
   { id: "notifications", label: "Notifications", description: "In-app status messages, chat alerts, and browser push." },
   { id: "updates", label: "Updates", description: "Release channel and automatic updates." },
   { id: "plugins", label: "Plugins", description: "Settings contributed by installed plugins." },
@@ -1308,7 +1308,10 @@ export default function SettingsPanel({
                 <SettingToggleRow id="remoteTailscale" label="Show Tailscale link" checked={remoteStatus?.tailscaleEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteTailscale(enabled)} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="General" description="File explorer and background behavior." hidden={activeCategory !== "general"}>
+            <SettingsPage title="General" description="File explorer, split panes, and background behavior." hidden={activeCategory !== "general"}>
+              <SettingsSection title="Editor">
+                {toggle("activatePaneOnHover")}
+              </SettingsSection>
               <SettingsSection title="Explorer">
                 {toggle("showHiddenFiles")}
               </SettingsSection>

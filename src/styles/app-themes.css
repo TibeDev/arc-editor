@@ -190,9 +190,10 @@
   font-family: var(--font-code);
 }
 
-.app-theme-arc-modern .search-row input,
-.app-theme-arc-modern .tree-create-row input,
-.app-theme-arc-modern .rename-row input,
+.app-theme-arc-modern .search-row .ui-input {
+  font-size: var(--font-xl);
+}
+.app-theme-arc-modern .tree-inline-input,
 .app-theme-arc-modern .command-palette-dialog > input,
 .app-theme-arc-modern .arc-select-trigger {
   font-size: var(--font-xl);
@@ -260,8 +261,7 @@
 .app-shell.app-theme-arc-modern .theme-choice.active,
 .app-shell.app-theme-arc-modern .ui-input:not([aria-invalid="true"]),
 .app-shell.app-theme-arc-modern .arc-select-trigger,
-.app-shell.app-theme-arc-modern .tree-create-row,
-.app-shell.app-theme-arc-modern .rename-row input,
+.app-shell.app-theme-arc-modern .tree-inline-input,
 .app-shell.app-theme-arc-modern .command-palette-dialog > input,
 .app-shell.app-theme-arc-modern .browser-bar input,
 .app-shell.app-theme-arc-modern .theme-picker-hex input,

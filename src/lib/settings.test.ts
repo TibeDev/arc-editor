@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss } from './settings';
+import { APP_SETTINGS_VERSION, DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss } from './settings';
 import type { ThemeDefinition } from './settings';
 
 const storage = new Map<string, string>();
@@ -24,6 +24,18 @@ const storeSettings = (value: unknown) =>
 describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+    expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
+    expect(APP_SETTINGS_VERSION).toBe(15);
+  });
+
+  it("migrates v14 settings with hover activation on by default", () => {
+    storeSettings({ version: 14, showHiddenFiles: true });
+    const migrated = loadSettings();
+    expect(migrated.activatePaneOnHover).toBe(true);
+    expect(migrated.showHiddenFiles).toBe(true);
+
+    storeSettings({ version: 15, activatePaneOnHover: false });
+    expect(loadSettings().activatePaneOnHover).toBe(false);
   });
 
   it("falls back to defaults for unreadable JSON", () => {
@@ -122,7 +134,8 @@ describe("loadSettings", () => {
 
   it("coerces wrong types and keeps non-empty provider ids", () => {
     storeSettings({
-      version: 12,
+      version: 15,
+      activatePaneOnHover: "yes",
       fontSize: "14",
       wordWrap: "yes",
       terminalFontFamily: 42,
@@ -133,6 +146,7 @@ describe("loadSettings", () => {
       appTheme: "not a valid theme id",
     });
     const settings = loadSettings();
+    expect(settings.activatePaneOnHover).toBe(DEFAULT_SETTINGS.activatePaneOnHover);
     expect(settings.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
     expect(settings.wordWrap).toBe(DEFAULT_SETTINGS.wordWrap);
     expect(settings.terminalFontFamily).toBe(DEFAULT_SETTINGS.terminalFontFamily);

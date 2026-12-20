@@ -6,7 +6,7 @@ import type {
 } from "../../components/Browser";
 import type { GroupId } from "../../lib/splitLayout";
 import type { EditorGroup, TerminalSession } from "../types";
-import { AGENTS_TAB_KEY, PREVIEW_PREFIX } from "../constants";
+import { AGENTS_TAB_KEY, PREVIEW_PREFIX, TERMINAL_PREFIX } from "../constants";
 
 export function useTerminalsAndPreviews({
   workspace,
@@ -64,7 +64,7 @@ export function useTerminalsAndPreviews({
     const targetGroupId = groupId ?? activeGroupId;
     const session = {
       id,
-      key: `terminal:${id}`,
+      key: `${TERMINAL_PREFIX}${id}`,
       cwd,
       title,
       command,

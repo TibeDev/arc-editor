@@ -51,6 +51,18 @@ input:focus-visible {
   user-select: none;
   z-index: var(--z-titlebar);
 }
+.titlebar-brand {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-sm) 0 var(--space-lg);
+  pointer-events: none;
+}
+.titlebar-brand img {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
 .titlebar-drag {
   flex: 1;
   min-width: 0;
@@ -145,12 +157,15 @@ input:focus-visible {
   background: var(--panel);
 }
 .explorer-heading {
+  position: relative;
   height: var(--tab-strip-height);
   flex: 0 0 var(--tab-strip-height);
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px;
+  gap: var(--space-xs);
+  padding: 0 var(--space-sm);
   border-bottom: 1px solid var(--line);
   color: var(--secondary-text);
   font-size: var(--font-sm);
@@ -159,6 +174,37 @@ input:focus-visible {
   display: flex;
   align-items: center;
   gap: 1px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.explorer-actions-end {
+  margin-left: auto;
+}
+.explorer-hide-action {
+  flex: 0 0 auto;
+}
+.ui-menu.explorer-overflow-menu {
+  position: absolute;
+  top: calc(100% + var(--space-xs));
+  left: var(--space-xs);
+  right: var(--space-xs);
+  z-index: var(--z-popover);
+  min-width: 0;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.explorer-overflow-menu .ui-menu-item {
+  width: 100%;
+  min-height: var(--control-height-sm);
+  justify-content: flex-start;
+  padding: 0 var(--space-sm);
+  gap: var(--space-sm);
+  overflow: hidden;
+  font-size: var(--font-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tool-button {
   width: 24px;
@@ -203,8 +249,8 @@ input:focus-visible {
   color: var(--app-muted);
 }
 .tree-spacer {
-  width: 12px;
-  flex: 0 0 12px;
+  width: 14px;
+  flex: 0 0 14px;
 }
 .tree-label {
   overflow: hidden;
@@ -235,22 +281,38 @@ input:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin: 4px 8px;
-  padding: 0 8px;
+  margin: var(--space-xs) var(--space-sm);
+  padding: 0 var(--space-sm);
   border: 1px solid var(--app-border);
+  border-radius: var(--radius-sm);
+  background: var(--app-input);
   color: var(--app-muted);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    outline-color var(--motion-fast) var(--ease-standard);
 }
-.search-row input {
+.search-row:focus-within {
+  border-color: var(--app-focus-ring);
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 0;
+}
+.search-row .ui-input,
+.search-row .ui-input:hover:not(:disabled),
+.search-row .ui-input:focus-visible {
+  height: 100%;
   min-width: 0;
   flex: 1;
+  padding: 0;
   border: 0;
+  border-radius: 0;
   outline: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--app-text);
   font: inherit;
   font-size: var(--font-md);
 }
-.search-row input::placeholder {
+.search-row .ui-input::placeholder {
   color: var(--app-muted);
 }
 .search-row .tool-button {
@@ -652,12 +714,11 @@ input:focus-visible {
   align-items: center;
   flex-direction: column;
 }
-.welcome-name {
-  margin-bottom: 24px;
-  color: var(--app-text);
-  font-size: var(--font-4xl);
-  font-weight: 500;
-  font-variation-settings: "wght" 500, "opsz" 32, "ROND" 60;
+.welcome-logo {
+  display: block;
+  width: min(180px, 70vw);
+  height: auto;
+  margin-bottom: var(--space-2xl);
 }
 .welcome-open {
   min-width: 152px;
@@ -705,29 +766,33 @@ input:focus-visible {
 .welcome-message.error {
   color: var(--app-error);
 }
-.tree-create-row {
-  height: 28px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin: 2px 8px;
-  padding: 0 8px;
-  border: 1px solid var(--app-border);
-  background: var(--app-raised);
-  color: var(--app-secondary);
+.tree-row.tree-edit-row {
+  background: var(--app-hover);
+  color: var(--app-text);
 }
-.tree-create-row input {
-  width: 100%;
+.tree-inline-input {
   min-width: 0;
-  border: 0;
+  flex: 1;
+  height: 22px;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-sm);
   outline: 0;
-  background: transparent;
+  background: var(--app-input);
   color: var(--app-text);
   font: inherit;
-  font-size: var(--font-sm);
+  font-size: var(--font-md);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    outline-color var(--motion-fast) var(--ease-standard);
 }
-.tree-create-row input::placeholder {
+.tree-inline-input::placeholder {
   color: var(--app-muted);
+}
+.tree-inline-input:focus-visible {
+  border-color: var(--app-focus-ring);
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 0;
 }
 .context-menu {
   position: fixed;
@@ -895,18 +960,6 @@ input:focus-visible {
 .split-divider:hover,
 .split-divider:active {
   background: var(--app-accent);
-}
-.rename-row input {
-  min-width: 0;
-  flex: 1;
-  height: 20px;
-  padding: 1px 4px;
-  border: 1px solid var(--app-border);
-  outline: 0;
-  background: var(--bg);
-  color: var(--app-text);
-  font: inherit;
-  font-size: var(--font-sm);
 }
 .settings-launch {
   position: fixed;
@@ -1094,35 +1147,63 @@ input:focus-visible {
   visibility: visible;
   pointer-events: auto;
 }
-.editor-pane.drop-target {
-  background: var(--panel);
-}
-.editor-pane.drop-target::after {
-  content: "";
+.editor-drop-preview {
   position: absolute;
-  inset: 0;
   z-index: var(--z-drop);
-  border: 2px solid var(--app-muted);
-  background: color-mix(in srgb, var(--app-muted) 8%, transparent);
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--app-focus-ring);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--app-accent) 12%, transparent);
+  opacity: 0;
   pointer-events: none;
+  transition:
+    top var(--motion-base) var(--ease-standard),
+    left var(--motion-base) var(--ease-standard),
+    width var(--motion-base) var(--ease-standard),
+    height var(--motion-base) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
 }
-.editor-pane.drop-target.split-vertical-after::after {
-  inset: 0 0 0 50%;
+.editor-drop-preview[data-visible="true"] {
+  opacity: 1;
 }
-.editor-pane.drop-target.split-vertical-before::after {
-  inset: 0 50% 0 0;
+.editor-drop-preview[data-placement="left"] {
+  top: 0;
+  left: 0;
+  width: 50%;
+  height: 100%;
 }
-.editor-pane.drop-target.split-horizontal-after::after {
-  inset: 50% 0 0 0;
+.editor-drop-preview[data-placement="right"] {
+  top: 0;
+  left: 50%;
+  width: 50%;
+  height: 100%;
 }
-.editor-pane.drop-target.split-horizontal-before::after {
-  inset: 0 0 50% 0;
+.editor-drop-preview[data-placement="top"] {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 50%;
+}
+.editor-drop-preview[data-placement="bottom"] {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 50%;
+}
+.editor-drop-preview[data-placement="center"] {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
 }
 .app-shell.editor-glass-enabled .editor-content,
 .app-shell.editor-glass-enabled .context-menu,
 .app-shell.editor-glass-enabled .search-row,
 .app-shell.editor-glass-enabled .welcome-open,
-.app-shell.editor-glass-enabled .tree-create-row,
+.app-shell.editor-glass-enabled .tree-edit-row,
 .app-shell.editor-glass-enabled .editor-pane .monaco-editor .suggest-widget {
   backdrop-filter: var(--glass-surface-filter);
   -webkit-backdrop-filter: var(--glass-surface-filter);

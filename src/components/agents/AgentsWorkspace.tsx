@@ -448,7 +448,7 @@ export default function AgentsWorkspace({
       event.clientX,
       event.clientY,
       true,
-      false,
+      paneDrop?.threadId === threadId ? paneDrop.placement : null,
     );
     if (
       paneDrop?.threadId !== threadId ||

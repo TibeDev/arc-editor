@@ -227,29 +227,39 @@
 .plugin-search {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: var(--panel);
   color: var(--muted);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    outline-color var(--motion-fast) var(--ease-standard);
 }
 .plugin-search:focus-within {
-  border-color: color-mix(in srgb, var(--text) 25%, var(--line));
+  border-color: var(--app-focus-ring);
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 0;
 }
-.plugin-search input {
+.plugin-search .ui-input,
+.plugin-search .ui-input:hover:not(:disabled),
+.plugin-search .ui-input:focus-visible {
   width: 160px;
   min-width: 0;
+  height: 100%;
   padding: 0;
   border: 0;
+  border-radius: 0;
+  outline: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--text);
   font: inherit;
   font-size: var(--font-sm);
-  outline: none;
 }
-.plugin-search input::placeholder {
+.plugin-search .ui-input::placeholder {
   color: var(--muted);
 }
 .plugin-card-actions {

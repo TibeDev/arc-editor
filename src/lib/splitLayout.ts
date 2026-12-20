@@ -18,6 +18,41 @@ export const TREE_DIR_DRAG_TYPE = 'application/x-arc-tree-dir';
 export const soleTabDragType = (groupId: GroupId) =>
   `application/x-arc-sole-tab-${groupId}`;
 
+export type DragDataWriter = {
+  setData(type: string, value: string): void;
+  effectAllowed: string;
+};
+
+export type DragDataReader = {
+  getData(type: string): string;
+};
+
+export function writeEditorTabDrag(
+  dataTransfer: DragDataWriter,
+  key: string,
+  options: { groupId?: GroupId; soleTab?: boolean } = {},
+): void {
+  dataTransfer.setData(EDITOR_TAB_DRAG_TYPE, key);
+  if (options.groupId && options.soleTab)
+    dataTransfer.setData(soleTabDragType(options.groupId), key);
+  dataTransfer.effectAllowed = 'move';
+}
+
+export function isPaneDropEvent(dataTransfer: {
+  readonly types: ArrayLike<string>;
+}): boolean {
+  const types = new Set(Array.from(dataTransfer.types));
+  if (types.has(TREE_DIR_DRAG_TYPE)) return false;
+  return types.has(EDITOR_TAB_DRAG_TYPE) || types.has(FILE_DRAG_TYPE);
+}
+
+export function readPaneDropPath(dataTransfer: DragDataReader): string {
+  return (
+    dataTransfer.getData(EDITOR_TAB_DRAG_TYPE) ||
+    dataTransfer.getData(FILE_DRAG_TYPE)
+  );
+}
+
 export function insertSplit(
   layout: LayoutNode,
   targetId: GroupId,
@@ -103,24 +138,54 @@ export function isLayoutNode(value: unknown): value is LayoutNode {
   );
 }
 
+const EDGE_ENTER = 0.22;
+const EDGE_EXIT = 0.3;
+const DIRECTION_BIAS = 0.04;
+
+export type DropPlacementKey = 'center' | 'left' | 'right' | 'top' | 'bottom';
+
+export function dropPlacementKey(
+  placement: SplitPlacement | null,
+): DropPlacementKey {
+  if (!placement) return 'center';
+  if (placement.direction === 'vertical')
+    return placement.after ? 'right' : 'left';
+  return placement.after ? 'bottom' : 'top';
+}
+
+function placementForEdge(
+  edge: Exclude<DropPlacementKey, 'center'>,
+): SplitPlacement {
+  if (edge === 'left') return { direction: 'vertical', after: false };
+  if (edge === 'right') return { direction: 'vertical', after: true };
+  if (edge === 'top') return { direction: 'horizontal', after: false };
+  return { direction: 'horizontal', after: true };
+}
+
 export function splitPlacementFor(
   bounds: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
   clientX: number,
   clientY: number,
   canSplit: boolean,
-  isEditorTab: boolean,
+  previous: SplitPlacement | null = null,
 ): SplitPlacement | null {
-  const x = (clientX - bounds.left) / bounds.width;
-  const y = (clientY - bounds.top) / bounds.height;
-  const nearSide =
-    canSplit && (isEditorTab || x < 0.22 || x > 0.78 || y < 0.22 || y > 0.78);
-  if (!nearSide) return null;
-  const direction: SplitDirection =
-    Math.min(x, 1 - x) < Math.min(y, 1 - y) ? 'vertical' : 'horizontal';
-  return {
-    direction,
-    after: direction === 'vertical' ? x > 0.5 : y > 0.5,
+  if (!canSplit || bounds.width <= 0 || bounds.height <= 0) return null;
+  const x = Math.min(1, Math.max(0, (clientX - bounds.left) / bounds.width));
+  const y = Math.min(1, Math.max(0, (clientY - bounds.top) / bounds.height));
+  const distances: Record<Exclude<DropPlacementKey, 'center'>, number> = {
+    left: x,
+    right: 1 - x,
+    top: y,
+    bottom: 1 - y,
   };
+  const threshold = previous ? EDGE_EXIT : EDGE_ENTER;
+  const previousEdge = dropPlacementKey(previous);
+  const biased = { ...distances };
+  if (previousEdge !== 'center') biased[previousEdge] -= DIRECTION_BIAS;
+  const edge = (Object.keys(biased) as Exclude<DropPlacementKey, 'center'>[])
+    .sort((a, b) => biased[a] - biased[b])[0];
+  if (distances[edge] > threshold) return null;
+  return placementForEdge(edge);
 }
 
 export function resizeLayout(
