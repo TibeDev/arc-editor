@@ -1,11 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft, BookOpen, Check, Download, ExternalLink, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Eye, EyeOff, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
 import { readFile } from "@tauri-apps/plugin-fs";
 import pluginApiMarkdown from "../../PLUGIN_API.md?raw";
-import type { InstalledPlugin, PluginManifest, PluginPanelContribution } from "../lib/pluginRuntime";
+import type {
+  InstalledPlugin,
+  PluginManifest,
+  PluginPanelContribution,
+  PluginToolbarAction,
+} from "../lib/pluginRuntime";
 import type { ThemeDefinition } from "../lib/settings";
 import { compareVersions, fetchPluginIcon, fetchRegistryIndex, toDataUrl } from '../lib/marketplace';
 import type { MarketplaceEntry, MarketplaceIndex } from '../lib/marketplace';
@@ -43,6 +48,9 @@ export default function PluginPanel({
   pluginDirectory,
   availableBuiltins,
   panels,
+  toolbarActions,
+  hiddenToolbarActionIds,
+  onSetToolbarActionHidden,
   onInstallPlugin,
   onInstallBuiltin,
   onInstallMarketplace,
@@ -63,6 +71,9 @@ export default function PluginPanel({
   pluginDirectory: string;
   availableBuiltins: PluginManifest[];
   panels: PluginPanelContribution[];
+  toolbarActions: PluginToolbarAction[];
+  hiddenToolbarActionIds: string[];
+  onSetToolbarActionHidden: (id: string, hidden: boolean) => void;
   onInstallPlugin: () => Promise<void>;
   onInstallBuiltin: (id: string) => Promise<void>;
   onInstallMarketplace: (entry: MarketplaceEntry) => Promise<unknown>;
@@ -306,12 +317,15 @@ export default function PluginPanel({
         {visiblePlugins.length || visibleBuiltins.length || visibleThemes.length ? <>
           {visiblePlugins.map((plugin) => {
             const panel = panels.find((candidate) => candidate.pluginId === plugin.id);
+            const pluginToolbarActions = toolbarActions.filter((action) => action.pluginId === plugin.id);
+            const toolbarIconVisible = pluginToolbarActions.some((action) => !hiddenToolbarActionIds.includes(action.id));
             return <article className="plugin-card" key={plugin.id}>
               <PluginIcon image={pluginIcons[plugin.id]} glyph={plugin.iconGlyph} color={plugin.iconColor} fallback={<Puzzle size={16} />} />
               <div className="plugin-card-details"><strong>{plugin.name}<small>{plugin.builtin ? "Built-in" : plugin.version}</small></strong><span>{plugin.description || plugin.id}</span>
                 {plugin.tags?.length ? <div className="plugin-marketplace-meta">{plugin.tags.map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}</div> : null}
               </div>
               <div className="plugin-card-actions">
+                {pluginToolbarActions.length > 0 && <IconButton label={toolbarIconVisible ? `Hide ${plugin.name} toolbar icon` : `Show ${plugin.name} toolbar icon`} title={toolbarIconVisible ? "Hide toolbar icon" : "Show toolbar icon"} onClick={() => pluginToolbarActions.forEach((action) => onSetToolbarActionHidden(action.id, toolbarIconVisible))}>{toolbarIconVisible ? <Eye size={14} /> : <EyeOff size={14} />}</IconButton>}
                 {panel && <IconButton label={`Open ${panel.title} panel`} onClick={() => onOpenPanel(panel.id)}><SquareArrowOutUpRight size={14} /></IconButton>}
                 <Button size="sm" variant="secondary" className={`plugin-toggle-button${plugin.enabled ? " enabled" : ""}`} title={plugin.enabled ? "Disable plugin" : "Enable plugin"} disabled={busy} onClick={() => onTogglePlugin(plugin.id, !plugin.enabled)}>{plugin.enabled ? "Enabled" : "Disabled"}</Button>
                 <IconButton label={`Open ${plugin.name} files`} disabled={!pluginDirectory || busy} onClick={() => void openPluginFiles(plugin.id)}><FolderOpen size={14} /></IconButton>

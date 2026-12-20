@@ -5791,6 +5791,7 @@ dependencies = [
  "gtk",
  "heck",
  "http 1.5.0",
+ "image",
  "jni 0.21.1",
  "libc",
  "log",

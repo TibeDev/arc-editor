@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { editorFlushDelay, shouldActivatePaneOnHover } from "./helpers";
+import {
+  editorFlushDelay,
+  parseHiddenToolbarActions,
+  setHiddenToolbarAction,
+  shouldActivatePaneOnHover,
+} from "./helpers";
 
 describe("shouldActivatePaneOnHover", () => {
   it("activates on mouse hover only when enabled and not resizing", () => {
@@ -43,6 +48,29 @@ describe("shouldActivatePaneOnHover", () => {
         resizing: false,
       }),
     ).toBe(false);
+  });
+});
+
+describe("hidden plugin toolbar actions", () => {
+  it("reads valid IDs and ignores malformed stored data", () => {
+    expect(parseHiddenToolbarActions(null)).toEqual([]);
+    expect(parseHiddenToolbarActions("not json")).toEqual([]);
+    expect(parseHiddenToolbarActions('{"id":"a"}')).toEqual([]);
+    expect(
+      parseHiddenToolbarActions('["plugin:build","",2,"plugin:build"]'),
+    ).toEqual(["plugin:build"]);
+  });
+
+  it("hides and unhides an action id", () => {
+    expect(setHiddenToolbarAction([], "plugin:build", true)).toEqual([
+      "plugin:build",
+    ]);
+    expect(
+      setHiddenToolbarAction(["plugin:build"], "plugin:build", true),
+    ).toEqual(["plugin:build"]);
+    expect(
+      setHiddenToolbarAction(["plugin:build", "plugin:run"], "plugin:build", false),
+    ).toEqual(["plugin:run"]);
   });
 });
 

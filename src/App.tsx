@@ -43,7 +43,7 @@ import {
 } from "lucide-react";
 import { appDataDir, homeDir, join } from "@tauri-apps/api/path";
 import TitleBar from "./components/TitleBar";
-import { IconButton } from "./ui";
+import { Button, IconButton } from "./ui";
 import "./styles/pluginExtensions.css";
 import "./styles/layout-overrides.css";
 import "./styles/app-themes.css";
@@ -115,7 +115,14 @@ import {
   remapSelectionPath,
   touchesRename,
 } from "./app/fsEvents";
-import { askDirtyChoice, editorFlushDelay, isImageName } from "./app/helpers";
+import {
+  askDirtyChoice,
+  editorFlushDelay,
+  HIDDEN_TOOLBAR_ACTIONS_KEY,
+  isImageName,
+  parseHiddenToolbarActions,
+  setHiddenToolbarAction,
+} from "./app/helpers";
 import type {
   EditorGroup,
   FileClipboard,
@@ -309,7 +316,27 @@ function App() {
     targetId: string;
     after: boolean;
   } | null>(null);
+  const [hiddenPluginActionIds, setHiddenPluginActionIds] = useState<
+    string[]
+  >(() =>
+    parseHiddenToolbarActions(
+      localStorage.getItem(HIDDEN_TOOLBAR_ACTIONS_KEY),
+    ),
+  );
+  const [pluginToolbarMenu, setPluginToolbarMenu] = useState<{
+    x: number;
+    y: number;
+    actionId: string;
+  } | null>(null);
   const messageHovered = useRef(false);
+  useEffect(() => {
+    if (!pluginToolbarMenu) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPluginToolbarMenu(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [pluginToolbarMenu]);
   useEffect(() => {
     if (
       !message ||
@@ -547,6 +574,15 @@ function App() {
     } catch (error) {
       setMessage(`Plugin ${item.pluginName} failed: ${String(error)}`);
     }
+  };
+
+  const setPluginActionHidden = (id: string, hidden: boolean) => {
+    setHiddenPluginActionIds((current) => {
+      const next = setHiddenToolbarAction(current, id, hidden);
+      localStorage.setItem(HIDDEN_TOOLBAR_ACTIONS_KEY, JSON.stringify(next));
+      return next;
+    });
+    setPluginToolbarMenu(null);
   };
 
   useEffect(() => {
@@ -1944,6 +1980,9 @@ function App() {
             pluginDirectory={pluginRuntime.pluginDirectory}
             availableBuiltins={pluginRuntime.availableBuiltins}
             panels={pluginRuntime.panels}
+            toolbarActions={pluginRuntime.actions}
+            hiddenToolbarActionIds={hiddenPluginActionIds}
+            onSetToolbarActionHidden={setPluginActionHidden}
             onInstallPlugin={pluginRuntime.importFromArchive}
             onInstallBuiltin={pluginRuntime.installBuiltin}
             onInstallMarketplace={pluginRuntime.installFromMarketplace}
@@ -2167,29 +2206,47 @@ function App() {
         </button>
       ),
     },
-    ...pluginRuntime.actions.map((action) => ({
-      id: action.id,
-      node: (
-        <button
-          type="button"
-          className={toolbarButtonClass(action.id)}
-          data-toolbar-id={action.id}
-          aria-label={action.label}
-          title={action.title ?? action.label}
-          onClick={() => void runPluginAction(action)}
-          {...toolbarDragProps(action.id)}
-        >
-          <PluginToolbarIcon
-            name={action.icon}
-            svg={
-              action.icon
-                ? pluginRuntime.icons[`${action.pluginId}:${action.icon}`]
-                : undefined
-            }
-          />
-        </button>
-      ),
-    })),
+    ...pluginRuntime.actions
+      .filter((action) => !hiddenPluginActionIds.includes(action.id))
+      .map((action) => ({
+        id: action.id,
+        node: (
+          <button
+            type="button"
+            className={toolbarButtonClass(action.id)}
+            data-toolbar-id={action.id}
+            aria-label={action.label}
+            title={action.title ?? action.label}
+            onClick={() => void runPluginAction(action)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setContextMenu(null);
+              setPluginToolbarMenu({
+                x: Math.max(
+                  8,
+                  Math.min(event.clientX, window.innerWidth - 208),
+                ),
+                y: Math.max(
+                  8,
+                  Math.min(event.clientY, window.innerHeight - 64),
+                ),
+                actionId: action.id,
+              });
+            }}
+            {...toolbarDragProps(action.id)}
+          >
+            <PluginToolbarIcon
+              name={action.icon}
+              svg={
+                action.icon
+                  ? pluginRuntime.icons[`${action.pluginId}:${action.icon}`]
+                  : undefined
+              }
+            />
+          </button>
+        ),
+      })),
   ];
   const toolbarRanks = new Map(toolbarOrder.map((id, index) => [id, index]));
   const orderedToolbarItems = toolbarItems
@@ -2217,6 +2274,7 @@ function App() {
       }
       onClick={() => {
         if (contextMenu) setContextMenu(null);
+        if (pluginToolbarMenu) setPluginToolbarMenu(null);
       }}
     >
       <style>{dynamicThemeCss}</style>
@@ -2360,6 +2418,22 @@ function App() {
               messageHoveredRef={messageHovered}
               setMessage={setMessage}
             />
+            {pluginToolbarMenu && (
+              <div
+                className="context-menu ui-menu"
+                style={{ left: pluginToolbarMenu.x, top: pluginToolbarMenu.y }}
+                onMouseLeave={() => setPluginToolbarMenu(null)}
+              >
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    setPluginActionHidden(pluginToolbarMenu.actionId, true)
+                  }
+                >
+                  Hide icon
+                </Button>
+              </div>
+            )}
             {contextMenu && (
               <ContextMenus
                 contextMenu={contextMenu}

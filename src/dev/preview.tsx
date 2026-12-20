@@ -104,6 +104,9 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
             pluginDirectory="/home/preview/.local/share/dev.arc.ide/plugins"
             availableBuiltins={[]}
             panels={[]}
+            toolbarActions={[]}
+            hiddenToolbarActionIds={[]}
+            onSetToolbarActionHidden={noop}
             onInstallPlugin={resolved}
             onInstallBuiltin={resolved}
             onInstallMarketplace={resolved}
