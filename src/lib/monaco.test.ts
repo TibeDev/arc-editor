@@ -6,6 +6,9 @@ describe('languageIdForPath', () => {
     ['index.html', 'html'],
     ['index.htm', 'html'],
     ['icon.svg', 'html'],
+    ['feed.xml', 'xml'],
+    ['style.xsl', 'xml'],
+    ['page.xhtml', 'xml'],
     ['style.css', 'css'],
     ['style.scss', 'scss'],
     ['app.js', 'javascript'],
@@ -33,6 +36,7 @@ describe('languageIdForPath', () => {
 
   it('is case-insensitive', () => {
     expect(languageIdForPath('INDEX.HTML')).toBe('html');
+    expect(languageIdForPath('FEED.XML')).toBe('xml');
     expect(languageIdForPath('App.TSX')).toBe('typescript');
   });
 });

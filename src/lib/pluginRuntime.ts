@@ -14,6 +14,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import discordRelaySource from "../../services/discord-relay/server.mjs?raw";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
@@ -38,6 +39,7 @@ import {
 } from "./paths";
 import { assertPluginCommandAllowed } from "./pluginInvoke";
 import { getModel, getMonaco } from "./monaco";
+import { registerPluginFileIcon } from "./fileIcons";
 import {
   diagnosticToMarker,
   registerMonacoPluginLanguages,
@@ -508,6 +510,7 @@ export type PluginApi = {
     open: (path: string) => Promise<void>;
     refresh: () => Promise<void>;
     registerProvider: (scheme: string, provider: { read: (path: string) => Promise<Uint8Array>; write?: (path: string, bytes: Uint8Array) => Promise<void>; list?: (path: string) => Promise<{ name: string; kind: "file" | "directory" }[]> }) => () => void;
+    registerIcon: (options: { extensions?: string[]; filenames?: string[]; icon?: string; svg?: string }) => () => void;
   };
   paths: {
     join: (...parts: string[]) => string;
@@ -1011,6 +1014,12 @@ function parseManifest(value: unknown, allowBuiltin = false): PluginManifest {
   return manifestEntry;
 }
 
+const discordRelayExtraFiles = { "relay.mjs": discordRelaySource };
+
+function builtinExtraFilesFor(id: string) {
+  return id === "discord" ? discordRelayExtraFiles : undefined;
+}
+
 const builtinPackages = Object.entries(builtinManifestSources).map(([manifestPath, manifestJson]) => {
   const sourcePath = manifestPath.replace(/plugin\.json$/, "main.js");
   if (typeof builtinPluginSourceLoaders[sourcePath] !== "function") {
@@ -1021,7 +1030,7 @@ const builtinPackages = Object.entries(builtinManifestSources).map(([manifestPat
   if (iconPath && typeof builtinIconLoaders[iconPath] !== "function") {
     throw new Error(`Built-in plugin is missing ${manifest.icon}: ${manifestPath}`);
   }
-  return { manifest, sourcePath, iconPath };
+  return { manifest, sourcePath, iconPath, extraFiles: builtinExtraFilesFor(manifest.id) };
 });
 
 async function loadBuiltinSource(sourcePath: string): Promise<string> {
@@ -1185,13 +1194,14 @@ export function usePluginRuntime(
               needsWrite =
                 JSON.stringify(installed) !== JSON.stringify(builtin.manifest) ||
                 (await readTextFile(await join(folder, "main.js"))) !== source ||
-                (!!builtin.manifest.icon && !(await exists(await join(folder, builtin.manifest.icon))));
+                (!!builtin.manifest.icon && !(await exists(await join(folder, builtin.manifest.icon)))) ||
+                !(await hasBuiltinExtraFiles(folder, builtin.extraFiles));
             } catch {
               needsWrite = true;
             }
           }
           if (needsWrite) {
-            await writePluginFiles(folder, builtin.manifest, source, await loadBuiltinIcon(builtin.iconPath));
+            await writePluginFiles(folder, builtin.manifest, source, await loadBuiltinIcon(builtin.iconPath), builtin.extraFiles);
           }
         }
         if (seedBuiltins) localStorage.setItem(builtinsSeededKey, "true");
@@ -1839,6 +1849,32 @@ export function usePluginRuntime(
               registerProvider: (scheme, provider) => {
                 fileProviders.set(scheme, provider);
                 const dispose = () => fileProviders.delete(scheme);
+                track(active, dispose);
+                return dispose;
+              },
+              registerIcon: (options) => {
+                if (!options || typeof options !== "object") throw new Error("File icon options are required.");
+                const extensions = options.extensions ?? [];
+                const filenames = options.filenames ?? [];
+                if (
+                  !Array.isArray(extensions) ||
+                  extensions.some((value) => typeof value !== "string") ||
+                  !Array.isArray(filenames) ||
+                  filenames.some((value) => typeof value !== "string")
+                ) {
+                  throw new Error("File icon extensions and filenames must be string arrays.");
+                }
+                const svg = typeof options.svg === "string" && options.svg.trim()
+                  ? sanitizeSvg(options.svg)
+                  : options.icon
+                    ? icons.get(`${plugin.id}:${options.icon}`) ?? null
+                    : null;
+                if (!svg) {
+                  throw new Error(options.icon
+                    ? `Unknown plugin icon "${options.icon}". Register it with api.icons.register first or pass svg.`
+                    : "File icon requires an icon name or svg.");
+                }
+                const dispose = registerPluginFileIcon({ pluginId: plugin.id, extensions, filenames, svg });
                 track(active, dispose);
                 return dispose;
               },
@@ -3106,7 +3142,7 @@ export function usePluginRuntime(
     const folder = await join(root, id);
     if (await exists(folder)) return;
     const source = await loadBuiltinSource(builtin.sourcePath);
-    await writePluginFiles(folder, builtin.manifest, source, await loadBuiltinIcon(builtin.iconPath));
+    await writePluginFiles(folder, builtin.manifest, source, await loadBuiltinIcon(builtin.iconPath), builtin.extraFiles);
     const disabled = readDisabledIds();
     disabled.delete(id);
     localStorage.setItem(disabledStorageKey, JSON.stringify([...disabled]));
@@ -3239,12 +3275,27 @@ function parentDirectoryPath(path: string): string {
   return parentPath(path) || ".";
 }
 
-async function writePluginFiles(folder: string, manifest: PluginManifest, source: string, iconSource?: string) {
+async function hasBuiltinExtraFiles(folder: string, extraFiles?: Record<string, string>): Promise<boolean> {
+  for (const [relativePath, expected] of Object.entries(extraFiles ?? {})) {
+    try {
+      if ((await readTextFile(await join(folder, relativePath))) !== expected) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function writePluginFiles(folder: string, manifest: PluginManifest, source: string, iconSource?: string, extraFiles?: Record<string, string>) {
   await mkdir(folder, { recursive: true });
   await writeTextFile(await join(folder, "plugin.json"), JSON.stringify(manifest, null, 2));
   await writeTextFile(await join(folder, manifest.main), source);
   if (iconSource !== undefined && manifest.icon) {
     await writeTextFile(await join(folder, manifest.icon), iconSource);
+  }
+  for (const [relativePath, content] of Object.entries(extraFiles ?? {})) {
+    assertSafePluginFile(relativePath);
+    await writeTextFile(await join(folder, relativePath), content);
   }
 }
 
@@ -3266,7 +3317,7 @@ const SUPPORTED_CAPABILITIES = new Set([
   "editor.diff", "editor.contentProvider", "editor.customEditor", "editor.willSave",
   "languages", "languages.providers", "languages.server", "diagnostics", "workspaceFolders",
   "workspaceTrust", "files", "files.streams", "files.watch", "files.search", "files.trash",
-  "files.providers", "paths", "process", "process.spawn", "pty", "ipc", "net", "net.sockets",
+  "files.providers", "files.icons", "paths", "process", "process.spawn", "pty", "ipc", "net", "net.sockets",
   "net.http", "net.websocket", "net.eventsource", "net.download", "icons", "assets", "ui",
   "ui.quickpick", "ui.input", "ui.progress", "ui.notifications", "ui.output", "ui.menus",
   "ui.views", "configuration", "secrets", "storage.workspace", "commands", "keybindings",

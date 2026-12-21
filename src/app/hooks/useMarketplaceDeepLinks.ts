@@ -43,7 +43,7 @@ export function useMarketplaceDeepLinks({
       installTheme,
       notify,
     };
-  });
+  }, [openPluginPanel, installPlugin, installTheme, notify]);
 
   const handleUrl = useCallback(async (url: string) => {
     const link = parseMarketplaceInstallLink(url);
@@ -83,7 +83,7 @@ export function useMarketplaceDeepLinks({
       .then((urls) => {
         for (const url of urls ?? []) void handleUrl(url);
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         callbacksRef.current.notify(
           `Could not read marketplace link: ${errorMessage(error)}`,
         );
@@ -101,7 +101,7 @@ export function useMarketplaceDeepLinks({
         if (disposed) stop();
         else unlisten = stop;
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         if (!disposed) {
           callbacksRef.current.notify(
             `Could not listen for marketplace links: ${errorMessage(error)}`,

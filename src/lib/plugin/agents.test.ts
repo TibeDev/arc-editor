@@ -44,6 +44,7 @@ function setup() {
     send: vi.fn(async () => "run"),
     interrupt: vi.fn(),
     deleteThread: vi.fn(async () => undefined),
+    renameThread: vi.fn(async () => undefined),
     setThreadPermissionMode: vi.fn(),
     setThreadInstructions: vi.fn(),
     setThreadMcp: vi.fn(async () => undefined),
@@ -109,6 +110,14 @@ describe("plugin agents api", () => {
     });
     await agents.respondApproval("approval-1", "once");
     expect(api.respondApproval).toHaveBeenCalledWith("approval-1", "once", undefined);
+  });
+
+  it("renames only reachable chats", async () => {
+    const { agents, api } = setup();
+    await expect(agents.rename("someone-else", "New name")).rejects.toThrow("not created or opened");
+    await agents.create({ projectId: "project-1", providerInstanceId: "claude-default", owned: false });
+    await agents.rename("user-chat", "New name");
+    expect(api.renameThread).toHaveBeenCalledWith("user-chat", "New name");
   });
 
   it("deletes only reachable chats", async () => {

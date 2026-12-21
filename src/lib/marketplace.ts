@@ -2,10 +2,12 @@ const REGISTRY_REPO = "https://raw.githubusercontent.com/TibeDev/arc-marketplace
 
 const PLUGIN_REGISTRY_URL = `${REGISTRY_REPO}/registry.json`;
 const PLUGIN_RAW_BASE = REGISTRY_REPO;
-const CACHE_KEY = "arc.marketplace.index";
+const CACHE_KEY = "arc.marketplace.index.v2";
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
+const COMMIT_PATTERN = /^[a-f0-9]{40}$/i;
+const REPOSITORY_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const ICON_PATTERN = /\.(svg|png|webp)$/i;
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -15,6 +17,10 @@ export type MarketplaceFile = { path: string; size: number; sha256: string };
 
 export type MarketplaceEntryType = "plugin" | "theme";
 
+export type MarketplaceSource =
+  | { kind: "marketplace"; path: string }
+  | { kind: "github"; repository: string; ref: string; path?: string };
+
 export type MarketplaceEntry = {
   id: string;
   type: MarketplaceEntryType;
@@ -23,7 +29,7 @@ export type MarketplaceEntry = {
   description: string;
   author?: string;
   repository?: string;
-  path: string;
+  source: MarketplaceSource;
   tags?: string[];
   icon?: string;
   iconGlyph?: string;
@@ -32,7 +38,7 @@ export type MarketplaceEntry = {
 };
 
 export type MarketplaceIndex = {
-  schemaVersion: number;
+  schemaVersion: 1 | 2;
   generatedAt?: string;
   plugins: MarketplaceEntry[];
 };
@@ -87,7 +93,43 @@ function validateFile(value: unknown, label: string): MarketplaceFile {
   return { path, size: file.size, sha256: sha256.toLowerCase() };
 }
 
-function validateEntry(value: unknown, label: string): MarketplaceEntry {
+function validateSource(
+  value: unknown,
+  type: MarketplaceEntryType,
+  id: string,
+  label: string,
+): MarketplaceSource {
+  const source = asRecord(value, `${label}.source`);
+  const kind = requiredString(source.kind, `${label}.source.kind`);
+  if (kind === "marketplace") {
+    const path = requiredString(source.path, `${label}.source.path`);
+    const expected = `${type === "theme" ? "themes" : "plugins"}/${id}`;
+    if (path !== expected) throw new Error(`${label}.source.path must be "${expected}".`);
+    return { kind: "marketplace", path };
+  }
+  if (kind === "github") {
+    const repository = requiredString(source.repository, `${label}.source.repository`);
+    if (
+      !REPOSITORY_PATTERN.test(repository) ||
+      repository.split("/").some((part) => part === "." || part === "..")
+    ) {
+      throw new Error(`${label}.source.repository must be a GitHub "owner/repo" name.`);
+    }
+    const ref = requiredString(source.ref, `${label}.source.ref`);
+    if (!COMMIT_PATTERN.test(ref)) {
+      throw new Error(`${label}.source.ref must be a full 40-character commit SHA.`);
+    }
+    if (source.path === undefined) {
+      return { kind: "github", repository, ref: ref.toLowerCase() };
+    }
+    const path = requiredString(source.path, `${label}.source.path`);
+    assertSafePath(path, `${label}.source.path`);
+    return { kind: "github", repository, ref: ref.toLowerCase(), path };
+  }
+  throw new Error(`${label}.source.kind must be "marketplace" or "github".`);
+}
+
+function validateEntry(value: unknown, label: string, schemaVersion: 1 | 2): MarketplaceEntry {
   const entry = asRecord(value, label);
   const id = requiredString(entry.id, `${label}.id`);
   if (!ID_PATTERN.test(id)) throw new Error(`${label}.id is not a valid plugin ID.`);
@@ -96,9 +138,15 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
   const name = requiredString(entry.name, `${label}.name`);
   const version = requiredString(entry.version, `${label}.version`);
   const description = requiredString(entry.description, `${label}.description`);
-  const path = requiredString(entry.path, `${label}.path`);
-  if (path !== `${type === "theme" ? "themes" : "plugins"}/${id}`) {
-    throw new Error(`${label}.path must be "${type === "theme" ? "themes" : "plugins"}/${id}".`);
+  const expectedPath = `${type === "theme" ? "themes" : "plugins"}/${id}`;
+  let source: MarketplaceSource;
+  if (schemaVersion === 1) {
+    const path = requiredString(entry.path, `${label}.path`);
+    if (path !== expectedPath) throw new Error(`${label}.path must be "${expectedPath}".`);
+    source = { kind: "marketplace", path };
+  } else {
+    if (entry.path !== undefined) throw new Error(`${label}.path is not allowed in schema version 2.`);
+    source = validateSource(entry.source, type, id, label);
   }
 
   const rawFiles = entry.files;
@@ -156,7 +204,7 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
     name,
     version,
     description,
-    path,
+    source,
     files,
   };
   if (author !== undefined) marketplaceEntry.author = author;
@@ -168,18 +216,21 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
   return marketplaceEntry;
 }
 
-function parseIndex(value: unknown): MarketplaceIndex {
+export function parseMarketplaceIndex(value: unknown): MarketplaceIndex {
   const root = asRecord(value, "Registry");
-  if (root.schemaVersion !== 1) throw new Error("Unsupported marketplace schema version.");
+  const schemaVersion = root.schemaVersion;
+  if (schemaVersion !== 1 && schemaVersion !== 2) {
+    throw new Error("Unsupported marketplace schema version.");
+  }
   if (!Array.isArray(root.plugins)) throw new Error("Registry plugins must be an array.");
-  const plugins = root.plugins.map((plugin, index) => validateEntry(plugin, `plugins[${index}]`));
+  const plugins = root.plugins.map((plugin, index) => validateEntry(plugin, `plugins[${index}]`, schemaVersion));
   const seen = new Set<string>();
   for (const plugin of plugins) {
     if (seen.has(plugin.id)) throw new Error(`Registry contains duplicate plugin ID "${plugin.id}".`);
     seen.add(plugin.id);
   }
   const generatedAt = typeof root.generatedAt === "string" ? root.generatedAt : undefined;
-  const index: MarketplaceIndex = { schemaVersion: 1, plugins };
+  const index: MarketplaceIndex = { schemaVersion, plugins };
   if (generatedAt !== undefined) index.generatedAt = generatedAt;
   return index;
 }
@@ -190,7 +241,7 @@ function readCache(): { index: MarketplaceIndex; savedAt: number } | null {
     if (!raw) return null;
     const cached = JSON.parse(raw) as { savedAt?: unknown; index?: unknown };
     if (typeof cached.savedAt !== "number") return null;
-    return { index: parseIndex(cached.index), savedAt: cached.savedAt };
+    return { index: parseMarketplaceIndex(cached.index), savedAt: cached.savedAt };
   } catch {
     return null;
   }
@@ -200,7 +251,7 @@ export async function fetchRegistryIndex(): Promise<MarketplaceResult> {
   try {
     const response = await fetch(PLUGIN_REGISTRY_URL, { cache: "no-store" });
     if (!response.ok) throw new Error(`Marketplace request failed with status ${response.status}.`);
-    const index = parseIndex(await response.json());
+    const index = parseMarketplaceIndex(await response.json());
     const savedAt = Date.now();
     localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt, index }));
     return { index, stale: false, savedAt };
@@ -215,8 +266,22 @@ function toHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function encodePath(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
+export function marketplaceFileUrl(entry: MarketplaceEntry, file: Pick<MarketplaceFile, "path">): string {
+  if (entry.source.kind === "marketplace") {
+    return `${PLUGIN_RAW_BASE}/${encodePath(entry.source.path)}/${encodePath(file.path)}`;
+  }
+  const [owner, repo] = entry.source.repository.split("/");
+  const base = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(entry.source.ref)}`;
+  const directory = entry.source.path ? `${base}/${encodePath(entry.source.path)}` : base;
+  return `${directory}/${encodePath(file.path)}`;
+}
+
 async function fetchVerifiedFile(entry: MarketplaceEntry, file: MarketplaceFile): Promise<Uint8Array> {
-  const url = `${PLUGIN_RAW_BASE}/${entry.path.split("/").map(encodeURIComponent).join("/")}/${file.path.split("/").map(encodeURIComponent).join("/")}`;
+  const url = marketplaceFileUrl(entry, file);
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) throw new Error(`Could not download ${entry.id}/${file.path} (status ${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -228,7 +293,7 @@ async function fetchVerifiedFile(entry: MarketplaceEntry, file: MarketplaceFile)
 }
 
 export async function fetchPluginFiles(entry: MarketplaceEntry): Promise<Map<string, Uint8Array>> {
-  const safe = validateEntry(entry, entry.id);
+  const safe = validateEntry(entry, entry.id, 2);
   const files = new Map<string, Uint8Array>();
   let total = 0;
   for (const file of safe.files) {
@@ -238,6 +303,42 @@ export async function fetchPluginFiles(entry: MarketplaceEntry): Promise<Map<str
     files.set(file.path, bytes);
   }
   return files;
+}
+
+export type ThemeSwatches = [string, string, string, string];
+
+const SWATCH_KEYS = ["background", "keyword", "string", "function"] as const;
+const HEX_COLOR = /^#[\da-f]{6}(?:[\da-f]{2})?$/i;
+const swatchesCache = new Map<string, ThemeSwatches | null>();
+
+export function extractThemeSwatches(value: unknown): ThemeSwatches | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const colors = (value as { colors?: unknown }).colors;
+  if (!colors || typeof colors !== "object" || Array.isArray(colors)) return null;
+  const record = colors as Record<string, unknown>;
+  const colorsOut = SWATCH_KEYS.map((key) => record[key]);
+  if (!colorsOut.every((color): color is string => typeof color === "string" && HEX_COLOR.test(color))) return null;
+  return colorsOut as ThemeSwatches;
+}
+
+export async function fetchThemeSwatches(entry: MarketplaceEntry): Promise<ThemeSwatches | null> {
+  if (entry.type !== "theme") return null;
+  const safe = validateEntry(entry, entry.id, 2);
+  const file = safe.files.find((candidate) => candidate.path === "theme.json");
+  if (!file) return null;
+  const key = `${safe.id}:${file.sha256}`;
+  if (swatchesCache.has(key)) return swatchesCache.get(key) ?? null;
+  const bytes = await fetchVerifiedFile(safe, file);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    swatchesCache.set(key, null);
+    return null;
+  }
+  const swatches = extractThemeSwatches(parsed);
+  swatchesCache.set(key, swatches);
+  return swatches;
 }
 
 const iconCache = new Map<string, string>();
@@ -254,7 +355,7 @@ export function toDataUrl(bytes: Uint8Array, path: string): string {
 
 export async function fetchPluginIcon(entry: MarketplaceEntry): Promise<string | null> {
   if (!entry.icon) return null;
-  const safe = validateEntry(entry, entry.id);
+  const safe = validateEntry(entry, entry.id, 2);
   const file = safe.files.find((candidate) => candidate.path === safe.icon);
   if (!file) return null;
   const key = `${safe.id}:${file.sha256}`;

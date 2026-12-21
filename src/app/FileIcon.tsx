@@ -1,4 +1,11 @@
-import { File, FileImage, Globe, Puzzle, Server } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import {
+  File,
+  FileImage,
+  Globe,
+  Puzzle,
+  Server,
+} from "lucide-react";
 import {
   SiCss,
   SiHtml5,
@@ -10,12 +17,30 @@ import {
   SiSass,
   SiSvg,
   SiTypescript,
+  SiXml,
   SiYaml,
 } from "react-icons/si";
+import {
+  getPluginFileIcons,
+  resolvePluginFileIcon,
+  subscribePluginFileIcons,
+} from "../lib/fileIcons";
 import { extensionOf } from "../lib/files";
 import { isImageName } from "./helpers";
 
 export function FileIcon({ name }: { name: string }) {
+  const pluginIcons = useSyncExternalStore(
+    subscribePluginFileIcons,
+    getPluginFileIcons,
+  );
+  const pluginSvg = resolvePluginFileIcon(name, pluginIcons);
+  if (pluginSvg)
+    return (
+      <span
+        className="file-icon plugin-file-icon"
+        dangerouslySetInnerHTML={{ __html: pluginSvg }}
+      />
+    );
   const ext = extensionOf(name);
   if (["html", "htm"].includes(ext))
     return <SiHtml5 className="file-icon icon-html" />;
@@ -36,6 +61,8 @@ export function FileIcon({ name }: { name: string }) {
   if (isImageName(name)) return <FileImage className="file-icon icon-image" />;
   if (["yaml", "yml"].includes(ext))
     return <SiYaml className="file-icon icon-yaml" />;
+  if (["xml", "xsl", "xslt", "xsd", "xhtml"].includes(ext))
+    return <SiXml className="file-icon icon-xml" />;
   return <File size={14} className="file-icon" />;
 }
 

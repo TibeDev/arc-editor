@@ -1,6 +1,6 @@
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   exists,
   mkdir,
@@ -12,6 +12,7 @@ import { useCallback, useRef, useState } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { removeNestedEntries } from "../../lib/files";
 import type { DiskFile } from "../../lib/files";
+import { openFolder } from "../../lib/openFolder";
 import type { PluginContextMenuItem } from "../../lib/pluginRuntime";
 import type { GroupId } from "../../lib/splitLayout";
 import type { EditorGroup } from "../types";
@@ -179,7 +180,7 @@ export function useFileTreeActions({
     if (!workspace) return;
     try {
       if (target) await revealItemInDir(`${workspace}/${target.path}`);
-      else await openPath(workspace);
+      else await openFolder(workspace);
       setContextMenu(null);
     } catch (error) {
       setMessage(`Could not open containing folder: ${String(error)}`);

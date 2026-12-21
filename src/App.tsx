@@ -29,7 +29,6 @@ import {
   stat,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
-import { openPath } from "@tauri-apps/plugin-opener";
 import {
   CircleDot,
   FolderOpen,
@@ -69,6 +68,7 @@ import { AGENT_KIT_FILES, launchPrompt } from "./lib/agent/kit";
 import type { BuilderLaunch } from "./components/BuildWizard";
 import type { IssueChatSeed } from "./lib/agents/types";
 import { store } from "./lib/agents/store";
+import { openFolder } from "./lib/openFolder";
 import { applyingExternalModelEdit, EditorPane } from "./app/EditorPane";
 import { CommandPalette } from "./app/CommandPalette";
 import { EditorArea } from "./app/EditorArea";
@@ -1884,7 +1884,7 @@ function App() {
           .map((file) => file.path)}
         confirmDirtyFiles={settings.agentConfirmDirtyFiles}
         onOpenProjectInEditor={(path) => void openWorkspaceAtPath(path)}
-        onRevealProject={(path) => void openPath(path)}
+        onRevealProject={(path) => void openFolder(path).catch(() => undefined)}
         onSaveAllDirty={() => saveDirtyRef.current()}
         enabledProviderIds={settings.agentEnabledProviderIds}
         hiddenModelIds={settings.agentHiddenModelIds}

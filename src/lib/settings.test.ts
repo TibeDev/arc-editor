@@ -68,9 +68,16 @@ describe("loadSettings", () => {
     expect(loadSettings().appTheme).toBe("arc-modern");
   });
 
-  it("maps the legacy t3-code color theme", () => {
+  it("maps legacy color theme ids", () => {
     storeSettings({ version: 12, selectedTheme: "t3-code" });
-    expect(loadSettings().selectedTheme).toBe("modern");
+    expect(loadSettings().selectedTheme).toBe("obsidian");
+    storeSettings({ version: 15, selectedTheme: "modern" });
+    expect(loadSettings().selectedTheme).toBe("obsidian");
+  });
+
+  it("moves the retired midnight color theme to dark", () => {
+    storeSettings({ version: 15, selectedTheme: "midnight" });
+    expect(loadSettings().selectedTheme).toBe("dark");
   });
 
   it("forces the modern app theme below version 3", () => {
@@ -187,7 +194,7 @@ describe("themeCss", () => {
     const css = themeCss(DEFAULT_THEME, DEFAULT_SETTINGS);
     expect(css).toContain(`--app-accent:${DEFAULT_THEME.colors.accent}`);
     expect(css).toContain(`--app-canvas:${DEFAULT_THEME.colors.background}`);
-    expect(css).toContain(`--app-success:${DEFAULT_THEME.colors.string}`);
+    expect(css).toContain(`--app-success:${DEFAULT_THEME.colors.success ?? DEFAULT_THEME.colors.string}`);
     expect(css).toContain("--app-focus-ring:");
     expect(css).toContain("--app-overlay:");
     expect(css).toContain("--app-shadow-sm:");
