@@ -8,7 +8,6 @@ import {
   remove,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   deleteAppTheme as deleteAppThemeFiles,
@@ -17,6 +16,7 @@ import {
 } from "../../lib/appThemes";
 import { fetchPluginFiles } from "../../lib/marketplace";
 import type { MarketplaceEntry } from "../../lib/marketplace";
+import { openFolder } from "../../lib/openFolder";
 import {
   APP_THEMES,
   BUILTIN_THEMES,
@@ -348,7 +348,7 @@ export function useThemes({
       const file = await join(folder, "theme.json");
       if (!(await exists(file)))
         await writeTextFile(file, JSON.stringify(theme, null, 2));
-      await openPath(folder);
+      await openFolder(folder);
     } catch (error) {
       setMessage(`Could not open theme folder: ${String(error)}`);
     }

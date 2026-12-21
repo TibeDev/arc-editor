@@ -211,7 +211,7 @@ A theme is one JSON file:
 }
 ```
 
-Every key is required. IDs must match `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Do not use built-in theme IDs: `midnight`, `modern`.
+Every key is required. IDs must match `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Do not use built-in theme IDs: `dark`, `obsidian`, `daybreak`.
 
 Color rules:
 

@@ -18,7 +18,7 @@ export const PREVIEW_THEMES: Record<PreviewThemeId, { appTheme: AppTheme; theme:
   classic: { appTheme: "arc-classic", theme: DEFAULT_THEME },
   modern: {
     appTheme: "arc-modern",
-    theme: BUILTIN_THEMES.find((theme) => theme.id === "modern") ?? DEFAULT_THEME,
+    theme: BUILTIN_THEMES.find((theme) => theme.id === "obsidian") ?? DEFAULT_THEME,
   },
   light: { appTheme: "arc-modern", theme: LIGHT_THEME },
 };

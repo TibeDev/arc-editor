@@ -118,6 +118,46 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+#[cfg(target_os = "windows")]
+fn folder_opener_command(path: &Path) -> Command {
+    let mut command = external_command("explorer");
+    command.arg(path);
+    command
+}
+
+#[cfg(target_os = "macos")]
+fn folder_opener_command(path: &Path) -> Command {
+    let mut command = external_command("open");
+    command.arg(path);
+    command
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn folder_opener_command(path: &Path) -> Command {
+    let mut command = external_command("xdg-open");
+    command.arg(path);
+    command
+}
+
+#[tauri::command(async)]
+fn open_folder(path: String) -> Result<(), String> {
+    let path =
+        dunce::canonicalize(path).map_err(|error| format!("Could not access folder: {error}"))?;
+    if !path.is_dir() {
+        return Err("Path is not a folder.".to_string());
+    }
+    let mut child = folder_opener_command(&path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Could not open folder: {error}"))?;
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 fn editor_program(editor: &str) -> Option<(&'static str, &'static str)> {
     match editor {
         "vscode" => Some(("code", "VS Code")),
@@ -261,6 +301,7 @@ pub fn run() {
             preview_webview_set_zoom,
             preview_webview_close,
             open_external_url,
+            open_folder,
             open_project_in_editor,
             github_cli_status,
             github_list_repos,

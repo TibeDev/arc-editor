@@ -89,7 +89,7 @@
   color: color-mix(in srgb, var(--error, var(--app-error)) 55%, var(--text));
 }
 .plugin-card {
-  min-height: 62px;
+  min-height: 76px;
   margin: 8px 0;
   padding: 12px;
   display: flex;
@@ -289,7 +289,7 @@
   grid-auto-rows: 200px;
 }
 .plugin-view-list .plugin-card-list {
-  grid-auto-rows: minmax(62px, auto);
+  grid-auto-rows: minmax(76px, auto);
 }
 .plugin-view-grid .plugin-card {
   align-items: flex-start;

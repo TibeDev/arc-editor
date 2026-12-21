@@ -43,7 +43,7 @@ Install the folder from **Plugins → Install from folder**. `activate(api)` run
 | --- | --- |
 | `api.plugin` | Current plugin ID, name, and version |
 | `api.app` | Read app state, open workspaces and built-in panels, set window title |
-| `api.files` | List, read, write, create, delete, rename, copy, open, and refresh workspace files |
+| `api.files` | List, read, write, create, delete, rename, copy, open, and refresh workspace files, and register file icons |
 | `api.editor` | Read and edit active or open documents, selections, save, format, and focus |
 | `api.terminal` | Open, list, send input, resize, and close terminal sessions |
 | `api.settings`, `api.themes` | Read and change app settings and themes |
@@ -116,6 +116,19 @@ await api.files.refresh();
 ```
 
 `files.list(path)` returns `{ path, name, kind }` objects for one directory. `files.create` creates missing parent folders. `files.write` updates an open editor and saves it when that file is open. `files.delete` updates editor and file-explorer state.
+
+`api.files.registerIcon` adds or overrides file-explorer and editor-tab icons. Match exact filenames or extensions, and pass either an SVG or an icon name registered with `api.icons.register`. The registration returns a disposable and cleans up when the plugin disables.
+
+```js
+api.files.registerIcon({
+  extensions: ["nife"],
+  filenames: ["Nifefile"],
+  svg: "<svg viewBox='0 0 16 16'><path d='M3 2h10v12H3z'/></svg>",
+});
+
+api.icons.register("nife", "<svg viewBox='0 0 16 16'><path d='M3 2h10v12H3z'/></svg>");
+api.files.registerIcon({ extensions: ["nife"], icon: "nife" });
+```
 
 ## Editor control
 
@@ -655,6 +668,7 @@ api.net.onOnlineChanged((online) => console.log("online", online));
 ```js
 api.icons.register("logo", "<svg viewBox='0 0 16 16'>...</svg>");
 const logo = api.icons.get("logo");
+api.files.registerIcon({ extensions: ["nife"], icon: "logo" });
 
 const url = await api.assets.url("logo.svg");
 const text = await api.assets.readText("templates/page.html");
@@ -915,6 +929,7 @@ const stop = api.agents.subscribe(thread.id, { onItem, onRun, onApproval, onQues
 await api.agents.send(thread.id, "Explain this file");
 await api.agents.interrupt(thread.id);
 await api.agents.delete(thread.id);
+await api.agents.rename(thread.id, "Release checklist");
 await api.agents.setPermissionMode(thread.id, "yolo");  // "supervised" | "smart" | "yolo"
 const detail = await api.agents.detail(thread.id);       // own chats only
 await api.agents.open(otherThreadId);                    // explicitly reach a user chat
@@ -953,6 +968,6 @@ await session.cancel();     // discards
 
 ## Publishing a plugin
 
-The community marketplace reads from [github.com/TibeDev/arc-marketplace](https://github.com/TibeDev/arc-marketplace). Add a folder under `plugins/<id>/` with `plugin.json` and `main.js`, run `node scripts/build-registry.mjs`, and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json`, regenerate the registry, and open another pull request.
+The community marketplace reads from [github.com/TibeDev/arc-marketplace](https://github.com/TibeDev/arc-marketplace). Registry schema version 2 gives every entry an explicit `source`. Arc-authored plugins and themes use `{ "kind": "marketplace", "path": "plugins/<id>" }` or `{ "kind": "marketplace", "path": "themes/<id>" }` and live in that repository. Third-party plugins can live in their author's GitHub repository: add `plugins/<id>/source.json` with `repository` (`owner/repo`), a full 40-character commit `ref`, and an optional `path` subdirectory. The generated entry uses `{ "kind": "github", "repository", "ref", "path" }` and Arc downloads files from `raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>/<file>`. Branches and tags are rejected. Run `node scripts/build-registry.mjs` and commit the regenerated `registry.json`. Open a pull request; a maintainer reviews the JavaScript because plugins are not sandboxed. To release an update, bump `version` in `plugin.json` or bump the pinned commit in `source.json`, regenerate the registry, and open another pull request. Arc accepts schema versions 1 and 2 and verifies each file's size and SHA-256 before installing.
 
 The same marketplace lists themes. A theme entry uses `"type": "theme"`, lives under `themes/<id>/theme.json`, and has no `plugin.json` or `main.js`. Registry entries may include `"type": "plugin"` (default) or `"type": "theme"`, plus optional `icon`, `iconGlyph`, `iconColor`, and `tags`.

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Eye, EyeOff, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
 import { readFile } from "@tauri-apps/plugin-fs";
@@ -12,8 +12,9 @@ import type {
   PluginToolbarAction,
 } from "../lib/pluginRuntime";
 import type { ThemeDefinition } from "../lib/settings";
-import { compareVersions, fetchPluginIcon, fetchRegistryIndex, toDataUrl } from '../lib/marketplace';
-import type { MarketplaceEntry, MarketplaceIndex } from '../lib/marketplace';
+import { compareVersions, fetchPluginIcon, fetchRegistryIndex, fetchThemeSwatches, toDataUrl } from '../lib/marketplace';
+import { openFolder } from "../lib/openFolder";
+import type { MarketplaceEntry, MarketplaceIndex, ThemeSwatches } from '../lib/marketplace';
 import { Button, EmptyState, IconButton, Input, ViewSwitch } from "../ui";
 import "./PluginPanel.css";
 import "./PluginPanel.docs.css";
@@ -102,6 +103,7 @@ export default function PluginPanel({
   const [marketplaceError, setMarketplaceError] = useState("");
   const [marketplaceBusy, setMarketplaceBusy] = useState<string[]>([]);
   const [icons, setIcons] = useState<Record<string, string>>({});
+  const [themeSwatches, setThemeSwatches] = useState<Record<string, ThemeSwatches>>({});
   const [pluginIcons, setPluginIcons] = useState<Record<string, string>>({});
   const [typeFilter, setTypeFilter] = useState<"all" | "plugin" | "theme">("all");
   const [tagFilter, setTagFilter] = useState<string[]>([]);
@@ -165,6 +167,18 @@ export default function PluginPanel({
     }
     return () => { cancelled = true; };
   }, [marketplace]);
+
+  useEffect(() => {
+    if (!marketplace) return;
+    let cancelled = false;
+    for (const entry of marketplace.plugins) {
+      if (entry.type !== "theme" || themeSwatches[entry.id]) continue;
+      void fetchThemeSwatches(entry).then((swatches) => {
+        if (!cancelled && swatches) setThemeSwatches((current) => ({ ...current, [entry.id]: swatches }));
+      }).catch(() => undefined);
+    }
+    return () => { cancelled = true; };
+  }, [marketplace, themeSwatches]);
 
   useEffect(() => {
     if (!pluginDirectory) return;
@@ -256,7 +270,7 @@ export default function PluginPanel({
 
   const openPluginFolder = async () => {
     try {
-      if (pluginDirectory) await openPath(pluginDirectory);
+      if (pluginDirectory) await openFolder(pluginDirectory);
     } catch (error_) {
       setError(`Could not open plugin folder: ${String(error_)}`);
     }
@@ -264,7 +278,7 @@ export default function PluginPanel({
 
   const openPluginFiles = async (pluginId: string) => {
     try {
-      if (pluginDirectory) await openPath(await join(pluginDirectory, pluginId));
+      if (pluginDirectory) await openFolder(await join(pluginDirectory, pluginId));
     } catch (error_) {
       setError(`Could not open plugin files: ${String(error_)}`);
     }
@@ -386,6 +400,7 @@ export default function PluginPanel({
               <div className="plugin-card-details">
                 <strong>{entry.name}<small>{entry.type === "theme" ? "Theme" : "Plugin"} v{entry.version}</small></strong>
                 <span>{entry.description}</span>
+                {entry.type === "theme" && themeSwatches[entry.id] && <div className="theme-swatches" aria-hidden="true">{themeSwatches[entry.id].map((color, index) => <i key={index} style={{ background: color }} />)}</div>}
                 <div className="plugin-marketplace-meta">
                   {entry.author && <small>by {entry.author}</small>}
                   {(entry.tags ?? []).map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}
