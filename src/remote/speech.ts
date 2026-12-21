@@ -18,6 +18,14 @@ export const SPEECH_MODE_KEY = "arc.remote.speechMode";
 export const TARGET_RATE = 16_000;
 export const MAX_BATCH_SAMPLES = (8 * 1024 * 1024) / 2;
 const LIVE_CHUNK_SAMPLES = TARGET_RATE / 4;
+const LEVEL_INTERVAL_MS = 50;
+
+export function speechAmplitude(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (const sample of samples) sum += sample * sample;
+  return Math.max(0, Math.min(1, Math.sqrt(sum / samples.length) * 4));
+}
 
 export type MicCapture = { sampleRate: number; stop: () => void };
 
@@ -168,6 +176,7 @@ export function createBatchAdapter({
   let chunks: Float32Array[] = [];
   let samples = 0;
   let full = false;
+  let levelAt = 0;
 
   const release = () => {
     mic?.stop();
@@ -181,9 +190,15 @@ export function createBatchAdapter({
       chunks = [];
       samples = 0;
       full = false;
+      levelAt = 0;
       let resampler: Resampler | null = null;
       mic = await openMic(
         (input) => {
+          const now = performance.now();
+          if (now - levelAt >= LEVEL_INTERVAL_MS) {
+            levelAt = now;
+            onEvent({ kind: "level", level: speechAmplitude(input) });
+          }
           if (full || !resampler) return;
           const next = resampler.process(input);
           if (samples + next.length > MAX_BATCH_SAMPLES) {
@@ -229,6 +244,7 @@ export function createLiveAdapter({
   let queue: Promise<void> = Promise.resolve();
   let failed = false;
   let emit: ((event: SttEvent) => void) | null = null;
+  let levelAt = 0;
 
   const release = () => {
     mic?.stop();
@@ -282,10 +298,16 @@ export function createLiveAdapter({
       emit = onEvent;
       failed = false;
       queue = Promise.resolve();
+      levelAt = 0;
       reset();
       let resampler: Resampler | null = null;
       mic = await openMic(
         (input) => {
+          const now = performance.now();
+          if (now - levelAt >= LEVEL_INTERVAL_MS) {
+            levelAt = now;
+            emit?.({ kind: "level", level: speechAmplitude(input) });
+          }
           if (failed || !resampler) return;
           const next = resampler.process(input);
           pending.push(next);

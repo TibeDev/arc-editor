@@ -197,6 +197,8 @@ pub struct AgentModelRef {
     pub provider_id: String,
     #[serde(rename = "modelID")]
     pub model_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -481,6 +483,8 @@ pub struct AgentModel {
     pub provider_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]

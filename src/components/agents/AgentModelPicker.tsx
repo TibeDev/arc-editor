@@ -15,6 +15,7 @@ export default function AgentModelPicker({
   models,
   hiddenModelIds = [],
   modelKey,
+  variant: selectedVariant = "",
   onModelChange,
   providerRunning,
   open,
@@ -26,7 +27,8 @@ export default function AgentModelPicker({
   models: AgentModel[];
   hiddenModelIds?: string[];
   modelKey: string;
-  onModelChange: (key: string) => void;
+  variant?: string;
+  onModelChange: (key: string, variant?: string) => void;
   providerRunning: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -111,8 +113,8 @@ export default function AgentModelPicker({
     );
   };
 
-  const choose = (key: string) => {
-    onModelChange(key);
+  const choose = (key: string, nextVariant?: string) => {
+    onModelChange(key, nextVariant);
     onOpenChange(false);
   };
 
@@ -124,11 +126,20 @@ export default function AgentModelPicker({
         className="agents-model-trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={selected?.name || fallbackName || "Select model"}
+        title={
+          selected?.name
+            ? `${selected.name}${selectedVariant ? ` · ${selectedVariant}` : ""}`
+            : fallbackName || "Select model"
+        }
         onClick={() => onOpenChange(!open)}
       >
         <ProviderIcon driver={provider?.driver ?? "opencode"} />
-        <span>{selected?.name || fallbackName || "Select model"}</span>
+        <span>
+          {selected?.name || fallbackName || "Select model"}
+          {selectedVariant ? (
+            <em className="agents-model-variant-badge">{selectedVariant}</em>
+          ) : null}
+        </span>
       </Button>
       {open ? (
         <div
@@ -159,18 +170,55 @@ export default function AgentModelPicker({
                     const key = `${model.providerID}/${model.modelID}`;
                     const active = key === modelKey;
                     return (
-                      <button
-                        type="button"
-                        key={key}
-                        className={`agents-model-option${active ? " selected" : ""}`}
-                        onClick={() => choose(key)}
-                      >
-                        <span>
-                          {model.name}
-                          <small>{model.providerName}</small>
-                        </span>
-                        {active ? <Check size={15} /> : null}
-                      </button>
+                      <div className="agents-model-row" key={key}>
+                        <button
+                          type="button"
+                          className={`agents-model-option${active ? " selected" : ""}`}
+                          onClick={() => {
+                            if (model.variants?.length) {
+                              onModelChange(
+                                key,
+                                active && model.variants.includes(selectedVariant)
+                                  ? selectedVariant
+                                  : undefined,
+                              );
+                            } else {
+                              choose(key);
+                            }
+                          }}
+                        >
+                          <span>
+                            {model.name}
+                            <small>{model.providerName}</small>
+                          </span>
+                          {active ? <Check size={15} /> : null}
+                        </button>
+                        {active && model.variants?.length ? (
+                          <div className="agents-model-variants" aria-label="Variant">
+                            <Button
+                              size="sm"
+                              variant={!selectedVariant ? "secondary" : "ghost"}
+                              className={`agents-model-variant${!selectedVariant ? " selected" : ""}`}
+                              onClick={() => choose(key)}
+                            >
+                              Default
+                            </Button>
+                            {model.variants.map((entry) => (
+                              <Button
+                                size="sm"
+                                key={entry}
+                                variant={
+                                  selectedVariant === entry ? "secondary" : "ghost"
+                                }
+                                className={`agents-model-variant${selectedVariant === entry ? " selected" : ""}`}
+                                onClick={() => choose(key, entry)}
+                              >
+                                {entry}
+                              </Button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
                     );
                   })}
                   {filtered.length === 0 ? (
