@@ -416,7 +416,7 @@ fn server_port(ctx: &Ctx, config: &config::RemoteConfig) -> (bool, u16) {
 fn status(ctx: &Arc<Ctx>) -> RemoteStatus {
     let config = ctx.config.lock_or_recover().clone();
     let (running, port) = server_port(ctx, &config);
-    let info = tailscale::info();
+    let info = tailscale::info(port);
     let mut addresses = if running && config.lan_enabled {
         lan_addresses()
     } else {
@@ -474,7 +474,8 @@ async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
         return Ok(handle.port);
     }
     let config = ctx.config.lock_or_recover().clone();
-    let info = tauri::async_runtime::spawn_blocking(tailscale::info)
+    let configured_port = config.port;
+    let info = tauri::async_runtime::spawn_blocking(move || tailscale::info(configured_port))
         .await
         .unwrap_or_default();
     *ctx.tailscale.lock_or_recover() = info.clone();
@@ -517,6 +518,7 @@ async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
         }));
     }
     let refresher = ctx.clone();
+    let refresh_port = port;
     let stopped = generation_changed(ctx.generation.subscribe(), generation);
     tasks.push(tauri::async_runtime::spawn(async move {
         tokio::pin!(stopped);
@@ -526,7 +528,7 @@ async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
             tokio::select! {
                 _ = &mut stopped => break,
                 _ = interval.tick() => {
-                    if let Ok(info) = tauri::async_runtime::spawn_blocking(tailscale::info).await {
+                    if let Ok(info) = tauri::async_runtime::spawn_blocking(move || tailscale::info(refresh_port)).await {
                         *refresher.tailscale.lock_or_recover() = info;
                     }
                     refresher.auth.lock_or_recover().prune_expired();
