@@ -90,6 +90,7 @@ pub(super) fn codex_models(client: &CodexClient) -> Result<Vec<AgentModel>, Stri
                 name,
                 provider_name: "Codex".to_string(),
                 context_window: None,
+                variants: Vec::new(),
             })
         })
         .collect())
@@ -137,6 +138,7 @@ pub(super) fn acp_models(
                 name,
                 provider_name: provider_name.to_string(),
                 context_window: None,
+                variants: Vec::new(),
             })
         })
         .collect()

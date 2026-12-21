@@ -33,7 +33,6 @@
 
 .remote-qr {
   flex: 0 0 auto;
-  padding: 8px;
   overflow: hidden;
   border-radius: 6px;
   background: var(--app-accent-text);
@@ -42,7 +41,6 @@
 
 .remote-qr svg {
   display: block;
-  border-radius: 3px;
 }
 
 .remote-qr-placeholder svg {

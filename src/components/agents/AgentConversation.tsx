@@ -100,12 +100,14 @@ export default function AgentConversation({
   const [modelKey, setModelKey] = useState(
     thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
   );
+  const [variant, setVariant] = useState(thread.model?.variant ?? "");
   useEffect(() => {
   // eslint-disable-next-line react/set-state-in-effect -- Syncs the selected provider and model to the thread.
     setProviderId(thread.providerInstanceId);
     setModelKey(
       thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
     );
+    setVariant(thread.model?.variant ?? "");
   }, [thread.id, thread.model, thread.providerInstanceId]);
   useEffect(() => {
   // eslint-disable-next-line react/set-state-in-effect -- Resets handoff state for a new thread.
@@ -131,12 +133,14 @@ export default function AgentConversation({
     ? providers.filter((entry) => entry.kind !== "terminal")
     : providers;
   const changeProvider = (nextProviderId: string) => {
+    const restoringThread = nextProviderId === thread.providerInstanceId;
     setProviderId(nextProviderId);
     setModelKey(
-      nextProviderId === thread.providerInstanceId && thread.model
+      restoringThread && thread.model
         ? `${thread.model.providerID}/${thread.model.modelID}`
         : "",
     );
+    setVariant(restoringThread ? (thread.model?.variant ?? "") : "");
     void store.ensureModels(nextProviderId);
   };
   const activeRun = [...detail.runs]
@@ -211,7 +215,14 @@ export default function AgentConversation({
     const model = models.find(
       (entry) => `${entry.providerID}/${entry.modelID}` === modelKey,
     );
-    if (model) return { providerID: model.providerID, modelID: model.modelID };
+    if (model) {
+      const ref: AgentModelRef = {
+        providerID: model.providerID,
+        modelID: model.modelID,
+      };
+      if (variant && model.variants?.includes(variant)) ref.variant = variant;
+      return ref;
+    }
     return providerChanged ? undefined : thread.model;
   })();
 
@@ -394,22 +405,32 @@ export default function AgentConversation({
         models={models}
         hiddenModelIds={hiddenModelIds}
         modelKey={modelKey}
+        variant={variant}
         permissionMode={thread.permissionMode}
         onPermissionModeChange={(mode) =>
           void store.setThreadPermissionMode(thread.id, mode)
         }
-        onModelChange={(key) => {
-          setModelKey(key);
-          if (providerChanged) return;
-          const model = models.find(
+        onModelChange={(key, nextVariant) => {
+          const nextModel = models.find(
             (entry) => `${entry.providerID}/${entry.modelID}` === key,
           );
-          void store.setThreadModel(
-            thread.id,
-            model
-              ? { providerID: model.providerID, modelID: model.modelID }
-              : null,
-          );
+          const nextVariantValue =
+            nextVariant && nextModel?.variants?.includes(nextVariant)
+              ? nextVariant
+              : "";
+          setModelKey(key);
+          setVariant(nextVariantValue);
+          if (providerChanged) return;
+          if (!nextModel) {
+            void store.setThreadModel(thread.id, null);
+            return;
+          }
+          const ref: AgentModelRef = {
+            providerID: nextModel.providerID,
+            modelID: nextModel.modelID,
+          };
+          if (nextVariantValue) ref.variant = nextVariantValue;
+          void store.setThreadModel(thread.id, ref);
         }}
         providerRunning={Boolean(
           status?.running && status.instanceId === providerId,

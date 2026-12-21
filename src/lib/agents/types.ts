@@ -22,6 +22,7 @@ export type AgentProviderInstance = {
 export type AgentModelRef = {
   providerID: string;
   modelID: string;
+  variant?: string;
 };
 
 export type AgentUiStatus = "idle" | "working" | "needs-input" | "done" | "error";
@@ -210,6 +211,7 @@ export type AgentModel = {
   name: string;
   providerName: string;
   contextWindow?: number;
+  variants?: string[];
 };
 
 export type AgentOption = {

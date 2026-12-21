@@ -7,6 +7,8 @@ import type { RemoteRoute } from '../lib/remote';
 import { errorMessage } from "../lib/errors";
 import "./RemotePanel.css";
 
+const QR_SIZE = 200;
+
 export default function RemotePanel() {
   const {
     status,
@@ -81,11 +83,26 @@ export default function RemotePanel() {
           <div className="remote-share-top">
             {qrValue ? (
               <div className="remote-qr">
-                <QRCodeSVG value={qrValue} size={112} bgColor="#ffffff" fgColor="#000000" />
+                <QRCodeSVG
+                  value={qrValue}
+                  size={QR_SIZE}
+                  level="Q"
+                  marginSize={4}
+                  bgColor="#ffffff"
+                  fgColor="#000000"
+                  title="Arc pairing QR code"
+                />
               </div>
             ) : (
               <div className="remote-qr remote-qr-placeholder" aria-hidden>
-                <QRCodeSVG value="arc-remote-placeholder" size={112} bgColor="#ffffff" fgColor="#000000" />
+                <QRCodeSVG
+                  value="arc-remote-placeholder"
+                  size={QR_SIZE}
+                  level="M"
+                  marginSize={4}
+                  bgColor="#ffffff"
+                  fgColor="#000000"
+                />
               </div>
             )}
             <div className="remote-share-info">

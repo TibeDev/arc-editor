@@ -821,6 +821,7 @@ mod tests {
                     name: "Sonnet".into(),
                     provider_name: "Claude".into(),
                     context_window: None,
+                    variants: Vec::new(),
                 }],
             },
         );

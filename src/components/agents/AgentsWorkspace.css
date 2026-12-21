@@ -1533,6 +1533,54 @@
   font-size: var(--font-xs);
 }
 
+.agents-model-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.agents-model-row .agents-model-option {
+  width: 100%;
+}
+
+.agents-model-row .agents-model-option span {
+  flex: 1;
+}
+
+.agents-model-variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: 0 var(--space-sm) var(--space-sm) var(--space-2xl);
+}
+
+.action-button.agents-model-variant {
+  height: auto;
+  min-height: 0;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--app-secondary);
+  font-size: var(--font-xs);
+}
+
+.action-button.agents-model-variant:hover,
+.action-button.agents-model-variant.selected {
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+
+.agents-model-variant-badge {
+  margin-left: var(--space-xs);
+  padding: 1px var(--space-xs);
+  border-radius: var(--radius-sm);
+  background: var(--app-surface);
+  color: var(--app-muted);
+  font-style: normal;
+  font-size: var(--font-xs);
+}
+
 .agents-model-popover-providers {
   min-width: 0;
   padding: 8px;

@@ -20,9 +20,9 @@ pub struct TailscaleInfo {
     pub serve_active: bool,
 }
 
-static CACHE: OnceLock<Mutex<Option<(Instant, TailscaleInfo)>>> = OnceLock::new();
+static CACHE: OnceLock<Mutex<Option<(Instant, u16, TailscaleInfo)>>> = OnceLock::new();
 
-fn cache() -> &'static Mutex<Option<(Instant, TailscaleInfo)>> {
+fn cache() -> &'static Mutex<Option<(Instant, u16, TailscaleInfo)>> {
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
@@ -30,19 +30,19 @@ pub fn invalidate() {
     *cache().lock_or_recover() = None;
 }
 
-pub fn info() -> TailscaleInfo {
+pub fn info(port: u16) -> TailscaleInfo {
     let mut guard = cache().lock_or_recover();
-    if let Some((at, value)) = guard.as_ref() {
-        if at.elapsed() < CACHE_TTL {
+    if let Some((at, cached_port, value)) = guard.as_ref() {
+        if *cached_port == port && at.elapsed() < CACHE_TTL {
             return value.clone();
         }
     }
-    let value = detect();
-    *guard = Some((Instant::now(), value.clone()));
+    let value = detect(port);
+    *guard = Some((Instant::now(), port, value.clone()));
     value
 }
 
-fn detect() -> TailscaleInfo {
+fn detect(port: u16) -> TailscaleInfo {
     let Some(body) = run(&["status", "--json"]) else {
         return fallback();
     };
@@ -51,7 +51,7 @@ fn detect() -> TailscaleInfo {
     }
     let mut info = parse_status(&body);
     info.installed = true;
-    info.serve_active = serve_active();
+    info.serve_active = serve_active(port);
     info
 }
 
@@ -118,17 +118,63 @@ pub fn parse_status(body: &str) -> TailscaleInfo {
     }
 }
 
-fn serve_active() -> bool {
+fn proxy_targets_port(proxy: &str, port: u16) -> bool {
+    let proxy = proxy.trim().trim_end_matches('/');
+    let rest = proxy
+        .strip_prefix("http://")
+        .or_else(|| proxy.strip_prefix("https://"))
+        .unwrap_or(proxy);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let Some((host, raw_port)) = authority.rsplit_once(':') else {
+        return false;
+    };
+    let host = host.trim_matches(['[', ']']);
+    raw_port.parse::<u16>().ok() == Some(port)
+        && (host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1")
+}
+
+fn root_proxy_for_443(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let web = value.get("Web")?.as_object()?;
+    web.iter().find_map(|(key, entry)| {
+        if !key.ends_with(":443") {
+            return None;
+        }
+        entry
+            .get("Handlers")?
+            .get("/")?
+            .get("Proxy")?
+            .as_str()
+            .map(str::to_string)
+    })
+}
+
+fn serve_targets_port(body: &str, port: u16) -> bool {
+    root_proxy_for_443(body).is_some_and(|proxy| proxy_targets_port(&proxy, port))
+}
+
+fn serve_active(port: u16) -> bool {
     if let Some(body) = run(&["serve", "status", "--json"]) {
-        let body = body.trim();
-        return !body.is_empty() && body != "{}" && body != "null";
+        return serve_targets_port(&body, port);
     }
     run(&["serve", "status"])
-        .map(|body| body.contains("https://"))
+        .map(|body| {
+            body.lines()
+                .any(|line| line.contains(&format!("http://127.0.0.1:{port}")))
+        })
         .unwrap_or(false)
 }
 
 pub fn enable_serve(port: u16) -> Result<(), String> {
+    if let Some(body) = run(&["serve", "status", "--json"]) {
+        if let Some(proxy) = root_proxy_for_443(&body) {
+            if !proxy_targets_port(&proxy, port) {
+                return Err(format!(
+                    "Tailscale HTTPS is already serving another app ({proxy}). Disable it before enabling Arc HTTPS."
+                ));
+            }
+        }
+    }
     let target = format!("http://127.0.0.1:{port}");
     let output = Command::new("tailscale")
         .args(["serve", "--bg", &target])
@@ -245,5 +291,51 @@ mod tests {
         assert!(!is_tailscale_address("100.63.0.1"));
         assert!(!is_tailscale_address("100.128.0.1"));
         assert!(!is_tailscale_address("192.168.1.2"));
+    }
+
+    #[test]
+    fn detects_only_arc_proxy_as_active_serve() {
+        let body = r#"{
+            "TCP": {"443": {"HTTPS": true}},
+            "Web": {
+                "arc-box.tailnet.ts.net:443": {
+                    "Handlers": {"/": {"Proxy": "http://127.0.0.1:4848"}}
+                }
+            }
+        }"#;
+        assert!(!serve_targets_port(body, 4780));
+        assert!(serve_targets_port(body, 4848));
+        assert!(!serve_targets_port("{}", 4780));
+        assert!(!serve_targets_port("not json", 4780));
+    }
+
+    #[test]
+    fn requires_root_handler_on_https_port() {
+        let other_path = r#"{
+            "Web": {
+                "arc-box.tailnet.ts.net:443": {
+                    "Handlers": {"/api": {"Proxy": "http://127.0.0.1:4780"}}
+                }
+            }
+        }"#;
+        assert!(!serve_targets_port(other_path, 4780));
+        let other_port = r#"{
+            "Web": {
+                "arc-box.tailnet.ts.net:8443": {
+                    "Handlers": {"/": {"Proxy": "http://127.0.0.1:4780"}}
+                }
+            }
+        }"#;
+        assert!(!serve_targets_port(other_port, 4780));
+    }
+
+    #[test]
+    fn accepts_local_proxy_hosts() {
+        assert!(proxy_targets_port("http://127.0.0.1:4780", 4780));
+        assert!(proxy_targets_port("http://localhost:4780/", 4780));
+        assert!(proxy_targets_port("http://[::1]:4780", 4780));
+        assert!(!proxy_targets_port("http://127.0.0.1:4781", 4780));
+        assert!(!proxy_targets_port("http://192.168.1.2:4780", 4780));
+        assert!(!proxy_targets_port("http://127.0.0.1", 4780));
     }
 }

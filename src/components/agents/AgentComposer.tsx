@@ -177,6 +177,7 @@ export default function AgentComposer({
   models,
   hiddenModelIds = [],
   modelKey,
+  variant = "",
   onModelChange,
   permissionMode,
   onPermissionModeChange,
@@ -199,7 +200,8 @@ export default function AgentComposer({
   models: AgentModel[];
   hiddenModelIds?: string[];
   modelKey: string;
-  onModelChange: (key: string) => void;
+  variant?: string;
+  onModelChange: (key: string, variant?: string) => void;
   permissionMode: AgentPermissionMode;
   onPermissionModeChange: (mode: AgentPermissionMode) => void;
   providerRunning: boolean;
@@ -320,6 +322,26 @@ export default function AgentComposer({
   const speech = useSpeechToText(host.speechToText, insertDictation);
   const dictating =
     speech.state.phase === "starting" || speech.state.phase === "recording";
+  const dictationActive = speech.state.phase !== "idle";
+  useEffect(() => {
+    document.body.classList.toggle("dictation-active", dictationActive);
+    return () => {
+      document.body.classList.remove("dictation-active");
+    };
+  }, [dictationActive]);
+  useEffect(() => {
+    if (!dictationActive) {
+      document.documentElement.style.removeProperty("--dictation-level");
+      return;
+    }
+    document.documentElement.style.setProperty(
+      "--dictation-level",
+      speech.state.level.toFixed(3),
+    );
+    return () => {
+      document.documentElement.style.removeProperty("--dictation-level");
+    };
+  }, [dictationActive, speech.state.level]);
   const pushToTalk = host.speechToText?.activation === "push-to-talk";
 
   const startDictation = () => {
@@ -751,25 +773,11 @@ export default function AgentComposer({
             <X size={14} />
           </IconButton>
         </div>
-      ) : host.speechToText && speech.state.phase !== "idle" ? (
-        <div className="agents-dictation">
-          <span className="agents-dictation-dot" aria-hidden="true" />
-          <span className="agents-dictation-label" role="status">
-            {speech.state.phase === "stopping" ? "Transcribing" : "Listening"}
-          </span>
-          <span className="agents-dictation-text">{dictationPreview}</span>
-          {dictating && (
-            <IconButton
-              size="sm"
-              label="Cancel dictation"
-              title="Cancel dictation (Esc)"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void speech.cancel()}
-            >
-              <X size={14} />
-            </IconButton>
-          )}
-        </div>
+      ) : host.speechToText && dictationActive ? (
+        <span className="agents-dictation-status" role="status">
+          {speech.state.phase === "stopping" ? "Transcribing" : "Listening"}
+          {dictationPreview ? ` ${dictationPreview}` : ""}
+        </span>
       ) : null}
       <div
         ref={boxRef}
@@ -1024,6 +1032,7 @@ export default function AgentComposer({
               models={models}
               hiddenModelIds={hiddenModelIds}
               modelKey={modelKey}
+              variant={variant}
               onModelChange={onModelChange}
               providerRunning={providerRunning}
               open={modelPickerOpen}
