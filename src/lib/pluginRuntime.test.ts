@@ -29,6 +29,7 @@ describe("teardownActivePlugin", () => {
     vi.stubGlobal("window", globalThis);
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     const active = activePlugin();
+    active.moduleUrls = ["blob:helper"];
     const tick = vi.fn();
     active.timers.add(window.setInterval(tick, 10));
     const worker = { terminate: vi.fn() };
@@ -56,6 +57,7 @@ describe("teardownActivePlugin", () => {
     expect(dispose).toHaveBeenCalled();
     expect(cleanup).toHaveBeenCalled();
     expect(revoke).toHaveBeenCalledWith("blob:plugin");
+    expect(revoke).toHaveBeenCalledWith("blob:helper");
   });
 
   it("runs shutdown handlers on app shutdown", () => {

@@ -37,6 +37,21 @@ export function activate(api) {
 
 Install the folder from **Plugins → Install from folder**. `activate(api)` runs when plugin enables. Return cleanup function to release plugin resources on disable or uninstall.
 
+### Multiple files and imports
+
+A plugin folder can contain extra JavaScript modules and CSS files beside `main.js`. Import them with relative paths; Arc loads them from the installed plugin folder:
+
+```js
+// main.js
+import "./styles.css";
+import { formatTitle } from "./lib/format.js";
+```
+
+- Relative `./` and `../` imports of `.js`, `.mjs`, and `.css` files work, including nested folders.
+- Imported CSS applies while the plugin is active and is removed when it disables. Its default export is also the CSS text.
+- Bare package imports (for example `import x from "lodash"`) are not supported. Keep files inside the plugin folder; circular imports fail activation.
+- Use `api.assets` for images, HTML templates, or files you read at runtime.
+
 ## Plugin API overview
 
 | API | Purpose |
@@ -292,7 +307,7 @@ if (api.ui.confirm("Continue?")) {
 // Call removeStyles() when style should stop applying.
 ```
 
-Styles apply across Arc. Arc removes registered plugin styles when plugin disables.
+Styles apply across Arc. Arc removes registered plugin styles when plugin disables. Small stylesheets can also live in a separate CSS file imported from `main.js` (`import "./styles.css";`), which applies and is removed with the plugin automatically.
 
 ## Commands and command palette
 

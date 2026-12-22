@@ -14,7 +14,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import discordRelaySource from "../../services/discord-relay/server.mjs?raw";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
@@ -27,6 +26,7 @@ import { loadSettings } from "./settings";
 import { SETTINGS_INDEX } from "./settingsIndex";
 import { compareVersions, fetchPluginFiles } from './marketplace';
 import type { MarketplaceEntry } from './marketplace';
+import { loadPluginModuleGraph } from "./pluginModules";
 import { showArcDialog } from "./dialog";
 import {
   basename,
@@ -879,6 +879,7 @@ type PluginHostActions = {
 export type ActivePlugin = {
   source: string;
   url: string;
+  moduleUrls?: string[];
   active: boolean;
   cleanup?: () => void;
   disposables: (() => void)[];
@@ -887,6 +888,14 @@ export type ActivePlugin = {
   timers: Set<number>;
   workers: Set<Worker>;
   contexts: Map<string, unknown>;
+};
+
+const pluginStyleHandlers = new Map<string, (css: string) => void>();
+const pluginStyleGlobal = globalThis as typeof globalThis & {
+  __arcPluginStyle?: (token: string, css: string) => void;
+};
+pluginStyleGlobal.__arcPluginStyle = (token, css) => {
+  pluginStyleHandlers.get(token)?.(css);
 };
 
 /** Stops everything a plugin started. Plugin errors are swallowed so one plugin cannot block the others. */
@@ -902,7 +911,8 @@ export function teardownActivePlugin(active: ActivePlugin, { shutdown }: { shutd
   }
   active.disposables.forEach((dispose) => { try { dispose(); } catch { /* ignore */ } });
   try { active.cleanup?.(); } catch { /* ignore */ }
-  URL.revokeObjectURL(active.url);
+  if (active.url) URL.revokeObjectURL(active.url);
+  active.moduleUrls?.forEach((url) => URL.revokeObjectURL(url));
 }
 
 type Contributions = {
@@ -1014,12 +1024,6 @@ function parseManifest(value: unknown, allowBuiltin = false): PluginManifest {
   return manifestEntry;
 }
 
-const discordRelayExtraFiles = { "relay.mjs": discordRelaySource };
-
-function builtinExtraFilesFor(id: string) {
-  return id === "discord" ? discordRelayExtraFiles : undefined;
-}
-
 const builtinPackages = Object.entries(builtinManifestSources).map(([manifestPath, manifestJson]) => {
   const sourcePath = manifestPath.replace(/plugin\.json$/, "main.js");
   if (typeof builtinPluginSourceLoaders[sourcePath] !== "function") {
@@ -1030,7 +1034,7 @@ const builtinPackages = Object.entries(builtinManifestSources).map(([manifestPat
   if (iconPath && typeof builtinIconLoaders[iconPath] !== "function") {
     throw new Error(`Built-in plugin is missing ${manifest.icon}: ${manifestPath}`);
   }
-  return { manifest, sourcePath, iconPath, extraFiles: builtinExtraFilesFor(manifest.id) };
+  return { manifest, sourcePath, iconPath, extraFiles: undefined as Record<string, string> | undefined };
 });
 
 async function loadBuiltinSource(sourcePath: string): Promise<string> {
@@ -1262,10 +1266,10 @@ export function usePluginRuntime(
         notify(`Could not activate ${plugin.name}: plugin source is not loaded.`);
         continue;
       }
-      const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+      const styleToken = `${plugin.id}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
       const active: ActivePlugin = {
         source,
-        url,
+        url: "",
         active: true,
         disposables: [],
         deactivateHandlers: [],
@@ -1274,10 +1278,42 @@ export function usePluginRuntime(
         workers: new Set(),
         contexts: new Map(),
       };
+      pluginStyleHandlers.set(styleToken, (css) => {
+        if (!isLive(active, activeModules.current.get(plugin.id))) return;
+        if (css.length > 100_000) throw new Error("Plugin stylesheet exceeds 100 KB.");
+        const style = document.createElement("style");
+        style.dataset.arcPlugin = plugin.id;
+        style.textContent = css;
+        document.head.append(style);
+        track(active, () => style.remove());
+      });
+      active.disposables.push(() => { pluginStyleHandlers.delete(styleToken); });
       activeModules.current.set(plugin.id, active);
       void (async () => {
         try {
-          const pluginModule = await import(/* @vite-ignore */ url) as PluginModule;
+          const pluginRoot = await join(await appDataDir(), "plugins", plugin.id);
+          const graph = await loadPluginModuleGraph({
+            entryPath: plugin.main,
+            entrySource: source,
+            readText: async (relativePath) => {
+              try {
+                return await readTextFile(await join(pluginRoot, ...relativePath.split("/")));
+              } catch {
+                return null;
+              }
+            },
+            createUrl: (moduleSource) => URL.createObjectURL(new Blob([moduleSource], { type: "text/javascript" })),
+            revokeUrl: (url) => URL.revokeObjectURL(url),
+            styleToken,
+          });
+          if (!isLive(active, activeModules.current.get(plugin.id))) {
+            URL.revokeObjectURL(graph.entryUrl);
+            graph.moduleUrls.forEach((url) => { if (url !== graph.entryUrl) URL.revokeObjectURL(url); });
+            return;
+          }
+          active.url = graph.entryUrl;
+          active.moduleUrls = graph.moduleUrls.filter((url) => url !== graph.entryUrl);
+          const pluginModule = await import(/* @vite-ignore */ graph.entryUrl) as PluginModule;
           if (!isLive(active, activeModules.current.get(plugin.id))) return;
           if (typeof pluginModule.activate !== "function") throw new Error("main.js must export activate(api).");
           const validateId = (id: string) => {
