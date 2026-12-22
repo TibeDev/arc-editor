@@ -79,6 +79,7 @@ export function insertSplit(
     newGroupId,
     placement,
     splitId,
+    ratio,
   );
   if (first !== layout.first) return { ...layout, first };
   const second = insertSplit(
@@ -87,6 +88,7 @@ export function insertSplit(
     newGroupId,
     placement,
     splitId,
+    ratio,
   );
   return second !== layout.second ? { ...layout, second } : layout;
 }

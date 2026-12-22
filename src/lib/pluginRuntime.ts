@@ -1134,15 +1134,13 @@ export function usePluginRuntime(
   const providerDisposables = useRef<PluginDisposable | null>(null);
   const activeModules = useRef(new Map<string, ActivePlugin>());
   const commandRef = useRef(new Map<string, PluginCommand>());
-  const debugAdaptersRef = useRef<PluginDebugAdapterContribution[]>([]);
   useLayoutEffect(() => {
     hostActionsRef.current = hostActions;
     workspaceRef.current = workspace;
     pluginsRef.current = plugins;
     languagesRef.current = languages;
     commandRef.current = new Map(commands.map((command) => [command.id, command]));
-    debugAdaptersRef.current = debugAdapters;
-  }, [hostActions, workspace, plugins, languages, commands, debugAdapters]);
+  }, [hostActions, workspace, plugins, languages, commands]);
   const pluginsChangedListeners = useRef(new Set<() => void>());
   const toggleTokens = useRef(new Map<string, number>());
   const setEnabledRef = useRef<(id: string, enabled: boolean) => Promise<void>>(async () => undefined);
@@ -2794,32 +2792,33 @@ export function usePluginRuntime(
                 if (typeof factory !== "function") throw new Error("A debug adapter factory is required.");
                 const id = `${plugin.id}:${type}`;
                 let disposed = false;
+                const handle = registerDebugAdapter(plugin.id, type, factory);
                 const dispose = () => {
                   disposed = true;
+                  handle.dispose();
                   setContribution("debugAdapters", (current) => current.filter((entry) => entry.id !== id));
                 };
                 track(active, dispose);
-                const register = (raw: unknown) => {
-                  const descriptor = normalizeDebugAdapterDescriptor(type, raw);
+                const publish = (descriptor: PluginDebugAdapterDescriptor) => {
                   if (disposed || !isLive(active, activeModules.current.get(plugin.id))) return;
                   const contribution: PluginDebugAdapterContribution = { id, type, pluginId: plugin.id, pluginName: plugin.name, descriptor };
                   setContribution("debugAdapters", (current) => [...current.filter((entry) => entry.id !== id), contribution]);
                 };
-                const result = factory();
-                if (result && typeof (result as PromiseLike<unknown>).then === "function") {
-                  void Promise.resolve(result).then(register).catch((error: unknown) => {
-                    notify(`Could not register debug adapter ${type}: ${String(error)}`);
-                  });
-                } else {
-                  register(result);
+                if (handle.descriptor) publish(handle.descriptor);
+                else {
+                  void handle.settled.then(
+                    (descriptor) => publish(descriptor),
+                    (error: unknown) => {
+                      notify(`Could not register debug adapter ${type}: ${String(error)}`);
+                    },
+                  );
                 }
                 return dispose;
               },
               start: async (configuration) => {
                 const config = (configuration ?? {}) as { type?: string };
                 if (!config.type) throw new Error("Debug configuration requires a type.");
-                const entry = debugAdaptersRef.current.find((candidate) => candidate.type === config.type);
-                if (!entry) throw new Error(`No debug adapter registered for type: ${config.type}`);
+                const descriptor = await resolveDebugAdapter(config.type);
                 const workspace = workspaceRef.current;
                 if (!workspace) throw new Error("Open a workspace first.");
                 const id = `debug-${Date.now()}-${++debugCounter}`;
@@ -2830,7 +2829,6 @@ export function usePluginRuntime(
                 } catch {
                   breakpoints = [];
                 }
-                const descriptor = entry.descriptor;
                 await invoke("debug_start", {
                   request: {
                     id,
@@ -3529,6 +3527,73 @@ let debugCounter = 0;
 let linkCounter = 0;
 let activeDebugSession: { id: string; configuration: unknown; pluginId: string } | null = null;
 const taskProviders = new Map<string, { pluginId: string; provider: { provideTasks: () => unknown[] | Promise<unknown[]>; resolveTask?: (task: unknown) => unknown } }>();
+
+type DebugAdapterRegistryEntry = {
+  id: string;
+  type: string;
+  descriptor?: PluginDebugAdapterDescriptor;
+  pending?: Promise<PluginDebugAdapterDescriptor>;
+};
+
+const debugAdapterRegistry = new Map<string, DebugAdapterRegistryEntry>();
+
+export type RegisteredDebugAdapter = {
+  dispose: () => void;
+  descriptor?: PluginDebugAdapterDescriptor;
+  settled: Promise<PluginDebugAdapterDescriptor>;
+};
+
+export function registerDebugAdapter(
+  pluginId: string,
+  type: string,
+  factory: PluginDebugAdapterFactory,
+): RegisteredDebugAdapter {
+  const id = `${pluginId}:${type}`;
+  const entry: DebugAdapterRegistryEntry = { id, type };
+  const dispose = () => {
+    if (debugAdapterRegistry.get(id) === entry) debugAdapterRegistry.delete(id);
+  };
+  const result = factory();
+  if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+    const pending = Promise.resolve(result).then((raw) => normalizeDebugAdapterDescriptor(type, raw));
+    entry.pending = pending;
+    debugAdapterRegistry.delete(id);
+    debugAdapterRegistry.set(id, entry);
+    const settled = pending.then(
+      (descriptor) => {
+        if (debugAdapterRegistry.get(id) !== entry) return descriptor;
+        entry.descriptor = descriptor;
+        entry.pending = undefined;
+        return descriptor;
+      },
+      (error: unknown) => {
+        if (debugAdapterRegistry.get(id) === entry) debugAdapterRegistry.delete(id);
+        throw error;
+      },
+    );
+    return { dispose, settled };
+  }
+  const descriptor = normalizeDebugAdapterDescriptor(type, result);
+  entry.descriptor = descriptor;
+  debugAdapterRegistry.delete(id);
+  debugAdapterRegistry.set(id, entry);
+  return { dispose, descriptor, settled: Promise.resolve(descriptor) };
+}
+
+export async function resolveDebugAdapter(
+  type: string,
+): Promise<PluginDebugAdapterDescriptor> {
+  const entry = [...debugAdapterRegistry.values()].find(
+    (candidate) => candidate.type === type,
+  );
+  if (!entry) throw new Error(`No debug adapter registered for type: ${type}`);
+  const descriptor = entry.descriptor ?? (entry.pending ? await entry.pending : undefined);
+  if (!descriptor || debugAdapterRegistry.get(entry.id) !== entry) {
+    throw new Error(`No debug adapter registered for type: ${type}`);
+  }
+  return descriptor;
+}
+
 export function normalizeDebugAdapterDescriptor(type: string, value: unknown): PluginDebugAdapterDescriptor {
   const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const protocol = raw.protocol === undefined ? "dap" : raw.protocol;
