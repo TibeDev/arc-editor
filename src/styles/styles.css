@@ -1125,6 +1125,50 @@ input:focus-visible {
 .editor-footer .settings-launch[draggable="true"]:active {
   cursor: grabbing;
 }
+.toolbar-group-button {
+  position: relative;
+}
+.toolbar-group-count {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  min-width: 10px;
+  height: 10px;
+  padding: 0 2px;
+  border-radius: var(--radius-pill);
+  background: var(--app-accent);
+  color: var(--app-accent-text);
+  font-family: var(--font-ui);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  line-height: 10px;
+  text-align: center;
+  pointer-events: none;
+}
+.toolbar-group-popup {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  box-shadow: var(--app-shadow-md);
+}
+.toolbar-group-popup .settings-launch {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: 26px;
+  height: 26px;
+}
+.editor-footer .settings-launch.toolbar-drop-group {
+  border-radius: var(--radius-sm);
+  background: var(--app-hover);
+  box-shadow: 0 0 0 2px var(--app-accent);
+}
 .editor-footer {
   min-width: 0;
   height: 28px;
