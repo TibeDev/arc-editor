@@ -1,4 +1,4 @@
-import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { FolderOpen, LoaderCircle, Menu, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
@@ -444,6 +444,8 @@ export default function SettingsPanel({
   onChange,
   onClose,
   onOpenThemeMaker,
+  onOpenAppThemeBuilder,
+  onOpenAppThemesFolder,
   customThemeIds,
   customAppThemeIds,
   onDeleteTheme,
@@ -464,6 +466,8 @@ export default function SettingsPanel({
   onChange: (settings: Partial<AppSettings>) => void;
   onClose: () => void;
   onOpenThemeMaker: () => void;
+  onOpenAppThemeBuilder: () => void;
+  onOpenAppThemesFolder: () => void;
   customThemeIds: Set<string>;
   customAppThemeIds: Set<string>;
   onDeleteTheme: (id: string) => void;
@@ -1011,16 +1015,29 @@ export default function SettingsPanel({
                       const active = settings.appTheme === theme.id;
                       return <div className={`theme-choice app-theme-choice ${active ? "active" : ""}`} key={theme.id} role="listitem">
                         <Button type="button" aria-pressed={active} onClick={() => onChange({ appTheme: theme.id })}>
-                          <span className="theme-choice-name">{theme.name}<small>{customAppThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
-                          {theme.description && <span className="app-theme-choice-description">{theme.description}</span>}
-                          {theme.tags.length > 0 && <span className="app-theme-choice-tags">{theme.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
+                          <span className={`app-theme-preview app-shell app-theme-${theme.id}`} aria-hidden="true">
+                            <span className="app-theme-preview-sidebar" />
+                            <span className="app-theme-preview-main">
+                              <span className="app-theme-preview-tab" />
+                              <span className="app-theme-preview-editor" />
+                            </span>
+                          </span>
+                          <span className="app-theme-choice-body">
+                            <span className="theme-choice-name">{theme.name}<small>{customAppThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
+                            {theme.description && <span className="app-theme-choice-description">{theme.description}</span>}
+                            {theme.tags.length > 0 && <span className="app-theme-choice-tags">{theme.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
+                          </span>
                         </Button>
                         {customAppThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => void confirmDeleteAppTheme(theme)}><Trash2 size={15} /></IconButton>}
                       </div>;
                     })}
                     {!filteredAppThemes.length && <div className="theme-list-empty">No matching app themes.</div>}
                   </div>
-                  <div className="settings-inline"><Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button></div>
+                  <div className="settings-inline">
+                    <Button size="sm" onClick={onOpenAppThemeBuilder}><Plus size={14} /> New app theme</Button>
+                    <Button size="sm" variant="ghost" onClick={onOpenAppThemesFolder}><FolderOpen size={14} /> Open folder</Button>
+                    <Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button>
+                  </div>
                 </SettingRow>
                 <SettingRow id="selectedTheme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" aria-label="Search color themes" />

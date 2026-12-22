@@ -12,8 +12,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   deleteAppTheme as deleteAppThemeFiles,
   loadAppThemes,
+  saveAppTheme,
   setAppThemeRegistry,
 } from "../../lib/appThemes";
+import { appThemeBaseId, generateAppTheme } from "../../lib/appThemeGenerator";
+import type { AppThemeDraft } from "../../lib/appThemeGenerator";
 import { fetchPluginFiles } from "../../lib/marketplace";
 import type { MarketplaceEntry } from "../../lib/marketplace";
 import { openFolder } from "../../lib/openFolder";
@@ -331,6 +334,37 @@ export function useThemes({
     }
   };
 
+  const createAppTheme = async (draft: AppThemeDraft): Promise<AppThemeDefinition> => {
+    const baseId = appThemeBaseId(draft.name);
+    let id = baseId;
+    let suffix = 2;
+    while (
+      appThemes.some((entry) => entry.id === id) ||
+      APP_THEMES.some((entry) => entry.id === id)
+    )
+      id = `${baseId}-${suffix++}`;
+    const { manifest, css } = generateAppTheme(id, draft);
+    const theme = await saveAppTheme(manifest, css);
+    await reloadAppThemeList();
+    updateSettings({ appTheme: theme.id });
+    setMessage(`Created app theme: ${theme.name}`);
+    return theme;
+  };
+
+  const openAppThemesFolder = async () => {
+    if (!isTauri()) {
+      setMessage("App theme folders are available in Arc desktop.");
+      return;
+    }
+    try {
+      const folder = await join(await appDataDir(), "app-themes");
+      await mkdir(folder, { recursive: true });
+      await openFolder(folder);
+    } catch (error) {
+      setMessage(`Could not open app themes folder: ${String(error)}`);
+    }
+  };
+
   const openThemeFolder = async (theme: ThemeDefinition) => {
     if (!isTauri()) {
       setMessage("Theme folders are available in Arc desktop.");
@@ -365,8 +399,10 @@ export function useThemes({
     persistTheme,
     installMarketplaceTheme,
     createTheme,
+    createAppTheme,
     deleteTheme,
     deleteAppTheme,
+    openAppThemesFolder,
     openThemeFolder,
     saveThemeFile,
     reloadColorThemes,

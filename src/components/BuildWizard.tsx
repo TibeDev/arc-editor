@@ -90,9 +90,11 @@ const TARGETS = {
 export default function BuildWizard({
   initialTarget,
   onLaunch,
+  onCreateStarter,
 }: {
   initialTarget?: BuilderTarget;
   onLaunch: (launch: BuilderLaunch) => Promise<void> | void;
+  onCreateStarter?: (answers: AppThemeAnswers) => Promise<void> | void;
 }) {
   const [target, setTarget] = useState<BuilderTarget | null>(initialTarget ?? null);
   const [step, setStep] = useState(initialTarget ? 1 : 0);
@@ -104,6 +106,7 @@ export default function BuildWizard({
   const [errorQuestion, setErrorQuestion] = useState<string>("");
   const [launching, setLaunching] = useState(false);
   const [launched, setLaunched] = useState(false);
+  const [starterSaved, setStarterSaved] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [savedPrompt, setSavedPrompt] = useState(false);
   const [savingPrompt, setSavingPrompt] = useState(false);
@@ -152,6 +155,7 @@ export default function BuildWizard({
     if (patch.name !== undefined) clearQuestionError("name", patch.name);
     if (patch.feel !== undefined) clearQuestionError("feel", patch.feel);
     setLaunched(false);
+    setStarterSaved(false);
   };
   const toggleList = (key: "surfaces" | "needs", value: string) => {
     setPlugin((current) => ({
@@ -264,6 +268,19 @@ export default function BuildWizard({
     } finally {
       savingPromptRef.current = false;
       setSavingPrompt(false);
+    }
+  };
+
+  const createStarter = async () => {
+    if (!onCreateStarter) return;
+    setError("");
+    setErrorQuestion("");
+    try {
+      await onCreateStarter(appTheme);
+      setStarterSaved(true);
+    } catch (error_) {
+      setError(String(error_));
+      setErrorQuestion("review");
     }
   };
 
@@ -691,6 +708,17 @@ export default function BuildWizard({
               spellCheck={false}
             />
             <div className="bw-free-actions">
+              {target === "app-theme" && onCreateStarter && (
+                <Button
+                  type="button"
+                  className="bw-btn bw-btn-secondary"
+                  title="Create a custom app theme from these answers and apply it now"
+                  onClick={() => void createStarter()}
+                >
+                  <WandSparkles size={14} />
+                  {starterSaved ? "Starter created" : "Create local starter"}
+                </Button>
+              )}
               <Button
                 type="button"
                 className="bw-btn bw-btn-secondary"
@@ -715,6 +743,12 @@ export default function BuildWizard({
               <div className="bw-success">
                 <Check size={15} />
                 <span>Chat opened in Agents.</span>
+              </div>
+            )}
+            {starterSaved && (
+              <div className="bw-success">
+                <Check size={15} />
+                <span>Starter app theme created and applied.</span>
               </div>
             )}
           </div>

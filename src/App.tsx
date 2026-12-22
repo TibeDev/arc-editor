@@ -226,8 +226,10 @@ function App() {
     persistTheme,
     installMarketplaceTheme,
     createTheme,
+    createAppTheme,
     deleteTheme,
     deleteAppTheme,
+    openAppThemesFolder,
     openThemeFolder,
     saveThemeFile,
     reloadAppThemeList,
@@ -913,6 +915,13 @@ function App() {
   const openBuilderForTheme = () => {
     openBuilderPanel();
     setBuilderInitialTarget("theme");
+    setBuilderIntentKey((value) => value + 1);
+  };
+
+  const openBuilderForAppTheme = () => {
+    setSettingsOpen(false);
+    openBuilderPanel();
+    setBuilderInitialTarget("app-theme");
     setBuilderIntentKey((value) => value + 1);
   };
 
@@ -1971,6 +1980,7 @@ function App() {
             key={builderIntentKey}
             initialTarget={builderInitialTarget}
             onLaunch={launchBuilderAgent}
+            onCreateStarter={async (answers) => { await createAppTheme(answers); }}
           />
         </Suspense>
       }
@@ -2507,6 +2517,8 @@ function App() {
               setSettingsOpen(false);
               setThemeMakerOpen(true);
             }}
+            onOpenAppThemeBuilder={openBuilderForAppTheme}
+            onOpenAppThemesFolder={() => void openAppThemesFolder()}
             onDeleteTheme={(id) => void deleteTheme(id)}
             onDeleteAppTheme={(id) => void deleteAppTheme(id)}
             onRefreshThemes={refreshThemes}

@@ -12,12 +12,16 @@ export const LIGHT_THEME: ThemeDefinition = {
   }),
 };
 
-export type PreviewThemeId = "classic" | "modern" | "light";
+export type PreviewThemeId = "classic" | "modern" | "sonoma" | "light";
 
 export const PREVIEW_THEMES: Record<PreviewThemeId, { appTheme: AppTheme; theme: ThemeDefinition }> = {
   classic: { appTheme: "arc-classic", theme: DEFAULT_THEME },
   modern: {
     appTheme: "arc-modern",
+    theme: BUILTIN_THEMES.find((theme) => theme.id === "obsidian") ?? DEFAULT_THEME,
+  },
+  sonoma: {
+    appTheme: "arc-sonoma",
     theme: BUILTIN_THEMES.find((theme) => theme.id === "obsidian") ?? DEFAULT_THEME,
   },
   light: { appTheme: "arc-modern", theme: LIGHT_THEME },
