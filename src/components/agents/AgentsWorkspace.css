@@ -1076,7 +1076,7 @@
 }
 
 .agents-context-usage {
-  margin-top:calc(var(--space-xs) + 2px);
+  margin-right: auto;
   color: var(--app-muted);
   font-size: var(--font-md);
   line-height: 1.3;

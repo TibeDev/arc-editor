@@ -1065,21 +1065,21 @@ export default function AgentComposer({
         </div>
       </div>
       <div className="agents-composer-footer">
+        {contextText ? (
+          <div
+            className="agents-context-usage"
+            title={contextTitle}
+            aria-label={contextTitle}
+          >
+            {contextText}
+          </div>
+        ) : null}
         <AgentBranchPicker root={projectPath} />
         <AgentModePicker
           mode={permissionMode}
           onChange={onPermissionModeChange}
         />
       </div>
-      {contextText ? (
-        <div
-          className="agents-context-usage"
-          title={contextTitle}
-          aria-label={contextTitle}
-        >
-          {contextText}
-        </div>
-      ) : null}
     </div>
   );
 }
