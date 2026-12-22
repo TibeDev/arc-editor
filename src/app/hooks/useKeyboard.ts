@@ -68,6 +68,13 @@ export function useKeyboard({
   openPreview,
   openAgentsPanel,
   createSplitGroup,
+  onDebugStart,
+  onDebugStop,
+  onDebugRestart,
+  onDebugStepOver,
+  onDebugStepInto,
+  onDebugStepOut,
+  onDebugToggleBreakpoint,
 }: {
   layout: LayoutNode;
   groups: EditorGroup[];
@@ -121,6 +128,13 @@ export function useKeyboard({
   openPreview: (url?: string) => void;
   openAgentsPanel: () => void;
   createSplitGroup: (targetId: GroupId, placement: SplitPlacement) => GroupId;
+  onDebugStart: () => void;
+  onDebugStop: () => void;
+  onDebugRestart: () => void;
+  onDebugStepOver: () => void;
+  onDebugStepInto: () => void;
+  onDebugStepOut: () => void;
+  onDebugToggleBreakpoint: () => void;
 }) {
   const folderChord = useRef(false);
   const folderChordTimer = useRef<number | undefined>(undefined);
@@ -196,6 +210,49 @@ export function useKeyboard({
       const entry = files.find((file) => file.path === selectedPath);
       if (entry) startRename(entry);
       return;
+    }
+    if (!target.closest(".monaco-editor")) {
+      const ctrlOrMeta = event.ctrlKey || event.metaKey;
+      const plain = !ctrlOrMeta && !event.altKey;
+      if (event.key === "F5") {
+        if (event.shiftKey && ctrlOrMeta) {
+          event.preventDefault();
+          onDebugRestart();
+          return;
+        }
+        if (event.shiftKey && plain) {
+          event.preventDefault();
+          onDebugStop();
+          return;
+        }
+        if (plain) {
+          event.preventDefault();
+          onDebugStart();
+          return;
+        }
+      }
+      if (event.key === "F9" && plain) {
+        event.preventDefault();
+        onDebugToggleBreakpoint();
+        return;
+      }
+      if (event.key === "F10" && plain) {
+        event.preventDefault();
+        onDebugStepOver();
+        return;
+      }
+      if (event.key === "F11") {
+        if (event.shiftKey && plain) {
+          event.preventDefault();
+          onDebugStepOut();
+          return;
+        }
+        if (plain) {
+          event.preventDefault();
+          onDebugStepInto();
+          return;
+        }
+      }
     }
     if (event.key === "Delete" && selectedPath) {
       event.preventDefault();

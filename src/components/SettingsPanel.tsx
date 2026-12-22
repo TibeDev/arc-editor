@@ -1312,6 +1312,12 @@ export default function SettingsPanel({
               <SettingsSection title="Background">
                 {toggle("closeToTray")}
               </SettingsSection>
+              <SettingsSection title="Debugging">
+                {toggle("debugAutoOpenConsole")}
+                <SettingRow id="resetDebugToolbar">
+                  <Button size="sm" onClick={() => onChange({ debugToolbarX: DEFAULT_SETTINGS.debugToolbarX, debugToolbarY: DEFAULT_SETTINGS.debugToolbarY })}>Reset position</Button>
+                </SettingRow>
+              </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Notifications" description="In-app status messages, chat alerts, and browser push." hidden={activeCategory !== "notifications"}>
               <SettingsSection title="Agent notifications">

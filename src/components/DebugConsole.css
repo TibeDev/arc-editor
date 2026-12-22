@@ -1,0 +1,90 @@
+.debug-console {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--app-canvas);
+  color: var(--app-text);
+  font-size: var(--font-lg);
+}
+
+.debug-console-header {
+  min-height: 48px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  padding: 0 var(--space-xl);
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+
+.debug-console-heading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.debug-console-heading > svg {
+  flex: 0 0 auto;
+  color: var(--app-secondary);
+}
+
+.debug-console-heading strong {
+  font-size: var(--font-lg);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.debug-console-output {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-lg) var(--space-xl);
+  font-family: var(--font-code);
+  font-size: var(--font-md);
+  line-height: var(--leading-normal);
+  font-variant-ligatures: none;
+}
+
+.debug-console-output > .ui-empty-state {
+  margin: auto;
+}
+
+.debug-console-line {
+  min-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.debug-console-line--stderr {
+  color: var(--app-error);
+}
+
+.debug-console-line--console {
+  color: var(--app-text);
+}
+
+.debug-console-line--telemetry {
+  color: var(--app-muted);
+}
+
+.debug-console-eval {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-xl) var(--space-lg);
+  border-top: 1px solid var(--app-border-subtle);
+  background: var(--app-surface);
+}
+
+.debug-console-hint {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+}

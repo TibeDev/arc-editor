@@ -127,13 +127,16 @@ export type AppSettings = {
   agentSpeechToTextActivation: SpeechToTextActivation;
   agentSpeechToTextShortcut: string;
   closeToTray: boolean;
+  debugAutoOpenConsole: boolean;
+  debugToolbarX: number;
+  debugToolbarY: number;
 };
 
 export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-en", "whisper-small-en", "whisper-medium-en", "whisper-large-v3"] as const;
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 15;
+export const APP_SETTINGS_VERSION = 16;
 
 const GLASS_BLUR = 18;
 
@@ -193,6 +196,7 @@ export const SETTINGS_LIMITS = {
   sidebarWidth: { min: 140, max: 480 },
   resizeSmoothness: { min: 0, max: 100, step: 5 },
   agentSidebarWidth: { min: 200, max: 520 },
+  debugToolbar: { min: -10000, max: 10000 },
 } as const;
 
 export const TAB_SIZES = [2, 4, 8] as const;
@@ -273,6 +277,9 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
   agentSpeechToTextShortcut: str(64),
   closeToTray: bool(),
+  debugAutoOpenConsole: bool(),
+  debugToolbarX: num(SETTINGS_LIMITS.debugToolbar.min, SETTINGS_LIMITS.debugToolbar.max),
+  debugToolbarY: num(SETTINGS_LIMITS.debugToolbar.min, SETTINGS_LIMITS.debugToolbar.max),
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -337,6 +344,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentSpeechToTextActivation: "push-to-talk",
   agentSpeechToTextShortcut: "",
   closeToTray: true,
+  debugAutoOpenConsole: true,
+  debugToolbarX: -1,
+  debugToolbarY: -1,
 };
 
 export function appThemeDefinition(id: AppTheme): AppThemeDefinition {

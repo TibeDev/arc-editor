@@ -30,11 +30,13 @@ import {
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
 import {
+  Bug,
   CircleDot,
   FolderOpen,
   GitBranch,
   MessagesSquare,
   MonitorSmartphone,
+  Play,
   Puzzle,
   Settings as SettingsIcon,
   WandSparkles,
@@ -75,6 +77,7 @@ import { EditorArea } from "./app/EditorArea";
 import { ContextMenus } from "./app/ContextMenus";
 import { FileExplorer } from "./app/FileExplorer";
 import { useCommandPalette } from "./app/hooks/useCommandPalette";
+import { useDebugController } from "./app/hooks/useDebugController";
 import { useEditorLayout } from "./app/hooks/useEditorLayout";
 import { useFileClipboard } from "./app/hooks/useFileClipboard";
 import { useFileTreeActions } from "./app/hooks/useFileTreeActions";
@@ -99,15 +102,18 @@ import { requestWorkspaceAccess } from "./app/PluginViewHost";
 import { SplitContainer } from "./app/SplitContainer";
 import { UpdateBanner } from "./app/UpdateBanner";
 import { WelcomeScreen } from "./app/WelcomeScreen";
+import DebugToolbar from "./components/DebugToolbar";
 import {
   AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
+  DEBUG_CONSOLE_TAB_KEY,
   GITHUB_TAB_KEY,
   ISSUES_TAB_KEY,
   MIN_VIEWER_WIDTH,
   PLUGIN_TAB_KEY,
   PREVIEW_PREFIX,
   REMOTE_TAB_KEY,
+  RUN_DEBUG_TAB_KEY,
 } from "./app/constants";
 import {
   isRemovedPath,
@@ -145,6 +151,8 @@ const BuildWizard = lazy(() => import("./components/BuildWizard"));
 const AgentsWorkspace = lazy(
   () => import("./components/agents/DesktopAgentsWorkspace"),
 );
+const RunDebugPanel = lazy(() => import("./components/RunDebugPanel"));
+const DebugConsole = lazy(() => import("./components/DebugConsole"));
 
 function App() {
   // #region App state
@@ -157,6 +165,12 @@ function App() {
   } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMakerOpen, setThemeMakerOpen] = useState(false);
+  const [revealRequest, setRevealRequest] = useState<{
+    path: string;
+    line: number;
+    nonce: number;
+  } | null>(null);
+  const revealNonceRef = useRef(0);
   const [builderInitialTarget, setBuilderInitialTarget] = useState<
     "plugin" | "theme" | "app-theme" | undefined
   >(undefined);
@@ -330,6 +344,11 @@ function App() {
     x: number;
     y: number;
     actionId: string;
+  } | null>(null);
+  const [runMenu, setRunMenu] = useState<{
+    x: number;
+    y: number;
+    scriptsOnly: boolean;
   } | null>(null);
   const pluginToolbarMenuTrigger = useRef<HTMLElement | null>(null);
   const messageHovered = useRef(false);
@@ -1761,6 +1780,76 @@ function App() {
     lastActiveEditorPath,
   });
 
+  const debug = useDebugController({
+    workspace,
+    activeFile: activeEditorPath(),
+    settings,
+    debugAdapters: pluginRuntime.debugAdapters,
+    showTab,
+    openTerminal,
+    openFile: (file) => openFile(file),
+    revealLine: (relativePath, line) => {
+      revealNonceRef.current += 1;
+      setRevealRequest({
+        path: relativePath,
+        line,
+        nonce: revealNonceRef.current,
+      });
+    },
+    setMessage,
+  });
+
+  const openRunDebugPanel = () => {
+    showTab(RUN_DEBUG_TAB_KEY);
+    void debug.refreshConfigs();
+  };
+
+  const openDebugConsole = () => showTab(DEBUG_CONSOLE_TAB_KEY);
+
+  const toggleBreakpointAtActiveLine = () => {
+    const group = groups.find((entry) => entry.id === activeGroupId);
+    const path = group?.activePath;
+    if (!path || !openFiles.some((file) => file.path === path)) {
+      setMessage("Open a file to toggle a breakpoint.");
+      return;
+    }
+    const views = editorViews.current.get(path);
+    const editor = views?.get(activeGroupId) ?? views?.values().next().value;
+    const line = editor?.getPosition()?.lineNumber ?? 1;
+    debug.toggleBreakpoint(path, line);
+  };
+
+  const openRunMenuAt = (anchor: HTMLElement, scriptsOnly = false) => {
+    const items = debug.runItems.filter(
+      (item) => !scriptsOnly || item.kind === "script",
+    );
+    if (items.length === 0) {
+      setMessage("No package.json scripts found.");
+      return;
+    }
+    const rect = anchor.getBoundingClientRect();
+    const height = Math.min(items.length * 28 + 16, 320);
+    setRunMenu({
+      x: Math.max(8, Math.min(rect.left, window.innerWidth - 230)),
+      y: Math.max(8, rect.top - height - 4),
+      scriptsOnly,
+    });
+  };
+
+  const openRunScriptPicker = () => {
+    const scriptItems = debug.runItems.filter((item) => item.kind === "script");
+    if (scriptItems.length === 0) {
+      setMessage("No package.json scripts found.");
+      return;
+    }
+    const height = Math.min(scriptItems.length * 28 + 16, 320);
+    setRunMenu({
+      x: Math.max(8, Math.round(window.innerWidth / 2 - 110)),
+      y: Math.max(8, Math.round(window.innerHeight / 2 - height / 2)),
+      scriptsOnly: true,
+    });
+  };
+
   useMarketplaceDeepLinks({
     openPluginPanel,
     installPlugin: pluginRuntime.installFromMarketplace,
@@ -1832,6 +1921,14 @@ function App() {
     pluginCommands: pluginRuntime.commands,
     pluginPanels: pluginRuntime.panels,
     setMessage,
+    runActiveFile: debug.runActiveFile,
+    openRunScriptPicker,
+    debugActiveFile: debug.debugActiveFile,
+    openRunDebugPanel,
+    openDebugConsole,
+    toggleBreakpoint: toggleBreakpointAtActiveLine,
+    stopDebugging: () => void debug.stop(),
+    restartDebugging: () => void debug.restart(),
   });
 
   // #endregion
@@ -1887,6 +1984,13 @@ function App() {
     openPreview,
     openAgentsPanel,
     createSplitGroup,
+    onDebugStart: debug.startOrContinue,
+    onDebugStop: () => void debug.stop(),
+    onDebugRestart: () => void debug.restart(),
+    onDebugStepOver: debug.stepOver,
+    onDebugStepInto: debug.stepInto,
+    onDebugStepOut: debug.stepOut,
+    onDebugToggleBreakpoint: toggleBreakpointAtActiveLine,
   });
 
   // #region Editor layout rendering
@@ -1974,6 +2078,51 @@ function App() {
         pluginRuntime.emitEvent("editor:selection-changed", context);
         pluginRuntime.emitEvent("editor:context-changed", context);
       }}
+      breakpointLines={debug.breakpointLinesFor(group.activePath)}
+      onToggleBreakpointAt={(path, line) => debug.toggleBreakpoint(path, line)}
+      onDebugStart={debug.startOrContinue}
+      onDebugStop={() => void debug.stop()}
+      onDebugRestart={() => void debug.restart()}
+      onDebugStepOver={debug.stepOver}
+      onDebugStepInto={debug.stepInto}
+      onDebugStepOut={debug.stepOut}
+      revealRequest={revealRequest}
+      runDebugPanel={
+        <Suspense fallback={<div className="editor-empty" />}>
+          <RunDebugPanel
+            configs={debug.configs}
+            launchError={debug.launchError}
+            configsLoading={debug.configsLoading}
+            status={debug.status}
+            frames={debug.frames}
+            selectedFrameId={debug.selectedFrameId}
+            scopes={debug.scopes}
+            variables={debug.variables}
+            expandedVariables={debug.expandedVariables}
+            breakpointRows={debug.breakpointRows}
+            onRunConfig={debug.runConfig}
+            onDebugConfig={debug.debugConfig}
+            onEditLaunchJson={() => void debug.editLaunchConfig()}
+            onRefreshConfigs={() => void debug.refreshConfigs()}
+            onOpenBreakpoint={(source, line) =>
+              void debug.openBreakpoint(source, line)
+            }
+            onRemoveBreakpoint={debug.toggleBreakpointSource}
+            onSelectFrame={debug.selectFrame}
+            onToggleVariable={(reference) => void debug.expandVariable(reference)}
+          />
+        </Suspense>
+      }
+      debugConsolePanel={
+        <Suspense fallback={<div className="editor-empty" />}>
+          <DebugConsole
+            output={debug.output}
+            status={debug.status}
+            onEvaluate={debug.evaluate}
+            onClear={debug.clearOutput}
+          />
+        </Suspense>
+      }
       builderPanel={
         <Suspense fallback={<div className="editor-empty" />}>
           <BuildWizard
@@ -2120,6 +2269,43 @@ function App() {
   };
 
   const toolbarItems: { id: string; node: ReactNode }[] = [
+    {
+      id: "run",
+      node: (
+        <IconButton
+          className={toolbarButtonClass("run")}
+          data-toolbar-id="run"
+          label="Run"
+          title={
+            debug.canRunActiveFile
+              ? "Run active file"
+              : "Run a package.json script"
+          }
+          onClick={(event) => {
+            if (debug.canRunActiveFile) debug.runActiveFile();
+            else openRunMenuAt(event.currentTarget);
+          }}
+          {...toolbarDragProps("run")}
+        >
+          <Play size={15} />
+        </IconButton>
+      ),
+    },
+    {
+      id: "debug",
+      node: (
+        <IconButton
+          className={toolbarButtonClass("debug")}
+          data-toolbar-id="debug"
+          label="Open Run & Debug"
+          title="Open Run & Debug"
+          onClick={openRunDebugPanel}
+          {...toolbarDragProps("debug")}
+        >
+          <Bug size={15} />
+        </IconButton>
+      ),
+    },
     {
       id: "plugins",
       node: (
@@ -2301,6 +2487,7 @@ function App() {
       onClick={() => {
         if (contextMenu) setContextMenu(null);
         if (pluginToolbarMenu) setPluginToolbarMenu(null);
+        if (runMenu) setRunMenu(null);
       }}
     >
       <style>{dynamicThemeCss}</style>
@@ -2445,6 +2632,33 @@ function App() {
               setMessage={setMessage}
               onUndoDeletion={undoDeletion}
             />
+            {runMenu && (
+              <div
+                className="context-menu ui-menu"
+                role="menu"
+                aria-label="Run"
+                tabIndex={-1}
+                style={{ left: runMenu.x, top: runMenu.y }}
+                onMouseLeave={() => setRunMenu(null)}
+              >
+                {debug.runItems
+                  .filter((item) => !runMenu.scriptsOnly || item.kind === "script")
+                  .map((item) => (
+                    <Button
+                      key={item.id}
+                      variant="ghost"
+                      role="menuitem"
+                      className="ui-menu-item"
+                      onClick={() => {
+                        setRunMenu(null);
+                        debug.runItem(item);
+                      }}
+                    >
+                      {item.label}
+                    </Button>
+                  ))}
+              </div>
+            )}
             {pluginToolbarMenu && (
               <div
                 className="context-menu ui-menu"
@@ -2503,6 +2717,21 @@ function App() {
           onRun={(command) => void runPaletteCommand(command)}
         />
       </div>
+      <DebugToolbar
+        status={debug.status}
+        pausedReason={debug.session.pausedReason}
+        x={settings.debugToolbarX}
+        y={settings.debugToolbarY}
+        onContinueOrPause={debug.continueOrPause}
+        onStepOver={debug.stepOver}
+        onStepInto={debug.stepInto}
+        onStepOut={debug.stepOut}
+        onRestart={() => void debug.restart()}
+        onStop={() => void debug.stop()}
+        onCommitPosition={(x, y) =>
+          updateSettings({ debugToolbarX: x, debugToolbarY: y })
+        }
+      />
       {settingsOpen && (
         <Suspense fallback={null}>
           <SettingsPanel

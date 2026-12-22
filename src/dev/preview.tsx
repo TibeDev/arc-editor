@@ -10,6 +10,9 @@ import { installTauriMock } from "./tauriMock";
 import { PREVIEW_THEMES, previewSettings, previewThemes } from './fixtures/settings';
 import type { PreviewThemeId } from './fixtures/settings';
 import { PREVIEW_WORKSPACE } from "./fixtures/workspace";
+import RunDebugPanel from "../components/RunDebugPanel";
+import DebugConsole from "../components/DebugConsole";
+import DebugToolbar from "../components/DebugToolbar";
 
 const SettingsPanel = lazy(() => import("../components/SettingsPanel"));
 const GithubPanel = lazy(() => import("../components/GithubPanel"));
@@ -19,7 +22,7 @@ const BuildWizard = lazy(() => import("../components/BuildWizard"));
 const RemotePanel = lazy(() => import("../components/RemotePanel"));
 const DesktopAgentsWorkspace = lazy(() => import("../components/agents/DesktopAgentsWorkspace"));
 
-const PREVIEW_SURFACES = ["settings", "github", "issues", "plugins", "agents", "build", "remote-panel", "app"] as const;
+const PREVIEW_SURFACES = ["settings", "github", "issues", "plugins", "agents", "build", "remote-panel", "run-debug", "debug-console", "debug-toolbar", "app"] as const;
 type Surface = (typeof PREVIEW_SURFACES)[number];
 
 const noop = () => undefined;
@@ -166,6 +169,172 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
         <section className="editor-pane">
           <RemotePanel />
         </section>
+      );
+    case "run-debug":
+      return (
+        <section className="editor-pane">
+          <RunDebugPanel
+            configs={[
+              {
+                id: "auto:file:src/main.ts",
+                name: "Debug main.ts",
+                source: "auto",
+                type: "node",
+                runnable: true,
+                resolved: {
+                  name: "Debug main.ts",
+                  type: "node",
+                  request: "launch",
+                  program: `${PREVIEW_WORKSPACE}/src/main.ts`,
+                  args: [],
+                  runtimeArgs: [],
+                  cwd: PREVIEW_WORKSPACE,
+                  env: {},
+                },
+              },
+              {
+                id: "auto:script:dev",
+                name: "Debug npm dev",
+                source: "auto",
+                type: "node",
+                runnable: true,
+                resolved: {
+                  name: "Debug npm dev",
+                  type: "node",
+                  request: "launch",
+                  script: "dev",
+                  packageManager: "npm",
+                  args: [],
+                  runtimeArgs: [],
+                  cwd: PREVIEW_WORKSPACE,
+                  env: {},
+                },
+              },
+              {
+                id: "launch:0:Run app",
+                name: "Run app",
+                source: "launch",
+                type: "node",
+                runnable: true,
+                resolved: {
+                  name: "Run app",
+                  type: "node",
+                  request: "launch",
+                  program: `${PREVIEW_WORKSPACE}/src/main.ts`,
+                  args: [],
+                  runtimeArgs: [],
+                  cwd: PREVIEW_WORKSPACE,
+                  env: {},
+                },
+              },
+              {
+                id: "launch:1:Missing target",
+                name: "Missing target",
+                source: "launch",
+                type: "node",
+                runnable: false,
+                error: "Add a program or script.",
+              },
+              {
+                id: "launch:2:Python app",
+                name: "Python app",
+                source: "launch",
+                type: "python",
+                runnable: false,
+                missingPlugin: true,
+              },
+            ]}
+            configsLoading={false}
+            status="paused"
+            frames={[
+              {
+                id: 1,
+                name: "greet",
+                source: `${PREVIEW_WORKSPACE}/src/greet.ts`,
+                line: 2,
+                column: 3,
+              },
+              {
+                id: 2,
+                name: "<module>",
+                source: `${PREVIEW_WORKSPACE}/src/main.ts`,
+                line: 4,
+                column: 1,
+              },
+            ]}
+            selectedFrameId={1}
+            scopes={[
+              { name: "Local", variablesReference: 1, expensive: false },
+              { name: "Closure", variablesReference: 2, expensive: false },
+              { name: "Global", variablesReference: 3, expensive: true },
+            ]}
+            variables={{
+              1: [
+                { name: "name", value: '"Arc"', type: "string", variablesReference: 0 },
+                { name: "result", value: '"Hello, Arc"', type: "string", variablesReference: 0 },
+              ],
+              2: [
+                { name: "greet", value: "f greet(name)", type: "function", variablesReference: 0 },
+              ],
+            }}
+            expandedVariables={{ 1: true, 2: true }}
+            breakpointRows={[
+              {
+                source: `${PREVIEW_WORKSPACE}/src/greet.ts`,
+                relativePath: "src/greet.ts",
+                line: 2,
+              },
+              {
+                source: `${PREVIEW_WORKSPACE}/src/main.ts`,
+                relativePath: "src/main.ts",
+                line: 4,
+              },
+            ]}
+            onRunConfig={noop}
+            onDebugConfig={noop}
+            onEditLaunchJson={noop}
+            onRefreshConfigs={noop}
+            onOpenBreakpoint={noop}
+            onRemoveBreakpoint={noop}
+            onSelectFrame={noop}
+            onToggleVariable={noop}
+          />
+        </section>
+      );
+    case "debug-console":
+      return (
+        <section className="editor-pane">
+          <DebugConsole
+            status="paused"
+            output={[
+              { seq: 1, category: "console", text: "> 2 + 2" },
+              { seq: 2, category: "console", text: "4" },
+              { seq: 3, category: "stdout", text: "Starting dev server..." },
+              { seq: 4, category: "stderr", text: "Warning: sample stderr output" },
+            ]}
+            onEvaluate={resolved}
+            onClear={noop}
+          />
+        </section>
+      );
+    case "debug-toolbar":
+      return (
+        <>
+          <section className="editor-pane" />
+          <DebugToolbar
+            status="paused"
+            pausedReason="breakpoint"
+            x={-1}
+            y={-1}
+            onContinueOrPause={noop}
+            onStepOver={noop}
+            onStepInto={noop}
+            onStepOut={noop}
+            onRestart={noop}
+            onStop={noop}
+            onCommitPosition={noop}
+          />
+        </>
       );
   }
 }

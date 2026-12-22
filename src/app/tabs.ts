@@ -6,7 +6,9 @@ import {
   PLUGIN_TAB_KEY,
   PLUGIN_VIEW_PREFIX,
   PREVIEW_PREFIX,
+  DEBUG_CONSOLE_TAB_KEY,
   REMOTE_TAB_KEY,
+  RUN_DEBUG_TAB_KEY,
   TERMINAL_PREFIX,
 } from "./constants";
 
@@ -23,7 +25,9 @@ export type TabIconName =
   | "agents"
   | "plugins"
   | "remote"
-  | "builder";
+  | "builder"
+  | "run-debug"
+  | "debug-console";
 
 export type TabDefinition = {
   key: string;
@@ -40,6 +44,8 @@ export const TAB_DEFINITIONS: readonly TabDefinition[] = [
   { key: PLUGIN_TAB_KEY, kind: "internal", label: "Plugins", icon: "plugins", restorable: true },
   { key: REMOTE_TAB_KEY, kind: "internal", label: "Remote", icon: "remote", restorable: true },
   { key: BUILDER_TAB_KEY, kind: "internal", label: "Build", icon: "builder", restorable: true },
+  { key: RUN_DEBUG_TAB_KEY, kind: "internal", label: "Run & Debug", icon: "run-debug", restorable: false },
+  { key: DEBUG_CONSOLE_TAB_KEY, kind: "internal", label: "Debug Console", icon: "debug-console", restorable: false },
 ];
 
 export const TAB_BY_KEY = new Map(
