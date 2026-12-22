@@ -69,6 +69,7 @@ pub(crate) fn install(app: &tauri::App) -> tauri::Result<()> {
     use gtk::prelude::*;
     use webkit2gtk::{glib::object::ObjectType, WebViewExt};
 
+    crate::linux_vblank::capture_refresh_rate();
     let handle = app.handle().clone();
     if let Some(window) = app.get_webview_window("main") {
         window.with_webview(move |webview| {
