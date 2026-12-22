@@ -176,44 +176,8 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
           <RunDebugPanel
             configs={[
               {
-                id: "auto:file:src/main.ts",
-                name: "Debug main.ts",
-                source: "auto",
-                type: "node",
-                runnable: true,
-                resolved: {
-                  name: "Debug main.ts",
-                  type: "node",
-                  request: "launch",
-                  program: `${PREVIEW_WORKSPACE}/src/main.ts`,
-                  args: [],
-                  runtimeArgs: [],
-                  cwd: PREVIEW_WORKSPACE,
-                  env: {},
-                },
-              },
-              {
-                id: "auto:script:dev",
-                name: "Debug npm dev",
-                source: "auto",
-                type: "node",
-                runnable: true,
-                resolved: {
-                  name: "Debug npm dev",
-                  type: "node",
-                  request: "launch",
-                  script: "dev",
-                  packageManager: "npm",
-                  args: [],
-                  runtimeArgs: [],
-                  cwd: PREVIEW_WORKSPACE,
-                  env: {},
-                },
-              },
-              {
                 id: "launch:0:Run app",
                 name: "Run app",
-                source: "launch",
                 type: "node",
                 runnable: true,
                 resolved: {
@@ -230,7 +194,6 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
               {
                 id: "launch:1:Missing target",
                 name: "Missing target",
-                source: "launch",
                 type: "node",
                 runnable: false,
                 error: "Add a program or script.",
@@ -238,7 +201,6 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
               {
                 id: "launch:2:Python app",
                 name: "Python app",
-                source: "launch",
                 type: "python",
                 runnable: false,
                 missingPlugin: true,

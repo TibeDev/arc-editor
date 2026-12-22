@@ -65,7 +65,11 @@ export function useEditorLayout({
     );
   };
 
-  const createSplitGroup = (targetId: GroupId, placement: SplitPlacement) => {
+  const createSplitGroup = (
+    targetId: GroupId,
+    placement: SplitPlacement,
+    ratio = 0.5,
+  ) => {
     const newGroupId = `group-${++groupCounter.current}`;
     const splitId = `split-${++splitCounter.current}`;
     setGroups((current) =>
@@ -74,7 +78,7 @@ export function useEditorLayout({
         : [...current, { id: newGroupId, activePath: "", tabs: [] }],
     );
     setLayout((current) =>
-      insertSplit(current, targetId, newGroupId, placement, splitId),
+      insertSplit(current, targetId, newGroupId, placement, splitId, ratio),
     );
     setActiveGroupId(newGroupId);
     return newGroupId;

@@ -197,6 +197,7 @@ function App() {
   );
   const selectionEventAt = useRef(0);
   const lastActiveEditorPath = useRef("");
+  const [lastActiveEditorPathState, setLastActiveEditorPathState] = useState("");
   const pluginEmitRef = useRef<(event: string, payload: unknown) => void>(
     () => undefined,
   );
@@ -283,6 +284,7 @@ function App() {
     setPreviews,
     updateTerminalTitle,
     openTerminal,
+    openRunTerminal,
     openProjectTerminal,
     openPreview,
     addPreviewTab,
@@ -344,11 +346,6 @@ function App() {
     x: number;
     y: number;
     actionId: string;
-  } | null>(null);
-  const [runMenu, setRunMenu] = useState<{
-    x: number;
-    y: number;
-    scriptsOnly: boolean;
   } | null>(null);
   const pluginToolbarMenuTrigger = useRef<HTMLElement | null>(null);
   const messageHovered = useRef(false);
@@ -1782,11 +1779,15 @@ function App() {
 
   const debug = useDebugController({
     workspace,
-    activeFile: activeEditorPath(),
+    activeFile:
+      activeEditorPath() ??
+      (openFiles.some((file) => file.path === lastActiveEditorPathState)
+        ? lastActiveEditorPathState
+        : undefined),
     settings,
     debugAdapters: pluginRuntime.debugAdapters,
     showTab,
-    openTerminal,
+    openTerminal: openRunTerminal,
     openFile: (file) => openFile(file),
     revealLine: (relativePath, line) => {
       revealNonceRef.current += 1;
@@ -1819,37 +1820,6 @@ function App() {
     debug.toggleBreakpoint(path, line);
   };
 
-  const openRunMenuAt = (anchor: HTMLElement, scriptsOnly = false) => {
-    const items = debug.runItems.filter(
-      (item) => !scriptsOnly || item.kind === "script",
-    );
-    if (items.length === 0) {
-      setMessage("No package.json scripts found.");
-      return;
-    }
-    const rect = anchor.getBoundingClientRect();
-    const height = Math.min(items.length * 28 + 16, 320);
-    setRunMenu({
-      x: Math.max(8, Math.min(rect.left, window.innerWidth - 230)),
-      y: Math.max(8, rect.top - height - 4),
-      scriptsOnly,
-    });
-  };
-
-  const openRunScriptPicker = () => {
-    const scriptItems = debug.runItems.filter((item) => item.kind === "script");
-    if (scriptItems.length === 0) {
-      setMessage("No package.json scripts found.");
-      return;
-    }
-    const height = Math.min(scriptItems.length * 28 + 16, 320);
-    setRunMenu({
-      x: Math.max(8, Math.round(window.innerWidth / 2 - 110)),
-      y: Math.max(8, Math.round(window.innerHeight / 2 - height / 2)),
-      scriptsOnly: true,
-    });
-  };
-
   useMarketplaceDeepLinks({
     openPluginPanel,
     installPlugin: pluginRuntime.installFromMarketplace,
@@ -1859,7 +1829,11 @@ function App() {
 
   useEffect(() => {
     const path = activeEditorPath();
-    if (path) lastActiveEditorPath.current = path;
+    if (path) {
+      lastActiveEditorPath.current = path;
+      // eslint-disable-next-line react/set-state-in-effect -- Tracks the last editable file while a terminal group is active.
+      setLastActiveEditorPathState(path);
+    }
     const context = getPluginEditorContext();
     pluginRuntime.emitEvent("editor:active", getPluginEditorSnapshot());
     pluginRuntime.emitEvent("editor:active-changed", context);
@@ -1922,7 +1896,6 @@ function App() {
     pluginPanels: pluginRuntime.panels,
     setMessage,
     runActiveFile: debug.runActiveFile,
-    openRunScriptPicker,
     debugActiveFile: debug.debugActiveFile,
     openRunDebugPanel,
     openDebugConsole,
@@ -2276,15 +2249,8 @@ function App() {
           className={toolbarButtonClass("run")}
           data-toolbar-id="run"
           label="Run"
-          title={
-            debug.canRunActiveFile
-              ? "Run active file"
-              : "Run a package.json script"
-          }
-          onClick={(event) => {
-            if (debug.canRunActiveFile) debug.runActiveFile();
-            else openRunMenuAt(event.currentTarget);
-          }}
+          title="Run active file"
+          onClick={() => debug.runActiveFile()}
           {...toolbarDragProps("run")}
         >
           <Play size={15} />
@@ -2487,7 +2453,6 @@ function App() {
       onClick={() => {
         if (contextMenu) setContextMenu(null);
         if (pluginToolbarMenu) setPluginToolbarMenu(null);
-        if (runMenu) setRunMenu(null);
       }}
     >
       <style>{dynamicThemeCss}</style>
@@ -2632,33 +2597,6 @@ function App() {
               setMessage={setMessage}
               onUndoDeletion={undoDeletion}
             />
-            {runMenu && (
-              <div
-                className="context-menu ui-menu"
-                role="menu"
-                aria-label="Run"
-                tabIndex={-1}
-                style={{ left: runMenu.x, top: runMenu.y }}
-                onMouseLeave={() => setRunMenu(null)}
-              >
-                {debug.runItems
-                  .filter((item) => !runMenu.scriptsOnly || item.kind === "script")
-                  .map((item) => (
-                    <Button
-                      key={item.id}
-                      variant="ghost"
-                      role="menuitem"
-                      className="ui-menu-item"
-                      onClick={() => {
-                        setRunMenu(null);
-                        debug.runItem(item);
-                      }}
-                    >
-                      {item.label}
-                    </Button>
-                  ))}
-              </div>
-            )}
             {pluginToolbarMenu && (
               <div
                 className="context-menu ui-menu"

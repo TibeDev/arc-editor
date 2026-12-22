@@ -10,36 +10,6 @@
   font-size: var(--font-lg);
 }
 
-.debug-console-header {
-  min-height: 48px;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-lg);
-  padding: 0 var(--space-xl);
-  border-bottom: 1px solid var(--app-border);
-  background: var(--app-surface);
-}
-
-.debug-console-heading {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.debug-console-heading > svg {
-  flex: 0 0 auto;
-  color: var(--app-secondary);
-}
-
-.debug-console-heading strong {
-  font-size: var(--font-lg);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
 .debug-console-output {
   min-height: 0;
   flex: 1;

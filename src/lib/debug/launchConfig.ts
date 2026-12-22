@@ -1,6 +1,5 @@
 import { basename, extensionOf } from "../paths";
-import { quoteShellArg, isRunnableFile } from "./run";
-import type { PackageManager, PackageScript } from "./run";
+import { quoteShellArg } from "./run";
 
 export type LaunchVariableContext = {
   workspaceFolder: string;
@@ -40,25 +39,13 @@ export type LaunchConfigParseResult =
   | { ok: true; version: string; configurations: LaunchConfigRow[] }
   | { ok: false; error: string; configurations: LaunchConfigRow[] };
 
-export type AutoConfig = {
-  id: string;
-  name: string;
-  type: "node";
-  request: "launch";
-  program?: string;
-  script?: string;
-  packageManager?: string;
-};
-
 export type DebugConfigView = {
   id: string;
   name: string;
-  source: "auto" | "launch";
   type?: string;
   error?: string;
   missingPlugin?: boolean;
   runnable: boolean;
-  auto?: AutoConfig;
   row?: LaunchConfigRow;
   resolved?: LaunchConfiguration;
 };
@@ -242,44 +229,6 @@ export function resolveLaunchConfiguration(
   if (row.script) configuration.script = substitute(row.script);
   if (row.packageManager) configuration.packageManager = substitute(row.packageManager);
   return configuration;
-}
-
-export function buildAutoConfigs({
-  workspaceFolder,
-  activeFile,
-  scripts,
-  packageManager,
-  nodeAdapterAvailable,
-}: {
-  workspaceFolder: string;
-  activeFile?: string;
-  scripts: readonly PackageScript[];
-  packageManager: PackageManager;
-  nodeAdapterAvailable: boolean;
-}): AutoConfig[] {
-  if (!nodeAdapterAvailable || !workspaceFolder) return [];
-  const configs: AutoConfig[] = [];
-  if (activeFile && isRunnableFile(activeFile)) {
-    const name = basename(activeFile);
-    configs.push({
-      id: `auto:file:${activeFile}`,
-      name: `Debug ${name}`,
-      type: "node",
-      request: "launch",
-      program: absoluteFilePath(workspaceFolder, activeFile),
-    });
-  }
-  for (const script of scripts) {
-    configs.push({
-      id: `auto:script:${packageManager}:${script.name}`,
-      name: `Debug ${packageManager} ${script.name}`,
-      type: "node",
-      request: "launch",
-      script: script.name,
-      packageManager,
-    });
-  }
-  return configs;
 }
 
 export function runCommandForConfiguration(

@@ -41,20 +41,6 @@ export default function DebugConsole({
 
   return (
     <section className="debug-console" aria-label="Debug Console">
-      <header className="debug-console-header">
-        <div className="debug-console-heading">
-          <TerminalIcon size={15} />
-          <strong>Debug Console</strong>
-        </div>
-        <IconButton
-          label="Clear Debug Console"
-          title="Clear output"
-          disabled={output.length === 0}
-          onClick={onClear}
-        >
-          <Trash2 size={15} />
-        </IconButton>
-      </header>
       <div
         className="debug-console-output"
         ref={scrollRef}
@@ -94,6 +80,17 @@ export default function DebugConsole({
             canEvaluate
               ? "Evaluate expression…"
               : "Start a debug session to evaluate expressions"
+          }
+          trailing={
+            <IconButton
+              label="Clear Debug Console"
+              title="Clear output"
+              size="sm"
+              disabled={output.length === 0}
+              onClick={onClear}
+            >
+              <Trash2 size={14} />
+            </IconButton>
           }
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {

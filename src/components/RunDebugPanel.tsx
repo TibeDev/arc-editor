@@ -124,7 +124,6 @@ export default function RunDebugPanel({
   onSelectFrame: (frameId: number) => void;
   onToggleVariable: (variablesReference: number) => void;
 }) {
-  const launchConfigs = configs.filter((config) => config.source === "launch");
   return (
     <section className="run-debug-panel" aria-label="Run & Debug">
       <header className="run-debug-header">
@@ -150,9 +149,9 @@ export default function RunDebugPanel({
           <section className="run-debug-section">
             <div className="run-debug-section-heading">
               <h2>Configurations</h2>
-              {launchConfigs.length > 0 && (
+              {configs.length > 0 && (
                 <span className="run-debug-count">
-                  {launchConfigs.length} from .arc/launch.json
+                  {configs.length} from .arc/launch.json
                 </span>
               )}
             </div>
@@ -169,7 +168,7 @@ export default function RunDebugPanel({
                 compact
                 icon={<Bug size={20} />}
                 title="No debug configurations"
-                description="Open a JavaScript or TypeScript file, or add a script to package.json, then press F5. You can also edit .arc/launch.json."
+                description="Add one in .arc/launch.json, or press F5 to debug the active JavaScript or TypeScript file."
               />
             ) : (
               <div className="run-debug-list" role="list" aria-label="Debug configurations">
@@ -182,9 +181,6 @@ export default function RunDebugPanel({
                           <span className="run-debug-config-name" title={config.name}>
                             {config.name}
                           </span>
-                          <Badge tone={config.source === "auto" ? "accent" : "neutral"}>
-                            {config.source === "auto" ? "Auto" : "Launch"}
-                          </Badge>
                           {config.type && (
                             <span className="run-debug-config-type">{config.type}</span>
                           )}

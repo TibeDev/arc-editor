@@ -30,7 +30,6 @@ import {
 } from "../../lib/debug/commands";
 import {
   absoluteFilePath,
-  buildAutoConfigs,
   LAUNCH_JSON_TEMPLATE,
   parseLaunchJson,
   relativeFilePath,
@@ -45,16 +44,7 @@ import type {
 } from "../../lib/debug/launchConfig";
 import {
   activeFileRunCommand,
-  buildRunItems,
-  detectPackageManager,
   isRunnableFile,
-  parsePackageManifest,
-  scriptRunCommand,
-} from "../../lib/debug/run";
-import type {
-  PackageManager,
-  PackageManifest,
-  RunItem,
 } from "../../lib/debug/run";
 import {
   debugReducer,
@@ -113,10 +103,6 @@ export function useDebugController({
   const loadedWorkspaceRef = useRef("");
   const saveTimerRef = useRef<number | null>(null);
   const pendingSaveRef = useRef<{ workspace: string; breakpoints: BreakpointsMap } | null>(null);
-  const [packageInfo, setPackageInfo] = useState<{
-    manifest: PackageManifest;
-    packageManager: PackageManager;
-  }>({ manifest: { scripts: [] }, packageManager: "npm" });
   const [launchState, setLaunchState] = useState<LaunchState>({
     exists: false,
     configurations: [],
@@ -228,32 +214,16 @@ export function useDebugController({
     const currentWorkspace = workspaceRef.current;
     const generation = ++configGenerationRef.current;
     if (!currentWorkspace) {
-      setPackageInfo({ manifest: { scripts: [] }, packageManager: "npm" });
       setLaunchState({ exists: false, configurations: [], loaded: true });
       return;
     }
     if (!isTauri()) {
-      setPackageInfo({ manifest: { scripts: [] }, packageManager: "npm" });
       setLaunchState({ exists: false, configurations: [], loaded: true });
       return;
     }
     setConfigsLoading(true);
     try {
       const base = currentWorkspace.replace(/[\\/]+$/, "");
-      const manifestText = await readTextFile(`${base}/package.json`).catch(() => null);
-      const lockfiles = await Promise.all([
-        exists(`${base}/pnpm-lock.yaml`).catch(() => false),
-        exists(`${base}/yarn.lock`).catch(() => false),
-        exists(`${base}/bun.lock`).catch(() => false),
-        exists(`${base}/bun.lockb`).catch(() => false),
-      ]);
-      const names: string[] = [];
-      if (lockfiles[0]) names.push("pnpm-lock.yaml");
-      if (lockfiles[1]) names.push("yarn.lock");
-      if (lockfiles[2]) names.push("bun.lock");
-      if (lockfiles[3]) names.push("bun.lockb");
-      const manifest = parsePackageManifest(manifestText);
-      const packageManager = detectPackageManager(names);
       const launchPath = `${base}/.arc/launch.json`;
       const hasLaunch = await exists(launchPath).catch(() => false);
       const nextLaunch: LaunchState = {
@@ -275,7 +245,6 @@ export function useDebugController({
         }
       }
       if (generation !== configGenerationRef.current || workspaceRef.current !== currentWorkspace) return;
-      setPackageInfo({ manifest, packageManager });
       setLaunchState(nextLaunch);
     } catch (error) {
       if (generation === configGenerationRef.current) {
@@ -292,14 +261,14 @@ export function useDebugController({
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect -- Loads package scripts and launch.json when the workspace changes.
+    // eslint-disable-next-line react/set-state-in-effect -- Loads launch.json when the workspace changes.
     void refreshConfigs();
   }, [workspace, refreshConfigs]);
 
   useEffect(() => {
     const onSaved = (event: Event) => {
       const detail = (event as CustomEvent<{ path?: string }>).detail;
-      if (detail?.path === ".arc/launch.json" || detail?.path === "package.json") {
+      if (detail?.path === ".arc/launch.json") {
         void refreshConfigs();
       }
     };
@@ -417,7 +386,6 @@ export function useDebugController({
     }
     return map;
   }, [debugAdapters]);
-  const nodeAdapterAvailable = adapterByType.has("node");
 
   const variableContext: LaunchVariableContext = useMemo(
     () => ({
@@ -429,36 +397,6 @@ export function useDebugController({
 
   const configs = useMemo<DebugConfigView[]>(() => {
     if (!workspace) return [];
-    const autoConfigs = buildAutoConfigs({
-      workspaceFolder: workspace,
-      activeFile,
-      scripts: packageInfo.manifest.scripts,
-      packageManager: packageInfo.packageManager,
-      nodeAdapterAvailable,
-    });
-    const autoViews: DebugConfigView[] = autoConfigs.map((config) => {
-      const resolved: LaunchConfiguration = {
-        name: config.name,
-        type: config.type,
-        request: config.request,
-        program: config.program,
-        script: config.script,
-        packageManager: config.packageManager,
-        args: [],
-        runtimeArgs: [],
-        cwd: workspace,
-        env: {},
-      };
-      return {
-        id: config.id,
-        name: config.name,
-        source: "auto",
-        type: config.type,
-        runnable: runCommandForConfiguration(resolved, workspace) !== null,
-        auto: config,
-        resolved,
-      };
-    });
     const launchViews: DebugConfigView[] = launchState.configurations.map((row) => {
       const adapter = adapterByType.has(row.type);
       const missingPlugin = !row.error && !adapter;
@@ -466,7 +404,6 @@ export function useDebugController({
       return {
         id: `launch:${row.index}:${row.name}`,
         name: row.name,
-        source: "launch",
         type: row.type,
         error: row.error,
         missingPlugin,
@@ -479,12 +416,9 @@ export function useDebugController({
         resolved,
       };
     });
-    return [...autoViews, ...launchViews];
+    return launchViews;
   }, [
     workspace,
-    activeFile,
-    packageInfo,
-    nodeAdapterAvailable,
     adapterByType,
     launchState.configurations,
     variableContext,
@@ -494,12 +428,6 @@ export function useDebugController({
   useLayoutEffect(() => {
     configsRef.current = configs;
   }, [configs]);
-
-  const runItems = useMemo(
-    () =>
-      buildRunItems(activeFile, packageInfo.manifest, packageInfo.packageManager),
-    [activeFile, packageInfo],
-  );
 
   const startDebug = async (
     configuration: LaunchConfiguration,
@@ -618,28 +546,6 @@ export function useDebugController({
     }
     const command = activeFileRunCommand(currentFile);
     if (command) openTerminalRef.current(command, "Terminal", currentWorkspace);
-  };
-
-  const runScript = (script: string) => {
-    const currentWorkspace = workspaceRef.current;
-    if (!currentWorkspace) {
-      setMessageRef.current("Open a folder first.");
-      return;
-    }
-    openTerminalRef.current(
-      scriptRunCommand(packageInfo.packageManager, script),
-      "Terminal",
-      currentWorkspace,
-    );
-  };
-
-  const runItem = (item: RunItem) => {
-    const currentWorkspace = workspaceRef.current;
-    if (!currentWorkspace) {
-      setMessageRef.current("Open a folder first.");
-      return;
-    }
-    openTerminalRef.current(item.command, "Terminal", currentWorkspace);
   };
 
   const sendRequest = async (request: Parameters<typeof debugApi.request>[1]) => {
@@ -880,11 +786,7 @@ export function useDebugController({
     configs,
     launchError: launchState.error,
     configsLoading,
-    runItems,
-    canRunActiveFile: Boolean(activeFile && isRunnableFile(activeFile)),
     runActiveFile,
-    runScript,
-    runItem,
     runConfig,
     debugActiveFile,
     debugConfig,

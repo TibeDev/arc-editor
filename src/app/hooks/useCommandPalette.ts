@@ -38,7 +38,6 @@ export function useCommandPalette({
   pluginPanels,
   setMessage,
   runActiveFile,
-  openRunScriptPicker,
   debugActiveFile,
   openRunDebugPanel,
   openDebugConsole,
@@ -78,7 +77,6 @@ export function useCommandPalette({
   pluginPanels: PluginPanelContribution[];
   setMessage: (update: string | ((current: string) => string)) => void;
   runActiveFile: () => void;
-  openRunScriptPicker: () => void;
   debugActiveFile: () => void;
   openRunDebugPanel: () => void;
   openDebugConsole: () => void;
@@ -231,7 +229,6 @@ export function useCommandPalette({
       },
     },
     { id: "run-active-file", title: "Run Active File", run: runActiveFile },
-    { id: "run-npm-script", title: "Run npm Script…", run: openRunScriptPicker },
     { id: "debug-active-file", title: "Debug Active File", run: debugActiveFile },
     { id: "open-run-debug", title: "Open Run & Debug", run: openRunDebugPanel },
     { id: "open-debug-console", title: "Open Debug Console", run: openDebugConsole },

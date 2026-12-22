@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   absoluteFilePath,
-  buildAutoConfigs,
   parseLaunchJson,
   relativeFilePath,
   resolveLaunchConfiguration,
@@ -77,32 +76,7 @@ describe("launch.json parsing", () => {
   });
 });
 
-describe("auto configs and run commands", () => {
-  it("builds auto configs only when the node adapter is available", () => {
-    const scripts = [{ name: "dev", command: "vite" }, { name: "start", command: "node ." }];
-    expect(buildAutoConfigs({
-      workspaceFolder: workspace,
-      activeFile: "src/app.ts",
-      scripts,
-      packageManager: "pnpm",
-      nodeAdapterAvailable: false,
-    })).toEqual([]);
-    const configs = buildAutoConfigs({
-      workspaceFolder: workspace,
-      activeFile: "src/app.ts",
-      scripts,
-      packageManager: "pnpm",
-      nodeAdapterAvailable: true,
-    });
-    expect(configs.map((config) => config.name)).toEqual([
-      "Debug app.ts",
-      "Debug pnpm dev",
-      "Debug pnpm start",
-    ]);
-    expect(configs[0].program).toBe("/tmp/project/src/app.ts");
-    expect(configs[1]).toMatchObject({ script: "dev", packageManager: "pnpm" });
-  });
-
+describe("run commands", () => {
   it("builds terminal commands for runnable launch configurations", () => {
     expect(runCommandForConfiguration({ type: "node", program: "/tmp/project/src/app.js" }, workspace)).toBe("node src/app.js");
     expect(runCommandForConfiguration({ type: "node", script: "dev", packageManager: "yarn" }, workspace)).toBe("yarn run dev");

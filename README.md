@@ -23,7 +23,7 @@ Files, editor, terminal, browser, GitHub, and AI agents in one window. Works wit
 - **Files and editor.** Browse, search, and manage project files. Syntax highlighting, image preview with zoom and pan, and Prettier formatting.
 - **Tabs and splits.** Drag tabs between panes, or to a pane edge to create a split.
 - **Terminal and browser.** Open terminals in the project folder and preview dev servers in native browser tabs.
-- **Run and debug.** Run the active JavaScript or TypeScript file or a `package.json` script in a terminal. Debug with breakpoints, call stack, variables, and a Debug Console for Node.js and TypeScript files, or plugin DAP adapters.
+- **Run and debug.** Press Run to run the active JavaScript or TypeScript file in a terminal at the bottom. Debug with breakpoints, call stack, variables, and a Debug Console for Node.js and TypeScript files, or plugin DAP adapters and `.arc/launch.json` configurations.
 - **Git and GitHub.** Create or connect a repo, stage, commit, pull, and push. Browse Issues and start a chat from one.
 - **Agents.** Run OpenCode, Codex, Claude, Cursor, Grok, Antigravity, Muse Code, Pi, FreePi, and Freebuff in one workspace.
 - **Plugins and themes.** Import plugin ZIPs, browse the community marketplace, or build a plugin or theme with the Build tab.
