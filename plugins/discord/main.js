@@ -133,91 +133,109 @@ function responseIds(data) {
 }
 
 const PANEL_CSS = `
-.discord-panel { width: 100%; padding: var(--space-lg) var(--space-xl); color: var(--app-text); font-family: var(--font-ui); font-size: var(--font-md); }
-.discord-shell { display: grid; grid-template-columns: 190px minmax(0, 780px); gap: var(--space-xl); justify-content: center; align-items: start; max-width: 1040px; margin: 0 auto; }
+.discord-panel { width: 100%; padding: var(--space-sm) var(--space-lg); color: var(--app-text); font-family: var(--font-ui); font-size: var(--font-lg); line-height: var(--leading-normal); }
+.discord-shell { display: grid; grid-template-columns: 184px minmax(0, 740px); gap: var(--space-2xl); justify-content: center; align-items: start; max-width: 1000px; margin: 0 auto; }
 .discord-nav { display: flex; flex-direction: column; gap: var(--space-xs); position: sticky; top: 0; padding-top: var(--space-xs); }
-.discord-nav-brand { padding: var(--space-sm) var(--space-md) var(--space-md); }
-.discord-nav-title { font-size: var(--font-lg); font-weight: 600; }
+.discord-nav-brand { padding: var(--space-xs) var(--space-lg) var(--space-lg); }
+.discord-nav-title { font-size: var(--font-xl); font-weight: 500; }
 .discord-nav-subtitle { margin-top: 2px; color: var(--app-muted); font-size: var(--font-sm); }
-.discord-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--app-secondary); padding: var(--space-sm) var(--space-md); text-align: left; cursor: pointer; font-family: inherit; }
+.discord-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--app-secondary); padding: var(--space-sm) var(--space-lg); text-align: left; cursor: pointer; font: inherit; transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard); }
 .discord-tab:hover { background: var(--app-hover); color: var(--app-text); }
+.discord-tab:focus-visible { outline: 2px solid var(--app-focus-ring); outline-offset: 1px; }
 .discord-tab--active { background: var(--app-selected); border-color: var(--app-border); color: var(--app-text); }
-.discord-tab-label { font-size: var(--font-md); font-weight: 600; }
+.discord-tab-label { font-size: var(--font-md); font-weight: 500; }
 .discord-tab-hint { font-size: var(--font-xs); color: var(--app-muted); }
 .discord-content { display: flex; flex-direction: column; gap: var(--space-lg); min-width: 0; }
-.discord-settings { display: flex; flex-direction: column; gap: var(--space-lg); }
-.discord-setting { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); }
-.discord-setting-title { font-size: var(--font-md); font-weight: 600; color: var(--app-text); }
-.discord-switch { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; cursor: pointer; }
-.discord-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.discord-switch-track { position: relative; width: 36px; height: 20px; border-radius: var(--radius-pill); background: var(--app-raised); border: 1px solid var(--app-border); transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease; }
-.discord-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--app-muted); transition: transform var(--motion-fast) ease, background var(--motion-fast) ease; }
-.discord-switch input:checked + .discord-switch-track { background: var(--app-accent); border-color: var(--app-accent); }
-.discord-switch input:checked + .discord-switch-track::after { transform: translateX(16px); background: var(--app-accent-text); }
-.discord-switch input:focus-visible + .discord-switch-track { outline: 2px solid var(--app-focus-ring); outline-offset: 2px; }
-@media (max-width: 700px) { .discord-panel { padding: var(--space-md); } .discord-shell { grid-template-columns: 1fr; max-width: 760px; } .discord-nav { position: static; flex-direction: row; flex-wrap: wrap; } .discord-nav-brand { display: none; } .discord-tab { width: auto; flex: 1 1 120px; } .discord-tab-hint { display: none; } }
-.discord-panel [hidden] { display: none !important; }
-.discord-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-lg); }
-.discord-header-actions { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; justify-content: flex-end; }
-.discord-title { margin: 0; font-size: var(--font-xl); font-weight: 600; }
-.discord-subtitle { margin: var(--space-xs) 0 0; color: var(--app-secondary); font-size: var(--font-md); }
+.discord-settings, .discord-main, .discord-setup { display: flex; flex-direction: column; gap: var(--space-lg); min-width: 0; }
+.discord-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-lg); padding-bottom: var(--space-xs); }
+.discord-title { margin: 0; font-size: var(--font-2xl); font-weight: 500; line-height: var(--leading-tight); }
+.discord-subtitle { margin: 2px 0 0; color: var(--app-secondary); font-size: var(--font-md); }
 .discord-status { border: 1px solid var(--app-border); border-radius: var(--radius-pill); padding: 2px var(--space-sm); font-size: var(--font-sm); color: var(--app-secondary); white-space: nowrap; }
 .discord-status--on { border-color: var(--app-success); color: var(--app-success); }
 .discord-status--wait { border-color: var(--app-warning); color: var(--app-warning); }
 .discord-status--off { border-color: var(--app-error); color: var(--app-error); }
-.discord-card { background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--radius-xl); padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-md); }
-.discord-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); }
-.discord-section-title { margin: 0; font-size: var(--font-lg); font-weight: 600; }
-.discord-label { font-size: var(--font-sm); color: var(--app-secondary); }
+.discord-card { background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--radius-lg); padding: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-lg); min-width: 0; }
+.discord-steps-card { padding: 0; gap: 0; }
+.discord-step { display: flex; flex-direction: column; gap: var(--space-lg); padding: var(--space-xl); }
+.discord-step + .discord-step { border-top: 1px solid var(--app-border); }
+.discord-step-head { display: flex; align-items: flex-start; gap: var(--space-lg); }
+.discord-step-number { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: 0 0 24px; border-radius: var(--radius-pill); background: var(--app-raised); border: 1px solid var(--app-border); color: var(--app-secondary); font-size: var(--font-sm); font-weight: 500; }
+.discord-step-heading { min-width: 0; }
+.discord-step-title { margin: 0; font-size: var(--font-lg); font-weight: 500; line-height: var(--leading-tight); }
+.discord-step-desc { margin: 2px 0 0; color: var(--app-secondary); font-size: var(--font-md); }
+.discord-step-body { display: flex; flex-direction: column; gap: var(--space-lg); }
+.discord-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); }
+.discord-section-title { margin: 0; font-size: var(--font-lg); font-weight: 500; line-height: var(--leading-tight); }
+.discord-label { font-size: var(--font-md); font-weight: 500; color: var(--app-secondary); }
 .discord-inline { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
-.discord-input { flex: 1 1 240px; min-width: 0; background: var(--app-input); border: 1px solid var(--app-border); border-radius: var(--radius-lg); color: var(--app-text); font-family: var(--font-code); font-size: var(--font-md); padding: 6px var(--space-md); }
+.discord-input { flex: 1 1 220px; min-width: 0; height: var(--control-height-md); background: var(--app-input); border: 1px solid var(--app-border); border-radius: var(--radius-md); color: var(--app-text); font-family: var(--font-code); font-size: var(--font-md); padding: 0 var(--space-lg); }
+.discord-input::placeholder { color: var(--app-muted); }
 .discord-input:focus { border-color: var(--app-focus-ring); outline: none; }
-.discord-select { flex: 1 1 240px; min-width: 0; appearance: none; -webkit-appearance: none; background-color: var(--app-input); background-image: linear-gradient(45deg, transparent 50%, var(--app-muted) 50%), linear-gradient(135deg, var(--app-muted) 50%, transparent 50%); background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; border: 1px solid var(--app-border); border-radius: var(--radius-lg); color: var(--app-text); font-family: var(--font-ui); font-size: var(--font-md); padding: 6px 32px 6px var(--space-md); cursor: pointer; }
+.discord-select { flex: 1 1 220px; min-width: 0; height: var(--control-height-md); appearance: none; -webkit-appearance: none; background-color: var(--app-input); background-image: linear-gradient(45deg, transparent 50%, var(--app-muted) 50%), linear-gradient(135deg, var(--app-muted) 50%, transparent 50%); background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; border: 1px solid var(--app-border); border-radius: var(--radius-md); color: var(--app-text); font-family: var(--font-ui); font-size: var(--font-md); padding: 0 32px 0 var(--space-lg); cursor: pointer; }
 .discord-select:hover { border-color: var(--app-muted); }
 .discord-select:focus { border-color: var(--app-focus-ring); outline: none; }
 .discord-select option { background: var(--app-surface); color: var(--app-text); }
-.discord-settings-relay { display: flex; flex-direction: column; gap: var(--space-lg); }
-.discord-note { margin: 0; color: var(--app-muted); font-size: var(--font-sm); line-height: var(--leading-normal); }
-.discord-warning { margin: 0; color: var(--app-warning); font-size: var(--font-sm); }
-.discord-code { display: inline-flex; align-items: center; gap: var(--space-sm); align-self: flex-start; background: var(--app-raised); border: 1px solid var(--app-border); border-radius: var(--radius-lg); padding: var(--space-sm) var(--space-md); font-family: var(--font-code); font-size: var(--font-lg); color: var(--app-text); user-select: all; }
-.discord-actions { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
-.discord-active { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) var(--space-md); background: var(--app-raised); border: 1px solid var(--app-border); border-radius: var(--radius-lg); }
-.discord-active-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.discord-list { display: flex; flex-direction: column; gap: var(--space-sm); }
-.discord-chat { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) var(--space-md); border: 1px solid var(--app-border); border-radius: var(--radius-lg); background: var(--app-canvas); }
-.discord-chat-main { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; flex: 1; }
-.discord-chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.discord-badge { border-radius: var(--radius-pill); background: var(--app-raised); border: 1px solid var(--app-border); padding: 1px var(--space-sm); color: var(--app-secondary); font-size: var(--font-xs); white-space: nowrap; }
-.discord-badge--run { border-color: var(--app-accent); color: var(--app-accent); }
-.discord-error { margin: 0; color: var(--app-error); font-size: var(--font-sm); white-space: pre-wrap; }
-.discord-empty { margin: 0; color: var(--app-muted); font-size: var(--font-sm); }
-.discord-setup, .discord-main { display: flex; flex-direction: column; gap: var(--space-lg); }
-.discord-intro { margin: 0; color: var(--app-secondary); font-size: var(--font-md); line-height: var(--leading-normal); }
-.discord-step-head { display: flex; align-items: center; gap: var(--space-md); }
-.discord-step-number { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: 0 0 22px; border-radius: var(--radius-pill); background: var(--app-raised); border: 1px solid var(--app-border); color: var(--app-secondary); font-size: var(--font-sm); font-weight: 600; }
-.discord-step--done .discord-step-number { border-color: var(--app-success); color: var(--app-success); }
-.discord-step-title { margin: 0; font-size: var(--font-lg); font-weight: 600; }
-.discord-step-body { display: flex; flex-direction: column; gap: var(--space-md); }
-.discord-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: var(--space-xs); color: var(--app-secondary); font-size: var(--font-md); line-height: var(--leading-normal); }
-.discord-steps strong { color: var(--app-text); font-weight: 600; }
+.discord-note { margin: 0; color: var(--app-muted); font-size: var(--font-md); line-height: var(--leading-normal); }
+.discord-warning { margin: 0; color: var(--app-warning); font-size: var(--font-md); }
+.discord-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--space-xs); color: var(--app-secondary); font-size: var(--font-md); line-height: var(--leading-normal); }
+.discord-steps strong { color: var(--app-text); font-weight: 500; }
 .discord-field { display: flex; flex-direction: column; gap: var(--space-xs); }
 .discord-token-row { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
-.discord-token-row .discord-input { flex: 1 1 280px; }
-.discord-log { margin: 0; padding: var(--space-sm) var(--space-md); max-height: 180px; overflow: auto; background: var(--app-canvas); border: 1px solid var(--app-border); border-radius: var(--radius-lg); color: var(--app-secondary); font-family: var(--font-code); font-size: var(--font-sm); line-height: var(--leading-normal); white-space: pre-wrap; }
-.discord-state { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; padding: var(--space-sm) var(--space-md); background: var(--app-raised); border: 1px solid var(--app-border); border-radius: var(--radius-lg); }
+.discord-token-row .discord-input { flex: 1 1 240px; }
+.discord-actions { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.discord-panel .action-button--danger { background: transparent; border-color: transparent; color: var(--app-error); }
+.discord-panel .action-button--danger:hover:not(:disabled) { background: var(--app-hover); color: var(--app-error); }
+.discord-command { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-lg); background: var(--app-raised); border: 1px solid var(--app-border); border-radius: var(--radius-lg); }
+.discord-command code { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-code); font-size: var(--font-md); color: var(--app-text); }
+.discord-state { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-lg); background: var(--app-raised); border: 1px solid var(--app-border); border-radius: var(--radius-lg); }
 .discord-state--on { border-color: var(--app-success); }
 .discord-state--off { border-color: var(--app-error); }
-.discord-state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--app-muted); flex: 0 0 8px; }
+.discord-state-dot { width: 7px; height: 7px; border-radius: var(--radius-circle); background: var(--app-muted); flex: 0 0 7px; }
 .discord-state--on .discord-state-dot { background: var(--app-success); }
 .discord-state--off .discord-state-dot { background: var(--app-error); }
-.discord-state-text { flex: 1; min-width: 0; color: var(--app-secondary); font-size: var(--font-sm); }
-.discord-advanced { display: block; }
-.discord-advanced > summary { cursor: pointer; color: var(--app-secondary); font-size: var(--font-sm); user-select: none; }
-.discord-advanced[open] > summary { margin-bottom: var(--space-md); }
+.discord-state-text { flex: 1; min-width: 0; color: var(--app-secondary); font-size: var(--font-md); }
+.discord-stack { display: flex; flex-direction: column; gap: var(--space-lg); min-width: 0; }
+.discord-log { margin: 0; padding: var(--space-sm) var(--space-lg); max-height: 180px; overflow: auto; background: var(--app-canvas); border: 1px solid var(--app-border); border-radius: var(--radius-md); color: var(--app-secondary); font-family: var(--font-code); font-size: var(--font-sm); line-height: var(--leading-normal); white-space: pre-wrap; }
+.discord-advanced > summary { cursor: pointer; color: var(--app-secondary); font-size: var(--font-md); user-select: none; }
+.discord-advanced > summary:hover { color: var(--app-text); }
+.discord-advanced > summary:focus-visible { outline: 2px solid var(--app-focus-ring); outline-offset: 2px; border-radius: var(--radius-xs); }
+.discord-advanced[open] > summary { margin-bottom: var(--space-sm); }
 .discord-advanced-body { display: flex; flex-direction: column; gap: var(--space-sm); }
 .discord-ok { color: var(--app-success); }
-.discord-help { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: var(--space-xs); color: var(--app-secondary); font-size: var(--font-sm); line-height: var(--leading-normal); }
-.discord-help code, .discord-steps code { font-family: var(--font-code); color: var(--app-text); }
+.discord-list { display: flex; flex-direction: column; border: 1px solid var(--app-border); border-radius: var(--radius-md); overflow: hidden; }
+.discord-chat { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-lg); min-height: 40px; }
+.discord-chat + .discord-chat { border-top: 1px solid var(--app-border); }
+.discord-chat-main { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; flex: 1; }
+.discord-chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-md); }
+.discord-badge { border-radius: var(--radius-pill); background: var(--app-raised); border: 1px solid var(--app-border); padding: 1px var(--space-sm); color: var(--app-secondary); font-size: var(--font-xs); white-space: nowrap; }
+.discord-badge--run { border-color: var(--app-accent); color: var(--app-accent); }
+.discord-error { margin: 0; padding: var(--space-sm) var(--space-lg); border: 1px solid var(--app-error); border-radius: var(--radius-lg); color: var(--app-error); font-size: var(--font-md); white-space: pre-wrap; }
+.discord-empty { margin: 0; padding: var(--space-xl); border: 1px dashed var(--app-border); border-radius: var(--radius-md); color: var(--app-muted); font-size: var(--font-md); text-align: center; }
+.discord-help { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--space-xs); color: var(--app-secondary); font-size: var(--font-md); line-height: var(--leading-normal); }
+.discord-help code { font-family: var(--font-code); color: var(--app-text); }
+.discord-setting { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); }
+.discord-setting-copy { min-width: 0; }
+.discord-setting-title { font-size: var(--font-md); font-weight: 500; color: var(--app-text); }
+.discord-setting .discord-note { margin-top: 2px; }
+.discord-switch { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; cursor: pointer; }
+.discord-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.discord-switch-track { position: relative; width: 36px; height: 20px; border-radius: var(--radius-pill); background: var(--app-raised); border: 1px solid var(--app-border); transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease; }
+.discord-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: var(--radius-circle); background: var(--app-muted); transition: transform var(--motion-fast) ease, background var(--motion-fast) ease; }
+.discord-switch input:checked + .discord-switch-track { background: var(--app-accent); border-color: var(--app-accent); }
+.discord-switch input:checked + .discord-switch-track::after { transform: translateX(16px); background: var(--app-accent-text); }
+.discord-switch input:focus-visible + .discord-switch-track { outline: 2px solid var(--app-focus-ring); outline-offset: 2px; }
+.discord-panel [hidden] { display: none !important; }
+@media (max-width: 700px) {
+  .discord-panel { padding: 0; }
+  .discord-shell { grid-template-columns: 1fr; gap: var(--space-lg); }
+  .discord-nav { position: static; flex-direction: row; flex-wrap: wrap; padding-top: 0; }
+  .discord-nav-brand { display: none; }
+  .discord-tab { width: auto; flex: 1 1 108px; padding: var(--space-xs) var(--space-sm); }
+  .discord-tab-hint { display: none; }
+  .discord-header { align-items: center; }
+  .discord-step, .discord-card { padding: var(--space-lg); }
+  .discord-chat { align-items: flex-start; flex-direction: column; gap: var(--space-xs); padding: var(--space-sm) var(--space-lg); }
+}
 `;
 
 export async function activate(api) {
@@ -381,7 +399,6 @@ export async function activate(api) {
       return row;
     };
     if (!local) {
-      addNote(`This panel uses a remote relay at ${state.relayUrl}. Its operator runs the relay and keeps the Discord bot token.`);
       let tone = "";
       let text = "Relay status has not been checked yet.";
       if (state.relayHealth === "checking") text = "Checking relay...";
@@ -394,42 +411,40 @@ export async function activate(api) {
       }
       panel.step2.append(relayStateRow(text, tone));
       const actions = addActions();
-      actions.append(button("Check connection", "check-relay", "action-button--primary action-button--sm"));
+      actions.append(button("Check connection", "check-relay", "action-button--secondary action-button--sm"));
       if (normalizeRelayUrl(state.relayUrl) !== DEFAULT_RELAY_URL) {
-        actions.append(button("Use local relay", "use-local", "action-button--secondary action-button--sm"));
+        actions.append(button("Use local relay", "use-local", "action-button--ghost action-button--sm"));
       }
-      addNote(`To run the relay on this computer instead, use "Use local relay" or change the Relay URL under Relay connection settings.`);
+      addNote("Remote relays are run by their operator. Change the relay URL in Settings.");
       return;
     }
-    addNote("The relay is a small helper that connects Discord to Arc. Arc can start and stop it for you on this computer.");
-    if (!state.nodeChecked) {
-      addNote("Checking Node.js...");
-    } else if (state.nodeReady) {
-      addNote(`Node.js ${state.nodeVersion || ""} found.`.replace("  ", " "));
-    } else {
+    if (state.nodeChecked && !state.nodeReady) {
       const row = element("div", "discord-actions");
-      row.append(element("span", "discord-warning", "Node.js 22 or newer is required to run the local relay."));
+      row.append(element("span", "discord-warning", "Node.js 22 or newer is required."));
       row.append(button("Get Node.js", "open-node", "action-button--secondary action-button--sm"));
       panel.step2.append(row);
     }
     if (state.relayProcess) {
-      panel.step2.append(relayStateRow(`Local relay is running at ${state.relayUrl}.`, "on"));
+      panel.step2.append(relayStateRow("Local relay is running.", "on"));
     } else if (state.relayStarting) {
       panel.step2.append(relayStateRow("Starting local relay...", ""));
     } else if (state.relayReachable) {
-      panel.step2.append(relayStateRow(`A relay is already running at ${state.relayUrl}.`, "on"));
+      panel.step2.append(relayStateRow("A relay is already running here.", "on"));
     } else {
-      panel.step2.append(relayStateRow(state.relayHealth === "offline" ? "Relay is not running." : "Relay has not been started yet.", state.relayHealth === "offline" ? "off" : ""));
+      panel.step2.append(relayStateRow("Local relay is not running.", ""));
     }
     const actions = addActions();
     if (state.relayProcess) {
       actions.append(button("Stop relay", "stop-relay", "action-button--danger action-button--sm", { disabled: state.relayStopping }));
     } else if (!state.relayStarting && !state.relayReachable) {
-      actions.append(button("Start local relay", "start-relay", "action-button--primary action-button--sm", { disabled: state.nodeChecked && !state.nodeReady }));
+      actions.append(button("Start local relay", "start-relay", "action-button--secondary action-button--sm", { disabled: state.nodeChecked && !state.nodeReady }));
     }
-    actions.append(button("Check connection", "check-relay", "action-button--secondary action-button--sm"));
+    actions.append(button("Check connection", "check-relay", "action-button--ghost action-button--sm"));
     if (state.relayLog.length) {
-      panel.step2.append(element("pre", "discord-log", state.relayLog.join("\n")));
+      const details = element("details", "discord-advanced");
+      details.append(element("summary", "", "Relay log"));
+      details.append(element("pre", "discord-log", state.relayLog.join("\n")));
+      panel.step2.append(details);
     }
   };
 
@@ -443,54 +458,53 @@ export async function activate(api) {
       return row;
     };
     if (state.paired && state.connected) {
-      addNote(`Connected as ${state.discordUser?.username || "your Discord account"}. Arc uses your Discord server; no direct messages are needed.`);
-      panel.step3.append(relayStateRow("Discord is paired with Arc and your server is linked.", "on"));
+      panel.step3.append(relayStateRow(`Connected as ${state.discordUser?.username || "your Discord account"}.`, "on"));
       const actions = addActions();
-      actions.append(button("Back to chats", "show-panel", "action-button--primary action-button--sm"));
+      actions.append(button("Open chats", "show-panel", "action-button--secondary action-button--sm"));
       actions.append(button("Unpair", "unpair", "action-button--danger action-button--sm"));
       return;
     }
     if (state.token && state.paired && !state.connected) {
-      addNote("Arc is paired, but the relay is offline. Start the relay in Step 2; Arc reconnects automatically.");
+      panel.step3.append(relayStateRow("Paired, but the relay is offline.", "off"));
       const actions = addActions();
-      actions.append(button("Retry connection", "connect", "action-button--primary action-button--sm"));
+      actions.append(button("Retry connection", "connect", "action-button--secondary action-button--sm"));
       actions.append(button("Unpair", "unpair", "action-button--danger action-button--sm"));
       return;
     }
     if (state.pairing) {
-      addNote("Step A: add the bot to a Discord server you own or manage. A private server works. The invite includes the channel and message permissions server sync needs.");
+      addNote("Add the bot to the Discord server you want to use.");
       const actions = addActions();
-      if (state.pairing.inviteUrl) actions.append(button("Add bot to a server", "add-bot", "action-button--primary action-button--sm"));
-      addNote("Step B: in Discord, open that server and any text channel where the bot can read and send messages (for example #general or a new #arc-setup channel). Send this command there:");
-      const code = element("div", "discord-code");
-      code.append(element("span", "", `/pair code:${state.pairing.code}`));
-      panel.step3.append(code);
-      addNote(`The code expires at ${formatExpiry(state.pairing.expiresAt)}. After pairing, Arc links the server, creates the Arc Chats category, and switches to your chats. No direct messages needed.`);
+      if (state.pairing.inviteUrl) actions.append(button("Add bot to a server", "add-bot", "action-button--secondary action-button--sm"));
+      addNote("Then send this command in any text channel:");
+      const command = element("div", "discord-command");
+      command.append(element("code", "", `/pair code:${state.pairing.code}`));
+      command.append(button("Copy", "copy-code", "action-button--secondary action-button--sm"));
+      panel.step3.append(command);
+      addNote(`Code expires at ${formatExpiry(state.pairing.expiresAt)}. Direct messages are not used.`);
       const extra = addActions();
-      actions.append(button("Copy command", "copy-code", "action-button--secondary action-button--sm"));
       extra.append(button("Start over", "pair", "action-button--ghost action-button--sm"));
       extra.append(button("Cancel", "unpair", "action-button--danger action-button--sm"));
-      if (!state.connected || state.lastError) addNote("Waiting for the relay connection. Use Check connection in Step 2 if this lasts.");
+      if (!state.connected || state.lastError) addNote("Waiting for the relay connection. Use Check connection above if this lasts.");
       return;
     }
     if (state.token) {
-      addNote("Arc has a saved pairing token and is trying to connect to the relay.");
+      panel.step3.append(relayStateRow("Pairing saved. Connecting to the relay.", ""));
       const actions = addActions();
-      actions.append(button("Retry connection", "connect", "action-button--primary action-button--sm"));
-      actions.append(button("Start new pairing", "pair", "action-button--secondary action-button--sm"));
+      actions.append(button("Retry connection", "connect", "action-button--secondary action-button--sm"));
+      actions.append(button("Start new pairing", "pair", "action-button--ghost action-button--sm"));
       actions.append(button("Unpair", "unpair", "action-button--danger action-button--sm"));
       return;
     }
     if (!state.relayReachable) {
-      addNote("Start the relay in Step 2 first. This step unlocks when the relay answers.");
+      panel.step3.append(relayStateRow("Start the relay above to unlock pairing.", ""));
       const actions = addActions();
-      actions.append(button("Start pairing", "pair", "action-button--primary action-button--sm", { disabled: true }));
-      actions.append(button("Check connection", "check-relay", "action-button--secondary action-button--sm"));
+      actions.append(button("Start pairing", "pair", "action-button--secondary action-button--sm", { disabled: true }));
+      actions.append(button("Check connection", "check-relay", "action-button--ghost action-button--sm"));
       return;
     }
-    addNote("The relay is online. Arc creates a one-time code and an invite link for your Discord account.");
+    panel.step3.append(relayStateRow("Relay is online.", "on"));
     const actions = addActions();
-    actions.append(button("Start pairing", "pair", "action-button--primary action-button--sm"));
+    actions.append(button("Start pairing", "pair", "action-button--secondary action-button--sm"));
   };
 
   const renderServerSync = () => {
@@ -519,34 +533,35 @@ export async function activate(api) {
         api.storage.set(STORAGE_GUILD, state.selectedGuildId);
       });
       row.append(select);
-      row.append(button(buttonLabel, action, "action-button--primary action-button--sm", { disabled: state.syncBusy }));
+      row.append(button(buttonLabel, action, "action-button--secondary action-button--sm", { disabled: state.syncBusy }));
       panel.serverSync.append(row);
     };
     if (syncConfigured()) {
       const guild = state.serverGuilds.find((entry) => entry.id === state.sync.guildId);
-      addNote(`Server sync is on${guild ? ` for ${guild.name}` : ""}. The bot manages the "Arc Chats" category and ${state.channelByThread.size} linked chat${state.channelByThread.size === 1 ? "" : "s"}. Messages, replies, titles, approvals, and deletions sync both ways. Deleting a mapped Discord channel deletes its Arc chat.`);
+      const linked = state.channelByThread.size;
+      panel.serverSync.append(relayStateRow(`Synced${guild ? ` with ${guild.name}` : ""} · ${linked} linked chat${linked === 1 ? "" : "s"}`, "on"));
       const actions = addActions();
-      actions.append(button(state.syncBusy ? "Syncing..." : "Reconcile channels", "reconcile-sync", "action-button--primary action-button--sm", { disabled: state.syncBusy }));
-      actions.append(button("Refresh servers", "load-guilds", "action-button--secondary action-button--sm", { disabled: state.guildsLoading }));
+      actions.append(button(state.syncBusy ? "Syncing..." : "Reconcile channels", "reconcile-sync", "action-button--secondary action-button--sm", { disabled: state.syncBusy }));
+      actions.append(button("Refresh servers", "load-guilds", "action-button--ghost action-button--sm", { disabled: state.guildsLoading }));
       if (state.serverGuilds.length > 1) {
-        addNote("Switch server: old channels stay in the old server but stop syncing; chats get new channels in the new server's Arc Chats category.");
-        addGuildPicker("Switch sync server", "enable-sync");
+        addNote("Switching servers creates new channels and stops syncing in the old server.");
+        addGuildPicker("Switch server", "enable-sync");
       }
       return;
     }
-    addNote("Server sync turns Discord server channels into Arc chats. Arc creates and manages a category named Arc Chats. Direct messages to the bot are not used. Messages, replies, titles, approvals, and deletions sync both ways; deleting a mapped Discord channel deletes its Arc chat. The bot needs Manage Channels and Manage Messages permissions; if sync fails, open Setup and add the bot again with the latest invite link.");
+    addNote("Arc creates an Arc Chats category and syncs messages, replies, titles, approvals, and deletions both ways. Deleting a mapped Discord channel deletes its Arc chat.");
     if (state.guildsLoading) {
       addNote("Loading Discord servers...");
       return;
     }
     if (!state.serverGuilds.length) {
-      addNote("The bot is not in any Discord server yet. Add it to a private server from Setup, then refresh.");
+      addNote("Add the bot to a server in Setup first.");
       const actions = addActions();
-      actions.append(button("Refresh servers", "load-guilds", "action-button--primary action-button--sm", { disabled: state.guildsLoading }));
+      actions.append(button("Refresh servers", "load-guilds", "action-button--secondary action-button--sm", { disabled: state.guildsLoading }));
       return;
     }
     addGuildPicker(state.syncBusy ? "Enabling..." : "Enable server sync", "enable-sync");
-    addActions().append(button("Refresh servers", "load-guilds", "action-button--secondary action-button--sm", { disabled: state.guildsLoading }));
+    addActions().append(button("Refresh servers", "load-guilds", "action-button--ghost action-button--sm", { disabled: state.guildsLoading }));
   };
 
   const renderSettings = () => {
@@ -554,20 +569,20 @@ export async function activate(api) {
     panel.settingsRelay.textContent = "";
     const local = localRelayConfig(state.relayUrl);
     if (!local) {
-      panel.settingsRelay.append(element("p", "discord-note", `This panel uses a remote relay at ${state.relayUrl}. Its operator runs the relay and keeps the bot token; Arc does not start remote relays.`));
+      panel.settingsRelay.append(element("p", "discord-note", "Managed by the remote relay operator. Arc does not start remote relays."));
       return;
     }
     let tone = "";
     let text = "Local relay is not running.";
-    if (state.relayProcess) { tone = "on"; text = `Local relay is running at ${state.relayUrl}.`; }
+    if (state.relayProcess) { tone = "on"; text = "Local relay is running."; }
     else if (state.relayStarting) text = "Starting local relay...";
-    else if (state.relayReachable) { tone = "on"; text = `A relay is already running at ${state.relayUrl}.`; }
-    else if (state.relayHealth === "online") { tone = "on"; text = `Relay is online at ${state.relayUrl}.`; }
+    else if (state.relayReachable) { tone = "on"; text = "A relay is already running here."; }
+    else if (state.relayHealth === "online") { tone = "on"; text = "Relay is online."; }
     panel.settingsRelay.append(relayStateRow(text, tone));
     const actions = element("div", "discord-actions");
     if (state.relayProcess) actions.append(button("Stop relay", "stop-relay", "action-button--danger action-button--sm", { disabled: state.relayStopping }));
-    else if (!state.relayStarting && !state.relayReachable) actions.append(button("Start local relay", "start-relay", "action-button--primary action-button--sm", { disabled: state.nodeChecked && !state.nodeReady }));
-    actions.append(button("Check connection", "check-relay", "action-button--secondary action-button--sm"));
+    else if (!state.relayStarting && !state.relayReachable) actions.append(button("Start local relay", "start-relay", "action-button--secondary action-button--sm", { disabled: state.nodeChecked && !state.nodeReady }));
+    actions.append(button("Check connection", "check-relay", "action-button--ghost action-button--sm"));
     panel.settingsRelay.append(actions);
     if (panel.autoStartInput) panel.autoStartInput.checked = state.autoStartRelay;
   };
@@ -587,10 +602,10 @@ export async function activate(api) {
     }
     if (panel.subtitle) {
       panel.subtitle.textContent = tab === "setup"
-        ? "Set up Discord in three steps."
+        ? "Connect Discord to Arc in three steps."
         : tab === "settings"
-          ? "Relay connection and startup behavior."
-          : "Chat with Arc Agents in your Discord server's Arc Chats channels.";
+          ? "Relay connection and startup."
+          : "Sync server channels with Arc Agents chats.";
     }
     if (panel.relayInput && document.activeElement !== panel.relayInput && panel.relayInput.value !== state.relayUrl) {
       panel.relayInput.value = state.relayUrl;
@@ -615,7 +630,7 @@ export async function activate(api) {
     if (!state.chats.length) {
       const empty = document.createElement("p");
       empty.className = "discord-empty";
-      empty.textContent = "No chats yet. Create one in Arc or send /new in a channel in your linked Discord server.";
+      empty.textContent = "No chats yet. Create one in Arc or send /new in a linked Discord channel.";
       panel.chats.append(empty);
       return;
     }
@@ -1838,39 +1853,40 @@ export async function activate(api) {
     const header = element("div", "discord-header");
     const heading = element("div");
     panel.title = element("h2", "discord-title", "Discord Agents");
-    panel.subtitle = element("p", "discord-subtitle", "Set up Discord in three steps.");
+    panel.subtitle = element("p", "discord-subtitle", "Connect Discord to Arc in three steps.");
     heading.append(panel.title, panel.subtitle);
-    const headerActions = element("div", "discord-header-actions");
     panel.statusPill = element("span", "discord-status");
-    headerActions.append(panel.statusPill);
-    header.append(heading, headerActions);
+    header.append(heading, panel.statusPill);
     content.append(header);
 
     panel.error = element("p", "discord-error");
     panel.error.hidden = true;
     content.append(panel.error);
 
-    panel.setup = element("div", "discord-setup");
-    panel.setup.append(element("p", "discord-intro", "Follow these three steps once. The Discord Developer Portal is only needed to create the bot; Arc handles the relay, invite link, pairing, and server chat sync."));
+    const stepHead = (number, title, desc) => {
+      const head = element("div", "discord-step-head");
+      head.append(element("span", "discord-step-number", number));
+      const copy = element("div", "discord-step-heading");
+      copy.append(element("h3", "discord-step-title", title), element("p", "discord-step-desc", desc));
+      head.append(copy);
+      return head;
+    };
 
-    const step1 = element("section", "discord-card");
-    const step1Head = element("div", "discord-step-head");
-    step1Head.append(element("span", "discord-step-number", "1"));
-    step1Head.append(element("h3", "discord-step-title", "Create your Discord bot"));
-    step1.append(step1Head);
-    step1.append(element("p", "discord-note", "This is the only part that happens outside Arc."));
+    panel.setup = element("div", "discord-setup");
+    const stepsCard = element("section", "discord-card discord-steps-card");
+
+    const step1 = element("section", "discord-step");
+    step1.append(stepHead("1", "Create your Discord bot", "Only this step happens outside Arc."));
+    const step1Body = element("div", "discord-step-body");
     const stepsList = element("ol", "discord-steps");
     const portalSteps = [
-      'Open the Discord Developer Portal and sign in.',
-      'Click "New Application", enter any name, accept the terms, and click "Create".',
-      'Open "Bot" in the left sidebar. Click "Reset Token", then "Copy".',
-      'Paste that bot token below and click "Save token".',
-      'Still on the "Bot" page, turn on "Message Content Intent" under "Privileged Gateway Intents" and click "Save Changes".',
-      'Open "Installation" in the left sidebar. Turn on "Guild Install" under "Installation Contexts". Under "Default Install Settings" for Guild Install, make sure "applications.commands" and "bot" are selected, then click "Save Changes".',
+      "Open the Discord Developer Portal and create a new application.",
+      "On the Bot page, reset the token and copy it. Turn on Message Content Intent.",
+      'On the Installation page, turn on Guild Install and select "bot" and "applications.commands".',
     ];
     for (const line of portalSteps) stepsList.append(element("li", "", line));
     const portalActions = element("div", "discord-actions");
-    portalActions.append(button("Open Discord Developer Portal", "open-portal", "action-button--primary action-button--sm"));
+    portalActions.append(button("Open Discord Developer Portal", "open-portal", "action-button--secondary action-button--sm"));
     const tokenField = element("div", "discord-field");
     const tokenLabel = element("label", "discord-label", "Discord bot token");
     tokenLabel.htmlFor = "discord-bot-token";
@@ -1888,7 +1904,7 @@ export async function activate(api) {
     });
     const tokenForm = element("form", "discord-token-row");
     tokenForm.append(panel.tokenInput);
-    tokenForm.append(button("Show", "toggle-token", "action-button--secondary action-button--sm"));
+    tokenForm.append(button("Show", "toggle-token", "action-button--ghost action-button--sm"));
     const saveTokenButton = document.createElement("button");
     saveTokenButton.type = "submit";
     saveTokenButton.className = "action-button action-button--secondary action-button--sm";
@@ -1901,56 +1917,57 @@ export async function activate(api) {
     panel.tokenNotice = element("p", "discord-note discord-ok");
     panel.tokenNotice.hidden = true;
     tokenField.append(tokenLabel, tokenForm, panel.tokenNotice);
-    step1.append(stepsList, portalActions, tokenField);
-    panel.setup.append(step1);
+    step1Body.append(stepsList, portalActions, tokenField);
+    step1.append(step1Body);
+    stepsCard.append(step1);
 
-    const step2 = element("section", "discord-card");
-    const step2Head = element("div", "discord-step-head");
-    step2Head.append(element("span", "discord-step-number", "2"));
-    step2Head.append(element("h3", "discord-step-title", "Start the relay"));
+    const step2 = element("section", "discord-step");
+    step2.append(stepHead("2", "Start the relay", "Runs on this computer. Arc can manage it for you."));
     panel.step2 = element("div", "discord-step-body");
-    step2.append(step2Head, panel.step2);
-    panel.setup.append(step2);
+    step2.append(panel.step2);
+    stepsCard.append(step2);
 
-    const step3 = element("section", "discord-card");
-    const step3Head = element("div", "discord-step-head");
-    step3Head.append(element("span", "discord-step-number", "3"));
-    step3Head.append(element("h3", "discord-step-title", "Pair your Discord server"));
+    const step3 = element("section", "discord-step");
+    step3.append(stepHead("3", "Pair your Discord server", "Link one server so its channels sync with Arc."));
     panel.step3 = element("div", "discord-step-body");
-    step3.append(step3Head, panel.step3);
-    panel.setup.append(step3);
+    step3.append(panel.step3);
+    stepsCard.append(step3);
+    panel.setup.append(stepsCard);
     content.append(panel.setup);
 
     panel.main = element("div", "discord-main");
     const syncCard = element("section", "discord-card");
-    syncCard.append(element("h3", "discord-section-title", "Discord server sync"));
-    panel.serverSync = element("div");
+    syncCard.append(element("h3", "discord-section-title", "Server sync"));
+    panel.serverSync = element("div", "discord-stack");
     syncCard.append(panel.serverSync);
     panel.main.append(syncCard);
 
     const chatsCard = element("section", "discord-card");
     const chatsHead = element("div", "discord-section-head");
     chatsHead.append(element("h3", "discord-section-title", "Chats"));
-    chatsHead.append(button("Refresh", "refresh", "action-button--secondary action-button--sm"));
+    chatsHead.append(button("Refresh", "refresh", "action-button--ghost action-button--sm"));
     panel.chats = element("div");
     chatsCard.append(chatsHead, panel.chats);
-    chatsCard.append(element("p", "discord-note", "Chats appear in the Agents tab. Each linked chat has a channel in Arc Chats."));
+    chatsCard.append(element("p", "discord-note", "Chats also appear in the Agents tab."));
     panel.main.append(chatsCard);
 
     const helpCard = element("section", "discord-card");
-    helpCard.append(element("h3", "discord-section-title", "Chat in your Discord server"));
+    const helpDetails = element("details", "discord-advanced");
+    helpDetails.append(element("summary", "", "Commands and behavior"));
+    const helpBody = element("div", "discord-advanced-body");
     const helpList = element("ul", "discord-help");
     const helpLines = [
-      "Arc uses the bot-managed Arc Chats category in your linked Discord server. Direct messages to the bot are not used.",
-      "Each channel in Arc Chats is one Arc chat. Send messages in that channel to talk to its chat, and desktop changes show there too.",
-      "Send /new [title] in any channel in the linked server to create a new Arc chat and channel.",
-      "Send /status or /stop in a mapped channel for that chat.",
-      "Send /clear in a mapped channel to clear Discord messages there. The bot can delete user and bot messages in server channels; the Arc chat stays.",
-      "Send /unpair in any channel in the linked server to disconnect from Discord.",
+      "Each channel in Arc Chats is one Arc chat; messages and desktop changes sync both ways. Direct messages to the bot are not used.",
+      "Use /new [title] in a channel to create a new Arc chat and channel.",
+      "Use /status or /stop in a mapped channel for that chat.",
+      "Use /clear to clear Discord messages in the channel; the Arc chat stays.",
+      "Use /unpair to disconnect the server from Discord.",
+      "Chats use Supervised mode and request approval in Discord before running tools. Questions open in Arc.",
     ];
     for (const line of helpLines) helpList.append(element("li", "", line));
-    helpCard.append(helpList);
-    helpCard.append(element("p", "discord-note", "Chats use Supervised mode, appear in the Agents tab, and request approval in Discord before running tools. Questions still open in Arc."));
+    helpBody.append(helpList);
+    helpDetails.append(helpBody);
+    helpCard.append(helpDetails);
     panel.main.append(helpCard);
     content.append(panel.main);
 
@@ -1975,7 +1992,7 @@ export async function activate(api) {
       panel.relayInput.value = next;
       void applyRelayUrl(next);
     });
-    const relayNote = element("p", "discord-note", `Defaults to the local relay at ${DEFAULT_RELAY_URL}. Use an HTTPS URL for a remote relay. Changing the URL disconnects the current pairing.`);
+    const relayNote = element("p", "discord-note", `Defaults to ${DEFAULT_RELAY_URL}. Use HTTPS for a remote relay. Changing the URL disconnects the current pairing.`);
     panel.warning = element("p", "discord-warning", "This relay URL uses plain HTTP. Use HTTPS for any non-local relay.");
     relayCard.append(relayLabel, relayForm, relayNote, panel.warning);
     panel.settings.append(relayCard);
@@ -1983,9 +2000,9 @@ export async function activate(api) {
     const startupCard = element("section", "discord-card");
     startupCard.append(element("h3", "discord-section-title", "Startup"));
     const setting = element("div", "discord-setting");
-    const settingText = element("div");
+    const settingText = element("div", "discord-setting-copy");
     settingText.append(element("div", "discord-setting-title", "Start local relay when Arc starts"));
-    settingText.append(element("p", "discord-note", "Arc starts the bundled local relay automatically when the editor opens. Uses the saved bot token and only applies to local relay URLs."));
+    settingText.append(element("p", "discord-note", "Uses the saved bot token. Applies to local relay URLs only."));
     const switchLabel = element("label", "discord-switch");
     panel.autoStartInput = element("input");
     panel.autoStartInput.type = "checkbox";
@@ -2003,7 +2020,7 @@ export async function activate(api) {
 
     const localCard = element("section", "discord-card");
     localCard.append(element("h3", "discord-section-title", "Local relay"));
-    panel.settingsRelay = element("div", "discord-settings-relay");
+    panel.settingsRelay = element("div", "discord-stack");
     localCard.append(panel.settingsRelay);
     panel.settings.append(localCard);
     content.append(panel.settings);
