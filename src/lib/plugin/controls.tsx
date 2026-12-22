@@ -6,9 +6,9 @@ import ThemeColorPicker from "../../components/ThemeColorPicker";
 import { Select } from "../../ui";
 import type { SelectOption } from "../../ui/Select";
 
-export type PluginControl<P> = { update: (props: Partial<P>) => void; dispose: () => void };
+type PluginControl<P> = { update: (props: Partial<P>) => void; dispose: () => void };
 
-export type PluginSelectProps = {
+type PluginSelectProps = {
   value: string;
   options: SelectOption[];
   onChange: (value: string) => void;
@@ -16,14 +16,14 @@ export type PluginSelectProps = {
   disabled?: boolean;
 };
 
-export type PluginColorPickerProps = {
+type PluginColorPickerProps = {
   label: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
 };
 
-export type PluginShortcutProps = {
+type PluginShortcutProps = {
   value: string;
   ariaLabel: string;
   onChange: (value: string) => void;

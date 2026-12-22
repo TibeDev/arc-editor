@@ -5,7 +5,7 @@ let configured = false;
 
 const models = new Map<string, Monaco.editor.ITextModel>();
 
-export const MAX_HOT_CLEAN_MODELS = 8;
+const MAX_HOT_CLEAN_MODELS = 8;
 
 const LANGUAGE_BY_EXTENSION: Record<string, string> = { // eslint-disable-line quality/no-known-value-widening -- extensions come from arbitrary workspace paths.
   html: "html",

@@ -807,7 +807,7 @@
 .agents-message-bubble {
   max-width: 78%;
   padding:var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-lg, var(--radius-lg));
+  border-radius: var(--radius-lg);
   background: var(--app-raised);
   border: 1px solid var(--app-border-subtle);
   white-space: pre-wrap;
@@ -857,7 +857,7 @@
 .agents-markdown pre {
   overflow-x: auto;
   padding:var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-md, var(--radius-md));
+  border-radius: var(--radius-md);
   background: var(--app-raised);
   border: 1px solid var(--app-border-subtle);
   font-size: var(--font-md);
@@ -913,7 +913,7 @@
 
 .agents-tool {
   border: 1px solid var(--app-border);
-  border-radius: var(--radius-md, var(--radius-md));
+  border-radius: var(--radius-md);
   background: var(--app-surface);
   padding:var(--space-sm);
   font-size: var(--font-md);
@@ -948,7 +948,7 @@
   margin:calc(var(--space-sm) - 1px) 0 0;
   padding:var(--space-sm);
   background: var(--app-canvas);
-  border-radius: var(--radius-sm, var(--radius-sm));
+  border-radius: var(--radius-sm);
 }
 
 .agents-notice {
@@ -956,7 +956,7 @@
   align-items: center;
   gap:var(--space-sm);
   padding:var(--space-sm);
-  border-radius: var(--radius-sm, var(--radius-sm));
+  border-radius: var(--radius-sm);
   background: var(--app-raised);
   color: var(--app-muted);
   font-size: var(--font-sm);
@@ -968,7 +968,7 @@
 
 .agents-card {
   border: 1px solid var(--app-border-subtle);
-  border-radius: var(--radius-md, var(--radius-md));
+  border-radius: var(--radius-md);
   background: var(--app-surface);
   padding:var(--space-lg);
 }
@@ -1030,7 +1030,7 @@
   gap:2px;
   padding:var(--space-sm);
   border: 1px solid var(--app-border-subtle);
-  border-radius: var(--radius-sm, var(--radius-sm));
+  border-radius: var(--radius-sm);
   background: var(--app-raised);
   color: var(--app-text);
   text-align: left;
@@ -1051,7 +1051,7 @@
   resize: vertical;
   padding:var(--space-sm);
   border: 1px solid var(--app-border);
-  border-radius: var(--radius-sm, var(--radius-sm));
+  border-radius: var(--radius-sm);
   background: var(--app-raised);
   color: var(--app-text);
   font: inherit;
@@ -1267,14 +1267,6 @@
 
 .agents-dictation.is-error {
   color: var(--app-error);
-}
-
-.agents-dictation-dot {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-circle);
-  background: var(--app-error);
 }
 
 .agents-dictation-label {
@@ -1776,7 +1768,7 @@
   flex-direction: column;
   padding:var(--space-xs);
   border: 1px solid var(--app-border);
-  border-radius: var(--radius-md, var(--radius-md));
+  border-radius: var(--radius-md);
   background: var(--app-raised);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
   z-index: var(--z-split);
@@ -1787,7 +1779,7 @@
   align-items: baseline;
   gap:var(--space-sm);
   padding:var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm, var(--radius-sm));
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--app-text);
   text-align: left;

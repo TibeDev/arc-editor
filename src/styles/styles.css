@@ -1125,9 +1125,6 @@ input:focus-visible {
 .editor-footer .settings-launch[draggable="true"]:active {
   cursor: grabbing;
 }
-.toolbar-group-button {
-  position: relative;
-}
 .toolbar-group-count {
   position: absolute;
   right: -3px;

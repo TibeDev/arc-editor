@@ -16,7 +16,7 @@ import type {
   ProviderStatus,
 } from "../agents/types";
 
-export type PluginAgentsCreateOptions = {
+type PluginAgentsCreateOptions = {
   projectId: string;
   providerInstanceId: string;
   model?: AgentModelRef;
@@ -26,7 +26,7 @@ export type PluginAgentsCreateOptions = {
   owned?: boolean;
 };
 
-export type PluginAgentsHandlers = {
+type PluginAgentsHandlers = {
   onItem?: (item: AgentItem) => void;
   onRun?: (run: AgentRun) => void;
   onApproval?: (approval: AgentApproval) => void;

@@ -135,7 +135,7 @@ export type PluginToolbarGroup = {
   pluginName: string;
 };
 
-export type PluginContext = {
+type PluginContext = {
   workspace: string;
   target?: { name: string; path: string; kind: "file" | "directory" };
 };
@@ -232,7 +232,7 @@ export type PluginLanguageProviderEntry = {
   pluginId: string;
 };
 
-export type PluginEditorSnapshot = {
+type PluginEditorSnapshot = {
   path: string;
   name: string;
   text: string;
@@ -249,9 +249,9 @@ export type PluginAppSnapshot = {
   theme: ThemeDefinition;
 };
 
-export const PLUGIN_APP_VIEWS = ["explorer", "search", "settings", "themeMaker", "preview", "agents", "github", "issues", "plugins", "builder", "remote"] as const;
+const PLUGIN_APP_VIEWS = ["explorer", "search", "settings", "themeMaker", "preview", "agents", "github", "issues", "plugins", "builder", "remote"] as const;
 export type PluginAppView = (typeof PLUGIN_APP_VIEWS)[number];
-export type PluginAgentsTarget = {
+type PluginAgentsTarget = {
   projectId?: string;
   threadId?: string;
   newChat?: boolean;
@@ -259,8 +259,8 @@ export type PluginAgentsTarget = {
   send?: boolean;
   providerId?: string;
 };
-export type PluginCreationKind = "theme" | "app-theme" | "plugin";
-export type PluginInstallOptions = { apply?: boolean; replace?: boolean };
+type PluginCreationKind = "theme" | "app-theme" | "plugin";
+type PluginInstallOptions = { apply?: boolean; replace?: boolean };
 
 export type PluginSettingDescription = {
   id: string;
@@ -272,8 +272,8 @@ export type PluginSettingDescription = {
 };
 
 export type PluginDisposable = { dispose: () => void };
-export type PluginRange = { from: number; to: number };
-export type PluginPosition = { line: number; column: number; offset: number };
+type PluginRange = { from: number; to: number };
+type PluginPosition = { line: number; column: number; offset: number };
 export type PluginEditorContext = {
   path: string;
   uri: string;
@@ -293,7 +293,7 @@ export type PluginWorkspaceEdit = {
   documentChanges?: { uri: string; edits: PluginEdit[]; version?: number }[];
 };
 export type PluginLanguageSelector = string | { language?: string; scheme?: string; pattern?: string } | (string | { language?: string; scheme?: string; pattern?: string })[];
-export type PluginConfigurationProperty = {
+type PluginConfigurationProperty = {
   type: string;
   default?: unknown;
   description?: string;
@@ -302,23 +302,23 @@ export type PluginConfigurationProperty = {
   minimum?: number;
   maximum?: number;
 };
-export type PluginConfigurationSchema = {
+type PluginConfigurationSchema = {
   id: string;
   title?: string;
   properties: Record<string, PluginConfigurationProperty>;
 };
-export type PluginMonarchLanguage = {
+type PluginMonarchLanguage = {
   keywords?: string[];
   tokenizer: Record<string, unknown[]>;
   [key: string]: unknown;
 };
-export type PluginLanguageConfiguration = {
+type PluginLanguageConfiguration = {
   comments?: { lineComment?: string; blockComment?: [string, string] };
   brackets?: [string, string][];
   autoClosingPairs?: { open: string; close: string }[];
   [key: string]: unknown;
 };
-export type PluginCompletionKind =
+type PluginCompletionKind =
   | "text"
   | "method"
   | "function"
@@ -365,7 +365,7 @@ export type PluginDocumentSymbol = {
   children?: PluginDocumentSymbol[];
 };
 export type PluginFoldingRange = { from: number; to: number; kind?: "comment" | "imports" | "region" };
-export type PluginSemanticToken = { from: number; to?: number; length?: number; type: string; modifiers?: string[] };
+type PluginSemanticToken = { from: number; to?: number; length?: number; type: string; modifiers?: string[] };
 export type PluginDiagnostic = {
   severity?: "error" | "warning" | "info" | "hint";
   message: string;
@@ -384,31 +384,31 @@ export type PluginLanguageDefinition = {
   configuration?: PluginLanguageConfiguration;
 };
 export type PluginLanguageContribution = PluginLanguageDefinition & { pluginId: string; pluginName: string };
-export type PluginCompletionProvider = {
+type PluginCompletionProvider = {
   provideCompletionItems: (context: { path: string; language: string; text: string; offset: number; line: string; from: number; to: number }) => PluginCompletionItem[] | Promise<PluginCompletionItem[]>;
   resolveCompletionItem?: (item: PluginCompletionItem) => PluginCompletionItem | Promise<PluginCompletionItem>;
 };
-export type PluginHoverProvider = {
+type PluginHoverProvider = {
   provideHover: (context: { path: string; language: string; text: string; offset: number; line: string }) => unknown;
 };
-export type PluginLocationProvider = {
+type PluginLocationProvider = {
   provideLocations: (context: { path: string; language: string; text: string; offset: number; word: string; newName?: string }) => unknown;
   provideRename?: (context: { path: string; language: string; text: string; offset: number; word: string; newName: string }) => unknown;
 };
-export type PluginRangeProvider = {
+type PluginRangeProvider = {
   provideRanges: (context: { path: string; language: string; text: string; offset: number }) => unknown;
 };
-export type PluginFormattingProvider = {
+type PluginFormattingProvider = {
   provideFormatting: (document: { path: string; language: string; text: string; range?: PluginRange }) => string | Promise<string>;
 };
-export type PluginFoldingProvider = {
+type PluginFoldingProvider = {
   provideFoldingRanges?: (context: { path: string; language: string; text: string }) => PluginFoldingRange[] | Promise<PluginFoldingRange[]>;
   provideFoldingRange?: (context: { path: string; language: string; text: string; line: number }) => PluginRange | null;
 };
-export type PluginSemanticTokensProvider = {
+type PluginSemanticTokensProvider = {
   provideRanges: (context: { path: string; language: string; text: string; offset: number }) => PluginSemanticToken[] | Promise<PluginSemanticToken[]>;
 };
-export type PluginSemanticTokensOptions = {
+type PluginSemanticTokensOptions = {
   legend?: { tokenTypes: string[]; tokenModifiers: string[] };
 };
 export type PluginDiagnosticsCollection = {
@@ -450,14 +450,14 @@ export type PluginSocketHandle = {
   onClose: (handler: () => void) => () => void;
   close: () => Promise<void>;
 };
-export type PluginWebSocketHandle = {
+type PluginWebSocketHandle = {
   send: (data: string | Uint8Array) => void;
   close: (code?: number, reason?: string) => void;
   onMessage: (handler: (data: string | Uint8Array) => void) => () => void;
   onError: (handler: (error: string) => void) => () => void;
   onClose: (handler: (event: { code: number; reason: string }) => void) => () => void;
 };
-export type PluginMcpServerDefinition = {
+type PluginMcpServerDefinition = {
   type?: "stdio" | "http";
   command?: string;
   executable?: string;
@@ -473,7 +473,7 @@ export type PluginMcpServerHandle = PluginDisposable & {
   call: (method: string, params?: unknown) => Promise<unknown>;
 };
 
-export type PluginApi = {
+type PluginApi = {
   plugin: { id: string; name: string; version: string };
   workspace: string;
   platform: "windows" | "linux" | "macos";

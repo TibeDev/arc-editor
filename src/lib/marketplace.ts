@@ -17,9 +17,9 @@ const GITHUB_WEB_BASE = "https://github.com/TibeDev/arc-marketplace/tree/main";
 
 export type MarketplaceFile = { path: string; size: number; sha256: string };
 
-export type MarketplaceEntryType = "plugin" | "theme";
+type MarketplaceEntryType = "plugin" | "theme";
 
-export type MarketplaceSource =
+type MarketplaceSource =
   | { kind: "marketplace"; path: string }
   | { kind: "github"; repository: string; ref: string; path?: string };
 
