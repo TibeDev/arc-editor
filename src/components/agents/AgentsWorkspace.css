@@ -1319,7 +1319,7 @@
 
 .agents-dictation-bar {
   width: 2px;
-  height: calc(3px + var(--dictation-level, 0) * var(--dictation-bar, 1) * 13px);
+  height: 3px;
   border-radius: var(--radius-pill);
   background: currentColor;
   transition: height var(--motion-fast) ease;

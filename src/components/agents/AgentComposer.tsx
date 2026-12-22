@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 import { ArrowUp, FileText, Mic, Paperclip, Square, X } from "lucide-react";
 import { useAgentsHost } from './host';
 import type { AgentsHostFiles } from './host';
@@ -760,9 +759,22 @@ export default function AgentComposer({
         <div
           className="agents-dictation-pill"
           role="status"
-          style={{ "--dictation-level": speech.state.level } as CSSProperties}
+          aria-label={
+            speech.state.phase === "starting"
+              ? "Loading speech model"
+              : speech.state.phase === "stopping"
+                ? "Transcribing"
+                : "Listening"
+          }
         >
           {speech.state.phase === "starting" ? (
+            <>
+              <span className="agents-dictation-spinner" aria-hidden="true" />
+              <span className="agents-dictation-label">
+                Loading speech model…
+              </span>
+            </>
+          ) : speech.state.phase === "stopping" ? (
             <span className="agents-dictation-spinner" aria-hidden="true" />
           ) : (
             <span className="agents-dictation-wave" aria-hidden="true">
@@ -770,18 +782,13 @@ export default function AgentComposer({
                 <span
                   key={index}
                   className="agents-dictation-bar"
-                  style={{ "--dictation-bar": scale } as CSSProperties}
+                  style={{
+                    height: `${3 + speech.state.level * scale * 13}px`,
+                  }}
                 />
               ))}
             </span>
           )}
-          <span className="agents-dictation-label">
-            {speech.state.phase === "starting"
-              ? "Loading speech model…"
-              : speech.state.phase === "stopping"
-                ? "Transcribing"
-                : "Listening"}
-          </span>
           {dictationPreview ? (
             <span className="agents-dictation-preview">{dictationPreview}</span>
           ) : null}

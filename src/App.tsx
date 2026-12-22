@@ -2359,6 +2359,7 @@ function App() {
     toolbarItems.map((item) => [item.id, item]),
   );
   const toolbarEntryNodes = new Map<string, ReactNode>();
+  for (const item of toolbarItems) toolbarEntryNodes.set(item.id, item.node);
 
   const resolveUserGroupEntry = (group: ToolbarGroup) => {
     const key = toolbarGroupKey(group.id);
