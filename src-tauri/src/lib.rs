@@ -3,6 +3,8 @@ mod fsutil;
 mod github;
 mod http;
 #[cfg(target_os = "linux")]
+mod linux_vblank;
+#[cfg(target_os = "linux")]
 mod linux_webview;
 mod plugin;
 mod preview;

@@ -220,4 +220,15 @@ describe("themeCss", () => {
     expect(Number(match?.[1])).toBeGreaterThanOrEqual(0.35);
     expect(Number(match?.[1])).toBeLessThanOrEqual(0.55);
   });
+
+  it("disables glass filters when transparency is off", () => {
+    const off = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, editorGlassEnabled: false });
+    expect(off).toContain("--glass-chrome-filter:none");
+    expect(off).toContain("--glass-surface-filter:none");
+    expect(off).toContain("--glass-settings-filter:none");
+    expect(off).toContain("--glass-overlay-filter:none");
+    const on = themeCss(DEFAULT_THEME, DEFAULT_SETTINGS);
+    expect(on).toContain("--glass-chrome-filter:blur(12px) saturate(1.2)");
+    expect(on).toContain("--glass-surface-filter:blur(18px) saturate(130%)");
+  });
 });

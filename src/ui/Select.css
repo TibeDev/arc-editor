@@ -76,8 +76,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   font: inherit;
-  backdrop-filter: var(--glass-surface-filter, blur(18px) saturate(130%));
-  -webkit-backdrop-filter: var(--glass-surface-filter, blur(18px) saturate(130%));
+  backdrop-filter: var(--glass-surface-filter);
+  -webkit-backdrop-filter: var(--glass-surface-filter);
 }
 
 .arc-select-option {
@@ -149,8 +149,8 @@
 }
 
 .app-shell.editor-glass-enabled .settings-row .arc-select-trigger {
-  backdrop-filter: blur(var(--editor-glass-blur, 18px));
-  -webkit-backdrop-filter: blur(var(--editor-glass-blur, 18px));
+  backdrop-filter: var(--glass-surface-filter);
+  -webkit-backdrop-filter: var(--glass-surface-filter);
 }
 
 .github-field .arc-select {
