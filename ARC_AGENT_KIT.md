@@ -247,7 +247,7 @@ An app theme changes layout, density, radii, typography, transitions, chrome, sc
 
 Manifest rules (enforced by Arc):
 
-- `id`: matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Do not use built-in IDs: `arc-modern`, `arc-classic`. The install folder name must equal the id.
+- `id`: matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Do not use built-in IDs: `arc-modern`, `arc-sonoma`, `arc-classic`. The install folder name must equal the id.
 - `name`: non-empty string, at most 80 characters.
 - `description`: string, at most 200 characters.
 - `tags`: optional array of at most three non-empty strings, each at most 32 characters.

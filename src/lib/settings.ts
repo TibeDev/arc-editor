@@ -36,6 +36,17 @@ export const APP_THEMES: AppThemeDefinition[] = [
     source: "builtin",
   },
   {
+    id: "arc-sonoma",
+    name: "Arc Sonoma",
+    description: "Floating panels, continuous corners, and borderless depth.",
+    tags: ["Squircle", "Floating panels", "Borderless"],
+    interfaceFont: UI_FONT_STACK,
+    editorFont: CODE_FONT_STACK,
+    terminalFont: CODE_FONT_STACK,
+    defaultColorTheme: "obsidian",
+    source: "builtin",
+  },
+  {
     id: "arc-classic",
     name: "Arc Classic",
     description: "The default Arc layout with flat chrome and tight spacing.",
