@@ -42,7 +42,7 @@ function parseJson(raw: string | null) {
   }
 }
 
-export function normalizeToolbarLayout(layout: ToolbarLayout): ToolbarLayout {
+function normalizeToolbarLayout(layout: ToolbarLayout): ToolbarLayout {
   const groups: ToolbarGroup[] = [];
   const groupedItems = new Set<string>();
   for (const group of layout.groups) {

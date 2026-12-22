@@ -4,7 +4,7 @@ export type BreakpointsMap = Record<string, number[]>;
 
 export type VerifiedBreakpoints = Record<string, boolean>;
 
-export function breakpointKey(source: string, line: number): string {
+function breakpointKey(source: string, line: number): string {
   return `${source}:${line}`;
 }
 

@@ -16,7 +16,7 @@ import Select from "../ui/Select";
 import { Badge, Button, Card, EmptyState, IconButton, Input } from "../ui";
 import { startGithubDeviceAuth } from "../lib/githubAuth";
 
-export type GithubChange = {
+type GithubChange = {
   path: string;
   status: string;
   staged: boolean;

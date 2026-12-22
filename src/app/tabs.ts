@@ -29,7 +29,7 @@ export type TabIconName =
   | "run-debug"
   | "debug-console";
 
-export type TabDefinition = {
+type TabDefinition = {
   key: string;
   kind: "internal";
   label: string;
@@ -37,7 +37,7 @@ export type TabDefinition = {
   restorable: boolean;
 };
 
-export const TAB_DEFINITIONS: readonly TabDefinition[] = [
+const TAB_DEFINITIONS: readonly TabDefinition[] = [
   { key: GITHUB_TAB_KEY, kind: "internal", label: "Git", icon: "git", restorable: true },
   { key: ISSUES_TAB_KEY, kind: "internal", label: "Issues", icon: "issues", restorable: true },
   { key: AGENTS_TAB_KEY, kind: "internal", label: "Agents", icon: "agents", restorable: true },

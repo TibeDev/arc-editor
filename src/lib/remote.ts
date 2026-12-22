@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "./transport";
 
-export type RemoteSession = {
+type RemoteSession = {
   id: string;
   label: string;
   createdAt: number;
@@ -17,7 +17,7 @@ export type RemoteRoute = {
   label: string;
 };
 
-export type TailscaleInfo = {
+type TailscaleInfo = {
   installed: boolean;
   running: boolean;
   online: boolean;

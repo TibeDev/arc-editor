@@ -40,7 +40,7 @@ export type SpeechToTextAdapter = {
   cancel: () => Promise<void>;
 };
 
-export type SpeechPhase = "idle" | "starting" | "recording" | "stopping";
+type SpeechPhase = "idle" | "starting" | "recording" | "stopping";
 
 export type SpeechState = {
   phase: SpeechPhase;

@@ -7,7 +7,7 @@ export type AgentProject = {
   updatedAt: string;
 };
 
-export type AgentProviderKind = "protocol" | "terminal";
+type AgentProviderKind = "protocol" | "terminal";
 
 export type AgentProviderInstance = {
   id: string;
@@ -154,13 +154,13 @@ export type AgentApproval = {
   resolvedAt?: string;
 };
 
-export type AgentQuestionOption = {
+type AgentQuestionOption = {
   label: string;
   description?: string;
   value?: string;
 };
 
-export type AgentQuestionKind =
+type AgentQuestionKind =
   | "text"
   | "number"
   | "boolean"
@@ -251,7 +251,7 @@ export type ProviderInstallStep = {
   needsNpm: boolean;
 };
 
-export type ProviderAvailabilityStatus =
+type ProviderAvailabilityStatus =
   | "installed"
   | "npx"
   | "missing"
