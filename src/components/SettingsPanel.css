@@ -700,63 +700,9 @@
   width: 100%;
   min-width: 0;
   display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.app-theme-choice-body {
-  display: flex;
-  flex: 1;
-  min-width: 0;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-xs);
-}
-
-.app-theme-choice .app-theme-preview {
-  width: 64px;
-  height: 44px;
-  flex: 0 0 64px;
-  min-height: 0;
-  padding: var(--space-xs);
-  display: flex;
-  flex-direction: row;
-  gap: var(--space-xs);
-  overflow: hidden;
-  background: var(--app-canvas);
-  border: 1px solid var(--app-border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: none;
-  pointer-events: none;
-}
-
-.app-theme-preview-sidebar {
-  width: 16px;
-  flex: 0 0 16px;
-  background: var(--app-surface);
-  border-radius: var(--radius-sm);
-}
-
-.app-theme-preview-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.app-theme-preview-tab {
-  width: 60%;
-  height: 8px;
-  background: var(--app-hover);
-  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
-}
-
-.app-theme-preview-editor {
-  flex: 1;
-  background: var(--app-surface);
-  border-radius: var(--radius-sm);
 }
 
 .app-theme-choice-description {
