@@ -32,3 +32,5 @@ arc-mobile keeps a copy of this folder in `app/src/components/agents/`. After a 
 ## Verify
 
 `npm run verify:fast`, then screenshots through the preview harness (`?preview=agents`, see `docs/design/README.md`).
+
+- The sidebar groups projects under one collapsible named section per visible computer (local and peers) with persisted collapse state. Composer models and catalogs come from the selected project's owning computer. Comments/hidden peers are managed in the Remote Development panel's Computers section; Agents links to it.

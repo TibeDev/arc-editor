@@ -15,11 +15,13 @@ import {
 } from "lucide-react";
 import { showArcDialog } from "../../lib/dialog";
 import type {
+  AgentComputer,
   AgentProject,
   AgentProviderInstance,
   AgentThreadSummary,
   OpenInEditor,
 } from "../../lib/agents/types";
+import { sourceOfId } from "../../lib/agents/store";
 import { Button, IconButton, Input } from "../../ui";
 import { menuIndex, typeaheadIndex } from "../../lib/a11y";
 import { startThreadDrag } from "./agentPanes";
@@ -29,6 +31,7 @@ import ProviderIcon from "./ProviderIcon";
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
 export default function AgentSidebar({
+  computers = [],
   projects,
   threads,
   providers,
@@ -51,7 +54,9 @@ export default function AgentSidebar({
   openInEditor = "arc",
   allowWorktreeOpen = true,
   onClose,
+  onOpenRemoteSettings,
 }: {
+  computers?: AgentComputer[];
   projects: AgentProject[];
   threads: AgentThreadSummary[];
   providers: AgentProviderInstance[];
@@ -74,6 +79,7 @@ export default function AgentSidebar({
   openInEditor?: OpenInEditor;
   allowWorktreeOpen?: boolean;
   onClose?: () => void;
+  onOpenRemoteSettings?: () => void;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(activeProjectId ? [activeProjectId] : []),
@@ -91,6 +97,20 @@ export default function AgentSidebar({
     y: number;
   } | null>(null);
   const [query, setQuery] = useState("");
+  const [collapsedComputers, setCollapsedComputers] = useState<Set<string>>(() => {
+    try {
+      const saved: unknown = JSON.parse(
+        localStorage.getItem("arc.agentComputerCollapsed") ?? "[]",
+      );
+      return new Set(
+        Array.isArray(saved)
+          ? saved.filter((entry): entry is string => typeof entry === "string")
+          : [],
+      );
+    } catch {
+      return new Set();
+    }
+  });
   const menuRef = useRef<HTMLDivElement>(null);
   const menuReturnFocusRef = useRef<HTMLElement | null>(null);
   const search = query.trim().toLowerCase();
@@ -477,61 +497,46 @@ export default function AgentSidebar({
     );
   });
 
-  return (
-    <aside className="agents-sidebar" aria-label="Agent projects and chats">
-      <div className="agents-sidebar-top">
-        <span>Workspace</span>
-        {onClose ? (
-          <IconButton
-            label="Close projects and chats"
-            onClick={onClose}
-          >
-            <X size={18} />
-          </IconButton>
-        ) : showHide && onHide ? (
-          <IconButton
-            label="Hide projects and chats"
-            title="Hide projects and chats"
-            onClick={onHide}
-          >
-            <PanelLeftClose size={18} />
-          </IconButton>
-        ) : null}
-      </div>
-      <label className="agents-sidebar-search">
-        <Search size={16} />
-        <Input
-          type="search"
-          value={query}
-          placeholder="Search projects and chats"
-          aria-label="Search projects and chats"
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        {query ? (
-          <IconButton
-            label="Clear search"
-            onClick={() => setQuery("")}
-          >
-            <X size={15} />
-          </IconButton>
-        ) : null}
-      </label>
-      <section className="agents-sidebar-section">
-        <header>
-          <h2>Projects</h2>
-          <IconButton
-            label="Add project"
-            title="Add project"
-            onClick={() => {
-              setContextMenu(null);
-              onAddProject();
-            }}
-          >
-            <Plus size={17} />
-          </IconButton>
-        </header>
-        <ul className="agents-project-list">
-          {visibleProjects.map((project) => {
+  const localComputerId = computers.find((computer) => computer.local)?.id;
+  const computerForProject = (project: AgentProject) =>
+    project.sourceId ?? sourceOfId(project.id) ?? localComputerId ?? "local";
+  const toggleComputer = (computerId: string) => {
+    setCollapsedComputers((current) => {
+      const next = new Set(current);
+      if (next.has(computerId)) next.delete(computerId);
+      else next.add(computerId);
+      try {
+        localStorage.setItem("arc.agentComputerCollapsed", JSON.stringify([...next]));
+      } catch {
+        // Storage can be unavailable.
+      }
+      return next;
+    });
+  };
+  const computerSections =
+    computers.length > 0
+      ? computers.map((computer) => ({
+          id: computer.id,
+          name: computer.name,
+          local: computer.local,
+          direct: computer.direct,
+          projects: visibleProjects.filter(
+            (project) => computerForProject(project) === computer.id,
+          ),
+        }))
+      : [
+          {
+            id: "local",
+            name: "This computer",
+            local: true,
+            direct: false,
+            projects: visibleProjects,
+          },
+        ];
+  const shownSections = search
+    ? computerSections.filter((section) => section.projects.length > 0)
+    : computerSections;
+  const renderProject = (project: AgentProject) => {
             const projectThreads = grouped.get(project.id) ?? [];
             const projectChats = projectThreads.filter(
               (thread) =>
@@ -668,12 +673,113 @@ export default function AgentSidebar({
                 ) : null}
               </li>
             );
-          })}
-          {visibleProjects.length === 0 ? (
-            <li className="agents-empty-hint">
-              {projects.length === 0 ? "Add a project to begin." : "No matches."}
+  };
+
+  return (
+    <aside className="agents-sidebar" aria-label="Agent projects and chats">
+      <div className="agents-sidebar-top">
+        <span>Workspace</span>
+        {onClose ? (
+          <IconButton
+            label="Close projects and chats"
+            onClick={onClose}
+          >
+            <X size={18} />
+          </IconButton>
+        ) : showHide && onHide ? (
+          <IconButton
+            label="Hide projects and chats"
+            title="Hide projects and chats"
+            onClick={onHide}
+          >
+            <PanelLeftClose size={18} />
+          </IconButton>
+        ) : null}
+      </div>
+      <label className="agents-sidebar-search">
+        <Search size={16} />
+        <Input
+          type="search"
+          value={query}
+          placeholder="Search projects and chats"
+          aria-label="Search projects and chats"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {query ? (
+          <IconButton
+            label="Clear search"
+            onClick={() => setQuery("")}
+          >
+            <X size={15} />
+          </IconButton>
+        ) : null}
+      </label>
+      <section className="agents-sidebar-section">
+        <header>
+          <h2>Projects</h2>
+          <IconButton
+            label="Add project"
+            title="Add project"
+            onClick={() => {
+              setContextMenu(null);
+              onAddProject();
+            }}
+          >
+            <Plus size={17} />
+          </IconButton>
+        </header>
+        <ul className="agents-project-list agents-computer-list">
+        {shownSections.map((section) => {
+          const collapsed = collapsedComputers.has(section.id);
+          return (
+            <li className="agents-computer-section" key={section.id}>
+              <div className="agents-computer-row">
+                <IconButton
+                  label={`${collapsed ? "Expand" : "Collapse"} ${section.name}`}
+                  className="agents-computer-chevron"
+                  aria-expanded={!collapsed}
+                  onClick={() => toggleComputer(section.id)}
+                >
+                  {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                </IconButton>
+                <span className="agents-computer-name">{section.name}</span>
+                {section.local ? (
+                  <span className="agents-computer-tag">This computer</span>
+                ) : !section.direct ? (
+                  <span className="agents-computer-tag">Indirect</span>
+                ) : null}
+              </div>
+              {!collapsed ? (
+                <ul className="agents-project-list">
+                  {section.projects.length ? (
+                    section.projects.map(renderProject)
+                  ) : (
+                    <li className="agents-empty-hint">
+                      {search ? "No matches." : "No projects shared."}
+                    </li>
+                  )}
+                </ul>
+              ) : null}
             </li>
-          ) : null}
+          );
+        })}
+        {shownSections.length === 0 ? (
+          <li className="agents-empty-hint">
+            {projects.length === 0 ? "Add a project to begin." : "No matches."}
+          </li>
+        ) : null}
+        {onOpenRemoteSettings ? (
+          <li className="agents-computer-link-row">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="agents-computer-link"
+              onClick={onOpenRemoteSettings}
+            >
+              Pair computers and hide peers in Remote settings
+            </Button>
+          </li>
+        ) : null}
         </ul>
       </section>
     </aside>

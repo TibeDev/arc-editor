@@ -13,7 +13,7 @@ import type {
   OpenInEditor,
   ProviderStatus,
 } from "../../lib/agents/types";
-import { store } from "../../lib/agents/store";
+import { store, sourceOfId } from "../../lib/agents/store";
 import type { AgentCatalog } from "../../lib/agents/store";
 import { samePath } from "../../lib/agents/paths";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
@@ -120,6 +120,16 @@ export default function AgentConversation({
       setHandoffActive(false);
     }
   }, [detail.items.length, handoffActive]);
+  useEffect(() => {
+    if (!providerId) return;
+    void store.ensureModels(
+      providerId,
+      sourceOfId(providerId) ??
+        thread.sourceId ??
+        sourceOfId(thread.id) ??
+        sourceOfId(thread.projectId),
+    );
+  }, [thread.id, providerId, thread.sourceId, thread.projectId]);
   const models = modelsByProvider[providerId] ?? [];
   const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
@@ -141,7 +151,13 @@ export default function AgentConversation({
         : "",
     );
     setVariant(restoringThread ? (thread.model?.variant ?? "") : "");
-    void store.ensureModels(nextProviderId);
+    void store.ensureModels(
+      nextProviderId,
+      sourceOfId(nextProviderId) ??
+        thread.sourceId ??
+        sourceOfId(thread.id) ??
+        sourceOfId(thread.projectId),
+    );
   };
   const activeRun = [...detail.runs]
     .reverse()

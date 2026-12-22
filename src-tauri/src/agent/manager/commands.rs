@@ -1,8 +1,13 @@
 use super::*;
 
-#[tauri::command]
-pub fn agent_project_list(state: State<'_, AgentManager>) -> Vec<AgentProject> {
+pub(crate) fn local_agent_project_list(manager: &AgentManager) -> Vec<AgentProject> {
+    let state = manager;
+
     state.lock().projects.clone()
+}
+
+pub fn agent_project_list(state: State<'_, AgentManager>) -> Vec<AgentProject> {
+    local_agent_project_list(&state)
 }
 
 #[tauri::command]
@@ -38,12 +43,14 @@ pub async fn agent_project_pick(app: AppHandle) -> Result<Option<String>, String
         .transpose()
 }
 
-#[tauri::command(async)]
-pub async fn agent_project_add(
-    app: AppHandle,
-    state: State<'_, AgentManager>,
+pub(crate) async fn local_agent_project_add(
+    app: &AppHandle,
+    manager: &AgentManager,
     path: String,
 ) -> Result<AgentProject, String> {
+    let app = app.clone();
+    let state = manager;
+
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("A project path is required.".to_string());
@@ -92,12 +99,22 @@ pub async fn agent_project_add(
     Ok(project)
 }
 
-#[tauri::command(async)]
-pub async fn agent_project_remove(
+pub async fn agent_project_add(
     app: AppHandle,
     state: State<'_, AgentManager>,
+    path: String,
+) -> Result<AgentProject, String> {
+    local_agent_project_add(&app, &state, path).await
+}
+
+pub(crate) async fn local_agent_project_remove(
+    app: &AppHandle,
+    manager: &AgentManager,
     project_id: String,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let project_path_value = project_path(&state, &project_id);
     let thread_ids: Vec<String> = state
@@ -151,13 +168,23 @@ pub async fn agent_project_remove(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_project_set_trust(
+pub async fn agent_project_remove(
     app: AppHandle,
     state: State<'_, AgentManager>,
     project_id: String,
+) -> Result<(), String> {
+    local_agent_project_remove(&app, &state, project_id).await
+}
+
+pub(crate) async fn local_agent_project_set_trust(
+    app: &AppHandle,
+    manager: &AgentManager,
+    project_id: String,
     trusted: bool,
 ) -> Result<AgentProject, String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let project = state
         .projects
@@ -172,11 +199,21 @@ pub async fn agent_project_set_trust(
     Ok(result)
 }
 
-#[tauri::command]
-pub fn agent_thread_list(
+pub async fn agent_project_set_trust(
+    app: AppHandle,
     state: State<'_, AgentManager>,
+    project_id: String,
+    trusted: bool,
+) -> Result<AgentProject, String> {
+    local_agent_project_set_trust(&app, &state, project_id, trusted).await
+}
+
+pub(crate) fn local_agent_thread_list(
+    manager: &AgentManager,
     project_id: Option<String>,
 ) -> Vec<AgentThreadSummary> {
+    let state = manager;
+
     let mut state = state.lock();
     let thread_ids: Vec<String> = state
         .threads
@@ -207,7 +244,26 @@ pub fn agent_thread_list(
     threads
 }
 
-#[tauri::command(async)]
+pub fn agent_thread_list(
+    state: State<'_, AgentManager>,
+    project_id: Option<String>,
+) -> Vec<AgentThreadSummary> {
+    local_agent_thread_list(&state, project_id)
+}
+
+pub(crate) async fn local_agent_thread_create(
+    app: &AppHandle,
+    manager: &AgentManager,
+    project_id: String,
+    provider_instance_id: String,
+    model: Option<AgentModelRef>,
+) -> Result<AgentThread, String> {
+    let app = app.clone();
+    let state = manager;
+
+    create_thread(&app, state, project_id, provider_instance_id, model, None)
+}
+
 pub async fn agent_thread_create(
     app: AppHandle,
     state: State<'_, AgentManager>,
@@ -215,7 +271,7 @@ pub async fn agent_thread_create(
     provider_instance_id: String,
     model: Option<AgentModelRef>,
 ) -> Result<AgentThread, String> {
-    create_thread(&app, &state, project_id, provider_instance_id, model, None)
+    local_agent_thread_create(&app, &state, project_id, provider_instance_id, model).await
 }
 
 pub(super) struct ThreadOwner {
@@ -347,12 +403,14 @@ pub(super) fn create_thread(
     Ok(result)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_open(
-    app: AppHandle,
-    state: State<'_, AgentManager>,
+pub(crate) async fn local_agent_thread_open(
+    app: &AppHandle,
+    manager: &AgentManager,
     thread_id: String,
 ) -> Result<AgentThreadDetail, String> {
+    let app = app.clone();
+    let state = manager;
+
     let (thread, index) = {
         let mut state = state.lock();
         let index =
@@ -414,11 +472,20 @@ pub async fn agent_thread_open(
     })
 }
 
-#[tauri::command]
-pub fn agent_subagent_open(
+pub async fn agent_thread_open(
+    app: AppHandle,
     state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<AgentThreadDetail, String> {
+    local_agent_thread_open(&app, &state, thread_id).await
+}
+
+pub(crate) fn local_agent_subagent_open(
+    manager: &AgentManager,
     subagent_id: String,
 ) -> Result<AgentSubagentDetail, String> {
+    let state = manager;
+
     let mut state = state.lock();
     let subagent = state
         .subagents
@@ -440,13 +507,22 @@ pub fn agent_subagent_open(
     Ok(AgentSubagentDetail { subagent, items })
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_rename(
-    app: AppHandle,
+pub fn agent_subagent_open(
     state: State<'_, AgentManager>,
+    subagent_id: String,
+) -> Result<AgentSubagentDetail, String> {
+    local_agent_subagent_open(&state, subagent_id)
+}
+
+pub(crate) async fn local_agent_thread_rename(
+    app: &AppHandle,
+    manager: &AgentManager,
     thread_id: String,
     title: String,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let title = title.trim();
     if title.is_empty() {
         return Err("A chat title is required.".to_string());
@@ -459,6 +535,15 @@ pub async fn agent_thread_rename(
     save_threads(&state)?;
     events::emit(&app, events::THREAD_UPDATED, &thread);
     Ok(())
+}
+
+pub async fn agent_thread_rename(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    title: String,
+) -> Result<(), String> {
+    local_agent_thread_rename(&app, &state, thread_id, title).await
 }
 
 fn switch_thread_provider(
@@ -501,26 +586,39 @@ fn switch_thread_provider(
     Ok(thread)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_set_provider(
-    app: AppHandle,
-    state: State<'_, AgentManager>,
+pub(crate) async fn local_agent_thread_set_provider(
+    app: &AppHandle,
+    manager: &AgentManager,
     thread_id: String,
     provider_instance_id: String,
 ) -> Result<AgentThread, String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let thread = switch_thread_provider(&mut state, &thread_id, &provider_instance_id)?;
     events::emit(&app, events::THREAD_UPDATED, &thread);
     Ok(thread)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_set_model(
+pub async fn agent_thread_set_provider(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    provider_instance_id: String,
+) -> Result<AgentThread, String> {
+    local_agent_thread_set_provider(&app, &state, thread_id, provider_instance_id).await
+}
+
+pub(crate) async fn local_agent_thread_set_model(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
     model: Option<AgentModelRef>,
 ) -> Result<AgentThread, String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     state.threads[index].model = model;
@@ -531,13 +629,24 @@ pub async fn agent_thread_set_model(
     Ok(thread)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_set_permission_mode(
+pub async fn agent_thread_set_model(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    model: Option<AgentModelRef>,
+) -> Result<AgentThread, String> {
+    local_agent_thread_set_model(&app, &state, thread_id, model).await
+}
+
+pub(crate) async fn local_agent_thread_set_permission_mode(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
     mode: String,
 ) -> Result<AgentThread, String> {
+    let app = app.clone();
+    let state = manager;
+
     let mode = permissions::validate_mode(&mode)?.to_string();
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -549,13 +658,24 @@ pub async fn agent_thread_set_permission_mode(
     Ok(thread)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_archive(
+pub async fn agent_thread_set_permission_mode(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    mode: String,
+) -> Result<AgentThread, String> {
+    local_agent_thread_set_permission_mode(&app, &state, thread_id, mode).await
+}
+
+pub(crate) async fn local_agent_thread_archive(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
     archived: bool,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     state.threads[index].archived_at = archived.then(iso_now);
@@ -566,12 +686,23 @@ pub async fn agent_thread_archive(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_delete(
+pub async fn agent_thread_archive(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    archived: bool,
 ) -> Result<(), String> {
+    local_agent_thread_archive(&app, &state, thread_id, archived).await
+}
+
+pub(crate) async fn local_agent_thread_delete(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
+) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     if state
@@ -617,14 +748,24 @@ pub async fn agent_thread_delete(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_send(
+pub async fn agent_thread_delete(
     app: AppHandle,
     state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<(), String> {
+    local_agent_thread_delete(&app, &state, thread_id).await
+}
+
+pub(crate) async fn local_agent_thread_send(
+    app: &AppHandle,
+    manager: &AgentManager,
     thread_id: String,
     text: String,
     model: Option<AgentModelRef>,
 ) -> Result<String, String> {
+    let app = app.clone();
+    let state = manager;
+
     if text.trim().is_empty() {
         return Err("A message is required.".to_string());
     }
@@ -665,10 +806,10 @@ pub async fn agent_thread_send(
             .ok_or_else(|| "Chat not found.".to_string())?
     };
     if driver == Driver::Codex {
-        return codex_send(&app, &state, thread_id, text, model);
+        return codex_send(&app, state, thread_id, text, model);
     }
     if driver.is_acp() {
-        return acp_send(&app, &state, thread_id, text, model);
+        return acp_send(&app, state, thread_id, text, model);
     }
     let (run_id, thread, project, api, seed) = {
         let mut state = state.lock();
@@ -733,7 +874,7 @@ pub async fn agent_thread_send(
         }
     }
     let native = native.unwrap_or_default();
-    if sync_opencode_mcp(&state, &api, &project, &thread_id).is_err() {
+    if sync_opencode_mcp(state, &api, &project, &thread_id).is_err() {
         let mut locked = state.lock();
         append_item(
             &app,
@@ -774,12 +915,24 @@ pub async fn agent_thread_send(
     Ok(run_id)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_interrupt(
+pub async fn agent_thread_send(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    text: String,
+    model: Option<AgentModelRef>,
+) -> Result<String, String> {
+    local_agent_thread_send(&app, &state, thread_id, text, model).await
+}
+
+pub(crate) async fn local_agent_thread_interrupt(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     {
         let manager = state.lock();
         let driver = manager
@@ -795,10 +948,10 @@ pub async fn agent_thread_interrupt(
             .map(|provider| provider.driver);
         drop(manager);
         if driver == Some(Driver::Codex) {
-            return codex_interrupt(&app, &state, &thread_id);
+            return codex_interrupt(&app, state, &thread_id);
         }
         if driver.is_some_and(Driver::is_acp) {
-            return acp_interrupt(&state, &thread_id);
+            return acp_interrupt(state, &thread_id);
         }
     }
     let (thread, project, has_run, api) = {
@@ -833,14 +986,24 @@ pub async fn agent_thread_interrupt(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_approval_respond(
+pub async fn agent_thread_interrupt(
     app: AppHandle,
     state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<(), String> {
+    local_agent_thread_interrupt(&app, &state, thread_id).await
+}
+
+pub(crate) async fn local_agent_approval_respond(
+    app: &AppHandle,
+    manager: &AgentManager,
     approval_id: String,
     decision: String,
     feedback: Option<String>,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let decision_value = permissions::validate_decision(&decision)?;
     let codex_reply = {
         let state = state.lock();
@@ -909,7 +1072,7 @@ pub async fn agent_approval_respond(
             None => json!({ "outcome": { "outcome": "cancelled" } }),
         };
         client.reply(&raw_id, outcome)?;
-        mark_approval_resolved(&app, &state, &approval_id, decision_value)?;
+        mark_approval_resolved(&app, state, &approval_id, decision_value)?;
         return Ok(());
     }
     let (approval, project, session, api) = {
@@ -951,13 +1114,25 @@ pub async fn agent_approval_respond(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_question_respond(
+pub async fn agent_approval_respond(
     app: AppHandle,
     state: State<'_, AgentManager>,
+    approval_id: String,
+    decision: String,
+    feedback: Option<String>,
+) -> Result<(), String> {
+    local_agent_approval_respond(&app, &state, approval_id, decision, feedback).await
+}
+
+pub(crate) async fn local_agent_question_respond(
+    app: &AppHandle,
+    manager: &AgentManager,
     question_id: String,
     answers: Value,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let (question, codex, acp, api, session, directory) = {
         let state = state.lock();
         let question = state
@@ -1067,12 +1242,23 @@ pub async fn agent_question_respond(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_question_reject(
+pub async fn agent_question_respond(
     app: AppHandle,
     state: State<'_, AgentManager>,
     question_id: String,
+    answers: Value,
 ) -> Result<(), String> {
+    local_agent_question_respond(&app, &state, question_id, answers).await
+}
+
+pub(crate) async fn local_agent_question_reject(
+    app: &AppHandle,
+    manager: &AgentManager,
+    question_id: String,
+) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let (codex, acp, api, session, request_id, directory) = {
         let state = state.lock();
         let question = state
@@ -1153,13 +1339,30 @@ pub async fn agent_question_reject(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> Result<(), String> {
+pub async fn agent_question_reject(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    question_id: String,
+) -> Result<(), String> {
+    local_agent_question_reject(&app, &state, question_id).await
+}
+
+pub(crate) async fn local_agent_reconcile(
+    app: &AppHandle,
+    manager: &AgentManager,
+) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let threads = state.lock().threads.clone();
     for thread in threads {
         events::emit(&app, events::THREAD_UPDATED, &thread);
     }
     Ok(())
+}
+
+pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> Result<(), String> {
+    local_agent_reconcile(&app, &state).await
 }
 
 #[cfg(test)]

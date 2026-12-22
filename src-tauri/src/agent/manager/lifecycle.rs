@@ -47,8 +47,9 @@ pub(super) fn status_payload(state: &AgentState, error: Option<String>) -> Provi
     status
 }
 
-#[tauri::command]
-pub fn agent_provider_list(state: State<'_, AgentManager>) -> Vec<AgentProviderInstance> {
+pub(crate) fn local_agent_provider_list(manager: &AgentManager) -> Vec<AgentProviderInstance> {
+    let state = manager;
+
     state
         .lock()
         .providers
@@ -59,6 +60,10 @@ pub fn agent_provider_list(state: State<'_, AgentManager>) -> Vec<AgentProviderI
             provider
         })
         .collect()
+}
+
+pub fn agent_provider_list(state: State<'_, AgentManager>) -> Vec<AgentProviderInstance> {
+    local_agent_provider_list(&state)
 }
 
 pub(super) fn detect_providers(
@@ -96,11 +101,13 @@ pub(super) fn detect_providers(
     list
 }
 
-#[tauri::command(async)]
-pub async fn agent_provider_detect(
-    app: AppHandle,
+pub(crate) async fn local_agent_provider_detect(
+    _manager: &AgentManager,
+    app: &AppHandle,
     refresh: Option<bool>,
 ) -> Result<Vec<catalog::Availability>, String> {
+    let app = app.clone();
+
     let refresh = refresh.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
         detect_providers(&app.state::<AgentManager>(), refresh)
@@ -109,16 +116,30 @@ pub async fn agent_provider_detect(
     .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-pub fn agent_provider_status(state: State<'_, AgentManager>) -> ProviderStatus {
+pub async fn agent_provider_detect(
+    app: AppHandle,
+    refresh: Option<bool>,
+) -> Result<Vec<catalog::Availability>, String> {
+    local_agent_provider_detect(&app.state::<AgentManager>(), &app, refresh).await
+}
+
+pub(crate) fn local_agent_provider_status(manager: &AgentManager) -> ProviderStatus {
+    let state = manager;
+
     provider_status(&state.lock())
 }
 
-#[tauri::command(async)]
-pub async fn agent_provider_start(
-    app: AppHandle,
+pub fn agent_provider_status(state: State<'_, AgentManager>) -> ProviderStatus {
+    local_agent_provider_status(&state)
+}
+
+pub(crate) async fn local_agent_provider_start(
+    _manager: &AgentManager,
+    app: &AppHandle,
     provider_instance_id: Option<String>,
 ) -> Result<ProviderStatus, String> {
+    let app = app.clone();
+
     blocking(move || {
         let state = app.state::<AgentManager>();
         let processes = app.state::<ProcessManager>();
@@ -128,22 +149,41 @@ pub async fn agent_provider_start(
     .await
 }
 
-#[tauri::command(async)]
+pub async fn agent_provider_start(
+    app: AppHandle,
+    provider_instance_id: Option<String>,
+) -> Result<ProviderStatus, String> {
+    local_agent_provider_start(&app.state::<AgentManager>(), &app, provider_instance_id).await
+}
+
+pub(crate) async fn local_agent_provider_stop(
+    app: &AppHandle,
+    manager: &AgentManager,
+    processes: &ProcessManager,
+) -> Result<ProviderStatus, String> {
+    let app = app.clone();
+    let state = manager;
+
+    let _guard = state.provider_lock.lock_or_recover();
+    stop_provider(&app, state, processes);
+    Ok(status_payload(&state.lock(), None))
+}
+
 pub async fn agent_provider_stop(
     app: AppHandle,
     state: State<'_, AgentManager>,
     processes: State<'_, ProcessManager>,
 ) -> Result<ProviderStatus, String> {
-    let _guard = state.provider_lock.lock_or_recover();
-    stop_provider(&app, &state, &processes);
-    Ok(status_payload(&state.lock(), None))
+    local_agent_provider_stop(&app, &state, &processes).await
 }
 
-#[tauri::command(async)]
-pub async fn agent_provider_restart(
-    app: AppHandle,
+pub(crate) async fn local_agent_provider_restart(
+    _manager: &AgentManager,
+    app: &AppHandle,
     provider_instance_id: Option<String>,
 ) -> Result<ProviderStatus, String> {
+    let app = app.clone();
+
     blocking(move || {
         let state = app.state::<AgentManager>();
         let processes = app.state::<ProcessManager>();
@@ -166,6 +206,13 @@ pub async fn agent_provider_restart(
         start_provider(&app, &state, &processes, provider_instance_id.as_deref())
     })
     .await
+}
+
+pub async fn agent_provider_restart(
+    app: AppHandle,
+    provider_instance_id: Option<String>,
+) -> Result<ProviderStatus, String> {
+    local_agent_provider_restart(&app.state::<AgentManager>(), &app, provider_instance_id).await
 }
 
 pub(super) fn start_provider(

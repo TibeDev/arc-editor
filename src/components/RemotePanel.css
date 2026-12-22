@@ -253,3 +253,51 @@
     width: 100%;
   }
 }
+
+.remote-computers {
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--app-raised);
+  padding: var(--space-xl);
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.remote-computers .remote-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.remote-computers-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  justify-content: space-between;
+}
+
+.remote-subsection {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.remote-subsection h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+
+.remote-connect-row {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+}
+
+.remote-connect-row .ui-input {
+  flex: 1;
+  min-width: 0;
+}

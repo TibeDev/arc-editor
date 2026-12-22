@@ -28,6 +28,7 @@ pub struct Ctx {
     pub server: Mutex<Option<ServerHandle>>,
     pub generation: tokio::sync::watch::Sender<u64>,
     pub tailscale: Mutex<tailscale::TailscaleInfo>,
+    peer: std::sync::OnceLock<Arc<crate::peer::PeerRuntime>>,
     lifecycle: tokio::sync::Mutex<()>,
 }
 
@@ -41,6 +42,22 @@ const SHUTDOWN_WAIT: Duration = Duration::from_secs(3);
 
 pub struct RemoteState {
     ctx: Arc<Ctx>,
+}
+
+impl RemoteState {
+    pub(crate) fn peer(&self) -> Arc<crate::peer::PeerRuntime> {
+        self.ctx
+            .peer
+            .get()
+            .cloned()
+            .expect("peer runtime initialized")
+    }
+}
+
+impl Ctx {
+    pub(crate) fn peer(&self) -> Arc<crate::peer::PeerRuntime> {
+        self.peer.get().cloned().expect("peer runtime initialized")
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -97,6 +114,13 @@ impl RemoteState {
             config.save(&data_dir)?;
         }
         let auth = auth::AuthStore::load(&data_dir);
+        let environment_id = config.environment_id.clone().unwrap_or_default();
+        let peer = Arc::new(crate::peer::PeerRuntime::new(
+            app.clone(),
+            data_dir.clone(),
+            environment_id,
+            crate::peer::computer_name(),
+        ));
         let (events, _) = tokio::sync::broadcast::channel(1024);
         let (generation, _) = tokio::sync::watch::channel(0);
         let ctx = Arc::new(Ctx {
@@ -108,8 +132,10 @@ impl RemoteState {
             server: Mutex::new(None),
             generation,
             tailscale: Mutex::new(tailscale::TailscaleInfo::default()),
+            peer: std::sync::OnceLock::new(),
             lifecycle: tokio::sync::Mutex::new(()),
         });
+        let _ = ctx.peer.set(peer);
         sync_push_sessions(&ctx);
         events::start(&ctx);
         Ok(Self { ctx })
@@ -503,6 +529,10 @@ async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
         }
     }
     let generation = next_generation(ctx);
+    let routes: Vec<String> = build_routes(&config, port, &info)
+        .into_iter()
+        .map(|route| route.url)
+        .collect();
     let router = server::router(ctx.clone());
     let mut tasks = Vec::new();
     for listener in listeners {
@@ -537,6 +567,9 @@ async fn start_locked(ctx: &Arc<Ctx>) -> Result<u16, String> {
             }
         }
     }));
+    if let Some(peer) = ctx.peer.get() {
+        peer.spawn_network(port, routes, config.lan_enabled, config.tailscale_enabled);
+    }
     *ctx.server.lock_or_recover() = Some(ServerHandle { port, tasks });
     Ok(port)
 }
@@ -551,6 +584,9 @@ async fn stop_locked(ctx: &Arc<Ctx>) {
         return;
     };
     next_generation(ctx);
+    if let Some(peer) = ctx.peer.get() {
+        peer.stop_network().await;
+    }
     let wait = async {
         for task in handle.tasks {
             let _ = task.await;
@@ -599,6 +635,7 @@ pub fn bootstrap(ctx: &Ctx) -> serde_json::Value {
         "protocolVersion": 1,
         "environmentId": config.environment_id.unwrap_or_default(),
         "routes": routes,
+        "computers": ctx.peer().computers(false),
         "tailscale": info,
         "speechToText": crate::stt::remote::snapshot(&ctx.app),
     })

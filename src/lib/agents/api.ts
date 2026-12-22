@@ -1,6 +1,7 @@
 import { invoke, listen } from "../transport";
 import type {
   AgentApproval,
+  AgentComputer,
   AgentItem,
   AgentModel,
   AgentModelRef,
@@ -27,7 +28,11 @@ import type {
   PushStatus,
 } from "./types";
 
+const sourceArg = (source?: string) => (source ? { source } : {});
+
 export const agentsApi = {
+  computers: (includeHidden = false) =>
+    invoke<AgentComputer[]>("agent_computers", { includeHidden }),
   listProjects: () => invoke<AgentProject[]>("agent_project_list"),
   pickProject: () => invoke<string | null>("agent_project_pick"),
   addProject: (path: string) => invoke<AgentProject>("agent_project_add", { path }),
@@ -35,19 +40,27 @@ export const agentsApi = {
     invoke<void>("agent_project_remove", { projectId }),
   setProjectTrust: (projectId: string, trusted: boolean) =>
     invoke<AgentProject>("agent_project_set_trust", { projectId, trusted }),
-  listProviders: () => invoke<AgentProviderInstance[]>("agent_provider_list"),
-  providerStatus: () => invoke<ProviderStatus>("agent_provider_status"),
-  providerStart: (providerInstanceId?: string) =>
+  listProviders: (source?: string) =>
+    invoke<AgentProviderInstance[]>("agent_provider_list", sourceArg(source)),
+  providerStatus: (source?: string) =>
+    invoke<ProviderStatus>("agent_provider_status", sourceArg(source)),
+  providerStart: (providerInstanceId?: string, source?: string) =>
     invoke<ProviderStatus>("agent_provider_start", {
       providerInstanceId: providerInstanceId ?? null,
+      ...sourceArg(source),
     }),
-  providerStop: () => invoke<ProviderStatus>("agent_provider_stop"),
-  providerRestart: (providerInstanceId?: string) =>
+  providerStop: (source?: string) =>
+    invoke<ProviderStatus>("agent_provider_stop", sourceArg(source)),
+  providerRestart: (providerInstanceId?: string, source?: string) =>
     invoke<ProviderStatus>("agent_provider_restart", {
       providerInstanceId: providerInstanceId ?? null,
+      ...sourceArg(source),
     }),
-  detectProviders: (refresh = false) =>
-    invoke<ProviderAvailability[]>("agent_provider_detect", { refresh }),
+  detectProviders: (refresh = false, source?: string) =>
+    invoke<ProviderAvailability[]>("agent_provider_detect", {
+      refresh,
+      ...sourceArg(source),
+    }),
   listThreads: (projectId?: string) =>
     invoke<AgentThreadSummary[]>("agent_thread_list", {
       projectId: projectId ?? null,
@@ -114,16 +127,28 @@ export const agentsApi = {
   terminalClose: (id: string) => invoke<void>("terminal_close", { id }),
   interrupt: (threadId: string) =>
     invoke<void>("agent_thread_interrupt", { threadId }),
-  models: (providerInstanceId: string) =>
-    invoke<AgentModel[]>("agent_model_list", { providerInstanceId }),
-  modelCache: () =>
-    invoke<Record<string, AgentModel[]>>("agent_model_cache"),
-  agents: (providerInstanceId: string) =>
-    invoke<AgentOption[]>("agent_agent_list", { providerInstanceId }),
-  commands: (providerInstanceId: string) =>
-    invoke<ProviderCommand[]>("agent_command_list", { providerInstanceId }),
-  skills: (providerInstanceId: string) =>
-    invoke<ProviderSkill[]>("agent_skill_list", { providerInstanceId }),
+  models: (providerInstanceId: string, source?: string) =>
+    invoke<AgentModel[]>("agent_model_list", {
+      providerInstanceId,
+      ...sourceArg(source),
+    }),
+  modelCache: (source?: string) =>
+    invoke<Record<string, AgentModel[]>>("agent_model_cache", sourceArg(source)),
+  agents: (providerInstanceId: string, source?: string) =>
+    invoke<AgentOption[]>("agent_agent_list", {
+      providerInstanceId,
+      ...sourceArg(source),
+    }),
+  commands: (providerInstanceId: string, source?: string) =>
+    invoke<ProviderCommand[]>("agent_command_list", {
+      providerInstanceId,
+      ...sourceArg(source),
+    }),
+  skills: (providerInstanceId: string, source?: string) =>
+    invoke<ProviderSkill[]>("agent_skill_list", {
+      providerInstanceId,
+      ...sourceArg(source),
+    }),
   respondApproval: (
     approvalId: string,
     decision: "once" | "always" | "reject",
@@ -172,6 +197,7 @@ export type AgentsEventHandlers = {
     providerInstanceId: string;
     models: AgentModel[];
   }) => void;
+  onComputers?: (update: { computers?: AgentComputer[] }) => void;
 };
 
 export async function subscribeAgents(
@@ -204,6 +230,8 @@ export async function subscribeAgents(
   if (handlers.onNotice) await add("agent://notice", handlers.onNotice);
   if (handlers.onModelsUpdated)
     await add("agent://models-updated", handlers.onModelsUpdated);
+  if (handlers.onComputers)
+    await add("agent://computers-changed", handlers.onComputers);
   return () => {
     for (const unlisten of unlisteners) unlisten();
   };
