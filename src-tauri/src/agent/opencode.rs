@@ -156,10 +156,11 @@ pub fn request(
 }
 
 fn truncate(value: &str, limit: usize) -> String {
-    if value.len() <= limit {
+    if value.chars().count() <= limit {
         value.to_string()
     } else {
-        format!("{}…", &value[..limit])
+        let prefix: String = value.chars().take(limit).collect();
+        format!("{prefix}…")
     }
 }
 
@@ -871,6 +872,12 @@ pub(crate) fn form_questions(data: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncates_on_char_boundaries() {
+        assert_eq!(truncate("日本語テキスト", 3), "日本語…");
+        assert_eq!(truncate("ééé", 3), "ééé");
+    }
 
     #[test]
     fn encodes_directory_query() {
