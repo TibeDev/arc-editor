@@ -1170,11 +1170,21 @@ mod tests {
         assert!(validate_repo_slug("owner/name/extra").is_err());
         assert!(validate_repo_slug("../name").is_err());
         assert!(validate_repo_slug("owner/..").is_err());
-        assert_eq!(editor_program("vscode"), Some(("code", "VS Code")));
-        assert_eq!(editor_program("cursor"), Some(("cursor", "Cursor")));
-        assert_eq!(editor_program("zed"), Some(("zed", "Zed")));
+        assert_eq!(editor_program("vscode"), Some((&["code"][..], "VS Code")));
+        assert_eq!(
+            editor_program("cursor"),
+            Some((&["cursor", "cursor-bin"][..], "Cursor"))
+        );
+        assert_eq!(
+            editor_program("zed"),
+            Some((&["zed", "zeditor"][..], "Zed"))
+        );
         assert_eq!(editor_program("arc"), None);
         assert_eq!(editor_program("sh"), None);
+        assert!(!editor_program("cursor")
+            .unwrap()
+            .0
+            .contains(&"cursor-agent"));
         let root = std::env::temp_dir().join(format!(
             "arc-clone-target-{}-{}",
             std::process::id(),
@@ -1185,5 +1195,22 @@ mod tests {
         fs::create_dir_all(root.join("repo")).unwrap();
         assert!(clone_target(&root, "repo").is_err());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn skips_non_executable_editor_candidates() {
+        let dir = test_dir("editor-exec");
+        let file = dir.join("editor");
+        fs::write(&file, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(!is_executable_file(&file));
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(is_executable_file(&file));
+        assert!(!is_executable_file(&dir));
+        let _ = fs::remove_dir_all(dir);
     }
 }
