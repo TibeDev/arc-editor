@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Check, Download, Search } from "lucide-react";
 import { providerNeedsInstall, store } from "../../lib/agents/store";
+import { menuIndex } from "../../lib/a11y";
 import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
 import { Button, Input } from "../../ui";
@@ -37,6 +39,8 @@ export default function AgentModelPicker({
   const { availability } = useAgentsStore();
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
   const selected = models.find(
     (model) => `${model.providerID}/${model.modelID}` === modelKey,
@@ -69,7 +73,10 @@ export default function AgentModelPicker({
       if (!rootRef.current?.contains(event.target as Node)) onOpenChange(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onOpenChange(false);
+      if (event.key === "Escape") {
+        onOpenChange(false);
+        window.requestAnimationFrame(() => triggerRef.current?.focus());
+      }
     };
     window.addEventListener("mousedown", onPointerDown, true);
     window.addEventListener("keydown", onKey);
@@ -113,14 +120,56 @@ export default function AgentModelPicker({
     );
   };
 
+  const closeAndRestore = () => {
+    onOpenChange(false);
+    window.requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+
   const choose = (key: string, nextVariant?: string) => {
     onModelChange(key, nextVariant);
-    onOpenChange(false);
+    closeAndRestore();
+  };
+
+  const onPopoverKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeAndRestore();
+      return;
+    }
+    const popover = popoverRef.current;
+    if (!popover) return;
+    const items = Array.from(popover.querySelectorAll<HTMLElement>(
+      ".agents-model-option, .agents-model-popover-providers > button",
+    )).filter((element) => !(element as HTMLButtonElement).disabled);
+    if (!items.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
+      const active = event.target as HTMLElement;
+      if (active.tagName === "INPUT") {
+        if (event.key === "ArrowDown" || event.key === "Home") {
+          event.preventDefault();
+          items[0].focus();
+          return;
+        }
+        if (event.key === "ArrowUp" || event.key === "End") {
+          event.preventDefault();
+          items.at(-1)?.focus();
+          return;
+        }
+      }
+      const current = items.indexOf(active);
+      const next = menuIndex(Math.max(0, current), items.length, event.key);
+      if (next !== null) {
+        event.preventDefault();
+        items[next].focus();
+      }
+    }
   };
 
   return (
     <div className="agents-model-picker" ref={rootRef}>
       <Button
+        ref={triggerRef}
         variant="ghost"
         size="sm"
         className="agents-model-trigger"
@@ -132,6 +181,12 @@ export default function AgentModelPicker({
             : fallbackName || "Select model"
         }
         onClick={() => onOpenChange(!open)}
+        onKeyDown={(event) => {
+          if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            onOpenChange(true);
+          }
+        }}
       >
         <ProviderIcon driver={provider?.driver ?? "opencode"} />
         <span>
@@ -142,11 +197,15 @@ export default function AgentModelPicker({
         </span>
       </Button>
       {open ? (
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Model dialog owns listbox keyboard navigation.
         <div
+          ref={popoverRef}
           className="agents-model-popover"
           role="dialog"
           aria-label="Model"
+          tabIndex={-1}
           style={{ maxHeight, maxWidth }}
+          onKeyDown={onPopoverKeyDown}
         >
           <div className="agents-model-popover-main">
             {terminal ? (
@@ -155,16 +214,17 @@ export default function AgentModelPicker({
               </p>
             ) : (
               <>
-                <label className="agents-model-search">
+                <div className="agents-model-search">
                   <Search size={14} />
                   <Input
                     autoFocus
                     type="text"
                     value={query}
                     placeholder="Search models..."
+                    aria-label="Search models"
                     onChange={(event) => setQuery(event.target.value)}
                   />
-                </label>
+                </div>
                 <div className="agents-model-popover-list">
                   {filtered.map((model) => {
                     const key = `${model.providerID}/${model.modelID}`;

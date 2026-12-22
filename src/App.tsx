@@ -329,13 +329,20 @@ function App() {
     y: number;
     actionId: string;
   } | null>(null);
+  const pluginToolbarMenuTrigger = useRef<HTMLElement | null>(null);
   const messageHovered = useRef(false);
   useEffect(() => {
     if (!pluginToolbarMenu) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPluginToolbarMenu(null);
+      if (event.key === "Escape") {
+        setPluginToolbarMenu(null);
+        pluginToolbarMenuTrigger.current?.focus();
+      }
     };
     window.addEventListener("keydown", closeOnEscape);
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(".context-menu[aria-label='Toolbar action'] .ui-menu-item")?.focus();
+    });
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [pluginToolbarMenu]);
   useEffect(() => {
@@ -2229,6 +2236,7 @@ function App() {
             onContextMenu={(event) => {
               event.preventDefault();
               event.stopPropagation();
+              pluginToolbarMenuTrigger.current = event.currentTarget;
               setContextMenu(null);
               setPluginToolbarMenu({
                 x: Math.max(
@@ -2425,15 +2433,21 @@ function App() {
               notificationsEnabled={settings.notificationsEnabled}
               messageHoveredRef={messageHovered}
               setMessage={setMessage}
+              onUndoDeletion={undoDeletion}
             />
             {pluginToolbarMenu && (
               <div
                 className="context-menu ui-menu"
+                role="menu"
+                aria-label="Toolbar action"
+                tabIndex={-1}
                 style={{ left: pluginToolbarMenu.x, top: pluginToolbarMenu.y }}
                 onMouseLeave={() => setPluginToolbarMenu(null)}
               >
                 <Button
                   variant="ghost"
+                  role="menuitem"
+                  className="ui-menu-item"
                   onClick={() =>
                     setPluginActionHidden(pluginToolbarMenu.actionId, true)
                   }

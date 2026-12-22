@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Eye, EyeOff, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
@@ -16,6 +16,8 @@ import { compareVersions, fetchPluginIcon, fetchRegistryIndex, fetchThemeSwatche
 import { openFolder } from "../lib/openFolder";
 import type { MarketplaceEntry, MarketplaceIndex, ThemeSwatches } from '../lib/marketplace';
 import { Button, EmptyState, IconButton, Input, ViewSwitch } from "../ui";
+import { showArcDialog } from "../lib/dialog";
+import { rovingIndex } from "../lib/a11y";
 import MarketplaceDetail from "./MarketplaceDetail";
 import type { MarketplaceInstallState } from "./MarketplaceDetail";
 import "./PluginPanel.css";
@@ -35,6 +37,21 @@ const PluginDocs = lazy(async () => {
 
 function PluginIcon({ image, glyph, color, fallback }: { image?: string; glyph?: string; color?: string; fallback: ReactElement }) {
   return <div className="plugin-card-icon">{image ? <img src={image} alt="" /> : glyph ? <span className="plugin-glyph" aria-hidden="true" style={color ? { color } : undefined}>{glyph}</span> : fallback}</div>;
+}
+
+function handleTabKeyDown(
+  event: ReactKeyboardEvent<HTMLButtonElement>,
+  current: number,
+  count: number,
+  activate: (index: number) => void,
+  ids: string[],
+  orientation: "horizontal" | "vertical" = "vertical",
+) {
+  const next = rovingIndex(current, count, event.key, orientation);
+  if (next === null) return;
+  event.preventDefault();
+  activate(next);
+  window.requestAnimationFrame(() => document.getElementById(ids[next])?.focus());
 }
 
 function downloadApiGuide() {
@@ -155,8 +172,8 @@ export default function PluginPanel({
       setMarketplace(result.index);
       setMarketplaceStale(result.stale);
       setMarketplaceSavedAt(result.savedAt);
-    } catch (error_) {
-      setMarketplaceError(String(error_));
+    } catch {
+      setMarketplaceError("Couldn't load the marketplace. Check your connection and try again.");
     } finally {
       setMarketplaceLoading(false);
     }
@@ -231,7 +248,15 @@ export default function PluginPanel({
   };
 
   const uninstall = async (plugin: InstalledPlugin) => {
-    if (!window.confirm(`Uninstall ${plugin.name}?`)) return;
+    const choice = await showArcDialog({
+      title: `Uninstall ${plugin.name}?`,
+      message: "This removes the plugin and its files from Arc. Your workspace files stay unchanged.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Uninstall", value: "uninstall", danger: true },
+      ],
+    });
+    if (choice !== "uninstall") return;
     setBusy(true);
     setError("");
     try {
@@ -244,6 +269,16 @@ export default function PluginPanel({
   };
 
   const removeTheme = async (id: string) => {
+    const theme = themes.find((entry) => entry.id === id);
+    const choice = await showArcDialog({
+      title: `Delete ${theme?.name ?? "theme"}?`,
+      message: "This removes the custom theme from Arc. It cannot be undone.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Delete", value: "delete", danger: true },
+      ],
+    });
+    if (choice !== "delete") return;
     setBusy(true);
     setError("");
     try {
@@ -325,147 +360,259 @@ export default function PluginPanel({
 
   const searchField = (placeholder: string) => <label className="plugin-search"><Search size={15} /><Input value={search} placeholder={placeholder} aria-label={placeholder} onChange={(event) => setSearch(event.target.value)} /></label>;
 
-  const marketplaceTypeTabs = <div className="plugin-type-tabs" role="tablist" aria-label="Marketplace type">
-    <Button role="tab" aria-selected={marketplaceType === "plugin"} variant="ghost" size="sm" className={`plugin-type-tab${marketplaceType === "plugin" ? " active" : ""}`} onClick={() => { setMarketplaceType("plugin"); setTagFilter([]); setSelectedMarketplaceId(null); }}>Plugins <span className="plugin-type-count">{marketplaceCounts.plugin}</span></Button>
-    <Button role="tab" aria-selected={marketplaceType === "theme"} variant="ghost" size="sm" className={`plugin-type-tab${marketplaceType === "theme" ? " active" : ""}`} onClick={() => { setMarketplaceType("theme"); setTagFilter([]); setSelectedMarketplaceId(null); }}>Themes <span className="plugin-type-count">{marketplaceCounts.theme}</span></Button>
+  const selectTab = (next: "installed" | "marketplace") => {
+    setTab(next);
+    setInstalledTypeFilter("all");
+    setTagFilter([]);
+    setSelectedMarketplaceId(null);
+  };
+  const selectMarketplaceType = (next: "plugin" | "theme") => {
+    setMarketplaceType(next);
+    setTagFilter([]);
+    setSelectedMarketplaceId(null);
+  };
+  const clearFilters = () => {
+    setSearch("");
+    setTagFilter([]);
+    setInstalledTypeFilter("all");
+  };
+  const marketplaceTypeTabs = <div className="plugin-type-tabs plugin-sidebar-tabs" role="tablist" aria-label="Marketplace type" aria-orientation="vertical">
+    {(["plugin", "theme"] as const).map((type, index) => {
+      const active = marketplaceType === type;
+      return (
+        <Button
+          key={type}
+          id={`plugin-type-tab-${type}`}
+          role="tab"
+          aria-selected={active}
+          aria-controls="plugin-marketplace-panel"
+          tabIndex={active ? 0 : -1}
+          variant="ghost"
+          size="sm"
+          className={`plugin-type-tab${active ? " active" : ""}`}
+          onClick={() => selectMarketplaceType(type)}
+          onKeyDown={(event) => handleTabKeyDown(
+            event,
+            index,
+            2,
+            (next) => selectMarketplaceType(next === 0 ? "plugin" : "theme"),
+            ["plugin-type-tab-plugin", "plugin-type-tab-theme"],
+            "vertical",
+          )}
+        >
+          <span>{type === "plugin" ? "Plugins" : "Themes"}</span>
+          <span className="plugin-type-count">{marketplaceCounts[type]}</span>
+        </Button>
+      );
+    })}
   </div>;
+
+  const sidebarTagFilters = activeTags.length > 0 ? <div className="plugin-sidebar-group">
+    <span className="plugin-sidebar-label">Tags</span>
+    <div className="plugin-sidebar-tags">
+      {activeTags.map((tag) => <Button
+        key={tag}
+        variant="ghost"
+        size="sm"
+        aria-pressed={tagFilter.includes(tag)}
+        className={`plugin-filter-button plugin-filter-tag${tagFilter.includes(tag) ? " active" : ""}`}
+        onClick={() => setTagFilter((current) => current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag])}
+      >{tag}</Button>)}
+    </div>
+  </div> : null;
 
   return <div className="plugin-panel">
     <header className="plugin-header">
       {showDocs ? <>
         <div className="plugin-heading"><BookOpen size={17} /><div><strong>Plugin API documentation</strong></div></div>
         <div className="plugin-header-actions"><Button variant="secondary" iconOnly title="Download API guide" aria-label="Download API guide" onClick={downloadApiGuide}><Download size={15} /></Button><Button variant="secondary" iconOnly title="Back to plugins" aria-label="Back to plugins" onClick={() => setShowDocs(false)}><ArrowLeft size={15} /></Button></div>
-      </> : <>
-        <div className="plugin-heading"><Puzzle size={19} /><div><strong>Plugins</strong></div></div>
-        <div className="plugin-header-actions">
-          <Button variant="secondary" iconOnly title="Plugin folder" aria-label="Open plugin folder" disabled={!pluginDirectory} onClick={() => void openPluginFolder()}><FolderOpen size={15} /></Button>
-          <Button variant="secondary" iconOnly title="API documentation" aria-label="Open API documentation" onClick={() => setShowDocs(true)}><BookOpen size={15} /></Button>
-          <Button variant="primary" iconOnly title="Import plugin ZIP" aria-label="Import plugin ZIP" disabled={busy} onClick={() => void install()}><Upload size={15} /></Button>
-        </div>
-      </>}
+      </> : <div className="plugin-heading"><Puzzle size={19} /><div><strong>Plugins</strong></div></div>}
     </header>
 
     {error && <div className="plugin-feedback error">{error}</div>}
 
     {showDocs ? <main className="plugin-docs-content">
       <article className="plugin-docs-markdown"><Suspense fallback={null}><PluginDocs /></Suspense></article>
-    </main> : <section className={`plugin-content plugin-view-${view}`}>
-      <div className="plugin-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "installed"} className={`plugin-tab${tab === "installed" ? " active" : ""}`} onClick={() => { setTab("installed"); setInstalledTypeFilter("all"); setTagFilter([]); setSelectedMarketplaceId(null); }}>Installed</button>
-        <button type="button" role="tab" aria-selected={tab === "marketplace"} className={`plugin-tab${tab === "marketplace" ? " active" : ""}`} onClick={() => { setTab("marketplace"); setTagFilter([]); setSelectedMarketplaceId(null); }}>Marketplace</button>
-      </div>
-      {tab === "installed" ? <>
-        <div className="plugin-section-heading">
-          <h2>Installed</h2><span>{visiblePlugins.length + visibleBuiltins.length + visibleThemes.length}</span>
-          <div className="plugin-section-tools">
-            <Button variant="secondary" iconOnly title="Refresh installed" aria-label="Refresh installed" disabled={pluginsLoading} onClick={onReloadPlugins}><RefreshCw size={14} className={pluginsLoading ? "spin" : ""} /></Button>
-            {searchField("Search installed")}
-            {viewSwitch}
+    </main> : <div className="plugin-layout">
+      <aside className="plugin-sidebar" aria-label="Plugins navigation and filters">
+        <div className="plugin-sidebar-group">
+          <span className="plugin-sidebar-label">Sections</span>
+          <div className="plugin-tabs" role="tablist" aria-label="Plugins sections" aria-orientation="vertical">
+            {(["installed", "marketplace"] as const).map((value, index) => {
+              const active = tab === value;
+              return (
+                <Button
+                  key={value}
+                  id={`plugin-tab-${value}`}
+                  variant="ghost"
+                  size="sm"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`plugin-panel-${value}`}
+                  tabIndex={active ? 0 : -1}
+                  className={`plugin-tab${active ? " active" : ""}`}
+                  onClick={() => selectTab(value)}
+                  onKeyDown={(event) => handleTabKeyDown(
+                    event,
+                    index,
+                    2,
+                    (next) => selectTab(next === 0 ? "installed" : "marketplace"),
+                    ["plugin-tab-installed", "plugin-tab-marketplace"],
+                    "vertical",
+                  )}
+                >
+                  {value === "installed" ? "Installed" : "Marketplace"}
+                </Button>
+              );
+            })}
           </div>
         </div>
-        <div className="plugin-filters">
-          <Button variant="ghost" size="sm" className={`plugin-filter-button${installedTypeFilter === "all" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("all"); setTagFilter([]); }}>All</Button>
-          <Button variant="ghost" size="sm" className={`plugin-filter-button${installedTypeFilter === "plugin" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("plugin"); setTagFilter([]); }}>Plugins</Button>
-          <Button variant="ghost" size="sm" className={`plugin-filter-button${installedTypeFilter === "theme" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("theme"); setTagFilter([]); }}>Themes</Button>
-          {activeTags.map((tag) => <Button key={tag} variant="ghost" size="sm" className={`plugin-filter-button plugin-filter-tag${tagFilter.includes(tag) ? " active" : ""}`} onClick={() => setTagFilter((current) => current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag])}>{tag}</Button>)}
+        <div className="plugin-sidebar-group">
+          <span className="plugin-sidebar-label">{tab === "installed" ? "Type" : "Marketplace"}</span>
+          {tab === "installed" ? <div className="plugin-filters plugin-sidebar-filters">
+            <Button variant="ghost" size="sm" aria-pressed={installedTypeFilter === "all"} className={`plugin-filter-button${installedTypeFilter === "all" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("all"); setTagFilter([]); }}>All</Button>
+            <Button variant="ghost" size="sm" aria-pressed={installedTypeFilter === "plugin"} className={`plugin-filter-button${installedTypeFilter === "plugin" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("plugin"); setTagFilter([]); }}>Plugins</Button>
+            <Button variant="ghost" size="sm" aria-pressed={installedTypeFilter === "theme"} className={`plugin-filter-button${installedTypeFilter === "theme" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("theme"); setTagFilter([]); }}>Themes</Button>
+          </div> : marketplaceTypeTabs}
         </div>
-        <div className="plugin-card-list">
-        {visiblePlugins.length || visibleBuiltins.length || visibleThemes.length ? <>
-          {visiblePlugins.map((plugin) => {
-            const panel = panels.find((candidate) => candidate.pluginId === plugin.id);
-            const pluginToolbarActions = toolbarActions.filter((action) => action.pluginId === plugin.id);
-            const toolbarIconVisible = pluginToolbarActions.some((action) => !hiddenToolbarActionIds.includes(action.id));
-            return <article className="plugin-card" key={plugin.id}>
-              <PluginIcon image={pluginIcons[plugin.id]} glyph={plugin.iconGlyph} color={plugin.iconColor} fallback={<Puzzle size={16} />} />
-              <div className="plugin-card-details"><strong>{plugin.name}<small>{plugin.builtin ? "Built-in" : plugin.version}</small></strong><span>{plugin.description || plugin.id}</span>
-                {plugin.tags?.length ? <div className="plugin-marketplace-meta">{plugin.tags.map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}</div> : null}
-              </div>
-              <div className="plugin-card-actions">
-                {pluginToolbarActions.length > 0 && <IconButton label={toolbarIconVisible ? `Hide ${plugin.name} toolbar icon` : `Show ${plugin.name} toolbar icon`} title={toolbarIconVisible ? "Hide toolbar icon" : "Show toolbar icon"} onClick={() => pluginToolbarActions.forEach((action) => onSetToolbarActionHidden(action.id, toolbarIconVisible))}>{toolbarIconVisible ? <Eye size={14} /> : <EyeOff size={14} />}</IconButton>}
-                {panel && <IconButton label={`Open ${panel.title} panel`} onClick={() => onOpenPanel(panel.id)}><SquareArrowOutUpRight size={14} /></IconButton>}
-                <Button size="sm" variant="secondary" className={`plugin-toggle-button${plugin.enabled ? " enabled" : ""}`} title={plugin.enabled ? "Disable plugin" : "Enable plugin"} disabled={busy} onClick={() => onTogglePlugin(plugin.id, !plugin.enabled)}>{plugin.enabled ? "Enabled" : "Disabled"}</Button>
-                <IconButton label={`Open ${plugin.name} files`} disabled={!pluginDirectory || busy} onClick={() => void openPluginFiles(plugin.id)}><FolderOpen size={14} /></IconButton>
-                <IconButton label={`Uninstall ${plugin.name}`} className="plugin-uninstall" disabled={busy} onClick={() => void uninstall(plugin)}><Trash2 size={14} /></IconButton>
-              </div>
-            </article>;
-          })}
-          {visibleBuiltins.map((plugin) => <article className="plugin-card" key={plugin.id}>
-            <PluginIcon glyph={plugin.iconGlyph} color={plugin.iconColor} fallback={<Plug size={16} />} />
-            <div className="plugin-card-details"><strong>{plugin.name}<small>Included</small></strong><span>{plugin.description}</span>
-              {plugin.tags?.length ? <div className="plugin-marketplace-meta">{plugin.tags.map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}</div> : null}
+        {sidebarTagFilters}
+        <div className="plugin-sidebar-group plugin-sidebar-actions">
+          <span className="plugin-sidebar-label">Manage</span>
+          <Button variant="secondary" size="sm" className="plugin-sidebar-action" disabled={!pluginDirectory} onClick={() => void openPluginFolder()}><FolderOpen size={14} /> Open folder</Button>
+          <Button variant="secondary" size="sm" className="plugin-sidebar-action" onClick={() => setShowDocs(true)}><BookOpen size={14} /> API docs</Button>
+          <Button variant="primary" size="sm" className="plugin-sidebar-action" disabled={busy} onClick={() => void install()}><Upload size={14} /> Import plugin ZIP</Button>
+        </div>
+      </aside>
+      <section className={`plugin-content plugin-view-${view}`}>
+        {tab === "installed" ? <div id="plugin-panel-installed" role="tabpanel" aria-labelledby="plugin-tab-installed">
+          <div className="plugin-section-heading">
+            <h2>Installed</h2><span>{visiblePlugins.length + visibleBuiltins.length + visibleThemes.length}</span>
+            <div className="plugin-section-tools">
+              <Button variant="secondary" iconOnly title="Refresh installed" aria-label="Refresh installed" disabled={pluginsLoading} onClick={onReloadPlugins}><RefreshCw size={14} className={pluginsLoading ? "spin" : ""} /></Button>
+              {searchField("Search installed")}
+              {viewSwitch}
             </div>
-            <div className="plugin-card-actions"><Button variant="secondary" size="sm" disabled={busy} onClick={() => void installBuiltin(plugin.id)}>Install</Button></div>
-          </article>)}
-          {visibleThemes.map((theme) => {
-            const custom = customThemeIds.has(theme.id);
-            const enabled = selectedThemeId === theme.id;
-            return <article className="plugin-card" key={`theme-${theme.id}`}>
-              <PluginIcon fallback={<Palette size={16} />} />
-              <div className="plugin-card-details"><strong>{theme.name}<small>{custom ? "Theme" : "Built-in theme"}</small></strong><span>Editor color theme</span>
-                <div className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</div>
-              </div>
-              <div className="plugin-card-actions">
-                <Button size="sm" variant="secondary" className={`plugin-toggle-button${enabled ? " enabled" : ""}`} title={enabled ? `${theme.name} is enabled` : `Enable ${theme.name}`} disabled={busy} onClick={() => onSelectTheme(theme.id)}>{enabled ? "Enabled" : "Disabled"}</Button>
-                {custom && <IconButton label={`Delete ${theme.name}`} className="plugin-uninstall" disabled={busy} onClick={() => void removeTheme(theme.id)}><Trash2 size={14} /></IconButton>}
-              </div>
-            </article>;
-          })}
-        </> : <EmptyState compact title={query || tagFilter.length || installedTypeFilter !== "all" ? "No entries match the current filters." : "Nothing installed yet."} />}
-        </div>
-      </> : <>
-        {!selectedMarketplaceEntry && <div className="plugin-section-heading">
-          <h2>Marketplace</h2><span>{visibleMarketplace.length}</span>
-          <div className="plugin-section-tools">
-            {updatedLabel && <small className="plugin-marketplace-updated">{marketplaceStale ? "Cached" : "Updated"} {updatedLabel}</small>}
-            <Button variant="secondary" iconOnly title="Refresh marketplace" aria-label="Refresh marketplace" disabled={marketplaceLoading} onClick={() => void loadMarketplace()}><RefreshCw size={14} className={marketplaceLoading ? "spin" : ""} /></Button>
-            {searchField("Search marketplace")}
-            {viewSwitch}
           </div>
-        </div>}
-        {marketplaceTypeTabs}
-        {selectedMarketplaceEntry ? <MarketplaceDetail
-          key={`${selectedMarketplaceEntry.id}:${selectedMarketplaceEntry.version}`}
-          entry={selectedMarketplaceEntry}
-          installState={marketplaceInstallState(selectedMarketplaceEntry)}
-          installBusy={marketplaceBusy.includes(selectedMarketplaceEntry.id)}
-          onInstall={() => void installMarketplace(selectedMarketplaceEntry)}
-          onBack={() => setSelectedMarketplaceId(null)}
-          onOpenUrl={(url) => void openExternalLink(url)}
-        /> : <>
-          {activeTags.length > 0 && <div className="plugin-filters">
-            {activeTags.map((tag) => <Button key={tag} variant="ghost" size="sm" className={`plugin-filter-button plugin-filter-tag${tagFilter.includes(tag) ? " active" : ""}`} onClick={() => setTagFilter((current) => current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag])}>{tag}</Button>)}
-          </div>}
-          {marketplaceError && <div className="plugin-feedback error">{marketplaceError}</div>}
-          {marketplaceStale && <div className="plugin-feedback plugin-marketplace-stale">Offline — showing the last cached marketplace index.</div>}
-          {marketplaceLoading && !marketplace ? <EmptyState compact title="Loading marketplace…" /> : <div className="plugin-card-list">
-            {visibleMarketplace.length ? visibleMarketplace.map((entry) => {
-              const state = marketplaceInstallState(entry);
-              const entryBusy = marketplaceBusy.includes(entry.id);
-              return <article className="plugin-card plugin-marketplace-card" key={`${entry.type}-${entry.id}`}>
-                <PluginIcon image={icons[entry.id]} glyph={entry.iconGlyph} color={entry.iconColor} fallback={entry.type === "theme" ? <Palette size={16} /> : <Puzzle size={16} />} />
-                <div className="plugin-card-details">
-                  <div className="plugin-card-title">
-                    <Button variant="ghost" size="sm" className="plugin-card-open" aria-label={`Open ${entry.name} details`} onClick={() => setSelectedMarketplaceId(entry.id)}>{entry.name}</Button>
-                    <small>{entry.type === "theme" ? "Theme" : "Plugin"} v{entry.version}</small>
-                  </div>
-                  <span>{entry.description}</span>
-                  {entry.type === "theme" && themeSwatches[entry.id] && <div className="theme-swatches" aria-hidden="true">{themeSwatches[entry.id].map((color, index) => <i key={index} style={{ background: color }} />)}</div>}
-                  <div className="plugin-marketplace-meta">
-                    {entry.author && <small>by {entry.author}</small>}
-                    {(entry.tags ?? []).map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}
-                  </div>
+          <div className="plugin-card-list">
+          {visiblePlugins.length || visibleBuiltins.length || visibleThemes.length ? <>
+            {visiblePlugins.map((plugin) => {
+              const panel = panels.find((candidate) => candidate.pluginId === plugin.id);
+              const pluginToolbarActions = toolbarActions.filter((action) => action.pluginId === plugin.id);
+              const toolbarIconVisible = pluginToolbarActions.some((action) => !hiddenToolbarActionIds.includes(action.id));
+              return <article className="plugin-card" key={plugin.id}>
+                <PluginIcon image={pluginIcons[plugin.id]} glyph={plugin.iconGlyph} color={plugin.iconColor} fallback={<Puzzle size={16} />} />
+                <div className="plugin-card-details"><strong>{plugin.name}<small>{plugin.builtin ? "Built-in" : plugin.version}</small></strong><span>{plugin.description || plugin.id}</span>
+                  {plugin.tags?.length ? <div className="plugin-marketplace-meta">{plugin.tags.map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}</div> : null}
                 </div>
                 <div className="plugin-card-actions">
-                  <IconButton label={`Open ${entry.name} on the Arc website`} onClick={() => void openMarketplacePage(entry)}><ExternalLink size={14} /></IconButton>
-                  <IconButton label={entryBusy ? `Installing ${entry.name}` : state === "update" ? `Update ${entry.name}` : state === "installed" ? `${entry.name} is installed` : `Install ${entry.name}`} disabled={state === "installed" || entryBusy} onClick={() => void installMarketplace(entry)}>
-                    {entryBusy ? <RefreshCw size={14} className="spin" /> : state === "update" ? <RefreshCw size={14} /> : state === "installed" ? <Check size={14} /> : <Download size={14} />}
-                  </IconButton>
+                  {pluginToolbarActions.length > 0 && <IconButton label={toolbarIconVisible ? `Hide ${plugin.name} toolbar icon` : `Show ${plugin.name} toolbar icon`} title={toolbarIconVisible ? "Hide toolbar icon" : "Show toolbar icon"} onClick={() => pluginToolbarActions.forEach((action) => onSetToolbarActionHidden(action.id, toolbarIconVisible))}>{toolbarIconVisible ? <Eye size={14} /> : <EyeOff size={14} />}</IconButton>}
+                  {panel && <IconButton label={`Open ${panel.title} panel`} onClick={() => onOpenPanel(panel.id)}><SquareArrowOutUpRight size={14} /></IconButton>}
+                  <Button size="sm" variant="secondary" className={`plugin-toggle-button${plugin.enabled ? " enabled" : ""}`} title={plugin.enabled ? "Disable plugin" : "Enable plugin"} disabled={busy} onClick={() => onTogglePlugin(plugin.id, !plugin.enabled)}>{plugin.enabled ? "Enabled" : "Disabled"}</Button>
+                  <IconButton label={`Open ${plugin.name} files`} disabled={!pluginDirectory || busy} onClick={() => void openPluginFiles(plugin.id)}><FolderOpen size={14} /></IconButton>
+                  <IconButton label={`Uninstall ${plugin.name}`} className="plugin-uninstall" disabled={busy} onClick={() => void uninstall(plugin)}><Trash2 size={14} /></IconButton>
                 </div>
               </article>;
-            }) : <EmptyState compact title={query || tagFilter.length ? "No marketplace entries match the current filters." : marketplace ? "No marketplace entries available." : ""} />}
+            })}
+            {visibleBuiltins.map((plugin) => <article className="plugin-card" key={plugin.id}>
+              <PluginIcon glyph={plugin.iconGlyph} color={plugin.iconColor} fallback={<Plug size={16} />} />
+              <div className="plugin-card-details"><strong>{plugin.name}<small>Included</small></strong><span>{plugin.description}</span>
+                {plugin.tags?.length ? <div className="plugin-marketplace-meta">{plugin.tags.map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}</div> : null}
+              </div>
+              <div className="plugin-card-actions"><Button variant="secondary" size="sm" disabled={busy} onClick={() => void installBuiltin(plugin.id)}>Install</Button></div>
+            </article>)}
+            {visibleThemes.map((theme) => {
+              const custom = customThemeIds.has(theme.id);
+              const enabled = selectedThemeId === theme.id;
+              return <article className="plugin-card" key={`theme-${theme.id}`}>
+                <PluginIcon fallback={<Palette size={16} />} />
+                <div className="plugin-card-details"><strong>{theme.name}<small>{custom ? "Theme" : "Built-in theme"}</small></strong><span>Editor color theme</span>
+                  <div className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</div>
+                </div>
+                <div className="plugin-card-actions">
+                  <Button size="sm" variant="secondary" className={`plugin-toggle-button${enabled ? " enabled" : ""}`} title={enabled ? `${theme.name} is enabled` : `Enable ${theme.name}`} disabled={busy} onClick={() => onSelectTheme(theme.id)}>{enabled ? "Enabled" : "Disabled"}</Button>
+                  {custom && <IconButton label={`Delete ${theme.name}`} className="plugin-uninstall" disabled={busy} onClick={() => void removeTheme(theme.id)}><Trash2 size={14} /></IconButton>}
+                </div>
+              </article>;
+            })}
+          </> : <EmptyState
+            compact
+            icon={<Search size={20} />}
+            title={query || tagFilter.length || installedTypeFilter !== "all" ? "No entries match the current filters." : "Nothing installed yet."}
+            description={query || tagFilter.length || installedTypeFilter !== "all"
+              ? "Try a different search or clear the filters."
+              : "Import a plugin ZIP or browse the marketplace to get started."}
+            action={query || tagFilter.length || installedTypeFilter !== "all"
+              ? <Button size="sm" onClick={clearFilters}>Clear filters</Button>
+              : <Button size="sm" onClick={() => selectTab("marketplace")}>Browse marketplace</Button>}
+          />}
+          </div>
+        </div> : <div id="plugin-panel-marketplace" role="tabpanel" aria-labelledby="plugin-tab-marketplace">
+          {!selectedMarketplaceEntry && <div className="plugin-section-heading">
+            <h2>Marketplace</h2><span>{visibleMarketplace.length}</span>
+            <div className="plugin-section-tools">
+              {updatedLabel && <small className="plugin-marketplace-updated">{marketplaceStale ? "Cached" : "Updated"} {updatedLabel}</small>}
+              <Button variant="secondary" iconOnly title="Refresh marketplace" aria-label="Refresh marketplace" disabled={marketplaceLoading} onClick={() => void loadMarketplace()}><RefreshCw size={14} className={marketplaceLoading ? "spin" : ""} /></Button>
+              {searchField("Search marketplace")}
+              {viewSwitch}
+            </div>
           </div>}
-        </>}
-      </>}
-    </section>}
+          {selectedMarketplaceEntry ? <div id="plugin-marketplace-panel" role="tabpanel" aria-labelledby={`plugin-type-tab-${marketplaceType}`}><MarketplaceDetail
+            key={`${selectedMarketplaceEntry.id}:${selectedMarketplaceEntry.version}`}
+            entry={selectedMarketplaceEntry}
+            installState={marketplaceInstallState(selectedMarketplaceEntry)}
+            installBusy={marketplaceBusy.includes(selectedMarketplaceEntry.id)}
+            onInstall={() => void installMarketplace(selectedMarketplaceEntry)}
+            onBack={() => setSelectedMarketplaceId(null)}
+            onOpenUrl={(url) => void openExternalLink(url)}
+          /></div> : <div id="plugin-marketplace-panel" role="tabpanel" aria-labelledby={`plugin-type-tab-${marketplaceType}`}>
+            {marketplaceError && marketplace && <div className="plugin-feedback error" role="alert"><span>{marketplaceError}</span><Button size="sm" variant="secondary" onClick={() => void loadMarketplace()}>Retry</Button></div>}
+            {marketplaceStale && <div className="plugin-feedback plugin-marketplace-stale">Offline — showing the last cached marketplace index.</div>}
+            {marketplaceLoading && !marketplace ? <EmptyState compact title="Loading marketplace…" /> : marketplaceError && !marketplace ? <EmptyState
+              error
+              icon={<Search size={20} />}
+              title="Couldn't load the marketplace"
+              description="Check your connection and try again."
+              action={<Button size="sm" onClick={() => void loadMarketplace()}>Retry</Button>}
+            /> : <div className="plugin-card-list">
+              {visibleMarketplace.length ? visibleMarketplace.map((entry) => {
+                const state = marketplaceInstallState(entry);
+                const entryBusy = marketplaceBusy.includes(entry.id);
+                return <article className="plugin-card plugin-marketplace-card" key={`${entry.type}-${entry.id}`}>
+                  <PluginIcon image={icons[entry.id]} glyph={entry.iconGlyph} color={entry.iconColor} fallback={entry.type === "theme" ? <Palette size={16} /> : <Puzzle size={16} />} />
+                  <div className="plugin-card-details">
+                    <div className="plugin-card-title">
+                      <Button variant="ghost" size="sm" className="plugin-card-open" aria-label={`Open ${entry.name} details`} onClick={() => setSelectedMarketplaceId(entry.id)}>{entry.name}</Button>
+                      <small>{entry.type === "theme" ? "Theme" : "Plugin"} v{entry.version}</small>
+                    </div>
+                    <span>{entry.description}</span>
+                    {entry.type === "theme" && themeSwatches[entry.id] && <div className="theme-swatches" aria-hidden="true">{themeSwatches[entry.id].map((color, index) => <i key={index} style={{ background: color }} />)}</div>}
+                    <div className="plugin-marketplace-meta">
+                      {entry.author && <small>by {entry.author}</small>}
+                      {(entry.tags ?? []).map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}
+                    </div>
+                  </div>
+                  <div className="plugin-card-actions">
+                    <IconButton label={`Open ${entry.name} on the Arc website`} onClick={() => void openMarketplacePage(entry)}><ExternalLink size={14} /></IconButton>
+                    <IconButton label={entryBusy ? `Installing ${entry.name}` : state === "update" ? `Update ${entry.name}` : state === "installed" ? `${entry.name} is installed` : `Install ${entry.name}`} disabled={state === "installed" || entryBusy} onClick={() => void installMarketplace(entry)}>
+                      {entryBusy ? <RefreshCw size={14} className="spin" /> : state === "update" ? <RefreshCw size={14} /> : state === "installed" ? <Check size={14} /> : <Download size={14} />}
+                    </IconButton>
+                  </div>
+                </article>;
+              }) : <EmptyState
+                compact
+                icon={<Search size={20} />}
+                title={query || tagFilter.length ? "No marketplace entries match the current filters." : marketplace ? "No marketplace entries available." : "Marketplace unavailable"}
+                description={query || tagFilter.length
+                  ? "Try a different search or clear the filters."
+                  : marketplace ? "New plugins and themes will appear here when published." : "Check your connection and try again."}
+                action={query || tagFilter.length
+                  ? <Button size="sm" onClick={() => { setSearch(""); setTagFilter([]); }}>Clear filters</Button>
+                  : marketplace ? undefined : <Button size="sm" onClick={() => void loadMarketplace()}>Retry</Button>}
+              />}
+            </div>}
+          </div>}
+        </div>}
+      </section>
+    </div>}
   </div>;
 }

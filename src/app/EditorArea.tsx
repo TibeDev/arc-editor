@@ -1,7 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import { Fragment } from "react";
 import { X } from "lucide-react";
-import { IconButton } from "../ui";
+import { Button, IconButton } from "../ui";
 import type { PluginStatusItem } from "../lib/pluginRuntime";
 import type { LayoutNode } from "../lib/splitLayout";
 import { toolbarDropTarget } from "./helpers";
@@ -19,6 +19,7 @@ export function EditorArea({
   notificationsEnabled,
   messageHoveredRef,
   setMessage,
+  onUndoDeletion,
 }: {
   layout: LayoutNode;
   renderLayout: (node: LayoutNode) => ReactNode;
@@ -59,6 +60,7 @@ export function EditorArea({
   notificationsEnabled: boolean;
   messageHoveredRef: RefObject<boolean>;
   setMessage: (update: string | ((current: string) => string)) => void;
+  onUndoDeletion?: () => void | Promise<void>;
 }) {
   return (
     <section className="editor-root">
@@ -160,10 +162,28 @@ export function EditorArea({
         >
           <span className="message-dot" aria-hidden="true" />
           <span className="message-text">{message}</span>
+          {onUndoDeletion && message.startsWith("Deleted ") && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="message-action"
+              onClick={(event) => {
+                event.stopPropagation();
+                messageHoveredRef.current = false;
+                void onUndoDeletion();
+              }}
+            >
+              Undo
+            </Button>
+          )}
           <IconButton
             className="message-dismiss"
             label="Dismiss notification"
             size="sm"
+            onClick={(event) => {
+              event.stopPropagation();
+              setMessage("");
+            }}
           >
             <X size={13} />
           </IconButton>

@@ -325,6 +325,44 @@ export default function AgentsWorkspace({
     void store.ensureLoaded();
   }, []);
   useEffect(() => {
+    if (!narrow || !sidebarOpen) return;
+    const body = bodyRef.current;
+    if (!body) return;
+    const others = Array.from(body.children).filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement &&
+        !child.classList.contains("agents-sidebar") &&
+        !child.classList.contains("agents-scrim"),
+    );
+    for (const child of others) {
+      child.inert = true;
+      child.setAttribute("aria-hidden", "true");
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setNarrowSidebarOpen(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    window.requestAnimationFrame(() => {
+      const sidebar = body.querySelector<HTMLElement>(".agents-sidebar");
+      const target = sidebar?.querySelector<HTMLElement>(".agents-sidebar-top button, .agents-sidebar-search input, .agents-project-button")
+        ?? sidebar?.querySelector<HTMLElement>("button, input");
+      target?.focus();
+    });
+    return () => {
+      for (const child of others) {
+        child.inert = false;
+        child.removeAttribute("aria-hidden");
+      }
+      document.removeEventListener("keydown", onKey, true);
+      window.requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>(".agents-chat-sidebar-toggle")?.focus();
+      });
+    };
+  }, [narrow, sidebarOpen]);
+  useEffect(() => {
     if (visible === undefined) return;
     void agentsApi.setActiveThread(visible ? state.activeThreadId : null);
   }, [visible, state.activeThreadId]);
@@ -746,6 +784,7 @@ export default function AgentsWorkspace({
             onArchiveThread={(threadId, archived) =>
               void store.archiveThread(threadId, archived)
             }
+            onClose={narrow ? closeNarrowSidebar : undefined}
             showHide={false}
           />
         ) : null}

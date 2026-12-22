@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
+import { useFieldControl } from "./Field";
 import "./Select.css";
 
 export type SelectOption = {
@@ -21,6 +22,8 @@ export type SelectProps = {
   size?: "sm" | "md";
   invalid?: boolean;
   menuMaxHeight?: number;
+  id?: string;
+  "aria-describedby"?: string;
 };
 
 const readApp = (style: CSSStyleDeclaration, name: string, fallback: string) =>
@@ -37,7 +40,10 @@ export default function Select({
   size = "md",
   invalid = false,
   menuMaxHeight = 288,
+  id,
+  "aria-describedby": ariaDescribedBy,
 }: SelectProps) {
+  const field = useFieldControl();
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
@@ -219,10 +225,13 @@ export default function Select({
     }
   };
 
+  const isInvalid = invalid || Boolean(field?.invalid);
+  const describedBy = [ariaDescribedBy, field?.describedBy].filter(Boolean).join(" ") || undefined;
   return (
-    <span className="arc-select" ref={rootRef} data-size={size} data-invalid={invalid || undefined}>
+    <span className="arc-select" ref={rootRef} data-size={size} data-invalid={isInvalid || undefined}>
       <button
         ref={triggerRef}
+        id={id ?? field?.id}
         type="button"
         className="arc-select-trigger"
         disabled={disabled}
@@ -231,7 +240,8 @@ export default function Select({
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open && activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined}
         aria-label={ariaLabel}
-        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        aria-invalid={isInvalid || undefined}
         title={title ?? selected?.label ?? undefined}
         onClick={() => (open ? closeMenu() : openMenu())}
         onKeyDown={onKeyDown}

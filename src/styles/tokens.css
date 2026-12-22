@@ -70,6 +70,7 @@
   --app-surface: #151719;
   --app-raised: #1b1e21;
   --app-border: #2a2d31;
+  --app-border-subtle: color-mix(in srgb, var(--app-border) 65%, transparent);
   --app-text: #d5d9e0;
   --app-secondary: #a6abb2;
   --app-muted: #858c95;
@@ -91,6 +92,17 @@
     saturate(var(--editor-glass-saturation, 130%));
   --glass-settings-filter: blur(26px) saturate(140%);
   --glass-overlay-filter: blur(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 code,

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import {
   Archive,
   ChevronDown,
@@ -21,6 +21,7 @@ import type {
   OpenInEditor,
 } from "../../lib/agents/types";
 import { Button, IconButton, Input } from "../../ui";
+import { menuIndex, typeaheadIndex } from "../../lib/a11y";
 import { startThreadDrag } from "./agentPanes";
 import AgentStatusDot from "./AgentStatusDot";
 import ProviderIcon from "./ProviderIcon";
@@ -91,6 +92,7 @@ export default function AgentSidebar({
   } | null>(null);
   const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuReturnFocusRef = useRef<HTMLElement | null>(null);
   const search = query.trim().toLowerCase();
 
   useEffect(() => {
@@ -116,6 +118,12 @@ export default function AgentSidebar({
     menu.style.top = `${contextMenu.y + y - rect.top}px`;
   }, [contextMenu]);
 
+  const closeContextMenu = (restoreFocus = true) => {
+    const target = menuReturnFocusRef.current;
+    setContextMenu(null);
+    if (restoreFocus) window.requestAnimationFrame(() => target?.focus());
+  };
+
   useEffect(() => {
     if (!contextMenu) return;
     const onPointerDown = (event: MouseEvent) => {
@@ -123,16 +131,46 @@ export default function AgentSidebar({
       if (menuRef.current?.contains(target)) return;
       setContextMenu(null);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setContextMenu(null);
-    };
     document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    window.requestAnimationFrame(() => {
+      menuRef.current?.querySelector<HTMLElement>(".ui-menu-item:not(:disabled)")?.focus();
+    });
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
     };
   }, [contextMenu]);
+
+  const onContextMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeContextMenu(true);
+      return;
+    }
+    const items = Array.from(menu.querySelectorAll<HTMLElement>(".ui-menu-item"))
+      .filter((element) => !(element as HTMLButtonElement).disabled);
+    if (!items.length) return;
+    const current = Math.max(0, items.indexOf(document.activeElement as HTMLElement));
+    const next = menuIndex(current, items.length, event.key);
+    if (next !== null) {
+      event.preventDefault();
+      items[next]?.focus();
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const match = typeaheadIndex(
+        items.map((item) => item.textContent ?? ""),
+        current,
+        event.key,
+      );
+      if (match !== null) {
+        event.preventDefault();
+        items[match]?.focus();
+      }
+    }
+  };
 
   const grouped = useMemo(() => {
     const map = new Map<string, AgentThreadSummary[]>();
@@ -159,6 +197,7 @@ export default function AgentSidebar({
 
   const confirmDeleteThread = async (thread: AgentThreadSummary) => {
     setContextMenu(null);
+    menuReturnFocusRef.current?.focus();
     const choice = await showArcDialog({
       title: "Delete chat?",
       message: thread.worktreePath
@@ -317,6 +356,8 @@ export default function AgentSidebar({
         className={`${thread.id === activeThreadId ? "active" : ""}${subagents.length ? " agents-thread-item-has-subagents" : ""}`}
         onContextMenu={(event) => {
           event.preventDefault();
+          const row = event.currentTarget.querySelector<HTMLElement>(".agents-thread-button");
+          menuReturnFocusRef.current = row ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
           setContextMenu({
             threadId: thread.id,
             x: event.clientX,
@@ -362,13 +403,17 @@ export default function AgentSidebar({
         </button>
         {contextMenu?.threadId === thread.id ? (
           <div
-            className="agents-row-menu agents-context-menu"
+            className="agents-row-menu agents-context-menu ui-menu"
             role="menu"
+            aria-label="Chat actions"
+            tabIndex={-1}
             ref={menuRef}
+            onKeyDown={onContextMenuKeyDown}
           >
             <button
               type="button"
               role="menuitem"
+              className="ui-menu-item"
               onClick={() => startRename(thread)}
             >
               <Pencil size={15} /> Rename
@@ -376,8 +421,9 @@ export default function AgentSidebar({
             <button
               type="button"
               role="menuitem"
+              className="ui-menu-item"
               onClick={() => {
-                setContextMenu(null);
+                closeContextMenu();
                 onArchiveThread(thread.id, !thread.archivedAt);
               }}
             >
@@ -388,8 +434,9 @@ export default function AgentSidebar({
               <button
                 type="button"
                 role="menuitem"
+                className="ui-menu-item"
                 onClick={() => {
-                  setContextMenu(null);
+                  closeContextMenu();
                   if (!thread.worktreePath) return;
                   onOpenProjectInEditor(thread.worktreePath, openInEditor);
                 }}
@@ -397,10 +444,11 @@ export default function AgentSidebar({
                 <FolderPlus size={15} /> Open worktree
               </button>
             ) : null}
+            <div className="menu-divider ui-menu-separator" role="separator" />
             <button
               type="button"
               role="menuitem"
-              className="agents-danger"
+              className="ui-menu-item agents-danger is-danger"
               onClick={() => void confirmDeleteThread(thread)}
             >
               <Trash2 size={15} /> Delete
@@ -533,7 +581,7 @@ export default function AgentSidebar({
                       );
                       onSelectProject(project.id);
                     }}
-                    title={project.path}
+                    title={`${project.name} (${project.path})`}
                     aria-current={
                       project.id === activeProjectId ? "true" : undefined
                     }
@@ -543,30 +591,32 @@ export default function AgentSidebar({
                       <span className="agents-untrusted-pill">Untrusted</span>
                     ) : null}
                   </button>
-                  <IconButton
-                    label={`New chat in ${project.name}`}
-                    title="New chat"
-                    onClick={() => onNewThread(project.id)}
-                  >
-                    <Plus size={16} />
-                  </IconButton>
-                  {onRevealProject ? (
+                  <span className="agents-project-actions">
                     <IconButton
-                      label={`Open ${project.name} in file explorer`}
-                      title="Open in file explorer"
-                      onClick={() => onRevealProject(project.path)}
+                      label={`New chat in ${project.name}`}
+                      title="New chat"
+                      onClick={() => onNewThread(project.id)}
                     >
-                      <FolderOpen size={16} />
+                      <Plus size={16} />
                     </IconButton>
-                  ) : null}
-                  <IconButton
-                    label={`Remove ${project.name}`}
-                    className="agents-project-menu-button"
-                    title="Remove project"
-                    onClick={() => void confirmRemoveProject(project)}
-                  >
-                    <Trash2 size={16} />
-                  </IconButton>
+                    {onRevealProject ? (
+                      <IconButton
+                        label={`Open ${project.name} in file explorer`}
+                        title="Open in file explorer"
+                        onClick={() => onRevealProject(project.path)}
+                      >
+                        <FolderOpen size={16} />
+                      </IconButton>
+                    ) : null}
+                    <IconButton
+                      label={`Remove ${project.name}`}
+                      className="agents-project-menu-button"
+                      title="Remove project"
+                      onClick={() => void confirmRemoveProject(project)}
+                    >
+                      <Trash2 size={16} />
+                    </IconButton>
+                  </span>
                 </div>
                 {isExpanded ? (
                   <>

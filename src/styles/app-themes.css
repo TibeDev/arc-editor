@@ -1,17 +1,9 @@
 
 .app-shell.app-theme-arc-modern {
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
   --font-xs: 10px;
   --font-sm: 11px;
   --font-md: 13px;
   --font-lg: 15px;
-  --space-sm: 8px;
-  --space-md: 12px;
-  --space-lg: 16px;
   --titlebar-height: 32px;
   --tab-strip-height: 36px;
   font-size: var(--font-lg);
@@ -24,10 +16,10 @@
 .app-theme-arc-modern .tool-button,
 .app-theme-arc-modern .arc-select-trigger {
   transition:
-    background-color 120ms ease,
-    color 120ms ease,
-    border-color 120ms ease,
-    box-shadow 120ms ease;
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease;
 }
 
 .app-theme-arc-modern .titlebar {
@@ -38,7 +30,7 @@
 }
 .app-theme-arc-modern .titlebar-button {
   border-radius: var(--radius-sm);
-  margin: 3px 1px;
+  margin:calc(var(--space-xs) - 1px) 1px;
 }
 .app-theme-arc-modern .tool-button,
 .app-theme-arc-modern .settings-launch {
@@ -47,23 +39,23 @@
 .app-theme-arc-modern .explorer-heading {
   height: 36px;
   flex-basis: 36px;
-  padding: 0 8px;
+  padding:0 var(--space-sm);
   font-size: var(--font-lg);
   font-weight: 500;
 }
 .app-theme-arc-modern .tree-scroll {
-  padding: 8px;
+  padding:var(--space-sm);
 }
 .app-theme-arc-modern .tree-row {
   width: calc(100% - 12px);
   height: 26px;
-  margin: 1px 6px;
+  margin:1px calc(var(--space-xs) + 2px);
   border-radius: var(--radius-sm);
 }
 .app-theme-arc-modern .search-row {
   height: 32px;
   flex-basis: 32px;
-  margin: 6px;
+  margin:calc(var(--space-xs) + 2px);
   border-color: transparent;
   border-radius: var(--radius-md);
   background: var(--app-input);
@@ -74,8 +66,8 @@
 }
 
 .app-theme-arc-modern .tab-strip {
-  gap: 2px;
-  padding: 4px;
+  gap:2px;
+  padding:var(--space-xs);
   border-bottom-color: var(--app-highlight);
   background-color: var(--app-chrome);
   -webkit-backdrop-filter: blur(12px) saturate(1.2);
@@ -85,9 +77,12 @@
   height: calc(var(--tab-strip-height) - 8px);
   align-self: center;
   min-width: 116px;
-  padding: 0 8px;
+  padding:0;
   border-right: 0;
   border-radius: var(--radius-sm);
+}
+.app-theme-arc-modern .editor-tab-main {
+  padding:0 var(--space-xs) 0 var(--space-sm);
 }
 .app-theme-arc-modern .editor-tab.active {
   background: var(--app-hover);
@@ -103,7 +98,7 @@
 .app-theme-arc-modern .editor-footer {
   height: 28px;
   flex-basis: 28px;
-  padding: 0 var(--space-md);
+  padding:0 var(--space-sm);
   border-top-color: var(--app-highlight);
   background-color: var(--app-chrome);
   box-shadow: inset 0 1px 0 var(--app-highlight);
@@ -123,7 +118,7 @@
   box-shadow: inset 0 1px 0 var(--app-highlight);
 }
 .app-theme-arc-modern .terminal-view {
-  padding: 8px 12px;
+  padding:var(--space-sm) var(--space-lg);
 }
 .app-theme-arc-modern .monaco-editor,
 .app-theme-arc-modern .suggest-widget {
@@ -136,18 +131,17 @@
 
 .app-theme-arc-modern .context-menu {
   width: 200px;
-  padding: 4px;
+  padding:var(--space-xs);
   border-color: var(--app-highlight);
   border-radius: var(--radius-lg);
   background: var(--app-input);
   box-shadow:
-    0 14px 36px rgb(0 0 0 / 0.55),
-    0 2px 8px rgb(0 0 0 / 0.4),
+    var(--app-shadow-md),
     inset 0 1px 0 var(--app-highlight);
 }
 .app-theme-arc-modern .context-menu button {
   height: 28px;
-  padding: 0 8px;
+  padding:0 var(--space-sm);
   border-radius: var(--radius-xs);
 }
 .app-theme-arc-modern .context-menu kbd {
@@ -155,7 +149,7 @@
   font-size: var(--font-sm);
 }
 .app-theme-arc-modern .menu-divider {
-  margin: 4px 2px;
+  margin:var(--space-xs) 2px;
   background: var(--app-highlight);
 }
 .app-theme-arc-modern .command-palette-backdrop {
@@ -166,23 +160,22 @@
   border-radius: var(--radius-xl);
   background: var(--app-input);
   box-shadow:
-    0 28px 80px rgb(0 0 0 / 0.65),
-    0 4px 16px rgb(0 0 0 / 0.45),
+    var(--app-shadow-md),
     inset 0 1px 0 var(--app-highlight);
 }
 .app-theme-arc-modern .command-palette-dialog > input {
   height: 48px;
-  padding: 0 16px;
+  padding:0 var(--space-xl);
   border-bottom-color: var(--app-highlight);
   font-family: inherit;
   font-size: var(--font-xl);
 }
 .app-theme-arc-modern .command-palette-dialog > div {
-  padding: 8px;
+  padding:var(--space-sm);
 }
 .app-theme-arc-modern .command-palette-dialog > div > button {
   min-height: 40px;
-  padding: 8px;
+  padding:var(--space-sm);
   border-radius: var(--radius-sm);
 }
 .app-theme-arc-modern .command-palette-dialog small,
@@ -193,29 +186,9 @@
 .app-theme-arc-modern .search-row .ui-input {
   font-size: var(--font-xl);
 }
-.app-theme-arc-modern .tree-inline-input,
 .app-theme-arc-modern .command-palette-dialog > input,
-.app-theme-arc-modern .arc-select-trigger {
+.app-theme-arc-modern .tree-inline-input {
   font-size: var(--font-xl);
-}
-
-.app-theme-arc-modern
-  .action-button:not(.action-button--ghost):not(.action-button--secondary):not(
-    .action-button--danger
-  ):not(.action-button--compact) {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-md);
-  background: var(--app-accent);
-  color: var(--app-accent-text);
-  font-size: var(--font-lg);
-  font-weight: 500;
-}
-.app-theme-arc-modern
-  .action-button:not(.action-button--ghost):not(.action-button--secondary):not(
-    .action-button--danger
-  ):hover:not(:disabled) {
-  background: var(--app-accent-strong);
 }
 .app-theme-arc-modern .action-button--secondary {
   border-color: transparent;
@@ -233,7 +206,7 @@
   height: 28px;
   min-height: 28px;
   flex: 0 0 28px;
-  padding: 0;
+  padding:0;
 }
 .app-theme-arc-modern .action-button--compact svg {
   display: block;
@@ -257,8 +230,6 @@
   font-size: var(--font-lg);
 }
 
-.app-shell.app-theme-arc-modern .theme-choice,
-.app-shell.app-theme-arc-modern .theme-choice.active,
 .app-shell.app-theme-arc-modern .ui-input:not([aria-invalid="true"]),
 .app-shell.app-theme-arc-modern .arc-select-trigger,
 .app-shell.app-theme-arc-modern .tree-inline-input,
@@ -283,6 +254,10 @@
 .app-shell.app-theme-arc-modern .agents-repo-badge {
   background: var(--app-hover);
 }
+.app-shell.app-theme-arc-modern .agents-add-project-choice {
+  border-color: var(--app-border);
+  background: var(--app-raised);
+}
 
 .app-theme-arc-modern ::-webkit-scrollbar {
   width: 6px;
@@ -292,7 +267,7 @@
   background: transparent;
 }
 .app-theme-arc-modern ::-webkit-scrollbar-thumb {
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--app-muted) 45%, transparent);
 }
 .app-theme-arc-modern ::-webkit-scrollbar-thumb:hover {

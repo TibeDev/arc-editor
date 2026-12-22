@@ -1,3 +1,4 @@
+import { restoreFocus, trapTabKey } from "./a11y";
 import "../ui/ui.css";
 
 type DialogButton = {
@@ -7,51 +8,108 @@ type DialogButton = {
   danger?: boolean;
 };
 
+type ArcDialogShell = {
+  panel: HTMLDivElement;
+  actions: HTMLDivElement;
+  close: (value: string | null) => void;
+  promise: Promise<string | null>;
+};
+
+let dialogCounter = 0;
+
+function createArcDialogShell(options: {
+  title: string;
+  description?: string;
+}): ArcDialogShell {
+  const id = ++dialogCounter;
+  const titleId = `arc-dialog-title-${id}`;
+  const descriptionId = `arc-dialog-message-${id}`;
+  const trigger = document.activeElement as HTMLElement | null;
+  const overlay = document.createElement("div");
+  overlay.className = "arc-plugin-overlay arc-dialog-overlay";
+  const panel = document.createElement("div");
+  panel.className = "arc-plugin-modal arc-dialog";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("tabindex", "-1");
+  panel.setAttribute("aria-labelledby", titleId);
+  if (options.description !== undefined) panel.setAttribute("aria-describedby", descriptionId);
+  const title = document.createElement("div");
+  title.className = "arc-dialog-title";
+  title.id = titleId;
+  title.textContent = options.title;
+  panel.append(title);
+  if (options.description !== undefined) {
+    const message = document.createElement("div");
+    message.className = "arc-dialog-message";
+    message.id = descriptionId;
+    message.textContent = options.description;
+    panel.append(message);
+  }
+  const actions = document.createElement("div");
+  actions.className = "arc-dialog-actions";
+  panel.append(actions);
+  overlay.append(panel);
+
+  const host = document.querySelector<HTMLElement>(".app-shell") ?? document.body;
+  const inertTargets: HTMLElement[] = [];
+  host.append(overlay);
+  for (const candidate of Array.from(host.children)) {
+    if (!(candidate instanceof HTMLElement) || candidate === overlay) continue;
+    inertTargets.push(candidate);
+    candidate.inert = true;
+  }
+
+  let resolve!: (value: string | null) => void;
+  const promise = new Promise<string | null>((done) => {
+    resolve = done;
+  });
+  let closed = false;
+  const close = (value: string | null) => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+    for (const target of inertTargets) target.inert = false;
+    restoreFocus(trigger);
+    resolve(value);
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close(null);
+      return;
+    }
+    trapTabKey(event, panel);
+  };
+  document.addEventListener("keydown", onKey);
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) close(null);
+  });
+  return { panel, actions, close, promise };
+}
+
 export function showArcDialog(options: {
   title: string;
   message: string;
   buttons: DialogButton[];
 }): Promise<string | null> {
-  return new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.className = "arc-plugin-overlay arc-dialog-overlay";
-    const trigger = document.activeElement as HTMLElement | null;
-    const panel = document.createElement("div");
-    panel.className = "arc-plugin-modal arc-dialog";
-    const title = document.createElement("div");
-    title.className = "arc-dialog-title";
-    title.textContent = options.title;
-    const message = document.createElement("div");
-    message.className = "arc-dialog-message";
-    message.textContent = options.message;
-    const actions = document.createElement("div");
-    actions.className = "arc-dialog-actions";
-    const close = (value: string | null) => {
-      document.removeEventListener("keydown", onKey);
-      overlay.remove();
-      trigger?.focus();
-      resolve(value);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close(null);
-    };
-    for (const button of options.buttons) {
-      const element = document.createElement("button");
-      element.type = "button";
-      element.className = `action-button${button.primary ? "" : " action-button--secondary"}${button.danger ? " arc-dialog-danger" : ""}`;
-      element.textContent = button.label;
-      element.addEventListener("click", () => close(button.value));
-      actions.append(element);
-    }
-    document.addEventListener("keydown", onKey);
-    panel.append(title, message, actions);
-    overlay.append(panel);
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) close(null);
-    });
-    (document.querySelector(".app-shell") ?? document.body).append(overlay);
-    actions.querySelector("button")?.focus();
+  const { actions, close, promise } = createArcDialogShell({
+    title: options.title,
+    description: options.message,
   });
+  for (const button of options.buttons) {
+    const element = document.createElement("button");
+    element.type = "button";
+    const variant = button.danger ? "danger" : button.primary ? "primary" : "secondary";
+    element.className = `action-button action-button--${variant}${button.danger ? " arc-dialog-danger" : ""}`;
+    element.textContent = button.label;
+    element.addEventListener("click", () => close(button.value));
+    actions.append(element);
+  }
+  actions.querySelector("button")?.focus();
+  return promise;
 }
 
 export function showArcPrompt(options: {
@@ -60,55 +118,38 @@ export function showArcPrompt(options: {
   placeholder?: string;
   confirmLabel?: string;
 }): Promise<string | null> {
-  return new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.className = "arc-plugin-overlay arc-dialog-overlay";
-    const trigger = document.activeElement as HTMLElement | null;
-    const panel = document.createElement("div");
-    panel.className = "arc-plugin-modal arc-dialog";
-    const title = document.createElement("div");
-    title.className = "arc-dialog-title";
-    title.textContent = options.title;
-    const input = document.createElement("input");
-    input.className = "arc-dialog-input";
-    input.type = "text";
-    input.value = options.value ?? "";
-    input.placeholder = options.placeholder ?? "";
-    const actions = document.createElement("div");
-    actions.className = "arc-dialog-actions";
-    const close = (value: string | null) => {
-      document.removeEventListener("keydown", onKey);
-      overlay.remove();
-      trigger?.focus();
-      resolve(value);
-    };
-    const submit = () => {
-      const value = input.value.trim();
-      if (value) close(value);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close(null);
-      if (event.key === "Enter") submit();
-    };
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "action-button action-button--secondary";
-    cancel.textContent = "Cancel";
-    cancel.addEventListener("click", () => close(null));
-    const confirm = document.createElement("button");
-    confirm.type = "button";
-    confirm.className = "action-button";
-    confirm.textContent = options.confirmLabel ?? "Save";
-    confirm.addEventListener("click", submit);
-    document.addEventListener("keydown", onKey);
-    actions.append(cancel, confirm);
-    panel.append(title, input, actions);
-    overlay.append(panel);
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) close(null);
-    });
-    (document.querySelector(".app-shell") ?? document.body).append(overlay);
-    input.focus();
-    input.select();
+  const { panel, actions, close, promise } = createArcDialogShell({
+    title: options.title,
   });
+  const input = document.createElement("input");
+  input.className = "arc-dialog-input";
+  input.type = "text";
+  input.value = options.value ?? "";
+  input.placeholder = options.placeholder ?? "";
+  input.setAttribute("aria-label", options.title);
+  const submit = () => {
+    const value = input.value.trim();
+    if (value) close(value);
+  };
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submit();
+    }
+  });
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "action-button action-button--secondary";
+  cancel.textContent = "Cancel";
+  cancel.addEventListener("click", () => close(null));
+  const confirm = document.createElement("button");
+  confirm.type = "button";
+  confirm.className = "action-button action-button--primary";
+  confirm.textContent = options.confirmLabel ?? "Save";
+  confirm.addEventListener("click", submit);
+  actions.append(cancel, confirm);
+  panel.insertBefore(input, actions);
+  input.focus();
+  input.select();
+  return promise;
 }

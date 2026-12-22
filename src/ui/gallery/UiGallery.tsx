@@ -88,11 +88,11 @@ export default function UiGallery() {
             <Field label="Repository" hint="Owner/name">
               <Input placeholder="openai/whisper" />
             </Field>
-            <Field label="Search" htmlFor="gallery-search">
-              <Input id="gallery-search" type="search" leading={<Search size={15} />} placeholder="Search files" />
+            <Field label="Search">
+              <Input type="search" leading={<Search size={15} />} placeholder="Search files" />
             </Field>
-            <Field label="Secret" error="Required" htmlFor="gallery-secret">
-              <Input id="gallery-secret" type="password" invalid placeholder="••••••" />
+            <Field label="Secret" error="Required">
+              <Input type="password" invalid placeholder="••••••" />
             </Field>
             <Field label="Disabled">
               <Input disabled value="Read only" readOnly />
@@ -194,18 +194,19 @@ export default function UiGallery() {
           </div>
           <Example code={`<div className="ui-menu" role="menu">\n  <button className="ui-menu-item" role="menuitem">Open</button>\n  <div className="ui-menu-separator" role="separator" />\n  <button className="ui-menu-item is-danger" role="menuitem">Delete</button>\n</div>`} />
         </Section>
-      </main>
       <Dialog
         open={dialog !== null}
         title={dialog === "settings" ? "Settings variant" : "Dialog title"}
         description="Escape, backdrop click, and focus return follow the shared dialog behavior."
         size={dialog === "settings" ? "lg" : dialog ?? "md"}
         className={dialog === "settings" ? "ui-dialog-settings-demo" : undefined}
+        closeButton
         onClose={() => setDialog(null)}
         footer={<><Button variant="ghost" onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary" onClick={() => setDialog(null)}>Confirm</Button></>}
       >
         <p>Dialog body content. The panel uses shared tokens and --z-dialog.</p>
       </Dialog>
+      </main>
     </>
   );
 }

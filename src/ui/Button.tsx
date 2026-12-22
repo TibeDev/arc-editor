@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import "./Button.css";
 
 /* eslint-disable react/button-has-type -- The component forwards a defaulted type prop. */
@@ -9,6 +9,7 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   iconOnly?: boolean;
   loading?: boolean;
   children?: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 };
 
 export default function Button({
@@ -20,6 +21,7 @@ export default function Button({
   className = "",
   children,
   type = "button",
+  ref,
   ...props
 }: ButtonProps) {
   const classes = [
@@ -35,6 +37,7 @@ export default function Button({
   return (
     <button
       {...props}
+      ref={ref}
       type={type}
       className={classes}
       disabled={disabled || loading}

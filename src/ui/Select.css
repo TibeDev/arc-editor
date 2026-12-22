@@ -13,23 +13,27 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-md);
-  padding: 0 8px;
+  gap:var(--space-sm);
+  padding:0 var(--space-sm);
   border: 1px solid var(--app-border);
-  border-radius: var(--radius-xs);
-  background: var(--app-raised);
+  border-radius: var(--radius-sm);
+  background: var(--app-input);
   color: var(--app-text);
   font: inherit;
-  font-size: var(--font-sm);
+  font-size: var(--font-md);
   text-align: left;
   cursor: pointer;
   transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease;
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 
 .arc-select-trigger:hover:not(:disabled) {
   border-color: var(--app-focus-ring);
+}
+
+.arc-select-trigger:active:not(:disabled) {
+  background: var(--app-selected);
 }
 
 .arc-select-trigger:focus-visible {
@@ -53,7 +57,7 @@
 .arc-select-caret {
   flex: 0 0 auto;
   opacity: 0.7;
-  transition: transform 0.12s ease;
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 
 .arc-select-trigger[aria-expanded="true"] .arc-select-caret {
@@ -63,7 +67,7 @@
 .arc-select-menu {
   position: fixed;
   z-index: var(--z-select, 400);
-  padding: 4px;
+  padding:var(--space-xs);
   border: 1px solid;
   border-radius: var(--radius-lg);
   box-shadow:
@@ -78,11 +82,11 @@
 
 .arc-select-option {
   width: 100%;
-  min-height: 27px;
+  min-height: 26px;
   display: flex;
   align-items: center;
-  gap: var(--space-md);
-  padding: 4px 8px;
+  gap:var(--space-sm);
+  padding:var(--space-xs) var(--space-sm);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -91,6 +95,10 @@
   font-size: var(--font-md);
   text-align: left;
   cursor: pointer;
+}
+
+.arc-select-option:active:not(:disabled) {
+  background: var(--app-selected);
 }
 
 .arc-select-option[data-active] {
@@ -103,7 +111,7 @@
 }
 
 .arc-select-option:disabled {
-  opacity: 0.45;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -116,13 +124,13 @@
 
 .arc-select-check {
   flex: 0 0 auto;
-  margin-left: auto;
+  margin-left:auto;
   color: var(--arc-select-muted, currentColor);
 }
 
 .settings-row .arc-select-trigger {
   height: var(--control-height-md);
-  padding: 0 var(--space-md);
+  padding:0 var(--space-sm);
   border-color: var(--app-border);
   border-radius: var(--radius-sm);
   background: var(--app-input);
@@ -151,7 +159,7 @@
 
 .github-field .arc-select-trigger {
   height: var(--control-height-md);
-  padding: 0 32px 0 8px;
+  padding:0 var(--space-3xl) 0 var(--space-sm);
   border-color: transparent;
   border-radius: var(--radius-sm);
   background-color: color-mix(in srgb, var(--app-text) 7%, var(--app-canvas));
@@ -184,7 +192,7 @@
 
 .theme-maker-panel .arc-select-trigger {
   height: var(--control-height-md);
-  padding: 0 8px;
+  padding:0 var(--space-sm);
   border-color: var(--app-border);
   border-radius: var(--radius-xs);
   background: var(--app-input);
@@ -198,16 +206,22 @@
 
 @media (max-width: 640px) {
   .arc-select-menu {
-    max-width: calc(100vw - 16px);
+    max-width: calc(100vw - var(--space-xl));
   }
 }
 
-
 .arc-select[data-size="sm"] .arc-select-trigger {
   height: var(--control-height-sm);
-  padding: 0 var(--space-md);
+  padding:0 var(--space-sm);
 }
 
 .arc-select[data-invalid] .arc-select-trigger {
   border-color: var(--app-error);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-select-trigger,
+  .arc-select-caret {
+    transition: none;
+  }
 }

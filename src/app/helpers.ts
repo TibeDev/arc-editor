@@ -1,4 +1,3 @@
-import { isTauri } from "@tauri-apps/api/core";
 import { showArcDialog } from "../lib/dialog";
 import { extensionOf } from "../lib/files";
 
@@ -100,13 +99,6 @@ export function editorFlushDelay(documentLength: number): number {
 export async function askDirtyChoice(
   label: string,
 ): Promise<"save" | "discard" | "cancel"> {
-  if (!isTauri()) {
-    if (window.confirm(`Save changes to ${label} before continuing?`))
-      return "save";
-    return window.confirm(`Discard unsaved changes to ${label}?`)
-      ? "discard"
-      : "cancel";
-  }
   const answer = await showArcDialog({
     title: "Unsaved changes",
     message: `Save changes to ${label} before continuing?`,
@@ -119,15 +111,17 @@ export async function askDirtyChoice(
   return answer === "save" || answer === "discard" ? answer : "cancel";
 }
 
-export async function confirmDialog(question: string): Promise<boolean> {
-  if (!isTauri()) return window.confirm(question);
+export async function confirmDialog(
+  question: string,
+  options: { title?: string; confirmLabel?: string } = {},
+): Promise<boolean> {
   const answer = await showArcDialog({
-    title: "Arc",
+    title: options.title ?? "Confirm action",
     message: question,
     buttons: [
-      { label: "OK", value: "ok", primary: true },
       { label: "Cancel", value: "cancel" },
+      { label: options.confirmLabel ?? "Confirm", value: "confirm", danger: true },
     ],
   });
-  return answer === "ok";
+  return answer === "confirm";
 }

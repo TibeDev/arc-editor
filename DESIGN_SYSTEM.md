@@ -27,6 +27,7 @@ No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--t
 | `--app-raised` | Cards, menus, raised controls | `colors.raised` |
 | `--app-input` | Input and field background | `colors.input` |
 | `--app-border` | Dividers and control borders | `colors.border` |
+| `--app-border-subtle` | Soft container and card outlines | `color-mix(in srgb, colors.border 65%, transparent)` |
 | `--app-text` | Primary text | `colors.text` |
 | `--app-secondary` | Labels and secondary text | `colors.secondaryText` |
 | `--app-muted` | Hints, placeholders, disabled text | `colors.muted` |
