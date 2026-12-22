@@ -461,6 +461,46 @@ pub async fn agent_thread_rename(
     Ok(())
 }
 
+fn switch_thread_provider(
+    state: &mut AgentState,
+    thread_id: &str,
+    provider_instance_id: &str,
+) -> Result<AgentThread, String> {
+    let target = state
+        .providers
+        .iter()
+        .find(|provider| provider.id == provider_instance_id)
+        .cloned()
+        .ok_or_else(|| "Provider instance not found.".to_string())?;
+    let index = thread_index(state, thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    if state.threads[index].provider_instance_id == provider_instance_id {
+        return Ok(state.threads[index].clone());
+    }
+    if active_run_id(state, thread_id).is_some() {
+        return Err("Stop the running agent before switching providers.".to_string());
+    }
+    ensure_thread_loaded(state, thread_id);
+    let has_items = thread_has_messages(state, thread_id);
+    let current = provider_for_thread(state, &state.threads[index]).cloned();
+    if let Some(error) = terminal_switch_error(has_items, current.as_ref(), &target) {
+        return Err(error);
+    }
+    let native = state.threads[index].native_session_id.take();
+    state.threads[index].provider_instance_id = provider_instance_id.to_string();
+    state.threads[index].model = None;
+    state.threads[index].handoff_pending = true;
+    state.threads[index].ui_status = UiStatus::Idle;
+    state.threads[index].context_usage = None;
+    state.threads[index].updated_at = iso_now();
+    if let Some(native) = native {
+        state.codex_loaded_threads.remove(&native);
+    }
+    state.acp_sessions.remove(thread_id);
+    let thread = state.threads[index].clone();
+    save_threads(state)?;
+    Ok(thread)
+}
+
 #[tauri::command(async)]
 pub async fn agent_thread_set_provider(
     app: AppHandle,
@@ -469,36 +509,7 @@ pub async fn agent_thread_set_provider(
     provider_instance_id: String,
 ) -> Result<AgentThread, String> {
     let mut state = state.lock();
-    let target = state
-        .providers
-        .iter()
-        .find(|provider| provider.id == provider_instance_id)
-        .cloned()
-        .ok_or_else(|| "Provider instance not found.".to_string())?;
-    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
-    if state.threads[index].provider_instance_id == provider_instance_id {
-        return Ok(state.threads[index].clone());
-    }
-    if active_run_id(&state, &thread_id).is_some() {
-        return Err("Stop the running agent before switching providers.".to_string());
-    }
-    ensure_thread_loaded(&mut state, &thread_id);
-    let has_items = thread_has_messages(&state, &thread_id);
-    let current = provider_for_thread(&state, &state.threads[index]).cloned();
-    if let Some(error) = terminal_switch_error(has_items, current.as_ref(), &target) {
-        return Err(error);
-    }
-    state.threads[index].provider_instance_id = provider_instance_id.clone();
-    state.threads[index].native_session_id = None;
-    state.threads[index].model = None;
-    state.threads[index].handoff_pending = true;
-    state.threads[index].ui_status = UiStatus::Idle;
-    state.threads[index].context_usage = None;
-    state.threads[index].updated_at = iso_now();
-    state.codex_loaded_threads.remove(&thread_id);
-    state.acp_sessions.remove(&thread_id);
-    let thread = state.threads[index].clone();
-    save_threads(&state)?;
+    let thread = switch_thread_provider(&mut state, &thread_id, &provider_instance_id)?;
     events::emit(&app, events::THREAD_UPDATED, &thread);
     Ok(thread)
 }
@@ -1149,4 +1160,25 @@ pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> 
         events::emit(&app, events::THREAD_UPDATED, &thread);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::manager::test_support::terminal_test_state;
+
+    #[test]
+    fn switching_provider_drops_old_codex_native_session() {
+        let (mut state, root) = terminal_test_state("switch-provider");
+        state.threads[0].provider_instance_id = "opencode-default".into();
+        state.threads[0].native_session_id = Some("native-1".into());
+        state.codex_loaded_threads.insert("native-1".into());
+        state.codex_loaded_threads.insert("thread-1".into());
+        let thread = switch_thread_provider(&mut state, "thread-1", "codex-default").unwrap();
+        assert_eq!(thread.provider_instance_id, "codex-default");
+        assert!(thread.native_session_id.is_none());
+        assert!(!state.codex_loaded_threads.contains("native-1"));
+        assert!(state.codex_loaded_threads.contains("thread-1"));
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
