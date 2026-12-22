@@ -62,6 +62,47 @@ describe('insertSplit', () => {
     expect(insertSplit(layout, 'b', 'c', { direction: 'vertical', after: true }, 's')).toBe(layout);
   });
 
+  it('preserves the requested ratio when inserting into a nested layout', () => {
+    const layout: LayoutNode = {
+      type: 'split',
+      id: 'outer',
+      direction: 'vertical',
+      ratio: 0.3,
+      first: {
+        type: 'split',
+        id: 'middle',
+        direction: 'horizontal',
+        ratio: 0.4,
+        first: group('a'),
+        second: group('b'),
+      },
+      second: group('c'),
+    };
+    const next = insertSplit(
+      layout,
+      'b',
+      'd',
+      { direction: 'vertical', after: true },
+      'inner',
+      0.68,
+    );
+    expect(next).toMatchObject({
+      id: 'outer',
+      ratio: 0.3,
+      first: {
+        id: 'middle',
+        ratio: 0.4,
+        second: {
+          type: 'split',
+          id: 'inner',
+          ratio: 0.68,
+          first: group('b'),
+          second: group('d'),
+        },
+      },
+    });
+  });
+
   it('replaces only the matching branch in a nested layout', () => {
     const layout: LayoutNode = {
       type: 'split',
