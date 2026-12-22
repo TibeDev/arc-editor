@@ -1,4 +1,4 @@
-import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { FolderOpen, LoaderCircle, Menu, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
@@ -14,12 +14,12 @@ import { errorMessage } from "../lib/errors";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentModel, AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
-import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
 import ProviderUsage from "./ProviderUsage";
 import { Badge, Button, Dialog, EmptyState, IconButton, Input, Select } from "../ui";
 import { SETTINGS_INDEX } from "../lib/settingsIndex";
 import type { SettingsCategoryId, SettingsIndexEntry } from "../lib/settingsIndex";
+import { showArcDialog } from "../lib/dialog";
 import "./SettingsPanel.css";
 
 const TERMINAL_PROVIDER_NOTE = "Runs the CLI in the chat; no transcript or notifications.";
@@ -64,13 +64,12 @@ const settingsCategories: SettingsCategoryDefinition[] = [
   { id: "general", label: "General", description: "File explorer, split panes, and background behavior." },
   { id: "notifications", label: "Notifications", description: "In-app status messages, chat alerts, and browser push." },
   { id: "updates", label: "Updates", description: "Release channel and automatic updates." },
-  { id: "plugins", label: "Plugins", description: "Settings contributed by installed plugins." },
 ];
 
 const SETTINGS_NAV_GROUPS: { label: string; categories: SettingsCategoryId[] }[] = [
   { label: "Personalize", categories: ["appearance", "effects", "editor", "terminal"] },
   { label: "Workspace", categories: ["ai", "speech", "remote"] },
-  { label: "Application", categories: ["general", "notifications", "updates", "plugins"] },
+  { label: "Application", categories: ["general", "notifications", "updates"] },
 ];
 
 const settingsCategoryStorageKey = "arc.settings.category";
@@ -309,64 +308,6 @@ function FontFamilySetting({ id, value, options, fallback, themeDefault, onChang
   </SettingRow>;
 }
 
-function PluginConfigField({ id, label, property, value, onChange }: {
-  id: string;
-  label: string;
-  property: PluginConfigurationProperty;
-  value: unknown;
-  onChange: (value: unknown) => void;
-}) {
-  const [draft, setDraft] = useState(() => typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : String(value ?? ""));
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (property.type !== "object" && property.type !== "array") return;
-  // eslint-disable-next-line react/set-state-in-effect -- Syncs the plugin JSON draft with saved plugins.
-    setDraft(typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : String(value ?? ""));
-  }, [property.type, value]);
-  if (property.enum?.length) {
-    const selected = property.enum.find((option) => option === value) ?? value;
-    return <SettingRow id={id} label={label} description={property.description}>
-      <Select
-        value={String(selected ?? "")}
-        ariaLabel={label}
-        options={property.enum.map((option) => ({ value: String(option), label: String(option) }))}
-        onChange={(next) => {
-          const option = property.enum?.find((entry) => String(entry) === next);
-          onChange(option);
-        }}
-      />
-    </SettingRow>;
-  }
-  if (property.type === "boolean") {
-    return <SettingToggleRow id={id} label={label} description={property.description} checked={Boolean(value)} onChange={onChange} />;
-  }
-  if (property.type === "number" || property.type === "integer") {
-    return <SettingRow id={id} label={label} description={property.description}>
-      <Input type="number" aria-label={label} value={typeof value === "number" ? value : 0} min={property.minimum} max={property.maximum} onChange={(event) => {
-        const parsed = Number(event.target.value);
-        onChange(Number.isFinite(parsed) ? (property.type === "integer" ? Math.trunc(parsed) : parsed) : 0);
-      }} />
-    </SettingRow>;
-  }
-  if (property.type === "object" || property.type === "array") {
-    return <SettingRow id={id} label={label} description={property.description} wide>
-      <textarea className="settings-textarea" value={draft} aria-label={label} spellCheck={false} onChange={(event) => {
-        setDraft(event.target.value);
-        try {
-          onChange(JSON.parse(event.target.value));
-          setError("");
-        } catch {
-          setError("Enter valid JSON.");
-        }
-      }} />
-      {error && <span className="settings-note settings-note-error">{error}</span>}
-    </SettingRow>;
-  }
-  return <SettingRow id={id} label={label} description={property.description}>
-    <Input type="text" aria-label={label} value={typeof value === "string" ? value : value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value)} />
-  </SettingRow>;
-}
-
 function SpeechToTextSettings({ settings, onChange }: {
   settings: AppSettings;
   onChange: (settings: Partial<AppSettings>) => void;
@@ -503,14 +444,13 @@ export default function SettingsPanel({
   onChange,
   onClose,
   onOpenThemeMaker,
+  onOpenAppThemeBuilder,
+  onOpenAppThemesFolder,
   customThemeIds,
   customAppThemeIds,
   onDeleteTheme,
   onDeleteAppTheme,
   onRefreshThemes,
-  pluginConfigurations,
-  getPluginConfigValue,
-  onUpdatePluginConfig,
   appVersion,
   updateAvailable,
   updateChecking,
@@ -526,14 +466,13 @@ export default function SettingsPanel({
   onChange: (settings: Partial<AppSettings>) => void;
   onClose: () => void;
   onOpenThemeMaker: () => void;
+  onOpenAppThemeBuilder: () => void;
+  onOpenAppThemesFolder: () => void;
   customThemeIds: Set<string>;
   customAppThemeIds: Set<string>;
   onDeleteTheme: (id: string) => void;
   onDeleteAppTheme: (id: string) => void;
   onRefreshThemes: () => Promise<void>;
-  pluginConfigurations?: PluginConfigurationContribution[];
-  getPluginConfigValue?: (pluginId: string, key: string, fallback?: unknown) => unknown;
-  onUpdatePluginConfig?: (pluginId: string, key: string, value: unknown, scope?: "global" | "workspace") => void;
   appVersion: string;
   updateAvailable: UpdateInfo | null;
   updateChecking: boolean;
@@ -571,7 +510,30 @@ export default function SettingsPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
+  const navWasOpen = useRef(false);
   const searchListId = useId();
+
+  useEffect(() => {
+    if (navOpen === navWasOpen.current) return;
+    navWasOpen.current = navOpen;
+    if (navOpen) {
+      window.requestAnimationFrame(() => {
+        const target = document.querySelector<HTMLElement>(".settings-nav-button[aria-current='page']")
+          ?? document.querySelector<HTMLElement>(".settings-nav-button");
+        target?.focus();
+      });
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        setNavOpen(false);
+      };
+      document.addEventListener("keydown", onKey, true);
+      return () => document.removeEventListener("keydown", onKey, true);
+    }
+    document.querySelector<HTMLElement>(".settings-nav-toggle")?.focus();
+    return undefined;
+  }, [navOpen]);
 
   useEffect(() => {
     void agentsApi.listProviders().then(setAgentProviders).catch(() => {});
@@ -749,27 +711,27 @@ export default function SettingsPanel({
       keywords: ["update", "install", "available"],
       when: () => Boolean(updateAvailable),
     },
-    ...(pluginConfigurations ?? []).flatMap((contribution) => Object.entries(contribution.properties).map(([key, property]) => ({
-      id: `${contribution.id}-${key}`,
-      label: key,
-      description: property.description,
-      category: "plugins" as const,
-      section: contribution.title,
-      keywords: [contribution.pluginName],
-    }))),
-  ], [pluginConfigurations, updateAvailable, agentModels]);
+  ], [updateAvailable, agentModels]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     const rendered = new Set(Array.from(document.querySelectorAll<HTMLElement>("[data-setting-id]"), (row) => row.dataset.settingId ?? ""));
-    const expected = new Set(settingsIndex.filter((entry) => entry.when?.(settings) !== false).map((entry) => entry.id));
+    const providersPending = agentProviders.length === 0;
+    const asyncIds = new Set(["agentEnabledProviderIds", "agentHiddenModelIds", "providerUsage"]);
+    const expected = new Set(settingsIndex
+      .filter((entry) => entry.when?.(settings) !== false)
+      .filter((entry) => !(providersPending && asyncIds.has(entry.id)))
+      .map((entry) => entry.id));
     const selectedPrefix = selectedAgentProviderId ? `agentModel:${selectedAgentProviderId}/` : null;
     for (const id of expected) {
       if (id.startsWith("agentModel:") && !id.startsWith(selectedPrefix ?? "")) continue;
       if (!rendered.has(id)) console.warn(`[settings] Missing row for search entry "${id}".`);
     }
-    for (const id of rendered) if (!expected.has(id)) console.warn(`[settings] Row "${id}" is missing from the search index.`);
-  }, [settings, settingsIndex, selectedAgentProviderId]);
+    for (const id of rendered) {
+      if (providersPending && asyncIds.has(id)) continue;
+      if (!expected.has(id)) console.warn(`[settings] Row "${id}" is missing from the search index.`);
+    }
+  }, [settings, settingsIndex, selectedAgentProviderId, agentProviders.length]);
 
   const availableFonts = useMemo(() => ({
     interface: interfaceFonts.filter((option) => !option.value || isFontAvailable(option.value)),
@@ -908,10 +870,38 @@ export default function SettingsPanel({
   const setRemoteTailscale = (enabled: boolean) =>
     runRemote(() => remoteApi.setTailscale(enabled));
 
+  const confirmDeleteTheme = async (theme: ThemeDefinition) => {
+    const choice = await showArcDialog({
+      title: `Remove theme ${theme.name}?`,
+      message: "This removes the custom theme from Arc. It cannot be undone.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Remove", value: "remove", danger: true },
+      ],
+    });
+    if (choice === "remove") onDeleteTheme(theme.id);
+  };
+  const confirmDeleteAppTheme = async (theme: AppThemeDefinition) => {
+    const choice = await showArcDialog({
+      title: `Remove app theme ${theme.name}?`,
+      message: "This removes the custom app theme from Arc. It cannot be undone.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Remove", value: "remove", danger: true },
+      ],
+    });
+    if (choice === "remove") onDeleteAppTheme(theme.id);
+  };
   return <Dialog open title="Settings" size="lg" className="settings-dialog" closeOnBackdrop onClose={onClose} initialFocusRef={searchInputRef}>
     <section className="settings-panel" aria-label="Settings">
       <header className="settings-header">
-        <IconButton className="settings-nav-toggle" label="Toggle settings menu" aria-expanded={navOpen} onClick={() => setNavOpen((current) => !current)}>
+        <IconButton
+          className="settings-nav-toggle"
+          label="Toggle settings menu"
+          aria-expanded={navOpen}
+          aria-controls="settings-nav"
+          onClick={() => setNavOpen((current) => !current)}
+        >
           <Menu size={16} />
         </IconButton>
         <h2 className="settings-header-title">Settings</h2>
@@ -999,8 +989,8 @@ export default function SettingsPanel({
         <IconButton label="Close settings" onClick={onClose}><X size={16} /></IconButton>
       </header>
       <div className="settings-layout">
-        {navOpen && <button type="button" className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
-        <nav className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
+        {navOpen && <div className="settings-nav-scrim" aria-hidden="true" onClick={() => setNavOpen(false)} />}
+        <nav id="settings-nav" className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
           <div className="settings-nav-list">
             {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group" key={group.label}>
               <p className="settings-nav-caption">{group.label}</p>
@@ -1029,12 +1019,16 @@ export default function SettingsPanel({
                           {theme.description && <span className="app-theme-choice-description">{theme.description}</span>}
                           {theme.tags.length > 0 && <span className="app-theme-choice-tags">{theme.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
                         </Button>
-                        {customAppThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteAppTheme(theme.id)}><Trash2 size={15} /></IconButton>}
+                        {customAppThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => void confirmDeleteAppTheme(theme)}><Trash2 size={15} /></IconButton>}
                       </div>;
                     })}
                     {!filteredAppThemes.length && <div className="theme-list-empty">No matching app themes.</div>}
                   </div>
-                  <div className="settings-inline"><Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button></div>
+                  <div className="settings-inline">
+                    <Button size="sm" onClick={onOpenAppThemeBuilder}><Plus size={14} /> New app theme</Button>
+                    <Button size="sm" variant="ghost" onClick={onOpenAppThemesFolder}><FolderOpen size={14} /> Open folder</Button>
+                    <Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button>
+                  </div>
                 </SettingRow>
                 <SettingRow id="selectedTheme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" aria-label="Search color themes" />
@@ -1044,7 +1038,7 @@ export default function SettingsPanel({
                         <span className="theme-choice-name">{theme.name}<small>{customThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
                         <span className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</span>
                       </button>
-                      {customThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteTheme(theme.id)}><Trash2 size={15} /></IconButton>}
+                      {customThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => void confirmDeleteTheme(theme)}><Trash2 size={15} /></IconButton>}
                     </div>)}
                     {!filteredThemes.length && <div className="theme-list-empty">No matching themes.</div>}
                   </div>
@@ -1318,6 +1312,12 @@ export default function SettingsPanel({
               <SettingsSection title="Background">
                 {toggle("closeToTray")}
               </SettingsSection>
+              <SettingsSection title="Debugging">
+                {toggle("debugAutoOpenConsole")}
+                <SettingRow id="resetDebugToolbar">
+                  <Button size="sm" onClick={() => onChange({ debugToolbarX: DEFAULT_SETTINGS.debugToolbarX, debugToolbarY: DEFAULT_SETTINGS.debugToolbarY })}>Reset position</Button>
+                </SettingRow>
+              </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Notifications" description="In-app status messages, chat alerts, and browser push." hidden={activeCategory !== "notifications"}>
               <SettingsSection title="Agent notifications">
@@ -1368,21 +1368,6 @@ export default function SettingsPanel({
               <p className="settings-note">Automatic checks run only in packaged builds.</p>
               {updateError && <p className="settings-note settings-note-error">{updateError}</p>}
               {updateInstalling && <p className="settings-note">{updatePercent === null ? "Downloading update…" : `Downloading update… ${updatePercent}%`}</p>}
-            </SettingsPage>
-            <SettingsPage title="Plugins" description="Settings contributed by installed plugins." hidden={activeCategory !== "plugins"}>
-              {(!pluginConfigurations || pluginConfigurations.length === 0) && <SettingsSection title="Plugin settings">
-                <p className="settings-empty">No installed plugin contributes settings.</p>
-              </SettingsSection>}
-              {pluginConfigurations?.map((contribution) => <SettingsSection title={contribution.title} description={contribution.pluginName} key={contribution.id}>
-                {Object.entries(contribution.properties).map(([key, property]) => <PluginConfigField
-                  key={key}
-                  id={`${contribution.id}-${key}`}
-                  label={key}
-                  property={property}
-                  value={getPluginConfigValue?.(contribution.pluginId, key, property.default) ?? property.default}
-                  onChange={(value) => onUpdatePluginConfig?.(contribution.pluginId, key, value, property.scope)}
-                />)}
-              </SettingsSection>)}
             </SettingsPage>
           </div>
         </section>

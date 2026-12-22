@@ -22,7 +22,7 @@ http://127.0.0.1:1420/?preview=<surface>&theme=<theme>&width=<px>
 ```
 
 - Surfaces: `settings`, `github`, `plugins`, `agents`, `build`, `remote-panel`, `app` (the whole app with a fixture workspace). The primitive gallery stays at `/?ui`.
-- Themes: `classic` (Arc Classic + Dark), `modern` (Arc Modern + Obsidian), `light` (Arc Modern + a generated light theme, as a user would make in the Theme Maker).
+- Themes: `classic` (Arc Classic + Dark), `modern` (Arc Modern + Obsidian), `sonoma` (Arc Sonoma + Obsidian), `light` (Arc Modern + a generated light theme, as a user would make in the Theme Maker).
 - The mock lives in `src/dev/tauriMock.ts`; fixtures in `src/dev/fixtures/` are typed against the real app types. Unmocked commands return `null` and are logged once to the console as `unmocked command: <name>`. Add a fixture when a surface needs one.
 - The route exists only when `import.meta.env.DEV` is true. `scripts/check-bundle.mjs` (part of `npm run verify`) fails if mock code reaches `dist/`.
 

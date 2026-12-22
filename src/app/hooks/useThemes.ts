@@ -12,8 +12,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   deleteAppTheme as deleteAppThemeFiles,
   loadAppThemes,
+  saveAppTheme,
   setAppThemeRegistry,
 } from "../../lib/appThemes";
+import { appThemeBaseId, generateAppTheme } from "../../lib/appThemeGenerator";
+import type { AppThemeDraft } from "../../lib/appThemeGenerator";
 import { fetchPluginFiles } from "../../lib/marketplace";
 import type { MarketplaceEntry } from "../../lib/marketplace";
 import { openFolder } from "../../lib/openFolder";
@@ -31,6 +34,7 @@ import type {
   ThemeDefinition,
 } from "../../lib/settings";
 import { revealThemeChange } from "../../lib/themeReveal";
+import { showArcDialog } from "../../lib/dialog";
 
 export function useThemes({
   settings,
@@ -251,12 +255,17 @@ export function useThemes({
       );
     }
     const replacing = themes.some((existing) => existing.id === theme.id);
-    if (
-      !window.confirm(
-        `${replacing ? "Replace" : "Install"} theme “${theme.name}”?`,
-      )
-    )
-      return;
+    const choice = await showArcDialog({
+      title: replacing ? `Replace theme ${theme.name}?` : `Install theme ${theme.name}?`,
+      message: replacing
+        ? "The existing custom theme with this ID is replaced."
+        : "The theme is installed and selected as the editor theme.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: replacing ? "Replace" : "Install", value: "install", primary: !replacing, danger: replacing },
+      ],
+    });
+    if (choice !== "install") return;
     await saveThemeFile(theme, true);
     updateSettings({ selectedTheme: theme.id });
     setMessage(`Installed and enabled theme: ${theme.name}`);
@@ -289,12 +298,7 @@ export function useThemes({
 
   const deleteTheme = async (id: string) => {
     const theme = themes.find((entry) => entry.id === id);
-    if (
-      !theme ||
-      !customThemeIds.has(id) ||
-      !window.confirm(`Remove theme “${theme.name}”? This cannot be undone.`)
-    )
-      return;
+    if (!theme || !customThemeIds.has(id)) return;
     try {
       if (isTauri())
         await remove(await join(await appDataDir(), "themes", id), {
@@ -314,14 +318,7 @@ export function useThemes({
 
   const deleteAppTheme = async (id: string) => {
     const theme = appThemes.find((entry) => entry.id === id);
-    if (
-      !theme ||
-      !customAppThemeIds.has(id) ||
-      !window.confirm(
-        `Remove app theme “${theme.name}”? This cannot be undone.`,
-      )
-    )
-      return;
+    if (!theme || !customAppThemeIds.has(id)) return;
     try {
       await deleteAppThemeFiles(id);
       const next = appThemes.filter((entry) => entry.id !== id);
@@ -334,6 +331,37 @@ export function useThemes({
         updateSettings({ appTheme: DEFAULT_SETTINGS.appTheme });
     } catch (error) {
       setMessage(`Could not remove app theme: ${String(error)}`);
+    }
+  };
+
+  const createAppTheme = async (draft: AppThemeDraft): Promise<AppThemeDefinition> => {
+    const baseId = appThemeBaseId(draft.name);
+    let id = baseId;
+    let suffix = 2;
+    while (
+      appThemes.some((entry) => entry.id === id) ||
+      APP_THEMES.some((entry) => entry.id === id)
+    )
+      id = `${baseId}-${suffix++}`;
+    const { manifest, css } = generateAppTheme(id, draft);
+    const theme = await saveAppTheme(manifest, css);
+    await reloadAppThemeList();
+    updateSettings({ appTheme: theme.id });
+    setMessage(`Created app theme: ${theme.name}`);
+    return theme;
+  };
+
+  const openAppThemesFolder = async () => {
+    if (!isTauri()) {
+      setMessage("App theme folders are available in Arc desktop.");
+      return;
+    }
+    try {
+      const folder = await join(await appDataDir(), "app-themes");
+      await mkdir(folder, { recursive: true });
+      await openFolder(folder);
+    } catch (error) {
+      setMessage(`Could not open app themes folder: ${String(error)}`);
     }
   };
 
@@ -371,8 +399,10 @@ export function useThemes({
     persistTheme,
     installMarketplaceTheme,
     createTheme,
+    createAppTheme,
     deleteTheme,
     deleteAppTheme,
+    openAppThemesFolder,
     openThemeFolder,
     saveThemeFile,
     reloadColorThemes,

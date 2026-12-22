@@ -37,6 +37,13 @@ export function useCommandPalette({
   pluginCommands,
   pluginPanels,
   setMessage,
+  runActiveFile,
+  debugActiveFile,
+  openRunDebugPanel,
+  openDebugConsole,
+  toggleBreakpoint,
+  stopDebugging,
+  restartDebugging,
 }: {
   openWorkspace: () => Promise<void>;
   startCreating: (kind: "file" | "folder") => void;
@@ -69,6 +76,13 @@ export function useCommandPalette({
   pluginCommands: PluginCommand[];
   pluginPanels: PluginPanelContribution[];
   setMessage: (update: string | ((current: string) => string)) => void;
+  runActiveFile: () => void;
+  debugActiveFile: () => void;
+  openRunDebugPanel: () => void;
+  openDebugConsole: () => void;
+  toggleBreakpoint: () => void;
+  stopDebugging: () => void;
+  restartDebugging: () => void;
 }) {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
@@ -214,6 +228,13 @@ export function useCommandPalette({
         setThemeMakerOpen(true);
       },
     },
+    { id: "run-active-file", title: "Run Active File", run: runActiveFile },
+    { id: "debug-active-file", title: "Debug Active File", run: debugActiveFile },
+    { id: "open-run-debug", title: "Open Run & Debug", run: openRunDebugPanel },
+    { id: "open-debug-console", title: "Open Debug Console", run: openDebugConsole },
+    { id: "toggle-breakpoint", title: "Toggle Breakpoint", run: toggleBreakpoint },
+    { id: "stop-debugging", title: "Stop Debugging", run: stopDebugging },
+    { id: "restart-debugging", title: "Restart Debugging", run: restartDebugging },
   ];
   const normalizedCommandQuery = commandQuery.toLowerCase();
   const commandItems: PluginCommand[] = commandPaletteOpen

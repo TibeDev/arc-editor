@@ -1,4 +1,3 @@
-import { isTauri } from "@tauri-apps/api/core";
 import { showArcDialog } from "../lib/dialog";
 import { extensionOf } from "../lib/files";
 
@@ -46,20 +45,44 @@ export function setHiddenToolbarAction(
   return current.filter((entry) => entry !== id);
 }
 
-export function toolbarDropTarget(footer: HTMLDivElement, clientX: number) {
+export function toolbarDropTarget(
+  footer: HTMLDivElement,
+  clientX: number,
+  clientY?: number,
+) {
   let targetId = "";
   let after = false;
   for (const button of footer.querySelectorAll<HTMLElement>(
-    "[data-toolbar-id]",
+    ":scope > [data-toolbar-id]",
   )) {
     const rect = button.getBoundingClientRect();
+    if (
+      clientY !== undefined &&
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    ) {
+      const quarter = rect.width / 4;
+      if (clientX >= rect.left + quarter && clientX <= rect.right - quarter) {
+        return {
+          targetId: button.dataset.toolbarId ?? "",
+          after: false,
+          group: true,
+        };
+      }
+    }
     if (clientX < rect.left + rect.width / 2) {
-      return { targetId: button.dataset.toolbarId ?? "", after: false };
+      return {
+        targetId: button.dataset.toolbarId ?? "",
+        after: false,
+        group: false,
+      };
     }
     targetId = button.dataset.toolbarId ?? "";
     after = true;
   }
-  return { targetId, after };
+  return { targetId, after, group: false };
 }
 
 // eslint-disable-next-line quality/no-known-value-widening -- extensions come from arbitrary file names.
@@ -100,13 +123,6 @@ export function editorFlushDelay(documentLength: number): number {
 export async function askDirtyChoice(
   label: string,
 ): Promise<"save" | "discard" | "cancel"> {
-  if (!isTauri()) {
-    if (window.confirm(`Save changes to ${label} before continuing?`))
-      return "save";
-    return window.confirm(`Discard unsaved changes to ${label}?`)
-      ? "discard"
-      : "cancel";
-  }
   const answer = await showArcDialog({
     title: "Unsaved changes",
     message: `Save changes to ${label} before continuing?`,
@@ -119,15 +135,17 @@ export async function askDirtyChoice(
   return answer === "save" || answer === "discard" ? answer : "cancel";
 }
 
-export async function confirmDialog(question: string): Promise<boolean> {
-  if (!isTauri()) return window.confirm(question);
+export async function confirmDialog(
+  question: string,
+  options: { title?: string; confirmLabel?: string } = {},
+): Promise<boolean> {
   const answer = await showArcDialog({
-    title: "Arc",
+    title: options.title ?? "Confirm action",
     message: question,
     buttons: [
-      { label: "OK", value: "ok", primary: true },
       { label: "Cancel", value: "cancel" },
+      { label: options.confirmLabel ?? "Confirm", value: "confirm", danger: true },
     ],
   });
-  return answer === "ok";
+  return answer === "confirm";
 }

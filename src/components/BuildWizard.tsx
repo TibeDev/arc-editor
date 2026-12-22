@@ -90,9 +90,11 @@ const TARGETS = {
 export default function BuildWizard({
   initialTarget,
   onLaunch,
+  onCreateStarter,
 }: {
   initialTarget?: BuilderTarget;
   onLaunch: (launch: BuilderLaunch) => Promise<void> | void;
+  onCreateStarter?: (answers: AppThemeAnswers) => Promise<void> | void;
 }) {
   const [target, setTarget] = useState<BuilderTarget | null>(initialTarget ?? null);
   const [step, setStep] = useState(initialTarget ? 1 : 0);
@@ -101,8 +103,10 @@ export default function BuildWizard({
   const [appTheme, setAppTheme] = useState<AppThemeAnswers>(emptyAppThemeAnswers);
   const [briefDraft, setBriefDraft] = useState("");
   const [error, setError] = useState("");
+  const [errorQuestion, setErrorQuestion] = useState<string>("");
   const [launching, setLaunching] = useState(false);
   const [launched, setLaunched] = useState(false);
+  const [starterSaved, setStarterSaved] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [savedPrompt, setSavedPrompt] = useState(false);
   const [savingPrompt, setSavingPrompt] = useState(false);
@@ -136,15 +140,22 @@ export default function BuildWizard({
 
   const updatePlugin = (patch: Partial<PluginAnswers>) => {
     setPlugin((current) => ({ ...current, ...patch }));
+    if (patch.name !== undefined) clearQuestionError("name", patch.name);
+    if (patch.purpose !== undefined) clearQuestionError("purpose", patch.purpose);
     setLaunched(false);
   };
   const updateTheme = (patch: Partial<ThemeAnswers>) => {
     setTheme((current) => ({ ...current, ...patch }));
+    if (patch.name !== undefined) clearQuestionError("name", patch.name);
+    if (patch.mood !== undefined) clearQuestionError("mood", patch.mood);
     setLaunched(false);
   };
   const updateAppTheme = (patch: Partial<AppThemeAnswers>) => {
     setAppTheme((current) => ({ ...current, ...patch }));
+    if (patch.name !== undefined) clearQuestionError("name", patch.name);
+    if (patch.feel !== undefined) clearQuestionError("feel", patch.feel);
     setLaunched(false);
+    setStarterSaved(false);
   };
   const toggleList = (key: "surfaces" | "needs", value: string) => {
     setPlugin((current) => ({
@@ -160,6 +171,7 @@ export default function BuildWizard({
   const chooseTarget = (next: BuilderTarget) => {
     setTarget(next);
     setError("");
+    setErrorQuestion("");
     setLaunched(false);
     setStep(1);
   };
@@ -172,14 +184,22 @@ export default function BuildWizard({
     return "";
   };
 
+  const clearQuestionError = (question: QuestionId, value: string) => {
+    if (errorQuestion !== question || !value.trim()) return;
+    setError("");
+    setErrorQuestion("");
+  };
+
   const goNext = () => {
     if (index >= questions.length - 1) return;
     const failure = validate(current);
     if (failure) {
       setError(failure);
+      setErrorQuestion(current);
       return;
     }
     setError("");
+    setErrorQuestion("");
     const nextIndex = index + 1;
     if (questions[nextIndex] === "review" && target) {
       setBriefDraft(
@@ -219,6 +239,7 @@ export default function BuildWizard({
         await navigator.clipboard.writeText(prompt);
       } catch (error_) {
         setError(String(error_));
+        setErrorQuestion("");
         return;
       }
     }
@@ -243,9 +264,23 @@ export default function BuildWizard({
       }
     } catch (error_) {
       setError(String(error_));
+      setErrorQuestion("");
     } finally {
       savingPromptRef.current = false;
       setSavingPrompt(false);
+    }
+  };
+
+  const createStarter = async () => {
+    if (!onCreateStarter) return;
+    setError("");
+    setErrorQuestion("");
+    try {
+      await onCreateStarter(appTheme);
+      setStarterSaved(true);
+    } catch (error_) {
+      setError(String(error_));
+      setErrorQuestion("review");
     }
   };
 
@@ -253,6 +288,7 @@ export default function BuildWizard({
     if (!target) return;
     setLaunching(true);
     setError("");
+    setErrorQuestion("");
     try {
       await onLaunch({
         target,
@@ -263,12 +299,19 @@ export default function BuildWizard({
       setLaunched(true);
     } catch (error_) {
       setError(String(error_));
+      setErrorQuestion("");
     } finally {
       setLaunching(false);
     }
   };
 
   const renderQuestion = (question: QuestionId) => {
+    const fieldA11y = {
+      id: `bw-field-${question}`,
+      "aria-labelledby": "bw-question-title",
+      "aria-describedby": error ? "bw-error" : undefined,
+    };
+    const invalid = Boolean(error) || undefined;
     switch (question) {
       case "target":
         return (
@@ -285,6 +328,8 @@ export default function BuildWizard({
       case "name":
         return (
           <Input
+            {...fieldA11y}
+            invalid={invalid}
             className="bw-input bw-input-large"
             value={name}
             onChange={(event) =>
@@ -301,6 +346,8 @@ export default function BuildWizard({
       case "purpose":
         return (
           <Input
+            {...fieldA11y}
+            invalid={invalid}
             className="bw-input bw-input-large"
             value={plugin.purpose}
             onChange={(event) => updatePlugin({ purpose: event.target.value })}
@@ -310,6 +357,8 @@ export default function BuildWizard({
       case "behavior":
         return (
           <textarea
+            {...fieldA11y}
+            aria-invalid={invalid}
             className="bw-input"
             value={plugin.behavior}
             onChange={(event) => updatePlugin({ behavior: event.target.value })}
@@ -383,6 +432,8 @@ export default function BuildWizard({
       case "panelDetails":
         return (
           <textarea
+            {...fieldA11y}
+            aria-invalid={invalid}
             className="bw-input"
             value={plugin.panelDetails}
             onChange={(event) => updatePlugin({ panelDetails: event.target.value })}
@@ -393,6 +444,8 @@ export default function BuildWizard({
       case "commands":
         return (
           <Input
+            {...fieldA11y}
+            invalid={invalid}
             className="bw-input bw-input-large"
             value={plugin.commands}
             onChange={(event) => updatePlugin({ commands: event.target.value })}
@@ -402,6 +455,8 @@ export default function BuildWizard({
       case "networkUrl":
         return (
           <Input
+            {...fieldA11y}
+            invalid={invalid}
             className="bw-input bw-input-large"
             value={plugin.networkUrl}
             onChange={(event) => updatePlugin({ networkUrl: event.target.value })}
@@ -411,6 +466,8 @@ export default function BuildWizard({
       case "files":
         return (
           <Input
+            {...fieldA11y}
+            invalid={invalid}
             className="bw-input bw-input-large"
             value={plugin.files}
             onChange={(event) => updatePlugin({ files: event.target.value })}
@@ -420,6 +477,8 @@ export default function BuildWizard({
       case "acceptance":
         return (
           <textarea
+            {...fieldA11y}
+            aria-invalid={invalid}
             className="bw-input"
             value={plugin.acceptance}
             onChange={(event) => updatePlugin({ acceptance: event.target.value })}
@@ -451,6 +510,8 @@ export default function BuildWizard({
       case "mood":
         return (
           <textarea
+            {...fieldA11y}
+            aria-invalid={invalid}
             className="bw-input"
             value={theme.mood}
             onChange={(event) => updateTheme({ mood: event.target.value })}
@@ -533,6 +594,8 @@ export default function BuildWizard({
       case "feel":
         return (
           <textarea
+            {...fieldA11y}
+            aria-invalid={invalid}
             className="bw-input"
             value={appTheme.feel}
             onChange={(event) => updateAppTheme({ feel: event.target.value })}
@@ -591,6 +654,8 @@ export default function BuildWizard({
       case "notes":
         return (
           <textarea
+            {...fieldA11y}
+            aria-invalid={invalid}
             className="bw-input"
             value={target === "app-theme" ? appTheme.notes : theme.notes}
             onChange={(event) =>
@@ -633,7 +698,9 @@ export default function BuildWizard({
               <Info size={15} />
               <span>Launch opens a chat in Agents with these instructions in the composer. Pick a provider and model first, then send.</span>
             </div>
+            <label className="bw-label" htmlFor="bw-brief">Prompt brief</label>
             <textarea
+              id="bw-brief"
               className="bw-input bw-brief"
               value={briefDraft}
               onChange={(event) => setBriefDraft(event.target.value)}
@@ -641,6 +708,17 @@ export default function BuildWizard({
               spellCheck={false}
             />
             <div className="bw-free-actions">
+              {target === "app-theme" && onCreateStarter && (
+                <Button
+                  type="button"
+                  className="bw-btn bw-btn-secondary"
+                  title="Create a custom app theme from these answers and apply it now"
+                  onClick={() => void createStarter()}
+                >
+                  <WandSparkles size={14} />
+                  {starterSaved ? "Starter created" : "Create local starter"}
+                </Button>
+              )}
               <Button
                 type="button"
                 className="bw-btn bw-btn-secondary"
@@ -667,6 +745,12 @@ export default function BuildWizard({
                 <span>Chat opened in Agents.</span>
               </div>
             )}
+            {starterSaved && (
+              <div className="bw-success">
+                <Check size={15} />
+                <span>Starter app theme created and applied.</span>
+              </div>
+            )}
           </div>
         );
       }
@@ -689,10 +773,10 @@ export default function BuildWizard({
         >
           <div className="bw-qhead">
             <MetaIcon size={18} />
-            <h1>{META[current].title}</h1>
+            <h1 id="bw-question-title">{META[current].title}</h1>
           </div>
           {renderQuestion(current)}
-          {error && <div className="bw-error" role="alert">{error}</div>}
+          {error && <div className="bw-error" id="bw-error" role="alert">{error}</div>}
         </div>
       </div>
 

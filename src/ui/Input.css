@@ -2,7 +2,7 @@
   width: 100%;
   height: var(--control-height-md);
   min-width: 0;
-  padding: 0 var(--space-md);
+  padding:0 var(--space-sm);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-sm);
   background: var(--app-input);
@@ -34,8 +34,18 @@
 }
 
 .ui-input:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
   cursor: not-allowed;
+}
+
+.ui-input:active:not(:disabled) {
+  border-color: var(--app-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-input {
+    transition: none;
+  }
 }
 
 .ui-input-wrap {
@@ -51,11 +61,11 @@
 }
 
 .ui-input-wrap .ui-input-affix:first-child + .ui-input {
-  padding-left: calc(var(--space-md) + 14px);
+  padding-left:calc(var(--space-sm) + var(--space-xl) + var(--space-sm));
 }
 
 .ui-input-wrap .ui-input:not(:last-child) {
-  padding-right: var(--space-2xl);
+  padding-right:var(--space-2xl);
 }
 
 .ui-input-affix {
@@ -67,9 +77,9 @@
 }
 
 .ui-input-wrap > .ui-input-affix:first-child {
-  left: var(--space-md);
+  left: var(--space-sm);
 }
 
 .ui-input-wrap > .ui-input-affix:last-child {
-  right: var(--space-md);
+  right: var(--space-sm);
 }

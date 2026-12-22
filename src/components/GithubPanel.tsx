@@ -140,17 +140,17 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
           setStatus(next);
           setGitName((value) => value || next.userName);
           setGitEmail((value) => value || next.userEmail);
-        } catch (error_) {
-          if (isCurrent()) setError(`Could not fetch from GitHub: ${String(error_)}`);
+        } catch {
+          if (isCurrent()) setError("Couldn't fetch from GitHub. Check your connection and try again.");
           return null;
         }
       }
       return next;
-    } catch (error_) {
+    } catch {
       if (isCurrent()) {
         githubLoadedWorkspaces.add(workspace);
         githubFailedWorkspaces.add(workspace);
-        setError(String(error_));
+        setError("Couldn't connect to GitHub. Check your network connection, GitHub CLI sign-in, and repository remote.");
         setConnectionFailed(true);
       }
       return null;
@@ -202,8 +202,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
       });
       authSession.current = stop;
       setAuthActive(true);
-    } catch (error_) {
-      setAuthError(String(error_));
+    } catch {
+      setAuthError("GitHub sign-in could not start. Try again.");
     } finally {
       setBusy(false);
     }
@@ -273,11 +273,29 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
       await action();
       if (success) setNotice(success);
       await refresh();
-    } catch (error_) {
-      setError(String(error_));
+    } catch {
+      setError("GitHub action failed. Check the repository status and try again.");
     } finally {
       setBusy(false);
     }
+  };
+
+  const createBranch = async () => {
+    const name = branchName.trim();
+    if (!name) {
+      setError("Enter a branch name.");
+      return;
+    }
+    await perform(async () => {
+      await invoke("github_create_branch", { root: workspace, branch: name });
+      setBranchName("");
+    }, "Created and switched branch.");
+  };
+
+  const retryConnection = () => {
+    setConnectionFailed(false);
+    setLoading(true);
+    void refresh();
   };
 
   const stageAll = async () => {
@@ -291,8 +309,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
   const openLink = async (url: string) => {
     try {
       await openUrl(url);
-    } catch (error_) {
-      setError(`Could not open browser: ${String(error_)}`);
+    } catch {
+      setError("Could not open the browser.");
     }
   };
 
@@ -326,7 +344,15 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
     </header>
 
     {loading ? <div className="github-loading"><LoaderCircle size={17} className="github-spin" /> Checking GitHub setup…</div>
-      : connectionFailed ? <div className="github-unavailable"><Frown size={30} /><span>Couldn’t connect to GitHub</span></div>
+      : connectionFailed ? <div className="github-unavailable">
+        <EmptyState
+          error
+          icon={<Frown size={20} />}
+          title="Couldn't connect to GitHub"
+          description="Check your network connection, GitHub CLI sign-in with gh auth status, and that this folder has a valid repository remote."
+          action={<Button variant="primary" onClick={retryConnection}>Try again</Button>}
+        />
+      </div>
         : <>
     {error && <div className="github-feedback error">{error}</div>}
     {notice && <div className="github-feedback success">{notice}</div>}
@@ -397,8 +423,8 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
 
       <section className="github-section github-branch-row">
         <label className="github-field"><span>Current branch</span><Select value={status.branch ?? ""} disabled={busy || !status.branches.length} onChange={(next) => void perform(() => invoke("github_switch_branch", { root: workspace, branch: next }))} options={[...(!status.branch ? [{ value: "", label: "No branch" }] : []), ...status.branches.map((branch) => ({ value: branch, label: branch }))]} /></label>
-        <div className="github-create-branch"><Input value={branchName} onChange={(event) => setBranchName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void perform(async () => { await invoke("github_create_branch", { root: workspace, branch: branchName }); setBranchName(""); }); }} placeholder="New branch" aria-label="New branch name" />
-          <IconButton label="Create and switch branch" disabled={busy || !branchName.trim()} onClick={() => void perform(async () => { await invoke("github_create_branch", { root: workspace, branch: branchName }); setBranchName(""); })}><Plus size={15} /></IconButton></div>
+        <div className="github-create-branch"><Input value={branchName} invalid={error === "Enter a branch name."} onChange={(event) => { setBranchName(event.target.value); if (error === "Enter a branch name.") setError(""); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createBranch(); } }} placeholder="New branch" aria-label="New branch name" />
+          <IconButton label="Create and switch branch" disabled={busy || !branchName.trim()} onClick={() => void createBranch()}><Plus size={15} /></IconButton></div>
       </section>
       <section className="github-sync-row">
         <Button variant="secondary" disabled={busy || !status.remote} onClick={() => void perform(() => invoke("github_pull", { root: workspace }))}><ArrowDownToLine size={14} /> Pull</Button>

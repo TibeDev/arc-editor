@@ -186,6 +186,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tokio",
+ "tokio-tungstenite",
  "ureq",
  "web-push",
  "webkit2gtk",

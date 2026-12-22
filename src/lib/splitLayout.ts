@@ -59,6 +59,7 @@ export function insertSplit(
   newGroupId: GroupId,
   placement: SplitPlacement,
   splitId: string,
+  ratio = 0.5,
 ): LayoutNode {
   if (layout.type === 'group') {
     if (layout.groupId !== targetId) return layout;
@@ -67,7 +68,7 @@ export function insertSplit(
       type: 'split',
       id: splitId,
       direction: placement.direction,
-      ratio: 0.5,
+      ratio,
       first: placement.after ? layout : newGroup,
       second: placement.after ? newGroup : layout,
     };

@@ -11,16 +11,24 @@ export default function AddProjectDialog({
   onClose: () => void;
 }) {
   return (
-    <Dialog open title="Add project" size="sm" className="agents-add-project-dialog" onClose={onClose}>
+    <Dialog
+      open
+      title="Add project"
+      size="sm"
+      className="agents-add-project-dialog"
+      closeButton
+      onClose={onClose}
+      footer={<Button variant="ghost" onClick={onClose}>Cancel</Button>}
+    >
       <div className="agents-add-project-choices">
-        <Button variant="ghost" className="agents-add-project-choice" onClick={onLocal}>
+        <Button variant="secondary" className="agents-add-project-choice" onClick={onLocal}>
           <FolderPlus size={20} />
           <span>
             <strong>Local project</strong>
             <small>Open a folder on this computer.</small>
           </span>
         </Button>
-        <Button variant="ghost" className="agents-add-project-choice" onClick={onGithub}>
+        <Button variant="secondary" className="agents-add-project-choice" onClick={onGithub}>
           <Github size={20} />
           <span>
             <strong>Clone from GitHub</strong>

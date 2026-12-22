@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Check,
   Flame,
@@ -8,6 +8,7 @@ import {
 import type { AgentPermissionMode } from "../../lib/agents/types";
 import { Button } from "../../ui";
 import usePopoverLayout from "./usePopoverLayout";
+import useMenuKeyboard from "./useMenuKeyboard";
 
 const MODES: Array<{
   value: AgentPermissionMode;
@@ -34,29 +35,21 @@ export default function AgentModePicker({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menu = useMenuKeyboard({
+    open,
+    onClose: () => setOpen(false),
+    rootRef,
+    triggerRef,
+  });
   const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
   const selected = MODES.find((entry) => entry.value === mode) ?? MODES[0];
   const SelectedIcon = selected.icon;
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
   return (
     <div className="agents-mode-picker" ref={rootRef}>
       <Button
+        ref={triggerRef}
         variant="ghost"
         size="sm"
         className="agents-model-trigger agents-mode-trigger"
@@ -64,16 +57,25 @@ export default function AgentModePicker({
         aria-expanded={open}
         title={`${selected.label}: ${selected.hint}`}
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
       >
         <SelectedIcon size={15} />
         <span>{selected.label}</span>
       </Button>
       {open ? (
         <div
+          ref={menu.menuRef}
           className="agents-mode-popover"
           role="menu"
           aria-label="Permission mode"
+          tabIndex={-1}
           style={{ maxHeight, maxWidth }}
+          onKeyDown={menu.onMenuKeyDown}
         >
           {MODES.map((entry) => {
             const Icon = entry.icon;
@@ -86,7 +88,7 @@ export default function AgentModePicker({
               className={entry.value === mode ? "selected" : ""}
               onClick={() => {
                 onChange(entry.value);
-                setOpen(false);
+                menu.closeAndRestore();
               }}
             >
               <span className="agents-mode-option">

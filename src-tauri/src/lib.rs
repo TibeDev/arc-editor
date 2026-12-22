@@ -1,7 +1,10 @@
 mod agent;
+mod debug;
 mod fsutil;
 mod github;
 mod http;
+#[cfg(target_os = "linux")]
+mod linux_vblank;
 #[cfg(target_os = "linux")]
 mod linux_webview;
 mod plugin;
@@ -22,6 +25,7 @@ mod workspace;
 
 use agent::ids::{now_millis, percent_encode_path};
 use base64::Engine as _;
+use debug::*;
 use github::*;
 use http::*;
 use notify_debouncer_full::{
@@ -158,31 +162,61 @@ fn open_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
-fn editor_program(editor: &str) -> Option<(&'static str, &'static str)> {
+fn editor_program(editor: &str) -> Option<(&'static [&'static str], &'static str)> {
     match editor {
-        "vscode" => Some(("code", "VS Code")),
-        "cursor" => Some(("cursor", "Cursor")),
-        "zed" => Some(("zed", "Zed")),
+        "vscode" => Some((&["code"], "VS Code")),
+        "cursor" => Some((&["cursor", "cursor-bin"], "Cursor")),
+        "zed" => Some((&["zed", "zeditor"], "Zed")),
         _ => None,
     }
 }
 
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn resolve_editor_program(candidates: &[&str]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .find_map(|candidate| find_executable(candidate).filter(|path| is_executable_file(path)))
+}
+
 #[tauri::command(async)]
 fn open_project_in_editor(path: String, editor: String) -> Result<(), String> {
-    let (program, label) =
+    let (candidates, label) =
         editor_program(&editor).ok_or_else(|| "Unsupported editor.".to_string())?;
     let path =
         dunce::canonicalize(path).map_err(|error| format!("Could not access project: {error}"))?;
     if !path.is_dir() {
         return Err("Editor target is not a folder.".to_string());
     }
-    let mut child = external_command(program)
+    let program = resolve_editor_program(candidates).ok_or_else(|| {
+        format!(
+            "{label} is not installed (looked for {}).",
+            candidates.join(", ")
+        )
+    })?;
+    let mut child = external_command(&program.to_string_lossy())
         .arg(&path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| format!("{label} is not installed on this computer."))?;
+        .map_err(|error| format!("Could not launch {label}: {error}"))?;
     thread::spawn(move || {
         let _ = child.wait();
     });
@@ -214,6 +248,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .manage(process::ProcessManager::default())
         .manage(TerminalState::default())
+        .manage(DebugState::default())
         .manage(LocalHttpServerState::default())
         .manage(PreviewBrowserState::default())
         .manage(PluginProcessState::default())
@@ -277,6 +312,12 @@ pub fn run() {
             terminal_write,
             terminal_resize,
             terminal_close,
+            debug_start,
+            debug_stop,
+            debug_restart,
+            debug_request,
+            debug_breakpoints_load,
+            debug_breakpoints_save,
             github_status,
             github_configure_identity,
             github_stage,

@@ -36,6 +36,17 @@ export const APP_THEMES: AppThemeDefinition[] = [
     source: "builtin",
   },
   {
+    id: "arc-sonoma",
+    name: "Arc Sonoma",
+    description: "Floating panels, continuous corners, and borderless depth.",
+    tags: ["Squircle", "Floating panels", "Borderless"],
+    interfaceFont: UI_FONT_STACK,
+    editorFont: CODE_FONT_STACK,
+    terminalFont: CODE_FONT_STACK,
+    defaultColorTheme: "obsidian",
+    source: "builtin",
+  },
+  {
     id: "arc-classic",
     name: "Arc Classic",
     description: "The default Arc layout with flat chrome and tight spacing.",
@@ -116,13 +127,16 @@ export type AppSettings = {
   agentSpeechToTextActivation: SpeechToTextActivation;
   agentSpeechToTextShortcut: string;
   closeToTray: boolean;
+  debugAutoOpenConsole: boolean;
+  debugToolbarX: number;
+  debugToolbarY: number;
 };
 
 export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-en", "whisper-small-en", "whisper-medium-en", "whisper-large-v3"] as const;
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 15;
+export const APP_SETTINGS_VERSION = 16;
 
 const GLASS_BLUR = 18;
 
@@ -182,6 +196,7 @@ export const SETTINGS_LIMITS = {
   sidebarWidth: { min: 140, max: 480 },
   resizeSmoothness: { min: 0, max: 100, step: 5 },
   agentSidebarWidth: { min: 200, max: 520 },
+  debugToolbar: { min: -10000, max: 10000 },
 } as const;
 
 export const TAB_SIZES = [2, 4, 8] as const;
@@ -262,6 +277,9 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
   agentSpeechToTextShortcut: str(64),
   closeToTray: bool(),
+  debugAutoOpenConsole: bool(),
+  debugToolbarX: num(SETTINGS_LIMITS.debugToolbar.min, SETTINGS_LIMITS.debugToolbar.max),
+  debugToolbarY: num(SETTINGS_LIMITS.debugToolbar.min, SETTINGS_LIMITS.debugToolbar.max),
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -326,6 +344,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentSpeechToTextActivation: "push-to-talk",
   agentSpeechToTextShortcut: "",
   closeToTray: true,
+  debugAutoOpenConsole: true,
+  debugToolbarX: -1,
+  debugToolbarY: -1,
 };
 
 export function appThemeDefinition(id: AppTheme): AppThemeDefinition {
@@ -395,7 +416,7 @@ const OBSIDIAN_THEME: ThemeDefinition = {
   name: "Obsidian",
   colors: {
     background: "#08090a",
-    sidebar: "#08090a",
+    sidebar: "#0e0f11",
     editor: "#08090a",
     raised: "#0f1011",
     border: "#23252a",
@@ -444,7 +465,7 @@ const DAYBREAK_THEME: ThemeDefinition = {
     border: "#cbd4d8",
     text: "#1a2226",
     secondaryText: "#3e4a50",
-    muted: "#5f6e76",
+    muted: "#556169",
     selected: "#d8e2e5",
     hover: "#e6ecee",
     lineNumber: "#68767e",
@@ -657,11 +678,16 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
   const settingsBackground = c.background;
   const controlsBackground = glass(c.raised, settings.glassControlsTransparency);
   const editorFont = resolveEditorFont(settings);
+  const glassFilters = settings.editorGlassEnabled
+    ? `--glass-chrome-filter:blur(12px) saturate(1.2);--glass-surface-filter:blur(${GLASS_BLUR}px) saturate(130%);--glass-settings-filter:blur(26px) saturate(140%);--glass-overlay-filter:blur(4px);`
+    : "--glass-chrome-filter:none;--glass-surface-filter:none;--glass-settings-filter:none;--glass-overlay-filter:none;";
   const overlayAlpha = settings.editorGlassEnabled
-    ? 0.5 * (1 - transparency(settings.glassFloatingTransparency) / 100)
+    ? 0.35 + 0.2 * (1 - transparency(settings.glassFloatingTransparency) / 100)
     : 0.55;
   return `
-    .app-shell { --bg:${c.background}; --panel:${c.sidebar}; --line:${c.border}; --muted:${c.muted}; --text:${c.text}; --subtle:${c.secondaryText}; --selected:${c.selected}; --hover:${c.hover}; --secondary-text:${c.secondaryText}; --bg-raised:${c.raised}; --fg:${c.text}; --fg-muted:${c.secondaryText}; --accent:${c.accent}; --accent-strong:${c.accentStrong ?? c.accent}; --accent-text:${c.accentText}; --warning:${c.warning}; --error:${c.error}; --string:${c.string}; --ai-danger:${c.error}; --ai-success:${c.success ?? c.string}; --app-accent:${c.accent}; --app-accent-strong:${c.accentStrong ?? c.accent}; --app-accent-text:${c.accentText}; --app-input:${c.input}; --app-warning:${c.warning}; --app-error:${c.error}; --app-success:${c.success ?? c.string}; --app-focus-ring:${c.accent}; --app-overlay:rgba(0,0,0,${overlayAlpha}); --app-shadow-sm:0 1px 2px rgba(0,0,0,0.25); --app-shadow-md:0 12px 32px rgba(0,0,0,0.45); --app-canvas:${c.background}; --app-surface:${c.sidebar}; --app-raised:${c.raised}; --app-border:${c.border}; --app-text:${c.text}; --app-secondary:${c.secondaryText}; --app-muted:${c.muted}; --app-hover:${c.hover}; --app-selected:${c.selected}; --app-highlight:${c.highlight ?? themeColorWithOpacity(c.text, 0.07)}; --app-chrome:${glass(c.background, settings.glassTabsTransparency)}; --editor-background-opacity:${editorBackgroundOpacity}; --editor-background-blur:${editorBackgroundBlur}px; --editor-glass-blur:${GLASS_BLUR}px; --glass-app-transparency:${transparency(settings.glassAppTransparency)}%; --glass-sidebar-transparency:${transparency(settings.glassSidebarTransparency)}%; --glass-tabs-transparency:${transparency(settings.glassTabsTransparency)}%; --glass-terminal-transparency:${transparency(settings.glassTerminalTransparency)}%; --glass-floating-transparency:${transparency(settings.glassFloatingTransparency)}%; --glass-settings-transparency:${transparency(settings.glassSettingsTransparency)}%; --glass-controls-transparency:${transparency(settings.glassControlsTransparency)}%; --glass-overlay-alpha:${overlayAlpha}; background:${appBackground}; color:${c.text}; }
+    html, body, #root { background-color:${c.background}; }
+    :root { ${glassFilters} }
+    .app-shell { --bg:${c.background}; --panel:${c.sidebar}; --line:${c.border}; --muted:${c.muted}; --text:${c.text}; --subtle:${c.secondaryText}; --selected:${c.selected}; --hover:${c.hover}; --secondary-text:${c.secondaryText}; --bg-raised:${c.raised}; --fg:${c.text}; --fg-muted:${c.secondaryText}; --accent:${c.accent}; --accent-strong:${c.accentStrong ?? c.accent}; --accent-text:${c.accentText}; --warning:${c.warning}; --error:${c.error}; --string:${c.string}; --ai-danger:${c.error}; --ai-success:${c.success ?? c.string}; --app-accent:${c.accent}; --app-accent-strong:${c.accentStrong ?? c.accent}; --app-accent-text:${c.accentText}; --app-input:${c.input}; --app-warning:${c.warning}; --app-error:${c.error}; --app-success:${c.success ?? c.string}; --app-focus-ring:${c.accent}; --app-overlay:rgba(0,0,0,${overlayAlpha}); --app-shadow-sm:0 1px 2px rgba(0,0,0,0.25); --app-shadow-md:0 12px 32px rgba(0,0,0,0.45); --app-canvas:${c.background}; --app-surface:${c.sidebar}; --app-raised:${c.raised}; --app-border:${c.border}; --app-border-subtle:color-mix(in srgb, ${c.border} 65%, transparent); --app-text:${c.text}; --app-secondary:${c.secondaryText}; --app-muted:${c.muted}; --app-hover:${c.hover}; --app-selected:${c.selected}; --app-highlight:${c.highlight ?? themeColorWithOpacity(c.text, 0.07)}; --app-chrome:${glass(c.background, settings.glassTabsTransparency)}; --editor-background-opacity:${editorBackgroundOpacity}; --editor-background-blur:${editorBackgroundBlur}px; --editor-glass-blur:${GLASS_BLUR}px; --glass-app-transparency:${transparency(settings.glassAppTransparency)}%; --glass-sidebar-transparency:${transparency(settings.glassSidebarTransparency)}%; --glass-tabs-transparency:${transparency(settings.glassTabsTransparency)}%; --glass-terminal-transparency:${transparency(settings.glassTerminalTransparency)}%; --glass-floating-transparency:${transparency(settings.glassFloatingTransparency)}%; --glass-settings-transparency:${transparency(settings.glassSettingsTransparency)}%; --glass-controls-transparency:${transparency(settings.glassControlsTransparency)}%; --glass-overlay-alpha:${overlayAlpha}; background:${appBackground}; color:${c.text}; }
     .settings-backdrop { background:rgba(0,0,0,${overlayAlpha}); }
     .file-explorer { background:${sidebarBackground}; border-color:${c.border}; }
     .terminal-stack,.terminal-host,.terminal-view { background:${terminalBackground}; }
@@ -671,7 +697,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .tree-row:hover { background:${glass(c.hover, settings.glassSidebarTransparency)}; }
     .tool-button:hover,.tool-button.selected,.editor-tab:hover,.welcome-open:hover { background:${glass(c.hover, settings.glassControlsTransparency)}; }
     .context-menu button:hover { background:${glass(c.hover, settings.glassFloatingTransparency)}; }
-    .editor-tab .tab-close:hover { background:${glass(c.hover, settings.glassTabsTransparency)}; }
+    .editor-tab .tab-close:hover { background:${c.accent}; color:${c.accentText}; }
     .split-divider:hover,.split-divider:active { background:${glass(c.selected, settings.glassTabsTransparency)}; }
     .tree-row.selected { background:${glass(c.selected, settings.glassSidebarTransparency)}; color:${c.text}; }
     .tool-button.selected { background:${glass(c.selected, settings.glassControlsTransparency)}; color:${c.text}; }
@@ -693,7 +719,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .theme-search,.theme-choice,.theme-choice button,.theme-list-empty { border-color:${c.border}; color:${c.secondaryText}; }
     .theme-search { background:${controlsBackground}; }
     .theme-search input { color:${c.text}; }
-    .theme-choice.active,.theme-choice.active>button { background:${glass(c.selected, settings.glassControlsTransparency)}; color:${c.text}; }
+    .theme-choice.active,.theme-choice.active>button { background:${c.selected}; border-color:${c.accent}; color:${c.text}; }
     .theme-choice:hover,.theme-choice button:hover,.theme-remove:hover { background:${glass(c.hover, settings.glassControlsTransparency)}; color:${c.text}; }
     .theme-remove { color:${c.muted}; }
     .context-menu { border:1px solid ${c.border}; }

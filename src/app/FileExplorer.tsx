@@ -152,8 +152,17 @@ export function FileExplorer({
 }) {
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const compactActions = viewerWidth < 230;
+  const [compactActions, setCompactActions] = useState(viewerWidth < 230);
   const showActionsMenu = actionsOpen && compactActions;
+  useEffect(() => {
+    const element = fileExplorerRef.current;
+    if (!element) return;
+    const update = () => setCompactActions(element.getBoundingClientRect().width < 230);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [fileExplorerRef, viewerOpen, workspace]);
   useEffect(() => {
     if (!showActionsMenu) return;
     const onPointerDown = (event: MouseEvent) => {

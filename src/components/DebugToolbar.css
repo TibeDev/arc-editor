@@ -1,0 +1,29 @@
+.debug-toolbar {
+  position: fixed;
+  z-index: var(--z-plugin-overlay);
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  box-shadow: var(--app-shadow-md);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.debug-toolbar.is-default {
+  left: 50%;
+  bottom: calc(var(--control-height-sm) + var(--space-xl));
+  transform: translateX(-50%);
+}
+
+.debug-toolbar:active {
+  cursor: grabbing;
+}
+
+.debug-toolbar .icon-button {
+  cursor: pointer;
+}

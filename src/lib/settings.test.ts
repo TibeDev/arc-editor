@@ -25,7 +25,23 @@ describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
-    expect(APP_SETTINGS_VERSION).toBe(15);
+    expect(APP_SETTINGS_VERSION).toBe(16);
+  });
+
+  it("validates debug settings and defaults", () => {
+    expect(DEFAULT_SETTINGS.debugAutoOpenConsole).toBe(true);
+    expect(DEFAULT_SETTINGS.debugToolbarX).toBe(-1);
+    expect(DEFAULT_SETTINGS.debugToolbarY).toBe(-1);
+    storeSettings({ version: 16, debugAutoOpenConsole: "yes", debugToolbarX: 99999, debugToolbarY: -99999 });
+    const clamped = loadSettings();
+    expect(clamped.debugAutoOpenConsole).toBe(true);
+    expect(clamped.debugToolbarX).toBe(10000);
+    expect(clamped.debugToolbarY).toBe(-10000);
+    storeSettings({ version: 16, debugAutoOpenConsole: false, debugToolbarX: 120, debugToolbarY: 80 });
+    const saved = loadSettings();
+    expect(saved.debugAutoOpenConsole).toBe(false);
+    expect(saved.debugToolbarX).toBe(120);
+    expect(saved.debugToolbarY).toBe(80);
   });
 
   it("migrates v14 settings with hover activation on by default", () => {
@@ -211,5 +227,24 @@ describe("themeCss", () => {
       colors: { ...DEFAULT_THEME.colors, success: "#00ff00" },
     };
     expect(themeCss(theme, DEFAULT_SETTINGS)).toContain("--app-success:#00ff00");
+  });
+
+  it("keeps modal overlays visibly dimmed at default glass transparency", () => {
+    const css = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, glassFloatingTransparency: 100 });
+    const match = /--app-overlay:rgba\(0,0,0,([\d.]+)\)/.exec(css);
+    expect(match).not.toBeNull();
+    expect(Number(match?.[1])).toBeGreaterThanOrEqual(0.35);
+    expect(Number(match?.[1])).toBeLessThanOrEqual(0.55);
+  });
+
+  it("disables glass filters when transparency is off", () => {
+    const off = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, editorGlassEnabled: false });
+    expect(off).toContain("--glass-chrome-filter:none");
+    expect(off).toContain("--glass-surface-filter:none");
+    expect(off).toContain("--glass-settings-filter:none");
+    expect(off).toContain("--glass-overlay-filter:none");
+    const on = themeCss(DEFAULT_THEME, DEFAULT_SETTINGS);
+    expect(on).toContain("--glass-chrome-filter:blur(12px) saturate(1.2)");
+    expect(on).toContain("--glass-surface-filter:blur(18px) saturate(130%)");
   });
 });

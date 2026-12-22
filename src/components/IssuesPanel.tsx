@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   Check,
   CircleDot,
@@ -24,6 +25,7 @@ import type {
   IssueChatSeed,
 } from "../lib/agents/types";
 import { errorMessage } from "../lib/errors";
+import { rovingIndex } from "../lib/a11y";
 import { invoke } from "../lib/transport";
 import {
   buildIssueContext,
@@ -106,6 +108,23 @@ function needsGithubSetup(message: string) {
   return /not installed|not signed in|not authenticated|gh auth|github cli/i.test(
     message,
   );
+}
+
+function handleRadioKeyDown<T extends string>(
+  event: ReactKeyboardEvent<HTMLButtonElement>,
+  index: number,
+  options: { value: T }[],
+  setValue: (value: T) => void,
+  prefix: string,
+) {
+  const next = rovingIndex(index, options.length, event.key, "both");
+  if (next === null) return;
+  event.preventDefault();
+  const value = options[next].value;
+  setValue(value);
+  window.requestAnimationFrame(() => {
+    document.getElementById(`${prefix}-${value}`)?.focus();
+  });
 }
 
 export default function IssuesPanel({
@@ -579,14 +598,17 @@ export default function IssuesPanel({
                 role="radiogroup"
                 aria-labelledby="issues-chat-action"
               >
-                {CHAT_ACTIONS.map(({ value, label, hint, icon: Icon }) => (
+                {CHAT_ACTIONS.map(({ value, label, hint, icon: Icon }, index) => (
                   <Button
                     key={value}
+                    id={`issues-chat-action-${value}`}
                     variant="ghost"
                     role="radio"
                     aria-checked={chatAction === value}
+                    tabIndex={chatAction === value ? 0 : -1}
                     className={`issues-choice${chatAction === value ? " is-selected" : ""}`}
                     onClick={() => setChatAction(value)}
+                    onKeyDown={(event) => handleRadioKeyDown(event, index, CHAT_ACTIONS, setChatAction, "issues-chat-action")}
                   >
                     <Icon size={16} />
                     <span className="issues-choice-text">
@@ -623,14 +645,17 @@ export default function IssuesPanel({
                     aria-labelledby="issues-chat-project"
                   >
                     {locationOptions.map(
-                      ({ value, label, hint, icon: Icon }) => (
+                      ({ value, label, hint, icon: Icon }, index) => (
                         <Button
                           key={value}
+                          id={`issues-chat-location-${value}`}
                           variant="ghost"
                           role="radio"
                           aria-checked={chatLocation === value}
+                          tabIndex={chatLocation === value ? 0 : -1}
                           className={`issues-choice${chatLocation === value ? " is-selected" : ""}`}
                           onClick={() => setChatLocation(value)}
+                          onKeyDown={(event) => handleRadioKeyDown(event, index, locationOptions, setChatLocation, "issues-chat-location")}
                         >
                           <Icon size={16} />
                           <span className="issues-choice-text">

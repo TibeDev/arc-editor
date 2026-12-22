@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent as ReactDragEvent, ReactNode } from "react";
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type * as Monaco from "monaco-editor";
 import { Circle, X } from "lucide-react";
 import {
@@ -8,6 +8,7 @@ import {
   shouldExpandDocumentTemplate,
 } from "../lib/editorCompletion";
 import { extensionOf } from "../lib/files";
+import { rovingIndex } from "../lib/a11y";
 import { getMonaco, getOrCreateModel, languageIdForPath } from "../lib/monaco";
 import { applyMonacoTheme } from "../lib/monacoTheme";
 import type { PluginPanelContribution } from "../lib/pluginRuntime";
@@ -28,17 +29,21 @@ import type {
 import {
   AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
+  DEBUG_CONSOLE_TAB_KEY,
   GITHUB_TAB_KEY,
   ISSUES_TAB_KEY,
   PLUGIN_TAB_KEY,
   PLUGIN_VIEW_PREFIX,
   REMOTE_TAB_KEY,
+  RUN_DEBUG_TAB_KEY,
 } from "./constants";
+import "./EditorPane.css";
 import { isImageName, shouldActivatePaneOnHover } from "./helpers";
 import { ImageView } from "./ImageView";
 import { editorOptionsFor } from "./monacoOptions";
 import { PluginViewHost } from "./PluginViewHost";
 import { TabIcon } from "./TabIcon";
+import { IconButton } from "../ui";
 import { classifyTabKey, isPanelTabKey, tabLabel } from "./tabs";
 import type {
   EditorFile,
@@ -77,6 +82,8 @@ export function EditorPane({
   builderPanel,
   agentsPanel,
   agentsVisible,
+  runDebugPanel,
+  debugConsolePanel,
   pluginViews,
   previews,
   onPreviewChange,
@@ -86,6 +93,15 @@ export function EditorPane({
   previewObscured,
   editorViews,
   onSelectionChange,
+  breakpointLines,
+  onToggleBreakpointAt,
+  onDebugStart,
+  onDebugStop,
+  onDebugRestart,
+  onDebugStepOver,
+  onDebugStepInto,
+  onDebugStepOut,
+  revealRequest,
   settings,
   theme,
   languageId,
@@ -118,6 +134,8 @@ export function EditorPane({
   builderPanel: ReactNode;
   agentsPanel: (visible: boolean) => ReactNode;
   agentsVisible: boolean;
+  runDebugPanel: ReactNode;
+  debugConsolePanel: ReactNode;
   pluginViews: PluginPanelContribution[];
   previews: PreviewTab[];
   onPreviewChange: (
@@ -133,6 +151,15 @@ export function EditorPane({
     current: Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>;
   };
   onSelectionChange?: (path: string) => void;
+  breakpointLines: number[];
+  onToggleBreakpointAt: (path: string, line: number) => void;
+  onDebugStart: () => void;
+  onDebugStop: () => void;
+  onDebugRestart: () => void;
+  onDebugStepOver: () => void;
+  onDebugStepInto: () => void;
+  onDebugStepOut: () => void;
+  revealRequest?: { path: string; line: number; nonce: number } | null;
   settings: AppSettings;
   theme: ThemeDefinition;
   languageId?: string;
@@ -149,6 +176,18 @@ export function EditorPane({
   const themeRef = useRef(theme);
   const fileRef = useRef(file);
   const activeModelPathRef = useRef<string | null>(null);
+  const breakpointLinesRef = useRef(breakpointLines);
+  const onToggleBreakpointAtRef = useRef(onToggleBreakpointAt);
+  const debugActionsRef = useRef({
+    start: onDebugStart,
+    stop: onDebugStop,
+    restart: onDebugRestart,
+    stepOver: onDebugStepOver,
+    stepInto: onDebugStepInto,
+    stepOut: onDebugStepOut,
+  });
+  const breakpointDecorations =
+    useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
   const viewStates = useRef(
     new Map<string, Monaco.editor.ICodeEditorViewState | null>(),
   );
@@ -160,12 +199,30 @@ export function EditorPane({
     settingsRef.current = settings;
     themeRef.current = theme;
     fileRef.current = file;
+    breakpointLinesRef.current = breakpointLines;
+    onToggleBreakpointAtRef.current = onToggleBreakpointAt;
+    debugActionsRef.current = {
+      start: onDebugStart,
+      stop: onDebugStop,
+      restart: onDebugRestart,
+      stepOver: onDebugStepOver,
+      stepInto: onDebugStepInto,
+      stepOut: onDebugStepOut,
+    };
   }, [
     file,
     languageId,
     onActivate,
     onChange,
     onSelectionChange,
+    onToggleBreakpointAt,
+    onDebugStart,
+    onDebugStop,
+    onDebugRestart,
+    onDebugStepOver,
+    onDebugStepInto,
+    onDebugStepOut,
+    breakpointLines,
     settings,
     theme,
   ]);
@@ -258,12 +315,14 @@ export function EditorPane({
       formatOnType: false,
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
+      glyphMargin: true,
     });
     let contentSubscription: Monaco.IDisposable | null = null;
     let cursorSubscription: Monaco.IDisposable | null = null;
     let focusSubscription: Monaco.IDisposable | null = null;
     let blurSubscription: Monaco.IDisposable | null = null;
     let keyDownSubscription: Monaco.IDisposable | null = null;
+    let mouseDownSubscription: Monaco.IDisposable | null = null;
     editorRef.current = editor;
     editor.addCommand(monaco.KeyCode.F12, () => {
       void editor.getAction("editor.action.revealDefinition")?.run();
@@ -289,6 +348,42 @@ export function EditorPane({
         void editor.getAction("editor.action.triggerParameterHints")?.run();
       },
     );
+    const toggleBreakpointAtCursor = () => {
+      const path = activeModelPathRef.current;
+      const line = editor.getPosition()?.lineNumber;
+      if (path && line) onToggleBreakpointAtRef.current(path, line);
+    };
+    editor.addCommand(monaco.KeyCode.F9, toggleBreakpointAtCursor);
+    editor.addCommand(monaco.KeyCode.F5, () => debugActionsRef.current.start());
+    editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F5, () =>
+      debugActionsRef.current.stop(),
+    );
+    editor.addCommand(
+      monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.F5,
+      () => debugActionsRef.current.restart(),
+    );
+    editor.addCommand(monaco.KeyCode.F10, () =>
+      debugActionsRef.current.stepOver(),
+    );
+    editor.addCommand(monaco.KeyCode.F11, () =>
+      debugActionsRef.current.stepInto(),
+    );
+    editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F11, () =>
+      debugActionsRef.current.stepOut(),
+    );
+    mouseDownSubscription = editor.onMouseDown((event) => {
+      if (event.event.browserEvent.button !== 0) return;
+      const line = event.target.position?.lineNumber;
+      if (!line) return;
+      const type = event.target.type;
+      if (
+        type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ||
+        type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS
+      ) {
+        const path = activeModelPathRef.current;
+        if (path) onToggleBreakpointAtRef.current(path, line);
+      }
+    });
     keyDownSubscription = editor.onKeyDown((event) => {
       if (
         event.keyCode !== monaco.KeyCode.Tab ||
@@ -349,6 +444,9 @@ export function EditorPane({
       focusSubscription?.dispose();
       blurSubscription?.dispose();
       keyDownSubscription?.dispose();
+      mouseDownSubscription?.dispose();
+      breakpointDecorations.current?.clear();
+      breakpointDecorations.current = null;
       const path = activeModelPathRef.current;
       if (path) {
         viewStateMap.set(path, editor.saveViewState());
@@ -441,6 +539,57 @@ export function EditorPane({
       insertSpaces: true,
     });
   }, [file?.name, file?.path, hasEditor, monacoReady, settings]);
+
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    const currentFile = fileRef.current;
+    if (
+      !hasEditor ||
+      !currentFile ||
+      !monaco ||
+      !editor ||
+      !model ||
+      activeModelPathRef.current !== currentFile.path
+    )
+      return;
+    if (!breakpointDecorations.current)
+      breakpointDecorations.current = editor.createDecorationsCollection();
+    const maxLine = model.getLineCount();
+    const lines = breakpointLinesRef.current.filter(
+      (line) => line >= 1 && line <= maxLine,
+    );
+    breakpointDecorations.current.set(
+      lines.map((line) => ({
+        range: new monaco.Range(line, 1, line, 1),
+        options: {
+          isWholeLine: true,
+          className: "arc-breakpoint-line",
+          glyphMarginClassName: "arc-breakpoint-glyph",
+        },
+      })),
+    );
+  }, [breakpointLines, file?.path, hasEditor, monacoReady]);
+
+  useEffect(() => {
+    if (!revealRequest || !monacoReady || !hasEditor) return;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    const currentFile = fileRef.current;
+    if (
+      !editor ||
+      !model ||
+      !currentFile ||
+      currentFile.path !== revealRequest.path ||
+      activeModelPathRef.current !== currentFile.path
+    )
+      return;
+    const line = Math.max(1, Math.min(revealRequest.line, model.getLineCount()));
+    editor.setPosition({ lineNumber: line, column: 1 });
+    editor.revealLineInCenter(line);
+    editor.focus();
+  }, [revealRequest, file?.path, hasEditor, monacoReady]);
 
   useEffect(() => {
     const monaco = monacoRef.current;
@@ -629,6 +778,9 @@ export function EditorPane({
     >
       <div
         className="tab-strip"
+        role="tablist"
+        aria-label="Open editors"
+        tabIndex={-1}
         onDrop={(event) => {
           if (!isPaneDropEvent(event.dataTransfer)) return;
           event.preventDefault();
@@ -642,7 +794,7 @@ export function EditorPane({
           if (path) onDropFile(group.id, path);
         }}
       >
-        {tabItems.map(({ key, file: tab, terminal, pluginView, preview }) => {
+        {tabItems.map(({ key, file: tab, terminal, pluginView, preview }, tabIndex) => {
           const previewTab = preview
             ? (preview.tabs.find((entry) => entry.id === preview.activeId) ??
               preview.tabs[0])
@@ -655,11 +807,12 @@ export function EditorPane({
             previewTitle: previewTab?.title || previewTab?.url,
             fileName: tab?.name,
           });
+          const active = key === group.activePath;
+          const tabId = `editor-tab-${group.id}-${tabIndex}`;
           return (
-            <button
-              type="button"
+            <div
               key={key}
-              className={`editor-tab ${key === group.activePath ? "active" : ""}`}
+              className={`editor-tab ${active ? "active" : ""}`}
               draggable
               onDragStart={(event) => {
                 writeEditorTabDrag(event.dataTransfer, key, {
@@ -667,14 +820,35 @@ export function EditorPane({
                   soleTab: group.tabs.length === 1,
                 });
               }}
-              onClick={() => onSelect(group.id, key)}
             >
-              <TabIcon tabKey={key} fileName={tab?.name} />
-              <span className="tab-name">{label}</span>
-              {tab?.dirty ? (
-                <Circle size={8} className="dirty-dot" fill="currentColor" />
-              ) : null}
-              <span
+              <button
+                type="button"
+                id={tabId}
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                className="editor-tab-main"
+                onClick={() => onSelect(group.id, key)}
+                onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
+                  const next = rovingIndex(tabIndex, tabItems.length, event.key, "horizontal");
+                  if (next === null) return;
+                  event.preventDefault();
+                  const nextItem = tabItems[next];
+                  if (!nextItem) return;
+                  onSelect(group.id, nextItem.key);
+                  window.requestAnimationFrame(() => {
+                    document.getElementById(`editor-tab-${group.id}-${next}`)?.focus();
+                  });
+                }}
+              >
+                <TabIcon tabKey={key} fileName={tab?.name} />
+                <span className="tab-name">{label}</span>
+                {tab?.dirty ? (
+                  <Circle size={8} className="dirty-dot" fill="currentColor" />
+                ) : null}
+              </button>
+              <IconButton
+                label={`Close ${label}`}
                 className="tab-close"
                 title="Close editor (Ctrl+W)"
                 onClick={(event) => {
@@ -683,8 +857,8 @@ export function EditorPane({
                 }}
               >
                 <X size={15} />
-              </span>
-            </button>
+              </IconButton>
+            </div>
           );
         })}
         <div className="tab-spacer" />
@@ -714,6 +888,8 @@ export function EditorPane({
       {group.activePath === ISSUES_TAB_KEY && issuesPanel}
       {group.activePath === PLUGIN_TAB_KEY && pluginPanel}
       {group.activePath === REMOTE_TAB_KEY && remotePanel}
+      {group.activePath === RUN_DEBUG_TAB_KEY && runDebugPanel}
+      {group.activePath === DEBUG_CONSOLE_TAB_KEY && debugConsolePanel}
       {(() => {
         const panel = pluginViewsByKey.get(group.activePath);
         return panel ? <PluginViewHost panel={panel} /> : null;

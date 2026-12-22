@@ -167,6 +167,20 @@ describe("generateThemeColors", () => {
     expect(second).toEqual(first);
   });
 
+  it("keeps interface text at 4.5:1 on canvas and raised surfaces for every preset and background", () => {
+    for (const background of ["#111315", "#101820", "#f6f6f4", "#f4f1ea"]) {
+      for (const contrastLevel of ["low", "balanced", "high"] as const) {
+        const colors = generateThemeColors(options({ background, contrast: contrastLevel }));
+        const surfaces = [colors.background, colors.sidebar, colors.raised, colors.hover, colors.selected, colors.input];
+        for (const surface of surfaces) {
+          for (const token of ["text", "secondaryText", "muted"] as const) {
+            expect(contrast(colors[token], surface), `${background} ${contrastLevel} ${token} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    }
+  });
+
   it("stays compatible with the theme format and Monaco base", () => {
     const colors = generateThemeColors(options({ background: "#f4f1ea", accent: "#3b6fd8" }));
     const theme = normalizeThemeDefinition({ id: "test", name: "Test", colors });

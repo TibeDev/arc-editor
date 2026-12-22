@@ -37,6 +37,21 @@ export function activate(api) {
 
 Install the folder from **Plugins → Install from folder**. `activate(api)` runs when plugin enables. Return cleanup function to release plugin resources on disable or uninstall.
 
+### Multiple files and imports
+
+A plugin folder can contain extra JavaScript modules and CSS files beside `main.js`. Import them with relative paths; Arc loads them from the installed plugin folder:
+
+```js
+// main.js
+import "./styles.css";
+import { formatTitle } from "./lib/format.js";
+```
+
+- Relative `./` and `../` imports of `.js`, `.mjs`, and `.css` files work, including nested folders.
+- Imported CSS applies while the plugin is active and is removed when it disables. Its default export is also the CSS text.
+- Bare package imports (for example `import x from "lodash"`) are not supported. Keep files inside the plugin folder; circular imports fail activation.
+- Use `api.assets` for images, HTML templates, or files you read at runtime.
+
 ## Plugin API overview
 
 | API | Purpose |
@@ -236,6 +251,35 @@ api.ui.registerAction({
 
 Toolbar icons: `puzzle`, `globe`, or `server`. Unknown icon values use the puzzle icon. Users can right-click a plugin toolbar icon to hide it and show hidden icons again from the Plugins panel.
 
+### Toolbar groups
+
+```js
+api.ui.registerGroup({
+  id: "build-tools",
+  label: "Build tools",
+  items: [
+    {
+      id: "build",
+      label: "Build",
+      icon: "puzzle",
+      onClick: async () => {
+        await api.terminal.open("npm run build");
+      },
+    },
+    {
+      id: "test",
+      label: "Test",
+      icon: "server",
+      onClick: async () => {
+        await api.terminal.open("npm test");
+      },
+    },
+  ],
+});
+```
+
+A group renders as one toolbar folder button. Hovering or clicking opens a floating popup with the member actions. Item IDs must be unique within the group, each label must be non-empty, and each `onClick` must be a function; invalid registrations throw. Icons follow the same values and fallback as toolbar actions. Disabling or uninstalling the plugin removes its groups. Users can hide individual items or the whole group, and can restore them from the Plugins panel.
+
 ### Context menu items
 
 ```js
@@ -292,7 +336,7 @@ if (api.ui.confirm("Continue?")) {
 // Call removeStyles() when style should stop applying.
 ```
 
-Styles apply across Arc. Arc removes registered plugin styles when plugin disables.
+Styles apply across Arc. Arc removes registered plugin styles when plugin disables. Small stylesheets can also live in a separate CSS file imported from `main.js` (`import "./styles.css";`), which applies and is removed with the plugin automatically.
 
 ## Commands and command palette
 
@@ -356,7 +400,7 @@ The local HTTP server is scoped to your plugin ID and stops when plugin deactiva
 - Contributions, event subscriptions, and styles disappear when plugin disables.
 - Plugin JavaScript runs with broad access to Arc and Tauri APIs. Install plugins only from trusted sources. Arc asks for confirmation before it installs, imports, or updates a plugin. Built-in plugins skip that prompt.
 - Prefer public `api.*` methods over direct `api.invoke` calls. Native command names may change.
-- `api.invoke` refuses host-only commands and throws `Command <name> is not available to plugins.` The blocked commands are `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, `agent_thread_create_owned`, `agent_thread_set_instructions`, `agent_thread_mcp_set`, `agent_thread_mcp_clear` (use `api.agents`), `usage_overview`, and every command that starts with `plugin_secret_`, `preview_webview_`, `remote_`, `push_`, or `stt_` (local speech to text uses the microphone). Use `api.secrets` for plugin secrets.
+- `api.invoke` refuses host-only commands and throws `Command <name> is not available to plugins.` The blocked commands are `workspace_grant_access`, `workspace_allow_hidden_paths`, `updater_check`, `updater_install`, `agent_provider_detect`, `agent_thread_create_owned`, `agent_thread_set_instructions`, `agent_thread_mcp_set`, `agent_thread_mcp_clear` (use `api.agents`), `usage_overview`, and every command that starts with `plugin_secret_`, `preview_webview_`, `remote_`, `push_`, `stt_`, or `debug_` (use `api.debug`). Use `api.secrets` for plugin secrets.
 - Plugin IDs and contribution IDs use lowercase letters, numbers, dots, underscores, and hyphens.
 
 ## Extended API
@@ -770,7 +814,7 @@ const existingService = api.services.get("my-plugin:api");
 const service = await api.services.whenAvailable("my-plugin:api");
 ```
 
-Registered configuration schemas appear in **Settings → Plugins** with generated controls for `string`, `number`, `integer`, `boolean`, `object`, `array`, and `enum` properties. `scope: "workspace"` stores a value per workspace; otherwise values are global. Updates made from the settings UI notify the owning plugin through `api.configuration.onChanged`.
+Registered configuration schemas supply defaults for `api.configuration.get`. `scope: "workspace"` stores a value per workspace; otherwise values are global. Updates made through `api.configuration.update` notify the owning plugin through `api.configuration.onChanged`.
 
 Secrets are stored in the operating-system credential store (Secret Service on Linux, Keychain on macOS, Credential Manager on Windows). Values written by older Arc versions are migrated on first read. `api.secrets.*` rejects when no OS credential store is available rather than silently storing plaintext.
 
@@ -821,16 +865,25 @@ api.tasks.onFinished(({ id, code }) => console.log("finished", id, code));
 const tests = api.tests.createController("unit", "Unit Tests");
 tests.setItems([{ label: "parses input", status: "passed" }]);
 
-api.debug.registerAdapter("my-debugger", async () => ({
-  // Either provide start/stop callbacks, or command/args for a DAP process.
+`api.debug.registerAdapter(type, factory)` registers a debug adapter for `type` and returns a disposable function. The factory returns (or resolves to) a descriptor with an optional `label`, `extensions`, and `protocol`. `protocol: "node-inspector"` uses Node's built-in inspector (no `command`); `protocol: "dap"` (the default) needs `command`, with optional `args`, `cwd`, and `env`.
+
+```js
+const disposeAdapter = api.debug.registerAdapter("my-debugger", () => ({
+  protocol: "dap",
+  label: "My Debugger",
   command: "my-dap-adapter",
   args: ["--stdio"],
+  extensions: [".my"],
 }));
 const session = await api.debug.start({ type: "my-debugger", request: "launch", program: "app.js" });
 console.log(api.debug.getActiveSession());
 api.debug.onSessionChanged((active) => console.log(active));
 await api.debug.stop(session.id);
 await session.stop();
+disposeAdapter();
+```
+
+The Rust core owns debug sessions and emits `debug:state` events. `api.debug.start` invokes `debug_start` with the resolved adapter descriptor and returns `{ id, stop }`; `api.debug.stop` invokes `debug_stop`. `onSessionChanged` listens to the core `debug:state` events and receives the active session, or `null` when it stops. Raw `debug_*` commands are blocked from `api.invoke`; use `api.debug`.
 
 api.auth.registerProvider("github", {
   getSessions: async () => null,

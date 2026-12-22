@@ -24,6 +24,7 @@ export function useTerminalsAndPreviews({
   createSplitGroup: (
     targetId: GroupId,
     placement: { direction: "vertical" | "horizontal"; after: boolean },
+    ratio?: number,
   ) => GroupId;
   emitEvent: (event: string, payload: unknown) => void;
   setMessage: (update: string | ((current: string) => string)) => void;
@@ -88,6 +89,31 @@ export function useTerminalsAndPreviews({
       after: true,
     });
     openTerminal(undefined, "Terminal", path, targetGroupId);
+  };
+
+  const runTerminalGroupRef = useRef<GroupId | null>(null);
+  const openRunTerminal = (
+    command?: string,
+    title = "Terminal",
+    cwd = workspace,
+  ): string | null => {
+    if (!isTauri()) return openTerminal(command, title, cwd);
+    const tracked = runTerminalGroupRef.current;
+    const existing = tracked
+      ? groups.find(
+          (group) =>
+            group.id === tracked &&
+            group.tabs.some((key) => key.startsWith(TERMINAL_PREFIX)),
+        )
+      : undefined;
+    if (existing) return openTerminal(command, title, cwd, existing.id);
+    const groupId = createSplitGroup(
+      activeGroupId,
+      { direction: "horizontal", after: true },
+      0.68,
+    );
+    runTerminalGroupRef.current = groupId;
+    return openTerminal(command, title, cwd, groupId);
   };
 
   const newBrowserTab = (url = ""): PreviewBrowserTab => ({
@@ -201,6 +227,7 @@ export function useTerminalsAndPreviews({
     setPreviews: commitPreviews,
     updateTerminalTitle,
     openTerminal,
+    openRunTerminal,
     openProjectTerminal,
     openPreview,
     addPreviewTab,
