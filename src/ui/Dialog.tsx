@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { X } from "lucide-react";
+import { restoreFocus } from "../lib/a11y";
 import IconButton from "./IconButton";
 import "./Dialog.css";
 
@@ -52,8 +53,9 @@ export default function Dialog({
       target?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
-      triggerRef.current?.focus();
+      const trigger = triggerRef.current;
       triggerRef.current = null;
+      restoreFocus(trigger);
     }
   }, [open, initialFocusRef]);
 
@@ -61,6 +63,9 @@ export default function Dialog({
     const dialog = dialogRef.current;
     return () => {
       if (dialog?.open) dialog.close();
+      const trigger = triggerRef.current;
+      triggerRef.current = null;
+      restoreFocus(trigger);
     };
   }, []);
 
@@ -68,6 +73,7 @@ export default function Dialog({
     <dialog
       ref={dialogRef}
       className={`ui-dialog ui-dialog--${size} ${className}`.trim()}
+      aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {

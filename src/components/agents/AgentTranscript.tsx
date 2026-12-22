@@ -46,6 +46,19 @@ function ToolItem({ item }: { item: AgentItem }) {
   );
 }
 
+function formatElapsed(seconds: number): string {
+  const safe = Math.max(1, Math.floor(seconds));
+  if (safe < 60) return `${safe} second${safe === 1 ? "" : "s"}`;
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const rest = safe % 60;
+  const parts: string[] = [];
+  if (hours) parts.push(`${hours} hour${hours === 1 ? "" : "s"}`);
+  if (minutes) parts.push(`${minutes} minute${minutes === 1 ? "" : "s"}`);
+  if (rest && !hours) parts.push(`${rest} second${rest === 1 ? "" : "s"}`);
+  return parts.join(" ") || "1 minute";
+}
+
 function activityLabel(items: AgentItem[]): string {
   const tools = items.filter((item) => item.kind === "tool");
   const reasoning = items.some((item) => Boolean(item.reasoning));
@@ -266,7 +279,7 @@ export default function AgentTranscript({
         <div className="agents-activity" role="status">
           <AgentStatusDot status={activity.status} />
           <span>
-            Working for {activity.elapsed}s · {activity.label}
+            Working for {formatElapsed(activity.elapsed)} · {activity.label}
           </span>
         </div>
       ) : workedFor ? (

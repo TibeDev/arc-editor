@@ -15,8 +15,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-lg);
-  padding: 0 var(--space-xl);
+  gap:var(--space-lg);
+  padding:0 var(--space-xl);
   border-bottom: 1px solid var(--app-border);
   background: var(--app-surface);
 }
@@ -24,7 +24,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
 }
 .issues-heading > svg {
   flex: 0 0 auto;
@@ -42,19 +42,19 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  margin: 0 auto;
-  padding-top: var(--space-2xl);
+  margin:0 auto;
+  padding:var(--space-2xl);
   container: issues / inline-size;
 }
 .issues-section-heading {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-lg);
+  gap:var(--space-sm);
+  margin:var(--space-lg);
 }
 .issues-section-heading h2 {
-  margin: 0;
+  margin:0;
   font-size: var(--font-lg);
   font-weight: 500;
   white-space: nowrap;
@@ -68,15 +68,15 @@
   white-space: nowrap;
 }
 .issues-view-switch {
-  margin-left: auto;
+  margin:auto;
 }
 .issues-toolbar {
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
-  padding-bottom: var(--space-xl);
+  gap:var(--space-sm);
+  padding:var(--space-xl);
 }
 .issues-repo-filter {
   min-width: 0;
@@ -92,18 +92,18 @@
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  padding-bottom: var(--space-3xl);
+  padding:var(--space-3xl);
 }
 .issues-scroll > .ui-empty-state,
 .issues-scroll > .issues-loading {
-  margin: auto;
+  margin:auto;
 }
 .issues-feedback {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-lg);
-  padding: var(--space-sm) var(--space-lg);
+  gap:var(--space-sm);
+  margin:var(--space-lg);
+  padding:var(--space-sm) var(--space-lg);
   border: 1px solid color-mix(in srgb, var(--app-error) 45%, var(--app-border));
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--app-error) 10%, var(--app-surface));
@@ -119,7 +119,7 @@
 .issues-loading {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
   color: var(--app-muted);
 }
 .issues-spin {
@@ -137,10 +137,10 @@
 }
 .issues-list {
   display: grid;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
   align-content: start;
-  margin: 0;
-  padding: 0;
+  margin:0;
+  padding:0;
   list-style: none;
 }
 .issues-view-grid .issues-list {
@@ -151,10 +151,10 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  column-gap: var(--space-lg);
-  row-gap: var(--space-sm);
-  padding: var(--space-lg);
-  border: 1px solid transparent;
+  column-gap:var(--space-lg);
+  row-gap:var(--space-sm);
+  padding:var(--space-lg);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
   background: var(--app-surface);
   transition: border-color var(--motion-fast) var(--ease-standard);
@@ -166,13 +166,13 @@
   border-color: var(--app-border);
 }
 .issues-row-icon {
-  margin-top: 2px;
+  margin:2px;
   color: var(--app-success);
 }
 .issues-row-details {
   min-width: 0;
   display: grid;
-  gap: var(--space-xs);
+  gap:var(--space-xs);
 }
 .issues-title {
   display: -webkit-box;
@@ -188,8 +188,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: var(--space-sm);
-  row-gap: 2px;
+  column-gap:var(--space-sm);
+  row-gap:2px;
   color: var(--app-muted);
   font-size: var(--font-sm);
 }
@@ -208,13 +208,13 @@
 .issues-labels {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
-  margin-top: 2px;
+  gap:var(--space-xs);
+  margin:2px;
 }
 .issues-row-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap:var(--space-xs);
   white-space: nowrap;
 }
 .issues-view-grid .issues-row {
@@ -228,7 +228,7 @@
 .issues-load-more {
   display: flex;
   justify-content: center;
-  padding-top: var(--space-lg);
+  padding:var(--space-lg);
 }
 @container issues (max-width: 480px) {
   .issues-row {
@@ -241,27 +241,27 @@
 }
 .issues-chat-form {
   display: grid;
-  gap: var(--space-xl);
+  gap:var(--space-xl);
 }
 .issues-chat-group {
   display: grid;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
 }
 .issues-chat-group h3 {
-  margin: 0;
+  margin:0;
   color: var(--app-secondary);
   font-size: var(--font-md);
   font-weight: 500;
 }
 .issues-choices {
   display: grid;
-  gap: var(--space-xs);
+  gap:var(--space-xs);
 }
 .action-button.issues-choice {
   width: 100%;
   min-height: 0;
   justify-content: flex-start;
-  padding: var(--space-sm) var(--space-lg);
+  padding:var(--space-sm) var(--space-lg);
   border-color: var(--app-border);
   border-radius: var(--radius-md);
   text-align: left;
@@ -272,7 +272,7 @@
   flex: 1;
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
+  gap:var(--space-lg);
 }
 .issues-choice .ui-button-content > svg:first-child {
   flex: 0 0 auto;
@@ -290,7 +290,7 @@
   min-width: 0;
   flex: 1;
   display: grid;
-  gap: 2px;
+  gap:2px;
 }
 .issues-choice-text strong {
   color: var(--app-text);
@@ -315,8 +315,8 @@
 .issues-chat-project {
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
-  padding: var(--space-sm) var(--space-lg);
+  gap:var(--space-lg);
+  padding:var(--space-sm) var(--space-lg);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
   background: var(--app-surface);
@@ -326,7 +326,7 @@
   color: var(--app-muted);
 }
 .issues-chat-note {
-  margin: 0;
+  margin:0;
   color: var(--app-muted);
   font-size: var(--font-sm);
   line-height: var(--leading-normal);

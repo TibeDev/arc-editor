@@ -3,15 +3,15 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-xl) 0 var(--space-3xl);
+  padding:var(--space-xl) 0 var(--space-3xl);
   scrollbar-color: var(--app-border) transparent;
   scrollbar-width: thin;
 }
 
 .marketplace-detail-back.action-button {
-  margin-bottom: var(--space-lg);
-  padding-left: 0;
-  padding-right: var(--space-sm);
+  margin:var(--space-lg);
+  padding:0;
+  padding:var(--space-sm);
   color: var(--app-secondary);
 }
 
@@ -24,12 +24,12 @@
 .marketplace-detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(290px, 0.88fr);
-  gap: var(--space-2xl);
+  gap:var(--space-2xl);
   align-items: start;
 }
 
 .marketplace-detail-hero {
-  padding-bottom: var(--space-2xl);
+  padding:var(--space-2xl);
   border-bottom: 1px solid var(--app-border);
 }
 
@@ -45,8 +45,8 @@
 .marketplace-detail-kicker {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  margin: 0 0 var(--space-sm);
+  gap:var(--space-sm);
+  margin:0 0 var(--space-sm);
   color: var(--app-muted);
   font-size: var(--font-sm);
   font-weight: 500;
@@ -57,7 +57,7 @@
 }
 
 .marketplace-detail-title {
-  margin: 0 0 var(--space-sm);
+  margin:0 0 var(--space-sm);
   color: var(--app-text);
   font-size: var(--font-4xl);
   font-weight: 500;
@@ -66,7 +66,7 @@
 }
 
 .marketplace-detail-lede {
-  margin: 0;
+  margin:0;
   max-width: 64ch;
   color: var(--app-secondary);
   font-size: var(--font-lg);
@@ -77,19 +77,19 @@
 .marketplace-detail-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm);
-  margin-top: var(--space-xl);
+  gap:var(--space-sm);
+  margin:var(--space-xl);
 }
 
 .marketplace-detail-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm);
-  margin-top: var(--space-xl);
+  gap:var(--space-sm);
+  margin:var(--space-xl);
 }
 
 .marketplace-detail-tag {
-  padding: 1px var(--space-sm);
+  padding:1px var(--space-sm);
   border-radius: var(--radius-pill);
   background: var(--app-hover);
   color: var(--app-secondary);
@@ -98,29 +98,29 @@
 
 .marketplace-detail-block {
   min-width: 0;
-  padding: var(--space-xl);
+  padding:var(--space-xl);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-lg);
   background: var(--app-surface);
 }
 
 .marketplace-detail-block > h2 {
-  margin: 0 0 var(--space-lg);
+  margin:0 0 var(--space-lg);
   color: var(--app-secondary);
   font-size: var(--font-md);
   font-weight: 500;
 }
 
 .marketplace-detail-meta {
-  margin: 0;
+  margin:0;
   display: grid;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
 }
 
 .marketplace-detail-meta-row {
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr);
-  gap: var(--space-sm);
+  gap:var(--space-sm);
   align-items: baseline;
 }
 
@@ -130,7 +130,7 @@
 }
 
 .marketplace-detail-meta-row dd {
-  margin: 0;
+  margin:0;
   color: var(--app-secondary);
   font-size: var(--font-md);
   line-height: var(--leading-normal);
@@ -148,7 +148,7 @@
 }
 
 .marketplace-detail-grid {
-  padding-top: var(--space-2xl);
+  padding:var(--space-2xl);
 }
 
 .marketplace-detail-preview-col {
@@ -156,7 +156,7 @@
 }
 
 .marketplace-detail-label {
-  margin: 0 0 var(--space-sm);
+  margin:0 0 var(--space-sm);
   color: var(--app-secondary);
   font-size: var(--font-sm);
   font-weight: 500;
@@ -178,8 +178,8 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-lg);
+  gap:var(--space-sm);
+  padding:var(--space-lg);
   border-right: 1px solid var(--app-border);
 }
 
@@ -212,9 +212,9 @@
 }
 
 .marketplace-detail-preview-swatches {
-  margin-top: auto;
+  margin:auto;
   display: flex;
-  gap: var(--space-xs);
+  gap:var(--space-xs);
 }
 
 .marketplace-detail-preview-swatches i {
@@ -228,7 +228,7 @@
 .marketplace-detail-preview-code {
   flex: 1;
   min-width: 0;
-  padding: var(--space-lg) var(--space-xl);
+  padding:var(--space-lg) var(--space-xl);
   overflow: hidden;
 }
 
@@ -239,23 +239,23 @@
 .marketplace-detail-preview-line-number {
   display: inline-block;
   width: 18px;
-  margin-right: var(--space-lg);
+  margin:var(--space-lg);
   text-align: right;
 }
 
 .marketplace-detail-palette {
-  margin: 0;
-  padding: 0;
+  margin:0;
+  padding:0;
   list-style: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm) var(--space-lg);
+  gap:var(--space-sm) var(--space-lg);
 }
 
 .marketplace-detail-swatch {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
   min-width: 0;
 }
 
@@ -301,7 +301,7 @@
 .marketplace-detail-skeleton-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm) var(--space-lg);
+  gap:var(--space-sm) var(--space-lg);
 }
 
 .marketplace-detail-skeleton--swatch {
@@ -317,16 +317,16 @@
 }
 
 .marketplace-detail-fallback {
-  margin-top: var(--space-2xl);
+  margin:var(--space-2xl);
 }
 
 .marketplace-detail-readme-block {
-  margin-top: var(--space-2xl);
+  margin:var(--space-2xl);
 }
 
 .marketplace-detail-readme-loading {
   display: grid;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
 }
 
 .marketplace-detail-readme {
@@ -337,11 +337,11 @@
 }
 
 .marketplace-detail-readme > :first-child {
-  margin-top: 0;
+  margin:0;
 }
 
 .marketplace-detail-readme > :last-child {
-  margin-bottom: 0;
+  margin:0;
 }
 
 .marketplace-detail-readme h1,
@@ -350,7 +350,7 @@
 .marketplace-detail-readme h4,
 .marketplace-detail-readme h5,
 .marketplace-detail-readme h6 {
-  margin: var(--space-2xl) 0 var(--space-sm);
+  margin:var(--space-2xl) 0 var(--space-sm);
   color: var(--app-text);
   font-weight: 500;
   line-height: var(--leading-tight);
@@ -375,7 +375,7 @@
 }
 
 .marketplace-detail-readme p {
-  margin: 0 0 var(--space-lg);
+  margin:0 0 var(--space-lg);
 }
 
 .marketplace-detail-readme a {
@@ -389,7 +389,7 @@
 }
 
 .marketplace-detail-readme :not(pre) > code {
-  padding: 1px var(--space-xs);
+  padding:1px var(--space-xs);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
   background: var(--app-canvas);
@@ -399,8 +399,8 @@
 }
 
 .marketplace-detail-readme pre {
-  margin: 0 0 var(--space-xl);
-  padding: var(--space-lg) var(--space-xl);
+  margin:0 0 var(--space-xl);
+  padding:var(--space-lg) var(--space-xl);
   overflow: auto;
   border: 1px solid var(--app-border);
   border-radius: var(--radius-lg);
@@ -418,35 +418,35 @@
 
 .marketplace-detail-readme ul,
 .marketplace-detail-readme ol {
-  margin: 0 0 var(--space-lg);
-  padding-left: var(--space-2xl);
+  margin:0 0 var(--space-lg);
+  padding:var(--space-2xl);
 }
 
 .marketplace-detail-readme li {
-  margin: var(--space-xs) 0;
+  margin:var(--space-xs) 0;
 }
 
 .marketplace-detail-readme blockquote {
-  margin: 0 0 var(--space-lg);
-  padding: 2px 0 2px var(--space-lg);
+  margin:0 0 var(--space-lg);
+  padding:2px 0 2px var(--space-lg);
   border-left: 2px solid var(--app-border);
   color: var(--app-muted);
 }
 
 .marketplace-detail-readme blockquote p:last-child {
-  margin-bottom: 0;
+  margin:0;
 }
 
 .marketplace-detail-readme img {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: var(--space-lg) 0;
+  margin:var(--space-lg) 0;
   border-radius: var(--radius-lg);
 }
 
 .marketplace-detail-readme hr {
-  margin: var(--space-2xl) 0;
+  margin:var(--space-2xl) 0;
   border: 0;
   border-top: 1px solid var(--app-border);
 }
@@ -461,7 +461,7 @@
 
 .marketplace-detail-readme th,
 .marketplace-detail-readme td {
-  padding: var(--space-sm) var(--space-lg);
+  padding:var(--space-sm) var(--space-lg);
   border: 1px solid var(--app-border);
   text-align: left;
   vertical-align: top;
@@ -478,7 +478,7 @@
 }
 
 .marketplace-detail-readme-empty {
-  margin: 0;
+  margin:0;
   color: var(--app-muted);
   font-size: var(--font-md);
 }
@@ -505,7 +505,7 @@
 
 @media (max-width: 560px) {
   .marketplace-detail {
-    padding: var(--space-lg) 0 var(--space-2xl);
+    padding:var(--space-lg) 0 var(--space-2xl);
   }
 
   .marketplace-detail-actions {
@@ -524,11 +524,11 @@
 
   .marketplace-detail-preview-side {
     width: 56px;
-    padding: var(--space-sm);
+    padding:var(--space-sm);
   }
 
   .marketplace-detail-preview-code {
-    padding: var(--space-sm) var(--space-lg);
+    padding:var(--space-sm) var(--space-lg);
   }
 }
 

@@ -13,7 +13,7 @@
 
 .ui-menu {
   min-width: 180px;
-  padding: var(--space-xs);
+  padding:var(--space-xs);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-lg);
   background: var(--app-raised);
@@ -27,8 +27,8 @@
   min-height: 26px;
   display: flex;
   align-items: center;
-  gap: var(--space-md);
-  padding: 0 var(--space-md);
+  gap:var(--space-sm);
+  padding:0 var(--space-sm);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -39,13 +39,17 @@
   cursor: pointer;
 }
 
-.ui-menu-item:hover:not(:disabled),
-.ui-menu-item[data-selected="true"] {
+.ui-menu-item:hover:not(:disabled) {
   background: var(--app-hover);
 }
 
 .ui-menu-item[data-selected="true"] {
+  background: var(--app-selected);
   color: var(--app-text);
+}
+
+.ui-menu-item:active:not(:disabled) {
+  background: var(--app-selected);
 }
 
 .ui-menu-item.is-danger {
@@ -58,13 +62,13 @@
 }
 
 .ui-menu-shortcut {
-  margin-left: auto;
+  margin:auto;
   color: var(--app-muted);
   font-size: var(--font-sm);
 }
 
 .ui-menu-separator {
   height: 1px;
-  margin: var(--space-xs) 0;
+  margin:var(--space-xs) 0;
   background: var(--app-border);
 }

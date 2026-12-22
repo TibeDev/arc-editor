@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Eye, EyeOff, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
@@ -16,6 +16,8 @@ import { compareVersions, fetchPluginIcon, fetchRegistryIndex, fetchThemeSwatche
 import { openFolder } from "../lib/openFolder";
 import type { MarketplaceEntry, MarketplaceIndex, ThemeSwatches } from '../lib/marketplace';
 import { Button, EmptyState, IconButton, Input, ViewSwitch } from "../ui";
+import { showArcDialog } from "../lib/dialog";
+import { rovingIndex } from "../lib/a11y";
 import MarketplaceDetail from "./MarketplaceDetail";
 import type { MarketplaceInstallState } from "./MarketplaceDetail";
 import "./PluginPanel.css";
@@ -35,6 +37,20 @@ const PluginDocs = lazy(async () => {
 
 function PluginIcon({ image, glyph, color, fallback }: { image?: string; glyph?: string; color?: string; fallback: ReactElement }) {
   return <div className="plugin-card-icon">{image ? <img src={image} alt="" /> : glyph ? <span className="plugin-glyph" aria-hidden="true" style={color ? { color } : undefined}>{glyph}</span> : fallback}</div>;
+}
+
+function handleTabKeyDown(
+  event: ReactKeyboardEvent<HTMLButtonElement>,
+  current: number,
+  count: number,
+  activate: (index: number) => void,
+  ids: string[],
+) {
+  const next = rovingIndex(current, count, event.key, "horizontal");
+  if (next === null) return;
+  event.preventDefault();
+  activate(next);
+  window.requestAnimationFrame(() => document.getElementById(ids[next])?.focus());
 }
 
 function downloadApiGuide() {
@@ -155,8 +171,8 @@ export default function PluginPanel({
       setMarketplace(result.index);
       setMarketplaceStale(result.stale);
       setMarketplaceSavedAt(result.savedAt);
-    } catch (error_) {
-      setMarketplaceError(String(error_));
+    } catch {
+      setMarketplaceError("Couldn't load the marketplace. Check your connection and try again.");
     } finally {
       setMarketplaceLoading(false);
     }
@@ -231,7 +247,15 @@ export default function PluginPanel({
   };
 
   const uninstall = async (plugin: InstalledPlugin) => {
-    if (!window.confirm(`Uninstall ${plugin.name}?`)) return;
+    const choice = await showArcDialog({
+      title: `Uninstall ${plugin.name}?`,
+      message: "This removes the plugin and its files from Arc. Your workspace files stay unchanged.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Uninstall", value: "uninstall", danger: true },
+      ],
+    });
+    if (choice !== "uninstall") return;
     setBusy(true);
     setError("");
     try {
@@ -244,6 +268,16 @@ export default function PluginPanel({
   };
 
   const removeTheme = async (id: string) => {
+    const theme = themes.find((entry) => entry.id === id);
+    const choice = await showArcDialog({
+      title: `Delete ${theme?.name ?? "theme"}?`,
+      message: "This removes the custom theme from Arc. It cannot be undone.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Delete", value: "delete", danger: true },
+      ],
+    });
+    if (choice !== "delete") return;
     setBusy(true);
     setError("");
     try {
@@ -325,9 +359,49 @@ export default function PluginPanel({
 
   const searchField = (placeholder: string) => <label className="plugin-search"><Search size={15} /><Input value={search} placeholder={placeholder} aria-label={placeholder} onChange={(event) => setSearch(event.target.value)} /></label>;
 
+  const selectTab = (next: "installed" | "marketplace") => {
+    setTab(next);
+    setInstalledTypeFilter("all");
+    setTagFilter([]);
+    setSelectedMarketplaceId(null);
+  };
+  const selectMarketplaceType = (next: "plugin" | "theme") => {
+    setMarketplaceType(next);
+    setTagFilter([]);
+    setSelectedMarketplaceId(null);
+  };
+  const clearFilters = () => {
+    setSearch("");
+    setTagFilter([]);
+    setInstalledTypeFilter("all");
+  };
   const marketplaceTypeTabs = <div className="plugin-type-tabs" role="tablist" aria-label="Marketplace type">
-    <Button role="tab" aria-selected={marketplaceType === "plugin"} variant="ghost" size="sm" className={`plugin-type-tab${marketplaceType === "plugin" ? " active" : ""}`} onClick={() => { setMarketplaceType("plugin"); setTagFilter([]); setSelectedMarketplaceId(null); }}>Plugins <span className="plugin-type-count">{marketplaceCounts.plugin}</span></Button>
-    <Button role="tab" aria-selected={marketplaceType === "theme"} variant="ghost" size="sm" className={`plugin-type-tab${marketplaceType === "theme" ? " active" : ""}`} onClick={() => { setMarketplaceType("theme"); setTagFilter([]); setSelectedMarketplaceId(null); }}>Themes <span className="plugin-type-count">{marketplaceCounts.theme}</span></Button>
+    {(["plugin", "theme"] as const).map((type, index) => {
+      const active = marketplaceType === type;
+      return (
+        <Button
+          key={type}
+          id={`plugin-type-tab-${type}`}
+          role="tab"
+          aria-selected={active}
+          aria-controls="plugin-marketplace-panel"
+          tabIndex={active ? 0 : -1}
+          variant="ghost"
+          size="sm"
+          className={`plugin-type-tab${active ? " active" : ""}`}
+          onClick={() => selectMarketplaceType(type)}
+          onKeyDown={(event) => handleTabKeyDown(
+            event,
+            index,
+            2,
+            (next) => selectMarketplaceType(next === 0 ? "plugin" : "theme"),
+            ["plugin-type-tab-plugin", "plugin-type-tab-theme"],
+          )}
+        >
+          {type === "plugin" ? "Plugins" : "Themes"} <span className="plugin-type-count">{marketplaceCounts[type]}</span>
+        </Button>
+      );
+    })}
   </div>;
 
   return <div className="plugin-panel">
@@ -350,11 +424,35 @@ export default function PluginPanel({
     {showDocs ? <main className="plugin-docs-content">
       <article className="plugin-docs-markdown"><Suspense fallback={null}><PluginDocs /></Suspense></article>
     </main> : <section className={`plugin-content plugin-view-${view}`}>
-      <div className="plugin-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "installed"} className={`plugin-tab${tab === "installed" ? " active" : ""}`} onClick={() => { setTab("installed"); setInstalledTypeFilter("all"); setTagFilter([]); setSelectedMarketplaceId(null); }}>Installed</button>
-        <button type="button" role="tab" aria-selected={tab === "marketplace"} className={`plugin-tab${tab === "marketplace" ? " active" : ""}`} onClick={() => { setTab("marketplace"); setTagFilter([]); setSelectedMarketplaceId(null); }}>Marketplace</button>
+      <div className="plugin-tabs" role="tablist" aria-label="Plugins sections">
+        {(["installed", "marketplace"] as const).map((value, index) => {
+          const active = tab === value;
+          return (
+            <Button
+              key={value}
+              id={`plugin-tab-${value}`}
+              variant="ghost"
+              size="sm"
+              role="tab"
+              aria-selected={active}
+              aria-controls={`plugin-panel-${value}`}
+              tabIndex={active ? 0 : -1}
+              className={`plugin-tab${active ? " active" : ""}`}
+              onClick={() => selectTab(value)}
+              onKeyDown={(event) => handleTabKeyDown(
+                event,
+                index,
+                2,
+                (next) => selectTab(next === 0 ? "installed" : "marketplace"),
+                ["plugin-tab-installed", "plugin-tab-marketplace"],
+              )}
+            >
+              {value === "installed" ? "Installed" : "Marketplace"}
+            </Button>
+          );
+        })}
       </div>
-      {tab === "installed" ? <>
+      {tab === "installed" ? <div id="plugin-panel-installed" role="tabpanel" aria-labelledby="plugin-tab-installed">
         <div className="plugin-section-heading">
           <h2>Installed</h2><span>{visiblePlugins.length + visibleBuiltins.length + visibleThemes.length}</span>
           <div className="plugin-section-tools">
@@ -410,9 +508,19 @@ export default function PluginPanel({
               </div>
             </article>;
           })}
-        </> : <EmptyState compact title={query || tagFilter.length || installedTypeFilter !== "all" ? "No entries match the current filters." : "Nothing installed yet."} />}
+        </> : <EmptyState
+          compact
+          icon={<Search size={20} />}
+          title={query || tagFilter.length || installedTypeFilter !== "all" ? "No entries match the current filters." : "Nothing installed yet."}
+          description={query || tagFilter.length || installedTypeFilter !== "all"
+            ? "Try a different search or clear the filters."
+            : "Import a plugin ZIP or browse the marketplace to get started."}
+          action={query || tagFilter.length || installedTypeFilter !== "all"
+            ? <Button size="sm" onClick={clearFilters}>Clear filters</Button>
+            : <Button size="sm" onClick={() => selectTab("marketplace")}>Browse marketplace</Button>}
+        />}
         </div>
-      </> : <>
+      </div> : <div id="plugin-panel-marketplace" role="tabpanel" aria-labelledby="plugin-tab-marketplace">
         {!selectedMarketplaceEntry && <div className="plugin-section-heading">
           <h2>Marketplace</h2><span>{visibleMarketplace.length}</span>
           <div className="plugin-section-tools">
@@ -423,7 +531,7 @@ export default function PluginPanel({
           </div>
         </div>}
         {marketplaceTypeTabs}
-        {selectedMarketplaceEntry ? <MarketplaceDetail
+        {selectedMarketplaceEntry ? <div id="plugin-marketplace-panel" role="tabpanel" aria-labelledby={`plugin-type-tab-${marketplaceType}`}><MarketplaceDetail
           key={`${selectedMarketplaceEntry.id}:${selectedMarketplaceEntry.version}`}
           entry={selectedMarketplaceEntry}
           installState={marketplaceInstallState(selectedMarketplaceEntry)}
@@ -431,13 +539,19 @@ export default function PluginPanel({
           onInstall={() => void installMarketplace(selectedMarketplaceEntry)}
           onBack={() => setSelectedMarketplaceId(null)}
           onOpenUrl={(url) => void openExternalLink(url)}
-        /> : <>
+        /></div> : <div id="plugin-marketplace-panel" role="tabpanel" aria-labelledby={`plugin-type-tab-${marketplaceType}`}>
           {activeTags.length > 0 && <div className="plugin-filters">
             {activeTags.map((tag) => <Button key={tag} variant="ghost" size="sm" className={`plugin-filter-button plugin-filter-tag${tagFilter.includes(tag) ? " active" : ""}`} onClick={() => setTagFilter((current) => current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag])}>{tag}</Button>)}
           </div>}
-          {marketplaceError && <div className="plugin-feedback error">{marketplaceError}</div>}
+          {marketplaceError && marketplace && <div className="plugin-feedback error" role="alert"><span>{marketplaceError}</span><Button size="sm" variant="secondary" onClick={() => void loadMarketplace()}>Retry</Button></div>}
           {marketplaceStale && <div className="plugin-feedback plugin-marketplace-stale">Offline — showing the last cached marketplace index.</div>}
-          {marketplaceLoading && !marketplace ? <EmptyState compact title="Loading marketplace…" /> : <div className="plugin-card-list">
+          {marketplaceLoading && !marketplace ? <EmptyState compact title="Loading marketplace…" /> : marketplaceError && !marketplace ? <EmptyState
+            error
+            icon={<Search size={20} />}
+            title="Couldn't load the marketplace"
+            description="Check your connection and try again."
+            action={<Button size="sm" onClick={() => void loadMarketplace()}>Retry</Button>}
+          /> : <div className="plugin-card-list">
             {visibleMarketplace.length ? visibleMarketplace.map((entry) => {
               const state = marketplaceInstallState(entry);
               const entryBusy = marketplaceBusy.includes(entry.id);
@@ -462,10 +576,20 @@ export default function PluginPanel({
                   </IconButton>
                 </div>
               </article>;
-            }) : <EmptyState compact title={query || tagFilter.length ? "No marketplace entries match the current filters." : marketplace ? "No marketplace entries available." : ""} />}
+            }) : <EmptyState
+              compact
+              icon={<Search size={20} />}
+              title={query || tagFilter.length ? "No marketplace entries match the current filters." : marketplace ? "No marketplace entries available." : "Marketplace unavailable"}
+              description={query || tagFilter.length
+                ? "Try a different search or clear the filters."
+                : marketplace ? "New plugins and themes will appear here when published." : "Check your connection and try again."}
+              action={query || tagFilter.length
+                ? <Button size="sm" onClick={() => { setSearch(""); setTagFilter([]); }}>Clear filters</Button>
+                : marketplace ? undefined : <Button size="sm" onClick={() => void loadMarketplace()}>Retry</Button>}
+            />}
           </div>}
-        </>}
-      </>}
+        </div>}
+      </div>}
     </section>}
   </div>;
 }

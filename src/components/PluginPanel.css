@@ -5,8 +5,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--app-canvas);
+  color: var(--app-text);
   font-size: var(--font-lg);
 }
 .plugin-header {
@@ -16,33 +16,33 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-lg);
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
+  gap:var(--space-lg);
+  padding:0 var(--space-xl);
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-surface);
 }
 .plugin-header-actions {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap:var(--space-sm);
   min-width: 0;
 }
 .plugin-heading {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap:var(--space-sm);
 }
 .plugin-heading > svg {
   flex: 0 0 auto;
-  color: var(--subtle);
+  color: var(--app-secondary);
 }
 .plugin-heading > div {
   min-width: 0;
   display: grid;
-  gap: 2px;
+  gap:2px;
 }
 .plugin-heading strong {
   font-size: var(--font-lg);
@@ -51,77 +51,94 @@
 }
 .plugin-heading span {
   overflow: hidden;
-  color: var(--muted);
+  color: var(--app-muted);
   font-size: var(--font-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .plugin-content {
-  width: min(820px, calc(100% - 36px));
+  width: min(760px, calc(100% - var(--space-3xl)));
   min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  margin: 0 auto;
-  padding: 16px 0 0;
+  margin:0 auto;
+  padding:var(--space-xl) 0 0;
 }
 .plugin-content > .plugin-tabs,
-.plugin-content > .plugin-section-heading,
-.plugin-content > .plugin-filters,
-.plugin-content > .plugin-feedback {
+.plugin-content [role="tabpanel"] > .plugin-section-heading,
+.plugin-content [role="tabpanel"] > .plugin-filters,
+.plugin-content [role="tabpanel"] > .plugin-feedback {
   flex: 0 0 auto;
 }
+.plugin-content > [role="tabpanel"] {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .plugin-content h2 {
-  margin: 0;
+  margin:0;
   font-size: var(--font-lg);
   font-weight: 500;
 }
 .plugin-feedback {
-  margin: 12px 18px 0;
-  padding: 8px 12px;
+  width: min(760px, calc(100% - var(--space-3xl)));
+  margin:var(--space-lg) auto 0;
+  padding:var(--space-sm) var(--space-lg);
   border-radius: var(--radius-sm);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
+.plugin-feedback:has(button) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap:var(--space-sm);
+}
 .plugin-feedback.error {
-  background: color-mix(in srgb, var(--error, var(--app-error)) 16%, var(--panel));
-  color: color-mix(in srgb, var(--error, var(--app-error)) 55%, var(--text));
+  background: color-mix(in srgb, var(--app-error) 16%, var(--app-surface));
+  color: color-mix(in srgb, var(--app-error) 55%, var(--app-text));
 }
 .plugin-card {
   min-height: 76px;
-  margin: 8px 0;
-  padding: 12px;
+  margin:var(--space-sm) 0;
+  padding:var(--space-lg);
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
-  border: 1px solid transparent;
+  gap:var(--space-lg);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
-  background: var(--panel);
+  background: var(--app-raised);
 }
 .plugin-tabs {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--line);
+  gap:var(--space-xs);
+  margin:var(--space-xs);
+  border-bottom: 1px solid var(--app-border);
 }
-.plugin-tab {
-  padding: 8px 12px;
+.plugin-tab.action-button {
+  min-height: var(--control-height-md);
+  padding:0 var(--space-lg);
   border: 0;
   border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--app-muted);
   font: inherit;
   font-size: var(--font-sm);
   cursor: pointer;
 }
-.plugin-tab:hover {
-  color: var(--text);
+.plugin-tab.action-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--app-text);
 }
-.plugin-tab.active {
-  border-bottom-color: var(--text);
-  color: var(--text);
+.plugin-tab.action-button.active {
+  border-bottom-color: var(--app-text);
+  color: var(--app-text);
 }
 .plugin-card-icon img {
   width: 100%;
@@ -138,29 +155,34 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
 }
 .plugin-tag {
-  padding: 1px 8px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text) 8%, var(--panel));
-  color: var(--muted);
+  padding:1px var(--space-sm);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--app-text) 8%, var(--app-surface));
+  color: var(--app-muted);
   font-size: var(--font-xs);
 }
 .plugin-marketplace-updated {
-  color: var(--muted);
+  color: var(--app-muted);
   font-size: var(--font-xs);
   white-space: nowrap;
 }
 .plugin-marketplace-stale {
-  background: color-mix(in srgb, var(--text) 8%, var(--panel));
-  color: var(--muted);
+  background: color-mix(in srgb, var(--app-text) 8%, var(--app-surface));
+  color: var(--app-muted);
 }
 .plugin-panel .spin {
-  animation: plugin-spin 0.9s linear infinite;
+  animation: plugin-spin calc(var(--motion-base) * 5) linear infinite;
 }
 @keyframes plugin-spin {
   to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plugin-panel .spin {
+    animation: none;
+  }
 }
 .plugin-card-icon {
   width: 34px;
@@ -170,29 +192,29 @@
   place-items: center;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
-  color: var(--subtle);
+  color: var(--app-secondary);
 }
 .plugin-card-details {
   min-width: 0;
   flex: 1;
   display: grid;
-  gap: var(--space-xs);
+  gap:var(--space-xs);
 }
 .plugin-card-details > strong {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  gap:var(--space-sm);
   font-size: var(--font-md);
   font-weight: 500;
 }
 .plugin-card-details small {
-  color: var(--muted);
+  color: var(--app-muted);
   font-size: var(--font-xs);
   font-weight: 400;
 }
 .plugin-card-details > span {
   overflow: hidden;
-  color: var(--subtle);
+  color: var(--app-secondary);
   font-size: var(--font-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -201,39 +223,39 @@
   flex: 0 0 28px;
 }
 .plugin-section-heading {
-  margin-top: 26px;
-  margin-bottom: 14px;
+  margin:var(--space-2xl);
+  margin:var(--space-lg);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-md);
+  gap:var(--space-sm);
 }
 .plugin-section-heading > span {
   min-width: 18px;
-  padding: 2px 4px;
-  border-radius: 10px;
-  background: var(--hover);
-  color: var(--subtle);
+  padding:2px var(--space-xs);
+  border-radius: var(--radius-xl);
+  background: var(--app-hover);
+  color: var(--app-secondary);
   font-size: var(--font-xs);
   text-align: center;
 }
 .plugin-section-tools {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
-  margin-left: auto;
+  gap:var(--space-sm);
+  margin:auto;
   min-width: 0;
 }
 .plugin-search {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  height: 28px;
-  padding: 0 var(--space-sm);
-  border: 1px solid transparent;
+  gap:var(--space-sm);
+  height: var(--control-height-sm);
+  padding:0 var(--space-sm);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
-  background: var(--panel);
-  color: var(--muted);
+  background: var(--app-input);
+  color: var(--app-muted);
   transition:
     border-color var(--motion-fast) var(--ease-standard),
     outline-color var(--motion-fast) var(--ease-standard);
@@ -249,32 +271,32 @@
   width: 160px;
   min-width: 0;
   height: 100%;
-  padding: 0;
+  padding:0;
   border: 0;
   border-radius: 0;
   outline: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--text);
+  color: var(--app-text);
   font: inherit;
   font-size: var(--font-sm);
 }
 .plugin-search .ui-input::placeholder {
-  color: var(--muted);
+  color: var(--app-muted);
 }
 .plugin-card-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  gap:var(--space-sm);
   flex: 0 0 auto;
   white-space: nowrap;
 }
 .plugin-card-list {
   display: grid;
-  gap: 8px;
+  gap:var(--space-sm);
   flex: 1;
   min-height: 0;
-  padding-bottom: 32px;
+  padding:var(--space-3xl);
   align-content: start;
   overflow-y: auto;
 }
@@ -294,7 +316,7 @@
 .plugin-view-grid .plugin-card {
   align-items: flex-start;
   flex-direction: column;
-  gap: var(--space-md);
+  gap:var(--space-sm);
   height: 100%;
   overflow: hidden;
 }
@@ -311,37 +333,37 @@
 .plugin-view-grid .plugin-card-actions {
   width: 100%;
   justify-content: flex-end;
-  margin-top: auto;
+  margin:auto;
 }
 .plugin-card-list .plugin-card {
-  margin: 0;
+  margin:0;
 }
 .plugin-docs-content {
-  scrollbar-color: var(--line) transparent;
+  scrollbar-color: var(--app-border) transparent;
   scrollbar-width: thin;
 }
 .plugin-toggle-button {
   flex: 0 0 auto;
   min-width: 66px;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid transparent;
+  height: var(--control-height-sm);
+  padding:0 var(--space-sm);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text) 7%, var(--panel));
-  color: var(--muted);
+  background: var(--app-hover);
+  color: var(--app-muted);
   font: inherit;
   font-size: var(--font-sm);
   white-space: nowrap;
   cursor: pointer;
 }
 .plugin-toggle-button:hover {
-  background: var(--selected);
-  color: var(--text);
+  background: var(--app-selected);
+  color: var(--app-text);
 }
 .plugin-toggle-button.enabled {
-  border-color: color-mix(in srgb, var(--text) 30%, var(--line));
-  background: color-mix(in srgb, var(--selected) 70%, transparent);
-  color: var(--text);
+  border-color: color-mix(in srgb, var(--app-text) 30%, var(--app-border));
+  background: color-mix(in srgb, var(--app-selected) 70%, transparent);
+  color: var(--app-text);
 }
 .plugin-toggle-button:disabled {
   cursor: not-allowed;
@@ -350,13 +372,13 @@
 @media (max-width: 760px) {
   .plugin-header {
     align-items: center;
-    padding: 8px 12px;
+    padding:var(--space-sm) var(--space-lg);
   }
   .plugin-header-actions {
-    gap: var(--space-xs);
+    gap:var(--space-xs);
   }
   .plugin-header-actions > button {
-    padding-inline: 8px;
+    padding:var(--space-sm);
     font-size: var(--font-xs);
   }
 }
@@ -365,12 +387,12 @@
     width: calc(100% - 20px);
   }
   .plugin-header .action-button {
-    padding: 0 8px;
+    padding:0 var(--space-sm);
     font-size: var(--font-sm);
   }
   .plugin-card {
-    gap: var(--space-md);
-    padding: 8px;
+    gap:var(--space-sm);
+    padding:var(--space-sm);
   }
   .plugin-card-details > span {
     white-space: normal;
@@ -381,31 +403,31 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: 10px;
+  gap:var(--space-sm);
+  margin:var(--space-sm);
 }
 .plugin-filter-button {
-  padding: 4px 8px;
-  border: 1px solid var(--line);
+  padding:var(--space-xs) var(--space-sm);
+  border: 1px solid var(--app-border);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--muted);
+  color: var(--app-muted);
   font: inherit;
   font-size: var(--font-xs);
   cursor: pointer;
 }
 .plugin-filter-button:hover {
-  background: var(--hover);
-  color: var(--text);
+  background: var(--app-hover);
+  color: var(--app-text);
 }
 .plugin-filter-button.active {
-  border-color: var(--text);
-  background: var(--selected);
-  color: var(--text);
+  border-color: var(--app-text);
+  background: var(--app-selected);
+  color: var(--app-text);
 }
 .plugin-filter-tag::before {
   content: "#";
-  margin-right: 1px;
+  margin:1px;
   opacity: 0.6;
 }
 
@@ -417,21 +439,21 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  margin-bottom: var(--space-lg);
+  gap:var(--space-xs);
+  margin:var(--space-lg);
   border-bottom: 1px solid var(--app-border);
 }
 
 .plugin-type-tabs .plugin-type-tab.action-button {
   min-height: var(--control-height-md);
-  padding: 0 var(--space-lg);
+  padding:0 var(--space-lg);
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
   color: var(--app-muted);
   font-size: var(--font-md);
-  gap: var(--space-xs);
+  gap:var(--space-xs);
 }
 
 .plugin-type-tabs .plugin-type-tab.action-button:hover:not(:disabled) {
@@ -445,7 +467,7 @@
 }
 
 .plugin-type-count {
-  padding: 0 var(--space-xs);
+  padding:0 var(--space-xs);
   border-radius: var(--radius-pill);
   background: var(--app-hover);
   color: var(--app-muted);
@@ -464,7 +486,7 @@
 .plugin-card-title {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
   min-width: 0;
 }
 
@@ -479,7 +501,7 @@
   min-width: 0;
   min-height: 0;
   height: auto;
-  padding: 0;
+  padding:0;
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -487,7 +509,7 @@
   font-size: var(--font-md);
   font-weight: 500;
   line-height: var(--leading-tight);
-  gap: 0;
+  gap:0;
   text-align: left;
 }
 

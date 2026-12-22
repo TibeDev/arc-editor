@@ -15,8 +15,8 @@
 .browser-tabs {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
+  gap:var(--space-xs);
+  padding:var(--space-xs) var(--space-sm);
   border-bottom: 1px solid var(--app-border);
   background: var(--app-surface);
   overflow-x: auto;
@@ -66,8 +66,8 @@
 .browser-bar {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-sm);
+  gap:var(--space-xs);
+  padding:var(--space-sm);
   border-bottom: 1px solid var(--app-border);
   background: var(--app-surface);
 }
@@ -82,8 +82,8 @@
 .browser-error {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
+  gap:var(--space-xs);
+  padding:var(--space-xs) var(--space-sm);
   border-bottom: 1px solid var(--app-border);
   background: var(--app-surface);
   color: var(--app-error);

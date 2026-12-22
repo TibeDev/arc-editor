@@ -336,7 +336,11 @@ export function useFileTreeActions({
     if (
       directoryCount &&
       !(await confirmDialog(
-        `Delete ${directoryCount === 1 ? "this folder" : `${directoryCount} folders`} and everything inside?`,
+        "This moves the folder and everything inside it to the trash. You can undo the deletion.",
+        {
+          title: directoryCount === 1 ? "Delete folder?" : `Delete ${directoryCount} folders?`,
+          confirmLabel: directoryCount === 1 ? "Delete folder" : "Delete folders",
+        },
       ))
     )
       return;
@@ -418,10 +422,11 @@ export function useFileTreeActions({
     if (affected(selectionAnchor.current)) selectionAnchor.current = "";
     setContextMenu(null);
     await refreshWorkspace(workspace);
+    const itemCount = `${batch.length} item${batch.length === 1 ? "" : "s"}`;
     setMessage(
       failure
-        ? `Deleted ${batch.length} items. Some items failed: ${failure}`
-        : `Deleted ${batch.length} items. Press Ctrl+Z to undo.`,
+        ? `Deleted ${itemCount}. Some items failed: ${failure}`
+        : `Deleted ${itemCount}. Press Ctrl+Z to undo.`,
     );
   };
 
@@ -500,10 +505,10 @@ export function useFileTreeActions({
       }
       return next;
     });
-    setMessage(
+      setMessage(
       failure
-        ? `Restored ${restored.length} items; undo incomplete: ${failure}`
-        : `Restored ${restored.length} items.`,
+        ? `Restored ${restored.length} item${restored.length === 1 ? "" : "s"}; undo incomplete: ${failure}`
+        : `Restored ${restored.length} item${restored.length === 1 ? "" : "s"}.`,
     );
   };
 

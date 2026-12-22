@@ -20,6 +20,7 @@ import ProviderUsage from "./ProviderUsage";
 import { Badge, Button, Dialog, EmptyState, IconButton, Input, Select } from "../ui";
 import { SETTINGS_INDEX } from "../lib/settingsIndex";
 import type { SettingsCategoryId, SettingsIndexEntry } from "../lib/settingsIndex";
+import { showArcDialog } from "../lib/dialog";
 import "./SettingsPanel.css";
 
 const TERMINAL_PROVIDER_NOTE = "Runs the CLI in the chat; no transcript or notifications.";
@@ -571,7 +572,30 @@ export default function SettingsPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
+  const navWasOpen = useRef(false);
   const searchListId = useId();
+
+  useEffect(() => {
+    if (navOpen === navWasOpen.current) return;
+    navWasOpen.current = navOpen;
+    if (navOpen) {
+      window.requestAnimationFrame(() => {
+        const target = document.querySelector<HTMLElement>(".settings-nav-button[aria-current='page']")
+          ?? document.querySelector<HTMLElement>(".settings-nav-button");
+        target?.focus();
+      });
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        setNavOpen(false);
+      };
+      document.addEventListener("keydown", onKey, true);
+      return () => document.removeEventListener("keydown", onKey, true);
+    }
+    document.querySelector<HTMLElement>(".settings-nav-toggle")?.focus();
+    return undefined;
+  }, [navOpen]);
 
   useEffect(() => {
     void agentsApi.listProviders().then(setAgentProviders).catch(() => {});
@@ -762,14 +786,22 @@ export default function SettingsPanel({
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     const rendered = new Set(Array.from(document.querySelectorAll<HTMLElement>("[data-setting-id]"), (row) => row.dataset.settingId ?? ""));
-    const expected = new Set(settingsIndex.filter((entry) => entry.when?.(settings) !== false).map((entry) => entry.id));
+    const providersPending = agentProviders.length === 0;
+    const asyncIds = new Set(["agentEnabledProviderIds", "agentHiddenModelIds", "providerUsage"]);
+    const expected = new Set(settingsIndex
+      .filter((entry) => entry.when?.(settings) !== false)
+      .filter((entry) => !(providersPending && asyncIds.has(entry.id)))
+      .map((entry) => entry.id));
     const selectedPrefix = selectedAgentProviderId ? `agentModel:${selectedAgentProviderId}/` : null;
     for (const id of expected) {
       if (id.startsWith("agentModel:") && !id.startsWith(selectedPrefix ?? "")) continue;
       if (!rendered.has(id)) console.warn(`[settings] Missing row for search entry "${id}".`);
     }
-    for (const id of rendered) if (!expected.has(id)) console.warn(`[settings] Row "${id}" is missing from the search index.`);
-  }, [settings, settingsIndex, selectedAgentProviderId]);
+    for (const id of rendered) {
+      if (providersPending && asyncIds.has(id)) continue;
+      if (!expected.has(id)) console.warn(`[settings] Row "${id}" is missing from the search index.`);
+    }
+  }, [settings, settingsIndex, selectedAgentProviderId, agentProviders.length]);
 
   const availableFonts = useMemo(() => ({
     interface: interfaceFonts.filter((option) => !option.value || isFontAvailable(option.value)),
@@ -908,10 +940,38 @@ export default function SettingsPanel({
   const setRemoteTailscale = (enabled: boolean) =>
     runRemote(() => remoteApi.setTailscale(enabled));
 
+  const confirmDeleteTheme = async (theme: ThemeDefinition) => {
+    const choice = await showArcDialog({
+      title: `Remove theme ${theme.name}?`,
+      message: "This removes the custom theme from Arc. It cannot be undone.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Remove", value: "remove", danger: true },
+      ],
+    });
+    if (choice === "remove") onDeleteTheme(theme.id);
+  };
+  const confirmDeleteAppTheme = async (theme: AppThemeDefinition) => {
+    const choice = await showArcDialog({
+      title: `Remove app theme ${theme.name}?`,
+      message: "This removes the custom app theme from Arc. It cannot be undone.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Remove", value: "remove", danger: true },
+      ],
+    });
+    if (choice === "remove") onDeleteAppTheme(theme.id);
+  };
   return <Dialog open title="Settings" size="lg" className="settings-dialog" closeOnBackdrop onClose={onClose} initialFocusRef={searchInputRef}>
     <section className="settings-panel" aria-label="Settings">
       <header className="settings-header">
-        <IconButton className="settings-nav-toggle" label="Toggle settings menu" aria-expanded={navOpen} onClick={() => setNavOpen((current) => !current)}>
+        <IconButton
+          className="settings-nav-toggle"
+          label="Toggle settings menu"
+          aria-expanded={navOpen}
+          aria-controls="settings-nav"
+          onClick={() => setNavOpen((current) => !current)}
+        >
           <Menu size={16} />
         </IconButton>
         <h2 className="settings-header-title">Settings</h2>
@@ -999,8 +1059,8 @@ export default function SettingsPanel({
         <IconButton label="Close settings" onClick={onClose}><X size={16} /></IconButton>
       </header>
       <div className="settings-layout">
-        {navOpen && <button type="button" className="settings-nav-scrim" aria-label="Close settings menu" onClick={() => setNavOpen(false)} />}
-        <nav className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
+        {navOpen && <div className="settings-nav-scrim" aria-hidden="true" onClick={() => setNavOpen(false)} />}
+        <nav id="settings-nav" className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
           <div className="settings-nav-list">
             {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group" key={group.label}>
               <p className="settings-nav-caption">{group.label}</p>
@@ -1029,7 +1089,7 @@ export default function SettingsPanel({
                           {theme.description && <span className="app-theme-choice-description">{theme.description}</span>}
                           {theme.tags.length > 0 && <span className="app-theme-choice-tags">{theme.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>}
                         </Button>
-                        {customAppThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteAppTheme(theme.id)}><Trash2 size={15} /></IconButton>}
+                        {customAppThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => void confirmDeleteAppTheme(theme)}><Trash2 size={15} /></IconButton>}
                       </div>;
                     })}
                     {!filteredAppThemes.length && <div className="theme-list-empty">No matching app themes.</div>}
@@ -1044,7 +1104,7 @@ export default function SettingsPanel({
                         <span className="theme-choice-name">{theme.name}<small>{customThemeIds.has(theme.id) ? "Custom" : "Built-in"}</small></span>
                         <span className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</span>
                       </button>
-                      {customThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => onDeleteTheme(theme.id)}><Trash2 size={15} /></IconButton>}
+                      {customThemeIds.has(theme.id) && <IconButton size="sm" className="theme-remove" label={`Remove ${theme.name}`} onClick={() => void confirmDeleteTheme(theme)}><Trash2 size={15} /></IconButton>}
                     </div>)}
                     {!filteredThemes.length && <div className="theme-list-empty">No matching themes.</div>}
                   </div>

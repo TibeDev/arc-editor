@@ -212,4 +212,12 @@ describe("themeCss", () => {
     };
     expect(themeCss(theme, DEFAULT_SETTINGS)).toContain("--app-success:#00ff00");
   });
+
+  it("keeps modal overlays visibly dimmed at default glass transparency", () => {
+    const css = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, glassFloatingTransparency: 100 });
+    const match = /--app-overlay:rgba\(0,0,0,([\d.]+)\)/.exec(css);
+    expect(match).not.toBeNull();
+    expect(Number(match?.[1])).toBeGreaterThanOrEqual(0.35);
+    expect(Number(match?.[1])).toBeLessThanOrEqual(0.55);
+  });
 });

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent as ReactDragEvent, ReactNode } from "react";
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type * as Monaco from "monaco-editor";
 import { Circle, X } from "lucide-react";
 import {
@@ -8,6 +8,7 @@ import {
   shouldExpandDocumentTemplate,
 } from "../lib/editorCompletion";
 import { extensionOf } from "../lib/files";
+import { rovingIndex } from "../lib/a11y";
 import { getMonaco, getOrCreateModel, languageIdForPath } from "../lib/monaco";
 import { applyMonacoTheme } from "../lib/monacoTheme";
 import type { PluginPanelContribution } from "../lib/pluginRuntime";
@@ -39,6 +40,7 @@ import { ImageView } from "./ImageView";
 import { editorOptionsFor } from "./monacoOptions";
 import { PluginViewHost } from "./PluginViewHost";
 import { TabIcon } from "./TabIcon";
+import { IconButton } from "../ui";
 import { classifyTabKey, isPanelTabKey, tabLabel } from "./tabs";
 import type {
   EditorFile,
@@ -629,6 +631,9 @@ export function EditorPane({
     >
       <div
         className="tab-strip"
+        role="tablist"
+        aria-label="Open editors"
+        tabIndex={-1}
         onDrop={(event) => {
           if (!isPaneDropEvent(event.dataTransfer)) return;
           event.preventDefault();
@@ -642,7 +647,7 @@ export function EditorPane({
           if (path) onDropFile(group.id, path);
         }}
       >
-        {tabItems.map(({ key, file: tab, terminal, pluginView, preview }) => {
+        {tabItems.map(({ key, file: tab, terminal, pluginView, preview }, tabIndex) => {
           const previewTab = preview
             ? (preview.tabs.find((entry) => entry.id === preview.activeId) ??
               preview.tabs[0])
@@ -655,11 +660,12 @@ export function EditorPane({
             previewTitle: previewTab?.title || previewTab?.url,
             fileName: tab?.name,
           });
+          const active = key === group.activePath;
+          const tabId = `editor-tab-${group.id}-${tabIndex}`;
           return (
-            <button
-              type="button"
+            <div
               key={key}
-              className={`editor-tab ${key === group.activePath ? "active" : ""}`}
+              className={`editor-tab ${active ? "active" : ""}`}
               draggable
               onDragStart={(event) => {
                 writeEditorTabDrag(event.dataTransfer, key, {
@@ -667,14 +673,35 @@ export function EditorPane({
                   soleTab: group.tabs.length === 1,
                 });
               }}
-              onClick={() => onSelect(group.id, key)}
             >
-              <TabIcon tabKey={key} fileName={tab?.name} />
-              <span className="tab-name">{label}</span>
-              {tab?.dirty ? (
-                <Circle size={8} className="dirty-dot" fill="currentColor" />
-              ) : null}
-              <span
+              <button
+                type="button"
+                id={tabId}
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                className="editor-tab-main"
+                onClick={() => onSelect(group.id, key)}
+                onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
+                  const next = rovingIndex(tabIndex, tabItems.length, event.key, "horizontal");
+                  if (next === null) return;
+                  event.preventDefault();
+                  const nextItem = tabItems[next];
+                  if (!nextItem) return;
+                  onSelect(group.id, nextItem.key);
+                  window.requestAnimationFrame(() => {
+                    document.getElementById(`editor-tab-${group.id}-${next}`)?.focus();
+                  });
+                }}
+              >
+                <TabIcon tabKey={key} fileName={tab?.name} />
+                <span className="tab-name">{label}</span>
+                {tab?.dirty ? (
+                  <Circle size={8} className="dirty-dot" fill="currentColor" />
+                ) : null}
+              </button>
+              <IconButton
+                label={`Close ${label}`}
                 className="tab-close"
                 title="Close editor (Ctrl+W)"
                 onClick={(event) => {
@@ -683,8 +710,8 @@ export function EditorPane({
                 }}
               >
                 <X size={15} />
-              </span>
-            </button>
+              </IconButton>
+            </div>
           );
         })}
         <div className="tab-spacer" />

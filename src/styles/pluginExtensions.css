@@ -3,8 +3,8 @@
   flex: 0 0 23px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px;
+  gap:var(--space-xs);
+  padding:0 var(--space-sm);
   border-top: 1px solid var(--line);
   background: var(--panel);
 }
@@ -13,7 +13,7 @@
 }
 .plugin-status-bar button {
   height: 20px;
-  padding: 0 8px;
+  padding:0 var(--space-sm);
   background: transparent;
   color: var(--subtle);
   font-size: var(--font-xs);
@@ -27,7 +27,7 @@
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 16px;
+  padding:var(--space-xl);
   background: var(--bg);
   color: var(--text);
 }
@@ -37,16 +37,16 @@
   z-index: var(--z-plugin-overlay, 120);
   display: grid;
   place-items: center;
-  padding: 24px;
-  background: #0007;
+  padding:var(--space-2xl);
+  background: var(--app-overlay);
 }
 .arc-plugin-modal {
   width: min(560px, 94vw);
   max-height: 80vh;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px;
+  gap:var(--space-sm);
+  padding:var(--space-xl);
   border: 1px solid var(--app-border, var(--line));
   border-radius: var(--radius-lg);
   background: var(--app-raised, var(--panel));
@@ -58,7 +58,7 @@
 }
 .arc-plugin-modal > input {
   height: 36px;
-  padding: 0 8px;
+  padding:0 var(--space-sm);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   outline: 0;
@@ -70,13 +70,13 @@
 }
 .arc-plugin-modal > button {
   height: 30px;
-  padding: 0 12px;
+  padding:0 var(--space-lg);
   background: var(--selected);
   color: var(--text);
 }
 .arc-dialog {
   width: min(440px, 92vw);
-  gap: 12px;
+  gap:var(--space-lg);
 }
 .arc-dialog-title {
   color: var(--app-text, var(--text));
@@ -89,9 +89,9 @@
 }
 .arc-dialog-input {
   width: 100%;
-  padding: 8px;
+  padding:var(--space-sm);
   border: 1px solid var(--app-border, var(--line, var(--app-border)));
-  border-radius: var(--radius-md, 6px);
+  border-radius: var(--radius-md, var(--radius-lg));
   background: var(--app-input, var(--panel, var(--app-raised)));
   color: var(--app-text, var(--text));
   font: inherit;
@@ -105,21 +105,25 @@
 .arc-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap:var(--space-sm);
 }
-.arc-dialog-danger {
+.arc-plugin-overlay.arc-dialog-overlay {
+  z-index: var(--z-dialog);
+  background: var(--app-overlay);
+}
+.arc-dialog-danger:not(.action-button) {
   color: var(--app-error, var(--ai-danger, var(--app-error)));
 }
 .arc-plugin-pick-list {
   min-height: 0;
   overflow: auto;
   display: grid;
-  gap: 2px;
+  gap:2px;
 }
 .arc-plugin-pick-item {
   display: grid;
-  gap: 2px;
-  padding: 8px;
+  gap:2px;
+  padding:var(--space-sm);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -145,8 +149,8 @@
   max-width: 420px;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
+  gap:var(--space-sm);
+  padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--app-raised) 94%, transparent);
@@ -166,7 +170,7 @@
 }
 .arc-plugin-toast button {
   height: var(--control-height-sm);
-  padding: 0 var(--space-sm);
+  padding:0 var(--space-sm);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-sm);
   background: var(--app-selected);
@@ -177,7 +181,7 @@
 }
 .arc-plugin-toast button:last-child {
   width: var(--control-height-sm);
-  padding: 0;
+  padding:0;
   border-color: transparent;
   background: transparent;
   color: var(--app-muted);
@@ -197,15 +201,15 @@
   height: min(760px, 88vh);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px;
+  gap:var(--space-sm);
+  padding:var(--space-xl);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--panel);
   box-shadow: 0 20px 70px #000b;
 }
 .arc-plugin-diff h3 {
-  margin: 0;
+  margin:0;
   color: var(--text);
   font-size: var(--font-lg);
 }
@@ -214,13 +218,13 @@
   flex: 1;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-md);
+  gap:var(--space-sm);
 }
 .arc-plugin-diff-columns pre {
   min-height: 0;
   overflow: auto;
-  margin: 0;
-  padding: 8px;
+  margin:0;
+  padding:var(--space-sm);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg);
@@ -233,13 +237,13 @@
 .arc-plugin-diff > button {
   height: 30px;
   align-self: end;
-  padding: 0 12px;
+  padding:0 var(--space-lg);
   background: var(--selected);
   color: var(--text);
 }
 .arc-plugin-output {
-  margin: 0;
-  padding: 12px;
+  margin:0;
+  padding:var(--space-lg);
   color: var(--text);
   font:
     11px/1.6 "JetBrains Mono",
@@ -248,10 +252,10 @@
 }
 .arc-plugin-tree {
   display: grid;
-  gap: 2px;
+  gap:2px;
 }
 .arc-plugin-tree-item {
-  padding: 4px 8px;
+  padding:var(--space-xs) var(--space-sm);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -276,8 +280,8 @@
   stroke: currentColor;
 }
 .arc-plugin-code-lens {
-  margin-right: 8px;
-  padding: 0 4px;
+  margin:var(--space-sm);
+  padding:0 var(--space-xs);
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -291,8 +295,8 @@
   text-decoration: underline;
 }
 .arc-plugin-inlay-hint {
-  margin: 0 3px;
-  padding: 0 4px;
+  margin:0 calc(var(--space-xs) - 1px);
+  padding:0 var(--space-xs);
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--muted) 16%, transparent);
   color: var(--muted);
@@ -302,7 +306,7 @@
 }
 .arc-plugin-hover {
   max-width: 460px;
-  padding: 8px;
+  padding:var(--space-sm);
   color: var(--text);
   font:
     11px/1.5 "JetBrains Mono",
@@ -343,14 +347,14 @@
 .arc-plugin-tree-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap:var(--space-xs);
 }
 .arc-plugin-tree-row > button.arc-plugin-tree-item {
   min-width: 0;
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap:var(--space-xs);
 }
 .arc-plugin-tree-marker {
   width: 10px;
@@ -370,7 +374,7 @@
 }
 .arc-plugin-tree-action {
   height: 20px;
-  padding: 0 8px;
+  padding:0 var(--space-sm);
   background: transparent;
   color: var(--muted);
   font-size: var(--font-xs);
@@ -381,5 +385,5 @@
 }
 .arc-plugin-tree-children {
   display: grid;
-  gap: 2px;
+  gap:2px;
 }

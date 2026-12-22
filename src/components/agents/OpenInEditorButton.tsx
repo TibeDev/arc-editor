@@ -68,13 +68,13 @@ export default function OpenInEditorButton({
         <ChevronDown size={14} />
       </IconButton>
       {open ? (
-        <div className="agents-row-menu agents-open-in-menu" role="menu">
+        <div className="agents-row-menu agents-open-in-menu ui-menu" role="menu" tabIndex={-1}>
           {editors.map((entry) => (
             <button
               key={entry}
               type="button"
               role="menuitem"
-              className="agents-open-in-option"
+              className="agents-open-in-option ui-menu-item"
               onClick={() => {
                 onChange(entry);
                 setOpen(false);

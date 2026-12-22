@@ -31,6 +31,7 @@ import type {
   ThemeDefinition,
 } from "../../lib/settings";
 import { revealThemeChange } from "../../lib/themeReveal";
+import { showArcDialog } from "../../lib/dialog";
 
 export function useThemes({
   settings,
@@ -251,12 +252,17 @@ export function useThemes({
       );
     }
     const replacing = themes.some((existing) => existing.id === theme.id);
-    if (
-      !window.confirm(
-        `${replacing ? "Replace" : "Install"} theme “${theme.name}”?`,
-      )
-    )
-      return;
+    const choice = await showArcDialog({
+      title: replacing ? `Replace theme ${theme.name}?` : `Install theme ${theme.name}?`,
+      message: replacing
+        ? "The existing custom theme with this ID is replaced."
+        : "The theme is installed and selected as the editor theme.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: replacing ? "Replace" : "Install", value: "install", primary: !replacing, danger: replacing },
+      ],
+    });
+    if (choice !== "install") return;
     await saveThemeFile(theme, true);
     updateSettings({ selectedTheme: theme.id });
     setMessage(`Installed and enabled theme: ${theme.name}`);
@@ -289,12 +295,7 @@ export function useThemes({
 
   const deleteTheme = async (id: string) => {
     const theme = themes.find((entry) => entry.id === id);
-    if (
-      !theme ||
-      !customThemeIds.has(id) ||
-      !window.confirm(`Remove theme “${theme.name}”? This cannot be undone.`)
-    )
-      return;
+    if (!theme || !customThemeIds.has(id)) return;
     try {
       if (isTauri())
         await remove(await join(await appDataDir(), "themes", id), {
@@ -314,14 +315,7 @@ export function useThemes({
 
   const deleteAppTheme = async (id: string) => {
     const theme = appThemes.find((entry) => entry.id === id);
-    if (
-      !theme ||
-      !customAppThemeIds.has(id) ||
-      !window.confirm(
-        `Remove app theme “${theme.name}”? This cannot be undone.`,
-      )
-    )
-      return;
+    if (!theme || !customAppThemeIds.has(id)) return;
     try {
       await deleteAppThemeFiles(id);
       const next = appThemes.filter((entry) => entry.id !== id);
