@@ -127,11 +127,17 @@ pub(super) fn purge_thread(state: &mut AgentState, thread_id: &str) -> Purged {
     state
         .subagent_parent
         .retain(|_, parent| parent != thread_id);
+    let native_session = thread
+        .as_ref()
+        .and_then(|thread| thread.native_session_id.clone());
+    if let Some(native) = native_session.as_deref() {
+        state.codex_loaded_threads.remove(native);
+    }
     Purged {
         worktree: thread
             .as_ref()
             .and_then(|thread| thread.worktree_path.clone()),
-        native_session: thread.and_then(|thread| thread.native_session_id),
+        native_session,
     }
 }
 
@@ -317,6 +323,8 @@ mod tests {
         state
             .codex_requests
             .insert("approval-1".into(), json!("codex-1"));
+        state.codex_loaded_threads.insert("native-1".into());
+        state.codex_loaded_threads.insert("native-2".into());
         state
             .subagent_parent
             .insert("child-1".into(), "thread-1".into());
@@ -329,6 +337,8 @@ mod tests {
             vec!["approval-2"]
         );
         assert!(state.codex_requests.is_empty());
+        assert!(!state.codex_loaded_threads.contains("native-1"));
+        assert!(state.codex_loaded_threads.contains("native-2"));
         assert!(state.subagent_parent.is_empty());
         let _ = std::fs::remove_dir_all(root);
     }

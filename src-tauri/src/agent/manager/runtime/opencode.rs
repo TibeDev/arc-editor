@@ -744,14 +744,15 @@ pub(in crate::agent::manager) fn apply_event(
                     .find(|thread| thread.id == thread_id)
                     .cloned();
                 if let Some(thread) = thread {
-                    let session = Some(session.to_string());
+                    let session = session.to_string();
                     let project = thread_working_path(&state, &thread);
                     let api = state
                         .runtime
                         .as_ref()
                         .and_then(|runtime| runtime.opencode_api());
-                    if let (Some(session), Some(project), Some(api)) = (session, project, api) {
-                        if opencode::reply_permission(
+                    if let (Some(project), Some(api)) = (project, api) {
+                        drop(state);
+                        let approved = opencode::reply_permission(
                             &api,
                             &project,
                             &session,
@@ -759,8 +760,9 @@ pub(in crate::agent::manager) fn apply_event(
                             "once",
                             None,
                         )
-                        .is_ok()
-                        {
+                        .is_ok();
+                        state = inner.lock_or_recover();
+                        if approved {
                             set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                             return;
                         }

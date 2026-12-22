@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLive, subscribeHostHandler, track } from "./plugin/api";
-import { describeSettings, mcpScopeFromUrl, normalizeDebugAdapterDescriptor, teardownActivePlugin } from './pluginRuntime';
-import type { ActivePlugin, PluginAppSnapshot } from './pluginRuntime';
+import { describeSettings, mcpScopeFromUrl, normalizeDebugAdapterDescriptor, registerDebugAdapter, resolveDebugAdapter, teardownActivePlugin } from './pluginRuntime';
+import type { ActivePlugin, PluginAppSnapshot, PluginDebugAdapterDescriptor } from './pluginRuntime';
 import { DEFAULT_SETTINGS, DEFAULT_THEME } from './settings';
 
 function activePlugin(): ActivePlugin {
@@ -144,6 +144,47 @@ describe("normalizeDebugAdapterDescriptor", () => {
     expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", args: [1] })).toThrow("array of strings");
     expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", env: { A: 1 } })).toThrow("string values");
     expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", extensions: [true] })).toThrow("array of strings");
+  });
+});
+
+describe("debug adapter registry", () => {
+  it("resolves a synchronous adapter immediately after registration", async () => {
+    const registration = registerDebugAdapter("plugin-sync", "sync-type", () => ({
+      protocol: "node-inspector",
+      label: "Node.js",
+    }));
+    expect(registration.descriptor).toEqual({ protocol: "node-inspector", label: "Node.js" });
+    await expect(resolveDebugAdapter("sync-type")).resolves.toEqual({
+      protocol: "node-inspector",
+      label: "Node.js",
+    });
+    registration.dispose();
+  });
+
+  it("waits for an async adapter factory before resolving", async () => {
+    let resolveFactory!: (descriptor: PluginDebugAdapterDescriptor) => void;
+    const pendingFactory = new Promise<PluginDebugAdapterDescriptor>((resolve) => {
+      resolveFactory = resolve;
+    });
+    const registration = registerDebugAdapter("plugin-async", "async-type", () => pendingFactory);
+    expect(registration.descriptor).toBeUndefined();
+    const started = resolveDebugAdapter("async-type");
+    resolveFactory({ command: "adapter", args: ["--stdio"] });
+    await expect(started).resolves.toEqual({ protocol: "dap", command: "adapter", args: ["--stdio"] });
+    registration.dispose();
+  });
+
+  it("fails after dispose and does not re-register an in-flight factory", async () => {
+    let resolveFactory!: (descriptor: PluginDebugAdapterDescriptor) => void;
+    const pendingFactory = new Promise<PluginDebugAdapterDescriptor>((resolve) => {
+      resolveFactory = resolve;
+    });
+    const registration = registerDebugAdapter("plugin-dispose", "disposed-type", () => pendingFactory);
+    const started = resolveDebugAdapter("disposed-type");
+    registration.dispose();
+    resolveFactory({ command: "adapter" });
+    await expect(started).rejects.toThrow("No debug adapter registered for type: disposed-type");
+    await expect(resolveDebugAdapter("disposed-type")).rejects.toThrow("No debug adapter registered for type: disposed-type");
   });
 });
 

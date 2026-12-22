@@ -390,10 +390,10 @@ pub(crate) fn watch_project(
                                 &path,
                                 &mut inner.failures,
                             );
+                            inner.watcher = Some(debouncer);
                             if inner.root.as_deref() != Some(thread_root.as_path()) {
                                 continue;
                             }
-                            inner.watcher = Some(debouncer);
                             if inner.failures == WATCH_MAX_FAILURES && !inner.reported_limit {
                                 inner.reported_limit = true;
                                 let _ = app_handle.emit(

@@ -30,9 +30,12 @@ function VariableTree({
   expanded: Record<number, boolean>;
   onToggleVariable: (variablesReference: number) => void;
 }) {
+  if (!Object.hasOwn(variablesByReference, variablesReference)) {
+    return <p className="run-debug-hint">Loading…</p>;
+  }
   const entries = variablesByReference[variablesReference] ?? [];
   if (entries.length === 0) {
-    return <p className="run-debug-hint">Loading…</p>;
+    return <p className="run-debug-hint">No variables.</p>;
   }
   return (
     <div className="run-debug-variable-list">
