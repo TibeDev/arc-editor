@@ -412,3 +412,114 @@
 .plugin-toggle-button {
   min-height: 24px;
 }
+
+.plugin-type-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--app-border);
+}
+
+.plugin-type-tabs .plugin-type-tab.action-button {
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-lg);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: var(--font-md);
+  gap: var(--space-xs);
+}
+
+.plugin-type-tabs .plugin-type-tab.action-button:hover:not(:disabled) {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+
+.plugin-type-tabs .plugin-type-tab.active {
+  border-bottom-color: var(--app-accent);
+  color: var(--app-text);
+}
+
+.plugin-type-count {
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--app-hover);
+  color: var(--app-muted);
+  font-size: var(--font-xs);
+  line-height: var(--leading-normal);
+}
+
+.plugin-marketplace-card {
+  position: relative;
+}
+
+.plugin-marketplace-card:hover {
+  border-color: var(--app-border);
+}
+
+.plugin-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.plugin-card-title small {
+  color: var(--app-muted);
+  font-size: var(--font-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.plugin-card .plugin-card-open.action-button {
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--app-text);
+  font-size: var(--font-md);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+  gap: 0;
+  text-align: left;
+}
+
+.plugin-card .plugin-card-open.action-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--app-accent);
+}
+
+.plugin-card-open .ui-button-content {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-card-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+}
+
+.plugin-marketplace-card .plugin-card-actions {
+  position: relative;
+  z-index: var(--z-content);
+}
+
+.plugin-marketplace-card .plugin-card-open:focus-visible {
+  outline: none;
+}
+
+.plugin-marketplace-card .plugin-card-open:focus-visible::after {
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: -1px;
+}
