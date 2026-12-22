@@ -102,7 +102,7 @@ pub(crate) struct AgentState {
     availability: Option<(Instant, Vec<catalog::Availability>)>,
     model_cache: HashMap<String, ModelCacheEntry>,
     thread_mcp: HashMap<String, Vec<McpServerConfig>>,
-    opencode_mcp_applied: HashMap<String, String>,
+    opencode_mcp_applied: HashMap<String, AppliedMcp>,
 }
 
 pub(super) struct RuntimeCommon {

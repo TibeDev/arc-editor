@@ -360,15 +360,14 @@ pub(super) fn stop_provider(app: &AppHandle, manager: &AgentManager, processes: 
 
 pub(super) fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>, port: u16) {
     let mut state = inner.lock_or_recover();
-    if state
-        .runtime
-        .as_ref()
-        .and_then(|runtime| runtime.opencode_api())
-        .map(|api| api.port)
-        != Some(port)
-    {
-        return;
-    }
+    let runtime = match state.runtime.take() {
+        Some(runtime) if runtime.opencode_api().is_some_and(|api| api.port == port) => runtime,
+        Some(runtime) => {
+            state.runtime = Some(runtime);
+            return;
+        }
+        None => return,
+    };
     state.store.flush_streaming(None);
     end_active_runs(
         app,
@@ -385,6 +384,9 @@ pub(super) fn mark_provider_down(app: &AppHandle, inner: &Arc<Mutex<AgentState>>
         Some("The OpenCode provider disconnected.".to_string()),
     );
     events::emit(app, events::PROVIDER_STATUS, &status);
+    drop(state);
+    let processes = app.state::<ProcessManager>();
+    runtime.shutdown(&processes);
 }
 
 #[cfg(test)]
