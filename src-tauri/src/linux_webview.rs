@@ -20,7 +20,7 @@ unsafe fn symbol<T>(name: &CStr) -> Option<T> {
     }
 }
 
-fn disable_damage_compositing(settings: *mut c_void) {
+fn enable_damage_compositing(settings: *mut c_void) {
     unsafe {
         let symbols: Option<(
             AllFeatures,
@@ -57,7 +57,7 @@ fn disable_damage_compositing(settings: *mut c_void) {
             }
             let name = identifier(feature);
             if !name.is_null() && CStr::from_ptr(name) == c"UseDamagingInformationForCompositing" {
-                set_enabled(settings, feature, 0);
+                set_enabled(settings, feature, 1);
                 break;
             }
         }
@@ -75,7 +75,7 @@ pub(crate) fn install(app: &tauri::App) -> tauri::Result<()> {
         window.with_webview(move |webview| {
             let webview = webview.inner();
             if let Some(settings) = WebViewExt::settings(&webview) {
-                disable_damage_compositing(settings.as_ptr().cast());
+                enable_damage_compositing(settings.as_ptr().cast());
             }
             let previous_scale = Rc::new(Cell::new(1.0_f64));
             webview.connect_event(move |_, event| {
