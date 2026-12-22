@@ -1,5 +1,6 @@
 //#region Import stuff
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -40,6 +41,7 @@ import {
   WandSparkles,
   Terminal as TerminalIcon,
 } from "lucide-react";
+import { ToolbarGroupButton } from "./app/ToolbarGroupButton";
 import { appDataDir, homeDir, join } from "@tauri-apps/api/path";
 import TitleBar from "./components/TitleBar";
 import { Button, IconButton } from "./ui";
@@ -50,9 +52,25 @@ import { forgetTerminalOutput } from "./lib/terminalOutput";
 import { getModel, disposeModel, trimModels } from "./lib/monaco";
 import { createResizeSmoother, setResizeCursor } from "./lib/resizeSmoother";
 import type { ResizeSmoother } from "./lib/resizeSmoother";
+import {
+  groupToolbarItem,
+  isToolbarGroupKey,
+  moveToolbarEntry,
+  newToolbarGroupId,
+  parseToolbarLayout,
+  removeToolbarGroup,
+  renameToolbarGroup,
+  TOOLBAR_GROUPS_KEY,
+  TOOLBAR_ORDER_KEY,
+  toolbarGroupForItem,
+  toolbarGroupKey,
+  ungroupToolbarItem,
+} from "./app/toolbarGroups";
+import type { ToolbarGroup, ToolbarLayout } from "./app/toolbarGroups";
 import type {
   PluginStatusItem,
   PluginToolbarAction,
+  PluginToolbarGroup,
 } from "./lib/pluginRuntime";
 import { resolveInterfaceFont } from "./lib/settings";
 import {
@@ -302,22 +320,21 @@ function App() {
     dirtyGuardRef,
     setMessage,
   });
-  const [toolbarOrder, setToolbarOrder] = useState<string[]>(() => {
-    try {
-      const value: unknown = JSON.parse(
-        localStorage.getItem("arc.toolbar-order") ?? "[]",
-      );
-      return Array.isArray(value)
-        ? value.filter((id): id is string => typeof id === "string")
-        : [];
-    } catch {
-      return [];
-    }
-  });
+  const [toolbarLayout, setToolbarLayout] = useState<ToolbarLayout>(() =>
+    parseToolbarLayout(
+      localStorage.getItem(TOOLBAR_GROUPS_KEY),
+      localStorage.getItem(TOOLBAR_ORDER_KEY),
+    ),
+  );
+  useEffect(() => {
+    localStorage.setItem(TOOLBAR_GROUPS_KEY, JSON.stringify(toolbarLayout));
+  }, [toolbarLayout]);
+  const [openToolbarGroup, setOpenToolbarGroup] = useState<string | null>(null);
   const [toolbarDrag, setToolbarDrag] = useState<{
     sourceId: string;
     targetId: string;
     after: boolean;
+    group: boolean;
   } | null>(null);
   const [hiddenPluginActionIds, setHiddenPluginActionIds] = useState<
     string[]
@@ -329,7 +346,9 @@ function App() {
   const [pluginToolbarMenu, setPluginToolbarMenu] = useState<{
     x: number;
     y: number;
-    actionId: string;
+    target:
+      | { kind: "action"; actionId: string }
+      | { kind: "group"; groupId: string; plugin: boolean };
   } | null>(null);
   const pluginToolbarMenuTrigger = useRef<HTMLElement | null>(null);
   const messageHovered = useRef(false);
@@ -343,7 +362,7 @@ function App() {
     };
     window.addEventListener("keydown", closeOnEscape);
     window.requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(".context-menu[aria-label='Toolbar action'] .ui-menu-item")?.focus();
+      document.querySelector<HTMLElement>(".context-menu[aria-label^='Toolbar'] .ui-menu-item")?.focus();
     });
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [pluginToolbarMenu]);
@@ -589,6 +608,18 @@ function App() {
   const setPluginActionHidden = (id: string, hidden: boolean) => {
     setHiddenPluginActionIds((current) => {
       const next = setHiddenToolbarAction(current, id, hidden);
+      localStorage.setItem(HIDDEN_TOOLBAR_ACTIONS_KEY, JSON.stringify(next));
+      return next;
+    });
+    setPluginToolbarMenu(null);
+  };
+
+  const setPluginActionsHidden = (ids: string[], hidden: boolean) => {
+    setHiddenPluginActionIds((current) => {
+      const next = ids.reduce(
+        (result, id) => setHiddenToolbarAction(result, id, hidden),
+        current,
+      );
       localStorage.setItem(HIDDEN_TOOLBAR_ACTIONS_KEY, JSON.stringify(next));
       return next;
     });
@@ -2005,7 +2036,10 @@ function App() {
             pluginDirectory={pluginRuntime.pluginDirectory}
             availableBuiltins={pluginRuntime.availableBuiltins}
             panels={pluginRuntime.panels}
-            toolbarActions={pluginRuntime.actions}
+            toolbarActions={[
+              ...pluginRuntime.actions,
+              ...pluginRuntime.toolbarGroups.flatMap((group) => group.items),
+            ]}
             hiddenToolbarActionIds={hiddenPluginActionIds}
             onSetToolbarActionHidden={setPluginActionHidden}
             onInstallPlugin={pluginRuntime.importFromArchive}
@@ -2085,9 +2119,13 @@ function App() {
     onDragStart: (event: ReactDragEvent<HTMLButtonElement>) => {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", id);
-      setToolbarDrag({ sourceId: id, targetId: "", after: false });
+      window.setTimeout(() => setOpenToolbarGroup(null), 0);
+      setToolbarDrag({ sourceId: id, targetId: "", after: false, group: false });
     },
-    onDragEnd: () => setToolbarDrag(null),
+    onDragEnd: () => {
+      setToolbarDrag(null);
+      setOpenToolbarGroup(null);
+    },
   });
 
   const toolbarButtonClass = (id: string) => {
@@ -2098,26 +2136,103 @@ function App() {
     ) {
       return "settings-launch";
     }
-    return `settings-launch ${toolbarDrag.after ? "toolbar-drop-after" : "toolbar-drop-before"}`;
+    const cue = toolbarDrag.group
+      ? "toolbar-drop-group"
+      : toolbarDrag.after
+        ? "toolbar-drop-after"
+        : "toolbar-drop-before";
+    return `settings-launch ${cue}`;
   };
 
-  const reorderToolbar = (
+  const openToolbarMenu = (
+    event: ReactMouseEvent<HTMLButtonElement>,
+    target:
+      | { kind: "action"; actionId: string }
+      | { kind: "group"; groupId: string; plugin: boolean },
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    pluginToolbarMenuTrigger.current = event.currentTarget;
+    setContextMenu(null);
+    setOpenToolbarGroup(null);
+    setPluginToolbarMenu({
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 208)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 120)),
+      target,
+    });
+  };
+
+  const dropToolbar = (
     sourceId: string,
     targetId: string,
     after: boolean,
+    group: boolean,
   ) => {
-    if (sourceId === targetId) return;
-    const ids = orderedToolbarItems.map((item) => item.id);
-    const from = ids.indexOf(sourceId);
-    if (from < 0) return;
-    const next = [...ids];
-    const [moved] = next.splice(from, 1);
-    const targetIndex = next.indexOf(targetId);
-    if (targetIndex < 0) return;
-    next.splice(targetIndex + (after ? 1 : 0), 0, moved);
-    localStorage.setItem("arc.toolbar-order", JSON.stringify(next));
-    setToolbarOrder(next);
+    setOpenToolbarGroup(null);
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    setToolbarLayout((current) => {
+      const sourceGroup = isToolbarGroupKey(sourceId)
+        ? undefined
+        : toolbarGroupForItem(current, sourceId);
+      const targetGroup = isToolbarGroupKey(targetId)
+        ? current.groups.find(
+            (entry) => toolbarGroupKey(entry.id) === targetId,
+          )
+        : toolbarGroupForItem(current, targetId);
+      const targetKey = targetGroup
+        ? toolbarGroupKey(targetGroup.id)
+        : targetId;
+      if (group) {
+        if (isToolbarGroupKey(sourceId)) return current;
+        if (targetGroup) {
+          return groupToolbarItem(
+            current,
+            sourceId,
+            toolbarGroupKey(targetGroup.id),
+            { groupId: newToolbarGroupId() },
+          );
+        }
+        if (isToolbarGroupKey(targetId)) return current;
+        return groupToolbarItem(current, sourceId, targetId, {
+          groupId: newToolbarGroupId(),
+          label: "Group",
+        });
+      }
+      let next = current;
+      if (sourceGroup) next = ungroupToolbarItem(next, sourceId);
+      if (isToolbarGroupKey(targetKey) && !next.order.includes(targetKey)) {
+        return current;
+      }
+      return moveToolbarEntry(next, sourceId, targetKey, after);
+    });
   };
+
+  const pluginActionButton = (
+    action: PluginToolbarAction,
+    draggable: boolean,
+  ) => (
+    <button
+      type="button"
+      className={toolbarButtonClass(action.id)}
+      data-toolbar-id={action.id}
+      aria-label={action.label}
+      title={action.title ?? action.label}
+      onClick={() => void runPluginAction(action)}
+      onContextMenu={(event) =>
+        openToolbarMenu(event, { kind: "action", actionId: action.id })
+      }
+      {...(draggable ? toolbarDragProps(action.id) : {})}
+    >
+      <PluginToolbarIcon
+        name={action.icon}
+        svg={
+          action.icon
+            ? pluginRuntime.icons[`${action.pluginId}:${action.icon}`]
+            : undefined
+        }
+      />
+    </button>
+  );
 
   const toolbarItems: { id: string; node: ReactNode }[] = [
     {
@@ -2235,53 +2350,119 @@ function App() {
       .filter((action) => !hiddenPluginActionIds.includes(action.id))
       .map((action) => ({
         id: action.id,
-        node: (
-          <button
-            type="button"
-            className={toolbarButtonClass(action.id)}
-            data-toolbar-id={action.id}
-            aria-label={action.label}
-            title={action.title ?? action.label}
-            onClick={() => void runPluginAction(action)}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              pluginToolbarMenuTrigger.current = event.currentTarget;
-              setContextMenu(null);
-              setPluginToolbarMenu({
-                x: Math.max(
-                  8,
-                  Math.min(event.clientX, window.innerWidth - 208),
-                ),
-                y: Math.max(
-                  8,
-                  Math.min(event.clientY, window.innerHeight - 64),
-                ),
-                actionId: action.id,
-              });
-            }}
-            {...toolbarDragProps(action.id)}
-          >
-            <PluginToolbarIcon
-              name={action.icon}
-              svg={
-                action.icon
-                  ? pluginRuntime.icons[`${action.pluginId}:${action.icon}`]
-                  : undefined
-              }
-            />
-          </button>
-        ),
+        node: pluginActionButton(action, true),
       })),
   ];
-  const toolbarRanks = new Map(toolbarOrder.map((id, index) => [id, index]));
-  const orderedToolbarItems = toolbarItems
-    .map((item, index) => ({
-      item,
-      rank: toolbarRanks.get(item.id) ?? toolbarOrder.length + index,
-    }))
-    .sort((a, b) => a.rank - b.rank)
-    .map(({ item }) => item);
+
+  const hiddenToolbarIds = new Set(hiddenPluginActionIds);
+  const toolbarItemById = new Map(
+    toolbarItems.map((item) => [item.id, item]),
+  );
+  const toolbarEntryNodes = new Map<string, ReactNode>();
+
+  const resolveUserGroupEntry = (group: ToolbarGroup) => {
+    const key = toolbarGroupKey(group.id);
+    if (toolbarEntryNodes.has(key) || hiddenToolbarIds.has(key)) return;
+    const visible = group.items
+      .map((id) => toolbarItemById.get(id))
+      .filter(
+        (item): item is { id: string; node: ReactNode } => item !== undefined,
+      );
+    if (visible.length === 0) return;
+    if (visible.length === 1) {
+      toolbarEntryNodes.set(key, visible[0].node);
+      return;
+    }
+    toolbarEntryNodes.set(
+      key,
+      <ToolbarGroupButton
+        id={key}
+        label={group.label}
+        count={visible.length}
+        open={openToolbarGroup === key}
+        buttonClass={toolbarButtonClass(key)}
+        onOpenChange={(open) =>
+          setOpenToolbarGroup((current) =>
+            open ? key : current === key ? null : current,
+          )
+        }
+        onContextMenu={(event) =>
+          openToolbarMenu(event, {
+            kind: "group",
+            groupId: group.id,
+            plugin: false,
+          })
+        }
+        dragProps={toolbarDragProps(key)}
+        items={visible.map((item) => (
+          <Fragment key={item.id}>{item.node}</Fragment>
+        ))}
+      />,
+    );
+  };
+
+  for (const group of toolbarLayout.groups) resolveUserGroupEntry(group);
+
+  const renderPluginGroup = (group: PluginToolbarGroup) => {
+    const key = toolbarGroupKey(group.id);
+    if (hiddenToolbarIds.has(key)) return;
+    const visible = group.items.filter(
+      (action) => !hiddenToolbarIds.has(action.id),
+    );
+    if (visible.length === 0) return;
+    toolbarEntryNodes.set(
+      key,
+      <ToolbarGroupButton
+        id={key}
+        label={group.label}
+        count={visible.length}
+        open={openToolbarGroup === key}
+        buttonClass={toolbarButtonClass(key)}
+        onOpenChange={(open) =>
+          setOpenToolbarGroup((current) =>
+            open ? key : current === key ? null : current,
+          )
+        }
+        onContextMenu={(event) =>
+          openToolbarMenu(event, {
+            kind: "group",
+            groupId: group.id,
+            plugin: true,
+          })
+        }
+        dragProps={toolbarDragProps(key)}
+        items={visible.map((action) => (
+          <Fragment key={action.id}>
+            {pluginActionButton(action, false)}
+          </Fragment>
+        ))}
+      />,
+    );
+  };
+
+  for (const group of pluginRuntime.toolbarGroups) renderPluginGroup(group);
+
+  const orderedToolbarItems: { key: string; node: ReactNode }[] = [];
+  const seenToolbarKeys = new Set<string>();
+  const addToolbarKey = (key: string) => {
+    if (seenToolbarKeys.has(key) || !toolbarEntryNodes.has(key)) return;
+    seenToolbarKeys.add(key);
+    orderedToolbarItems.push({ key, node: toolbarEntryNodes.get(key) });
+  };
+  for (const key of toolbarLayout.order) addToolbarKey(key);
+  for (const group of toolbarLayout.groups) {
+    addToolbarKey(toolbarGroupKey(group.id));
+  }
+  for (const group of pluginRuntime.toolbarGroups) {
+    addToolbarKey(toolbarGroupKey(group.id));
+  }
+  const groupedToolbarItems = new Set(
+    toolbarLayout.groups.flatMap((group) => group.items),
+  );
+  for (const item of toolbarItems) {
+    if (groupedToolbarItems.has(item.id)) continue;
+    addToolbarKey(item.id);
+  }
 
   // #endregion
 
@@ -2301,6 +2482,7 @@ function App() {
       onClick={() => {
         if (contextMenu) setContextMenu(null);
         if (pluginToolbarMenu) setPluginToolbarMenu(null);
+        if (openToolbarGroup) setOpenToolbarGroup(null);
       }}
     >
       <style>{dynamicThemeCss}</style>
@@ -2438,7 +2620,7 @@ function App() {
               toolbarDrag={toolbarDrag}
               setToolbarDrag={setToolbarDrag}
               orderedToolbarItems={orderedToolbarItems}
-              reorderToolbar={reorderToolbar}
+              dropToolbar={dropToolbar}
               message={message}
               notificationsEnabled={settings.notificationsEnabled}
               messageHoveredRef={messageHovered}
@@ -2449,21 +2631,103 @@ function App() {
               <div
                 className="context-menu ui-menu"
                 role="menu"
-                aria-label="Toolbar action"
+                aria-label={
+                  pluginToolbarMenu.target.kind === "group"
+                    ? "Toolbar group"
+                    : "Toolbar action"
+                }
                 tabIndex={-1}
                 style={{ left: pluginToolbarMenu.x, top: pluginToolbarMenu.y }}
                 onMouseLeave={() => setPluginToolbarMenu(null)}
               >
-                <Button
-                  variant="ghost"
-                  role="menuitem"
-                  className="ui-menu-item"
-                  onClick={() =>
-                    setPluginActionHidden(pluginToolbarMenu.actionId, true)
-                  }
-                >
-                  Hide icon
-                </Button>
+                {pluginToolbarMenu.target.kind === "group" &&
+                  !pluginToolbarMenu.target.plugin && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        role="menuitem"
+                        className="ui-menu-item"
+                        onClick={() => {
+                          const target = pluginToolbarMenu.target;
+                          if (target.kind !== "group") return;
+                          const group = toolbarLayout.groups.find(
+                            (entry) => entry.id === target.groupId,
+                          );
+                          setPluginToolbarMenu(null);
+                          if (!group) return;
+                          const label = window.prompt(
+                            "Rename group",
+                            group.label,
+                          );
+                          if (label?.trim()) {
+                            setToolbarLayout((current) =>
+                              renameToolbarGroup(
+                                current,
+                                target.groupId,
+                                label,
+                              ),
+                            );
+                          }
+                        }}
+                      >
+                        Rename group
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        role="menuitem"
+                        className="ui-menu-item"
+                        onClick={() => {
+                          const target = pluginToolbarMenu.target;
+                          setPluginToolbarMenu(null);
+                          setOpenToolbarGroup(null);
+                          if (target.kind !== "group") return;
+                          setToolbarLayout((current) =>
+                            removeToolbarGroup(current, target.groupId),
+                          );
+                        }}
+                      >
+                        Ungroup
+                      </Button>
+                    </>
+                  )}
+                {pluginToolbarMenu.target.kind === "action" && (
+                  <Button
+                    variant="ghost"
+                    role="menuitem"
+                    className="ui-menu-item"
+                    onClick={() =>
+                      setPluginActionHidden(
+                        pluginToolbarMenu.target.kind === "action"
+                          ? pluginToolbarMenu.target.actionId
+                          : "",
+                        true,
+                      )
+                    }
+                  >
+                    Hide icon
+                  </Button>
+                )}
+                {pluginToolbarMenu.target.kind === "group" &&
+                  pluginToolbarMenu.target.plugin && (
+                    <Button
+                      variant="ghost"
+                      role="menuitem"
+                      className="ui-menu-item"
+                      onClick={() => {
+                        const target = pluginToolbarMenu.target;
+                        if (target.kind !== "group") return;
+                        const group = pluginRuntime.toolbarGroups.find(
+                          (entry) => entry.id === target.groupId,
+                        );
+                        setPluginActionsHidden(
+                          group ? group.items.map((item) => item.id) : [],
+                          true,
+                        );
+                      }}
+                    >
+                      Hide icon
+                    </Button>
+                  )}
               </div>
             )}
             {contextMenu && (
