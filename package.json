@@ -20,6 +20,9 @@
     "screenshots": "playwright test --config playwright.config.ts --project=screenshots",
     "test:visual": "playwright test --config playwright.config.ts --project=visual"
   },
+  "overrides": {
+    "dompurify": "3.5.2"
+  },
   "dependencies": {
     "@tauri-apps/api": "~2.13.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",

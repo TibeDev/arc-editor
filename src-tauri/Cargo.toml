@@ -44,7 +44,7 @@ dunce = "1"
 sherpa-onnx = "2.0.3"
 cpal = "0.18"
 chrono = "0.4"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

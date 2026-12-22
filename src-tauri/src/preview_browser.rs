@@ -86,11 +86,13 @@ pub(crate) struct PreviewNavigation {
     error: Option<String>,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Serialize, Clone)]
 pub(crate) struct PreviewFocusUrl {
     label: String,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PreviewZoom {
