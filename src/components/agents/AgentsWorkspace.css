@@ -1292,6 +1292,61 @@
   color: inherit;
 }
 
+.agents-dictation-pill {
+  display: flex;
+  align-items: center;
+  gap:var(--space-sm);
+  width: fit-content;
+  max-width: 100%;
+  margin:0 auto var(--space-sm);
+  padding:var(--space-xs) var(--space-lg);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--app-canvas) 88%, transparent);
+  color: var(--app-muted);
+  font-size: var(--font-md);
+  line-height: 1.4;
+  box-shadow: var(--app-shadow-sm);
+}
+
+.agents-dictation-wave {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+
+.agents-dictation-bar {
+  width: 2px;
+  height: calc(3px + var(--dictation-level, 0) * var(--dictation-bar, 1) * 13px);
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  transition: height var(--motion-fast) ease;
+}
+
+.agents-dictation-spinner {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--app-text) 24%, transparent);
+  border-top-color: var(--app-accent);
+  border-radius: var(--radius-circle);
+  animation: agents-spin calc(var(--motion-base) * 5) linear infinite;
+}
+
+.agents-dictation-pill .agents-dictation-label {
+  color: var(--app-text);
+}
+
+.agents-dictation-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-muted);
+}
+
 .icon-button.agents-composer-mic.is-active {
   color: var(--app-error);
 }
@@ -1313,6 +1368,15 @@
   justify-content: flex-end;
   min-width: 0;
   gap:var(--space-sm);
+}
+
+.agents-composer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap:var(--space-sm);
+  margin-top:var(--space-sm);
 }
 
 .agents-branch-picker,
@@ -1798,6 +1862,16 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .agents-dictation-bar {
+    transition: none;
+  }
+
+  .agents-dictation-spinner {
+    animation: none;
+  }
+}
+
 .agents-markdown p,
 .agents-markdown li,
 .agents-resource-list {
@@ -1862,6 +1936,10 @@
   }
 
   .agents-composer-controls {
+    gap:var(--space-xs);
+  }
+
+  .agents-composer-footer {
     gap:var(--space-xs);
   }
 
