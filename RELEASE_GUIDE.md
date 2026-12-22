@@ -6,7 +6,7 @@ How Arc is released. Source of truth: `.github/workflows/release.yml`. Keep this
 
 - Product: Arc (`arc-ide`), identifier `dev.arc.ide`, repository `TibeDev/arc-editor`.
 - Versioning: semantic versions. Pre-releases use a hyphenated suffix (`-beta.N`).
-- The version must match in three files: `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml` (plus the `arc-ide` entry in `src-tauri/Cargo.lock`). The workflow fails the tag otherwise.
+- The version must match in three files: `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. The workflow fails the tag otherwise. Keep `package-lock.json` and the `arc` entry in `src-tauri/Cargo.lock` in sync too.
 - Development happens on `dev-branch`. Releases are cut by merging `dev-branch` into a release branch.
 - Release trigger: pushing a tag matching `v*.*.*`. Nothing else starts a release.
 - Updater channels: Stable reads `releases/latest`; Beta reads the `beta` release's `latest.json`.
