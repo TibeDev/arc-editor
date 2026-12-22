@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { ArrowUp, FileText, Mic, Paperclip, Square, X } from "lucide-react";
 import { useAgentsHost } from './host';
 import type { AgentsHostFiles } from './host';
@@ -21,6 +22,7 @@ import AgentModelPicker from "./AgentModelPicker";
 
 const ARC_FILE_MIME = "application/x-arc-file";
 const DICTATION_PREVIEW_CHARS = 160;
+const DICTATION_BARS = [0.55, 0.85, 1, 0.72, 0.95, 0.62, 0.8];
 const MODEL_COMMAND: ProviderCommand = {
   name: "model",
   description: "Choose provider and model",
@@ -323,25 +325,6 @@ export default function AgentComposer({
   const dictating =
     speech.state.phase === "starting" || speech.state.phase === "recording";
   const dictationActive = speech.state.phase !== "idle";
-  useEffect(() => {
-    document.body.classList.toggle("dictation-active", dictationActive);
-    return () => {
-      document.body.classList.remove("dictation-active");
-    };
-  }, [dictationActive]);
-  useEffect(() => {
-    if (!dictationActive) {
-      document.documentElement.style.removeProperty("--dictation-level");
-      return;
-    }
-    document.documentElement.style.setProperty(
-      "--dictation-level",
-      speech.state.level.toFixed(3),
-    );
-    return () => {
-      document.documentElement.style.removeProperty("--dictation-level");
-    };
-  }, [dictationActive, speech.state.level]);
   const pushToTalk = host.speechToText?.activation === "push-to-talk";
 
   const startDictation = () => {
@@ -774,10 +757,35 @@ export default function AgentComposer({
           </IconButton>
         </div>
       ) : host.speechToText && dictationActive ? (
-        <span className="agents-dictation-status" role="status">
-          {speech.state.phase === "stopping" ? "Transcribing" : "Listening"}
-          {dictationPreview ? ` ${dictationPreview}` : ""}
-        </span>
+        <div
+          className="agents-dictation-pill"
+          role="status"
+          style={{ "--dictation-level": speech.state.level } as CSSProperties}
+        >
+          {speech.state.phase === "starting" ? (
+            <span className="agents-dictation-spinner" aria-hidden="true" />
+          ) : (
+            <span className="agents-dictation-wave" aria-hidden="true">
+              {DICTATION_BARS.map((scale, index) => (
+                <span
+                  key={index}
+                  className="agents-dictation-bar"
+                  style={{ "--dictation-bar": scale } as CSSProperties}
+                />
+              ))}
+            </span>
+          )}
+          <span className="agents-dictation-label">
+            {speech.state.phase === "starting"
+              ? "Loading speech model…"
+              : speech.state.phase === "stopping"
+                ? "Transcribing"
+                : "Listening"}
+          </span>
+          {dictationPreview ? (
+            <span className="agents-dictation-preview">{dictationPreview}</span>
+          ) : null}
+        </div>
       ) : null}
       <div
         ref={boxRef}
@@ -966,65 +974,7 @@ export default function AgentComposer({
               <Paperclip size={15} />
             </IconButton>
           )}
-          {host.speechToText && (
-            <IconButton
-              label={`${
-                pushToTalk
-                  ? "Hold to dictate"
-                  : dictating
-                    ? "Stop dictation"
-                    : "Start dictation"
-              }${shortcut ? ` (${formatShortcut(shortcut)})` : ""}`}
-              className="agents-composer-mic"
-              active={dictating}
-              disabled={speech.state.phase === "stopping"}
-              onMouseDown={(event) => event.preventDefault()}
-              onPointerDown={(event) => {
-                if (!pushToTalk || event.button !== 0) return;
-                event.preventDefault();
-                event.currentTarget.setPointerCapture(event.pointerId);
-                startDictation();
-              }}
-              onPointerUp={() => {
-                if (pushToTalk) void speech.stop();
-              }}
-              onPointerCancel={() => {
-                if (pushToTalk) void speech.stop();
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && dictating) {
-                  event.preventDefault();
-                  void speech.cancel();
-                  return;
-                }
-                if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
-                  return;
-                }
-                event.preventDefault();
-                if (!event.repeat) startDictation();
-              }}
-              onKeyUp={(event) => {
-                if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
-                  return;
-                }
-                event.preventDefault();
-                void speech.stop();
-              }}
-              onClick={() => {
-                if (pushToTalk) return;
-                if (dictating) void speech.stop();
-                else startDictation();
-              }}
-            >
-              <Mic size={15} />
-            </IconButton>
-          )}
           <div className="agents-composer-controls">
-            <AgentBranchPicker root={projectPath} />
-            <AgentModePicker
-              mode={permissionMode}
-              onChange={onPermissionModeChange}
-            />
             <AgentModelPicker
               providers={providers}
               providerId={providerId}
@@ -1038,6 +988,59 @@ export default function AgentComposer({
               open={modelPickerOpen}
               onOpenChange={setModelPickerOpen}
             />
+            {host.speechToText && (
+              <IconButton
+                label={`${
+                  pushToTalk
+                    ? "Hold to dictate"
+                    : dictating
+                      ? "Stop dictation"
+                      : "Start dictation"
+                }${shortcut ? ` (${formatShortcut(shortcut)})` : ""}`}
+                className="agents-composer-mic"
+                active={dictating}
+                disabled={speech.state.phase === "stopping"}
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerDown={(event) => {
+                  if (!pushToTalk || event.button !== 0) return;
+                  event.preventDefault();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  startDictation();
+                }}
+                onPointerUp={() => {
+                  if (pushToTalk) void speech.stop();
+                }}
+                onPointerCancel={() => {
+                  if (pushToTalk) void speech.stop();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && dictating) {
+                    event.preventDefault();
+                    void speech.cancel();
+                    return;
+                  }
+                  if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
+                    return;
+                  }
+                  event.preventDefault();
+                  if (!event.repeat) startDictation();
+                }}
+                onKeyUp={(event) => {
+                  if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
+                    return;
+                  }
+                  event.preventDefault();
+                  void speech.stop();
+                }}
+                onClick={() => {
+                  if (pushToTalk) return;
+                  if (dictating) void speech.stop();
+                  else startDictation();
+                }}
+              >
+                <Mic size={15} />
+              </IconButton>
+            )}
             {busy ? (
               <IconButton
                 label="Stop"
@@ -1060,6 +1063,13 @@ export default function AgentComposer({
             )}
           </div>
         </div>
+      </div>
+      <div className="agents-composer-footer">
+        <AgentBranchPicker root={projectPath} />
+        <AgentModePicker
+          mode={permissionMode}
+          onChange={onPermissionModeChange}
+        />
       </div>
       {contextText ? (
         <div
