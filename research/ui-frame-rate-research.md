@@ -55,6 +55,8 @@ Why does Arc (Tauri/WebKitGTK) feel less fluid than VS Code and T3 Code on the s
 - Verified from source: `WEBKIT_USE_SKIA_FOR_COMPOSITION=0` switches 2.54 back to TextureMapper; `WEBKIT_FORCE_VBLANK_TIMER`, `WEBKIT_DISPLAY_REFRESH_THROTTLE_FPS`, `WEBKIT_WEB_RENDER_DEVICE_FILE`, and Skia thread vars are available in the bundled lib, but none can raise the 2.54 timer fallback above 60 Hz.
 
 ## Recommendation
+Outcome (2026-12-22): shipped as a partial improvement, not a full fix. Frame pacing, glass-off backdrop filters, and damage compositing improved Arc, but native WebKitGTK still does not match Chromium scroll/resize smoothness (same UI is smooth in the browser). Closing the remaining gap requires a Chromium shell (Electron/CEF) or browser-hosted UI.
+
 Primary finding: on this host Arc is capped at 60 fps by WebKitGTK 2.54's vblank fallback, not by React or CSS. Prioritize that before micro-optimizing paint.
 
 1. Confirm feel with the diagnostic 143.855 Hz vblank shim currently running (`LD_PRELOAD=/tmp/opencode/vblank_shim.so` launched from `/tmp/opencode/arc-host-test/squashfs-root/AppRun`). If Arc becomes noticeably smoother, the 60 Hz cap is the dominant cause.
