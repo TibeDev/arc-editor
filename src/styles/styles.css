@@ -26,7 +26,7 @@ input:focus-visible {
   min-height: 420px;
   display: flex;
   flex-direction: column;
-  padding:var(--titlebar-height);
+  padding-top:var(--titlebar-height);
   background: var(--bg);
 }
 .app-shell.titlebar-off {
@@ -178,7 +178,7 @@ input:focus-visible {
   min-width: 0;
 }
 .explorer-actions-end {
-  margin:auto;
+  margin-left:auto;
 }
 .explorer-hide-action {
   flex: 0 0 auto;
@@ -320,10 +320,10 @@ input:focus-visible {
   height: 20px;
 }
 .search-result {
-  padding:var(--space-sm);
+  padding-left:var(--space-sm);
 }
 .search-path {
-  margin:auto;
+  margin-left:auto;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--app-muted);
@@ -342,7 +342,7 @@ input:focus-visible {
   align-self: stretch;
   display: grid;
   place-items: start center;
-  padding:var(--space-sm);
+  padding-top:var(--space-sm);
   background: var(--panel);
   color: var(--app-secondary);
 }
@@ -419,7 +419,7 @@ input:focus-visible {
   flex: 0 0 var(--space-xl);
   display: grid;
   place-items: center;
-  margin:var(--space-xs);
+  margin-left:var(--space-xs);
   padding:0;
   border: 0;
   border-radius: var(--radius-xs);
@@ -755,7 +755,7 @@ input:focus-visible {
   display: block;
   width: min(180px, 70vw);
   height: auto;
-  margin:var(--space-2xl);
+  margin-bottom:var(--space-2xl);
 }
 .welcome-open {
   min-width: 152px;
@@ -772,7 +772,7 @@ input:focus-visible {
   width: 100%;
   display: grid;
   gap:var(--space-lg);
-  margin:var(--space-2xl);
+  margin-top:var(--space-2xl);
 }
 .welcome-shortcuts > div {
   display: flex;
@@ -796,7 +796,7 @@ input:focus-visible {
   font-size: var(--font-xs);
 }
 .welcome-message {
-  margin:calc(var(--space-xl) + 2px);
+  margin-top:calc(var(--space-xl) + 2px);
   color: var(--app-secondary);
   font-size: var(--font-sm);
 }
@@ -1281,8 +1281,8 @@ input:focus-visible {
   color: #777bb4;
 }
 .editor-host {
-  padding:0;
-  padding:0;
+  padding-top:0;
+  padding-bottom:0;
 }
 .disk-conflict {
   flex: 0 0 auto;

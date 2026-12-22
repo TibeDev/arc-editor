@@ -66,7 +66,7 @@
   position: relative;
   flex: 1;
   max-width: 320px;
-  margin:auto;
+  margin-left:auto;
 }
 
 .settings-search-wrap .ui-input {
@@ -87,7 +87,7 @@
   padding:var(--space-xs);
   overflow-y: auto;
   overflow-x: hidden;
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--app-surface);
   box-shadow: var(--app-shadow-md);
@@ -190,7 +190,7 @@
 }
 
 .settings-nav-group:first-child .settings-nav-caption {
-  margin:0;
+  margin-top:0;
 }
 
 .settings-nav-button {
@@ -225,8 +225,8 @@
 }
 
 .settings-nav-footer {
-  margin:var(--space-sm);
-  padding:var(--space-sm);
+  margin-top:var(--space-sm);
+  padding-top:var(--space-sm);
   border-top: 1px solid var(--app-border);
 }
 
@@ -290,7 +290,7 @@
 }
 
 .settings-section + .settings-section {
-  margin:var(--space-3xl);
+  margin-top:var(--space-3xl);
 }
 
 .settings-section-title {
@@ -307,7 +307,7 @@
 }
 
 .settings-card {
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--app-surface);
   overflow: hidden;
@@ -323,7 +323,7 @@
 }
 
 .settings-row + .settings-row {
-  border-top: 1px solid color-mix(in srgb, var(--app-border) 70%, transparent);
+  border-top: 1px solid var(--app-border-subtle);
 }
 
 .settings-row--wide {
@@ -334,7 +334,7 @@
 }
 
 .settings-row--wide .settings-row-label {
-  margin:0;
+  margin-bottom:0;
 }
 
 .settings-row-label {
@@ -661,7 +661,7 @@
   min-height: 84px;
   display: flex;
   align-items: center;
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--app-raised);
 }
@@ -696,11 +696,13 @@
 
 .theme-choice-name {
   display: grid;
+  justify-items: start;
   gap:2px;
   max-width: 100%;
-  padding:var(--space-2xl);
+  padding-right:var(--space-2xl);
   overflow-wrap: anywhere;
   font-size: var(--font-md);
+  text-align: left;
 }
 
 .theme-choice-name small {
@@ -866,7 +868,7 @@
 }
 
 .settings-agent-detail-head .action-button {
-  margin:auto;
+  margin-left:auto;
 }
 
 .settings-agent-detail-note {
@@ -893,44 +895,60 @@
 }
 
 .settings-agent-models-list {
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-md);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap:var(--space-sm);
 }
 
 .settings-agent-model {
-  display: flex;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name toggle" "meta toggle";
   align-items: center;
-  gap:var(--space-lg);
-  padding:var(--space-sm) var(--space-lg);
-  border-bottom: 1px solid var(--app-border);
-}
-
-.settings-agent-model:last-child {
-  border-bottom: 0;
+  column-gap:var(--space-sm);
+  row-gap:2px;
+  padding:var(--space-sm);
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--app-raised);
+  cursor: pointer;
 }
 
 .settings-agent-model:hover {
+  border-color: var(--app-border);
   background: var(--app-hover);
 }
 
 .settings-agent-model-name {
-  flex: 1 1 auto;
+  grid-area: name;
   min-width: 0;
   overflow: hidden;
   color: var(--app-text);
   font-size: var(--font-md);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .settings-agent-model-meta {
-  flex: 0 1 auto;
+  grid-area: meta;
   min-width: 0;
   overflow: hidden;
   color: var(--app-muted);
   font-size: var(--font-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.settings-agent-model > input[type="checkbox"] {
+  grid-area: toggle;
+  justify-self: end;
+  align-self: center;
+}
+
+.settings-agent-model[hidden] {
+  display: none;
 }
 
 .settings-agent-models-empty {
@@ -961,7 +979,7 @@
   .settings-agent-detail {
     height: auto;
     min-height: 0;
-    padding:0;
+    padding-right:0;
     overflow-y: visible;
   }
 
@@ -978,7 +996,7 @@
     max-height: calc(100vh - var(--space-2xl));
   }
   .settings-dialog .settings-header {
-    padding:var(--space-sm);
+    padding-left:var(--space-sm);
   }
   .settings-nav-toggle {
     display: grid;

@@ -103,7 +103,7 @@
   display: flex;
   flex-direction: column;
   gap:var(--space-xs);
-  margin:var(--space-lg);
+  margin-top:var(--space-lg);
 }
 
 .theme-maker-control-label {
@@ -234,7 +234,7 @@
   align-items: center;
   justify-content: center;
   gap:var(--space-sm);
-  margin:var(--space-sm);
+  margin-top:var(--space-sm);
   padding:0 var(--space-sm);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-xs);
@@ -304,7 +304,7 @@
 
 .theme-color-popover > strong {
   display: block;
-  margin:var(--space-sm);
+  margin-bottom:var(--space-sm);
   color: var(--app-secondary);
   font-size: var(--font-sm);
   text-transform: capitalize;

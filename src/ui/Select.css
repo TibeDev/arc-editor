@@ -124,7 +124,7 @@
 
 .arc-select-check {
   flex: 0 0 auto;
-  margin:auto;
+  margin-left:auto;
   color: var(--arc-select-muted, currentColor);
 }
 

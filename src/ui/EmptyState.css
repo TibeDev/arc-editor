@@ -33,7 +33,7 @@
 }
 
 .ui-empty-state-action {
-  margin:var(--space-xs);
+  margin-top:var(--space-xs);
 }
 
 .ui-empty-state--error .ui-empty-state-icon,

@@ -9,9 +9,9 @@
 }
 
 .marketplace-detail-back.action-button {
-  margin:var(--space-lg);
-  padding:0;
-  padding:var(--space-sm);
+  margin-bottom:var(--space-lg);
+  padding-left:0;
+  padding-right:var(--space-sm);
   color: var(--app-secondary);
 }
 
@@ -29,7 +29,7 @@
 }
 
 .marketplace-detail-hero {
-  padding:var(--space-2xl);
+  padding-bottom:var(--space-2xl);
   border-bottom: 1px solid var(--app-border);
 }
 
@@ -78,14 +78,14 @@
   display: flex;
   flex-wrap: wrap;
   gap:var(--space-sm);
-  margin:var(--space-xl);
+  margin-top:var(--space-xl);
 }
 
 .marketplace-detail-tags {
   display: flex;
   flex-wrap: wrap;
   gap:var(--space-sm);
-  margin:var(--space-xl);
+  margin-top:var(--space-xl);
 }
 
 .marketplace-detail-tag {
@@ -99,7 +99,7 @@
 .marketplace-detail-block {
   min-width: 0;
   padding:var(--space-xl);
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--app-surface);
 }
@@ -148,7 +148,7 @@
 }
 
 .marketplace-detail-grid {
-  padding:var(--space-2xl);
+  padding-top:var(--space-2xl);
 }
 
 .marketplace-detail-preview-col {
@@ -166,7 +166,7 @@
   display: flex;
   height: 232px;
   overflow: hidden;
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-xl);
   font-family: var(--font-code);
   font-size: var(--font-md);
@@ -212,7 +212,7 @@
 }
 
 .marketplace-detail-preview-swatches {
-  margin:auto;
+  margin-top:auto;
   display: flex;
   gap:var(--space-xs);
 }
@@ -239,7 +239,7 @@
 .marketplace-detail-preview-line-number {
   display: inline-block;
   width: 18px;
-  margin:var(--space-lg);
+  margin-right:var(--space-lg);
   text-align: right;
 }
 
@@ -317,11 +317,11 @@
 }
 
 .marketplace-detail-fallback {
-  margin:var(--space-2xl);
+  margin-top:var(--space-2xl);
 }
 
 .marketplace-detail-readme-block {
-  margin:var(--space-2xl);
+  margin-top:var(--space-2xl);
 }
 
 .marketplace-detail-readme-loading {
@@ -337,11 +337,11 @@
 }
 
 .marketplace-detail-readme > :first-child {
-  margin:0;
+  margin-top:0;
 }
 
 .marketplace-detail-readme > :last-child {
-  margin:0;
+  margin-bottom:0;
 }
 
 .marketplace-detail-readme h1,
@@ -419,7 +419,7 @@
 .marketplace-detail-readme ul,
 .marketplace-detail-readme ol {
   margin:0 0 var(--space-lg);
-  padding:var(--space-2xl);
+  padding-left:var(--space-2xl);
 }
 
 .marketplace-detail-readme li {
@@ -434,7 +434,7 @@
 }
 
 .marketplace-detail-readme blockquote p:last-child {
-  margin:0;
+  margin-bottom:0;
 }
 
 .marketplace-detail-readme img {

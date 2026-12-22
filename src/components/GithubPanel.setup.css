@@ -24,7 +24,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin:var(--space-sm);
+  margin-bottom:var(--space-sm);
 }
 .github-setup-requirement-heading strong {
   font-size: var(--font-md);
@@ -53,8 +53,8 @@
   padding:0 var(--space-sm);
 }
 .github-setup-requirement > .github-text-button {
-  margin:var(--space-sm);
-  margin:0;
+  margin-top:var(--space-sm);
+  margin-left:0;
   padding:var(--space-xs) 0;
   display: inline-flex;
   align-items: center;

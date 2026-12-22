@@ -280,7 +280,7 @@
   stroke: currentColor;
 }
 .arc-plugin-code-lens {
-  margin:var(--space-sm);
+  margin-right:var(--space-sm);
   padding:0 var(--space-xs);
   border: 0;
   background: transparent;

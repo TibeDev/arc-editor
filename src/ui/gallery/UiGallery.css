@@ -13,7 +13,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap:var(--space-lg);
-  padding:var(--space-xl);
+  padding-bottom:var(--space-xl);
   border-bottom: 1px solid var(--app-border);
 }
 
@@ -44,14 +44,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap:var(--space-sm);
-  margin:var(--space-lg);
+  margin-bottom:var(--space-lg);
 }
 
 .ui-gallery-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap:var(--space-lg);
-  margin:var(--space-lg);
+  margin-bottom:var(--space-lg);
 }
 
 .ui-gallery-example {

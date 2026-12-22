@@ -158,7 +158,7 @@
   text-align: left;
   color: var(--app-secondary);
   background: var(--app-raised);
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-lg);
   cursor: pointer;
   font: inherit;
@@ -237,7 +237,7 @@
   padding:var(--space-sm);
   min-width: 0;
   background: var(--app-raised);
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-xl);
 }
 .bw-color > span {
@@ -276,7 +276,7 @@
   min-width: 0;
   padding:var(--space-sm);
   background: var(--app-raised);
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-xl);
 }
 .bw-review-grid svg {

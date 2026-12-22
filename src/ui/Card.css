@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid var(--app-border);
+  border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--app-surface);
 }
@@ -21,7 +21,7 @@
   justify-content: space-between;
   gap:var(--space-sm);
   padding:var(--space-lg);
-  border-bottom: 1px solid var(--app-border);
+  border-bottom: 1px solid var(--app-border-subtle);
 }
 
 .ui-card-title {
@@ -48,5 +48,5 @@
   justify-content: flex-end;
   gap:var(--space-sm);
   padding:var(--space-sm) var(--space-lg);
-  border-top: 1px solid var(--app-border);
+  border-top: 1px solid var(--app-border-subtle);
 }

@@ -238,7 +238,7 @@
   }
 
   .usage-panel-body {
-    padding:var(--space-sm);
+    padding-top:var(--space-sm);
     border-top: 1px solid var(--app-border);
   }
 }

@@ -62,7 +62,7 @@
 }
 
 .ui-menu-shortcut {
-  margin:auto;
+  margin-left:auto;
   color: var(--app-muted);
   font-size: var(--font-sm);
 }
