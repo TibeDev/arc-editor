@@ -785,7 +785,7 @@ const existingService = api.services.get("my-plugin:api");
 const service = await api.services.whenAvailable("my-plugin:api");
 ```
 
-Registered configuration schemas appear in **Settings → Plugins** with generated controls for `string`, `number`, `integer`, `boolean`, `object`, `array`, and `enum` properties. `scope: "workspace"` stores a value per workspace; otherwise values are global. Updates made from the settings UI notify the owning plugin through `api.configuration.onChanged`.
+Registered configuration schemas supply defaults for `api.configuration.get`. `scope: "workspace"` stores a value per workspace; otherwise values are global. Updates made through `api.configuration.update` notify the owning plugin through `api.configuration.onChanged`.
 
 Secrets are stored in the operating-system credential store (Secret Service on Linux, Keychain on macOS, Credential Manager on Windows). Values written by older Arc versions are migrated on first read. `api.secrets.*` rejects when no OS credential store is available rather than silently storing plaintext.
 

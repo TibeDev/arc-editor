@@ -676,7 +676,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .tree-row:hover { background:${glass(c.hover, settings.glassSidebarTransparency)}; }
     .tool-button:hover,.tool-button.selected,.editor-tab:hover,.welcome-open:hover { background:${glass(c.hover, settings.glassControlsTransparency)}; }
     .context-menu button:hover { background:${glass(c.hover, settings.glassFloatingTransparency)}; }
-    .editor-tab .tab-close:hover { background:${glass(c.hover, settings.glassTabsTransparency)}; }
+    .editor-tab .tab-close:hover { background:${c.accent}; color:${c.accentText}; }
     .split-divider:hover,.split-divider:active { background:${glass(c.selected, settings.glassTabsTransparency)}; }
     .tree-row.selected { background:${glass(c.selected, settings.glassSidebarTransparency)}; color:${c.text}; }
     .tool-button.selected { background:${glass(c.selected, settings.glassControlsTransparency)}; color:${c.text}; }

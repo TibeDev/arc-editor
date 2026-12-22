@@ -449,7 +449,7 @@
 .settings-row input[type="range"]::-webkit-slider-thumb {
   width: 16px;
   height: 16px;
-  margin:calc(var(--space-xs) / -2);
+  margin-top: calc((var(--space-xs) - var(--space-xl)) / 2);
   border: 2px solid var(--app-text);
   border-radius: var(--radius-circle);
   background: var(--app-accent);
@@ -540,25 +540,6 @@
   font-size: var(--font-lg);
 }
 
-.settings-textarea {
-  width: 100%;
-  min-height: 96px;
-  padding:var(--space-sm) var(--space-sm);
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-sm);
-  background: var(--app-input);
-  color: var(--app-text);
-  font-family: var(--font-code);
-  font-size: var(--font-lg);
-  resize: vertical;
-}
-
-.settings-textarea:focus-visible {
-  outline: 1px solid var(--app-focus-ring);
-  outline-offset: 1px;
-  border-color: var(--app-focus-ring);
-}
-
 .settings-note {
   margin:var(--space-sm) 0 0;
   color: var(--app-muted);
@@ -603,13 +584,6 @@
 
 .settings-note-warning {
   color: var(--app-warning);
-}
-
-.settings-empty {
-  margin:0;
-  padding:var(--space-xl);
-  color: var(--app-muted);
-  font-size: var(--font-md);
 }
 
 .settings-update-notes {

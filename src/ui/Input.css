@@ -61,7 +61,7 @@
 }
 
 .ui-input-wrap .ui-input-affix:first-child + .ui-input {
-  padding-left:calc(var(--space-lg) + var(--space-sm));
+  padding-left:calc(var(--space-sm) + var(--space-xl) + var(--space-sm));
 }
 
 .ui-input-wrap .ui-input:not(:last-child) {

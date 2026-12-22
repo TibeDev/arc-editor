@@ -36,7 +36,7 @@
   white-space: nowrap;
 }
 .issues-content {
-  width: min(760px, calc(100% - var(--space-3xl)));
+  width: min(1200px, calc(100% - var(--space-3xl)));
   min-height: 0;
   flex: 1;
   display: flex;

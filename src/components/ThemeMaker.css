@@ -150,6 +150,7 @@
 .theme-maker-range input::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
+  margin-top: calc((var(--space-xs) - var(--space-lg)) / 2);
   border: 2px solid var(--app-text);
   border-radius: var(--radius-circle);
   background: var(--app-accent);

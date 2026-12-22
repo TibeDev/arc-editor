@@ -2510,9 +2510,6 @@ function App() {
             onDeleteTheme={(id) => void deleteTheme(id)}
             onDeleteAppTheme={(id) => void deleteAppTheme(id)}
             onRefreshThemes={refreshThemes}
-            pluginConfigurations={pluginRuntime.configurations}
-            getPluginConfigValue={pluginRuntime.getConfiguration}
-            onUpdatePluginConfig={pluginRuntime.updateConfiguration}
             appVersion={appVersion}
             updateAvailable={availableUpdate}
             updateChecking={updateChecking}

@@ -273,14 +273,6 @@ export type PluginConfigurationSchema = {
   title?: string;
   properties: Record<string, PluginConfigurationProperty>;
 };
-export type PluginConfigurationContribution = {
-  id: string;
-  schemaId: string;
-  title: string;
-  properties: Record<string, PluginConfigurationProperty>;
-  pluginId: string;
-  pluginName: string;
-};
 export type PluginMonarchLanguage = {
   keywords?: string[];
   tokenizer: Record<string, unknown[]>;
@@ -922,7 +914,6 @@ type Contributions = {
   statusItems: PluginStatusItem[];
   panels: PluginPanelContribution[];
   languages: PluginLanguageContribution[];
-  configurations: PluginConfigurationContribution[];
   keybindings: PluginKeybinding[];
 };
 
@@ -936,7 +927,6 @@ const EMPTY_CONTRIBUTIONS: Contributions = {
   statusItems: [],
   panels: [],
   languages: [],
-  configurations: [],
   keybindings: [],
 };
 
@@ -1086,7 +1076,7 @@ export function usePluginRuntime(
     setPluginReloadToken((token) => token + 1);
   }, []);
   const [contributions, dispatchContribution] = useReducer(contributionsReducer, EMPTY_CONTRIBUTIONS);
-  const { actions, contextMenuItems, commands, statusItems, panels, languages, configurations, keybindings } = contributions;
+  const { actions, contextMenuItems, commands, statusItems, panels, languages, keybindings } = contributions;
   const setContribution = <K extends ContributionKind>(kind: K, update: (current: Contributions[K]) => Contributions[K]) => {
     dispatchContribution({ type: "set", kind, update: update as (current: ContributionEntry[]) => ContributionEntry[] });
   };
@@ -2398,19 +2388,10 @@ export function usePluginRuntime(
                 if (!isLive(active, activeModules.current.get(plugin.id))) return () => undefined;
                 validateId(schema.id);
                 if (!schema.properties || typeof schema.properties !== "object") throw new Error(`Plugin ${plugin.name} registered an invalid configuration schema.`);
-                const contribution: PluginConfigurationContribution = {
-                  id: `${plugin.id}:${schema.id}`,
-                  schemaId: schema.id,
-                  title: schema.title?.trim() || schema.id,
-                  properties: schema.properties,
-                  pluginId: plugin.id,
-                  pluginName: plugin.name,
-                };
-                configurationStore.set(contribution.id, { schema, properties: schema.properties });
-                setContribution("configurations", (current) => [...current.filter((entry) => entry.id !== contribution.id), contribution]);
+                const contributionId = `${plugin.id}:${schema.id}`;
+                configurationStore.set(contributionId, { schema, properties: schema.properties });
                 const dispose = () => {
-                  configurationStore.delete(contribution.id);
-                  setContribution("configurations", (current) => current.filter((entry) => entry.id !== contribution.id));
+                  configurationStore.delete(contributionId);
                 };
                 track(active, dispose);
                 return dispose;
@@ -3253,16 +3234,6 @@ export function usePluginRuntime(
     };
   }, [languages, providerVersion, workspace, notify]);
 
-  const getConfiguration = useCallback((pluginId: string, key: string, fallback?: unknown): unknown => {
-    const value = getConfigurationValue(pluginId, key);
-    return value === undefined ? fallback : value;
-  }, []);
-
-  const updateConfiguration = useCallback((pluginId: string, key: string, value: unknown, scope?: "global" | "workspace") => {
-    localStorage.setItem(configurationStorageKey(pluginId, key, scope), JSON.stringify(value));
-    configurationListeners.current.get(pluginId)?.forEach((listener) => listener({ key, value }));
-  }, []);
-
   return {
     plugins,
     actions,
@@ -3271,9 +3242,6 @@ export function usePluginRuntime(
     statusItems,
     panels,
     languages,
-    configurations,
-    getConfiguration,
-    updateConfiguration,
     conditionMatches: pluginConditionMatches,
     languageCommands: {
       workspaceSymbols: pluginWorkspaceSymbols,

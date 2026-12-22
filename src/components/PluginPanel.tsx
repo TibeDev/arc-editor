@@ -124,7 +124,7 @@ export default function PluginPanel({
   const [icons, setIcons] = useState<Record<string, string>>({});
   const [themeSwatches, setThemeSwatches] = useState<Record<string, ThemeSwatches>>({});
   const [pluginIcons, setPluginIcons] = useState<Record<string, string>>({});
-  const [installedTypeFilter, setInstalledTypeFilter] = useState<"all" | "plugin" | "theme">("all");
+  const [installedType, setInstalledType] = useState<"plugin" | "theme">("plugin");
   const [marketplaceType, setMarketplaceType] = useState<"plugin" | "theme">("plugin");
   const [selectedMarketplaceId, setSelectedMarketplaceId] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string[]>([]);
@@ -132,9 +132,13 @@ export default function PluginPanel({
   const matchesSearch = (fields: string[]) => !query || fields.some((field) => field.toLowerCase().includes(query));
   const matchesTag = (tags: string[] | undefined) =>
     tagFilter.length === 0 || (tags ?? []).some((tag) => tagFilter.some((selected) => selected.toLowerCase() === tag.toLowerCase()));
-  const visiblePlugins = installedTypeFilter !== "theme" ? plugins.filter((plugin) => matchesTag(plugin.tags) && matchesSearch([plugin.name, plugin.description, plugin.id, ...(plugin.tags ?? [])])) : [];
-  const visibleBuiltins = installedTypeFilter !== "theme" ? availableBuiltins.filter((plugin) => matchesTag(plugin.tags) && matchesSearch([plugin.name, plugin.description, plugin.id, ...(plugin.tags ?? [])])) : [];
-  const visibleThemes = installedTypeFilter !== "plugin" ? themes.filter((theme) => matchesSearch([theme.name, theme.id])) : [];
+  const visiblePlugins = installedType === "plugin" ? plugins.filter((plugin) => matchesTag(plugin.tags) && matchesSearch([plugin.name, plugin.description, plugin.id, ...(plugin.tags ?? [])])) : [];
+  const visibleBuiltins = installedType === "plugin" ? availableBuiltins.filter((plugin) => matchesTag(plugin.tags) && matchesSearch([plugin.name, plugin.description, plugin.id, ...(plugin.tags ?? [])])) : [];
+  const visibleThemes = installedType === "theme" ? themes.filter((theme) => matchesSearch([theme.name, theme.id])) : [];
+  const installedCounts = {
+    plugin: plugins.length + availableBuiltins.length,
+    theme: themes.length,
+  };
   const builtinIds = new Set([...plugins.filter((plugin) => plugin.builtin).map((plugin) => plugin.id), ...availableBuiltins.map((plugin) => plugin.id)]);
   const marketplaceEntries = (marketplace?.plugins ?? []).filter((entry) => !builtinIds.has(entry.id));
   const marketplaceCounts = {
@@ -362,7 +366,6 @@ export default function PluginPanel({
 
   const selectTab = (next: "installed" | "marketplace") => {
     setTab(next);
-    setInstalledTypeFilter("all");
     setTagFilter([]);
     setSelectedMarketplaceId(null);
   };
@@ -374,34 +377,43 @@ export default function PluginPanel({
   const clearFilters = () => {
     setSearch("");
     setTagFilter([]);
-    setInstalledTypeFilter("all");
   };
-  const marketplaceTypeTabs = <div className="plugin-type-tabs plugin-sidebar-tabs" role="tablist" aria-label="Marketplace type" aria-orientation="vertical">
+  const activeType = tab === "installed" ? installedType : marketplaceType;
+  const typeCounts = tab === "installed" ? installedCounts : marketplaceCounts;
+  const selectType = (next: "plugin" | "theme") => {
+    if (tab === "installed") {
+      setInstalledType(next);
+      setTagFilter([]);
+    } else {
+      selectMarketplaceType(next);
+    }
+  };
+  const typeTabs = <div className="plugin-type-tabs plugin-sidebar-tabs" role="tablist" aria-label={tab === "installed" ? "Installed type" : "Marketplace type"} aria-orientation="vertical">
     {(["plugin", "theme"] as const).map((type, index) => {
-      const active = marketplaceType === type;
+      const active = activeType === type;
       return (
         <Button
           key={type}
           id={`plugin-type-tab-${type}`}
           role="tab"
           aria-selected={active}
-          aria-controls="plugin-marketplace-panel"
+          aria-controls={tab === "installed" ? "plugin-panel-installed" : "plugin-marketplace-panel"}
           tabIndex={active ? 0 : -1}
           variant="ghost"
           size="sm"
           className={`plugin-type-tab${active ? " active" : ""}`}
-          onClick={() => selectMarketplaceType(type)}
+          onClick={() => selectType(type)}
           onKeyDown={(event) => handleTabKeyDown(
             event,
             index,
             2,
-            (next) => selectMarketplaceType(next === 0 ? "plugin" : "theme"),
+            (next) => selectType(next === 0 ? "plugin" : "theme"),
             ["plugin-type-tab-plugin", "plugin-type-tab-theme"],
             "vertical",
           )}
         >
           <span>{type === "plugin" ? "Plugins" : "Themes"}</span>
-          <span className="plugin-type-count">{marketplaceCounts[type]}</span>
+          <span className="plugin-type-count">{typeCounts[type]}</span>
         </Button>
       );
     })}
@@ -468,12 +480,8 @@ export default function PluginPanel({
           </div>
         </div>
         <div className="plugin-sidebar-group">
-          <span className="plugin-sidebar-label">{tab === "installed" ? "Type" : "Marketplace"}</span>
-          {tab === "installed" ? <div className="plugin-filters plugin-sidebar-filters">
-            <Button variant="ghost" size="sm" aria-pressed={installedTypeFilter === "all"} className={`plugin-filter-button${installedTypeFilter === "all" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("all"); setTagFilter([]); }}>All</Button>
-            <Button variant="ghost" size="sm" aria-pressed={installedTypeFilter === "plugin"} className={`plugin-filter-button${installedTypeFilter === "plugin" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("plugin"); setTagFilter([]); }}>Plugins</Button>
-            <Button variant="ghost" size="sm" aria-pressed={installedTypeFilter === "theme"} className={`plugin-filter-button${installedTypeFilter === "theme" ? " active" : ""}`} onClick={() => { setInstalledTypeFilter("theme"); setTagFilter([]); }}>Themes</Button>
-          </div> : marketplaceTypeTabs}
+          <span className="plugin-sidebar-label">Type</span>
+          {typeTabs}
         </div>
         {sidebarTagFilters}
         <div className="plugin-sidebar-group plugin-sidebar-actions">
@@ -537,11 +545,11 @@ export default function PluginPanel({
           </> : <EmptyState
             compact
             icon={<Search size={20} />}
-            title={query || tagFilter.length || installedTypeFilter !== "all" ? "No entries match the current filters." : "Nothing installed yet."}
-            description={query || tagFilter.length || installedTypeFilter !== "all"
+            title={query || tagFilter.length ? "No entries match the current filters." : installedType === "theme" ? "No themes installed yet." : "Nothing installed yet."}
+            description={query || tagFilter.length
               ? "Try a different search or clear the filters."
               : "Import a plugin ZIP or browse the marketplace to get started."}
-            action={query || tagFilter.length || installedTypeFilter !== "all"
+            action={query || tagFilter.length
               ? <Button size="sm" onClick={clearFilters}>Clear filters</Button>
               : <Button size="sm" onClick={() => selectTab("marketplace")}>Browse marketplace</Button>}
           />}

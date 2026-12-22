@@ -10,8 +10,7 @@ export type SettingsCategoryId =
   | "general"
   | "remote"
   | "notifications"
-  | "updates"
-  | "plugins";
+  | "updates";
 
 export type SettingsIndexEntry = {
   id: string;

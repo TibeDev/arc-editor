@@ -14,7 +14,6 @@ import { errorMessage } from "../lib/errors";
 import { agentsApi } from "../lib/agents/api";
 import type { AgentModel, AgentProviderInstance, PushStatus } from "../lib/agents/types";
 import ProviderIcon from "./agents/ProviderIcon";
-import type { PluginConfigurationContribution, PluginConfigurationProperty } from "../lib/pluginRuntime";
 import ThemeColorPicker from "./ThemeColorPicker";
 import ProviderUsage from "./ProviderUsage";
 import { Badge, Button, Dialog, EmptyState, IconButton, Input, Select } from "../ui";
@@ -65,13 +64,12 @@ const settingsCategories: SettingsCategoryDefinition[] = [
   { id: "general", label: "General", description: "File explorer, split panes, and background behavior." },
   { id: "notifications", label: "Notifications", description: "In-app status messages, chat alerts, and browser push." },
   { id: "updates", label: "Updates", description: "Release channel and automatic updates." },
-  { id: "plugins", label: "Plugins", description: "Settings contributed by installed plugins." },
 ];
 
 const SETTINGS_NAV_GROUPS: { label: string; categories: SettingsCategoryId[] }[] = [
   { label: "Personalize", categories: ["appearance", "effects", "editor", "terminal"] },
   { label: "Workspace", categories: ["ai", "speech", "remote"] },
-  { label: "Application", categories: ["general", "notifications", "updates", "plugins"] },
+  { label: "Application", categories: ["general", "notifications", "updates"] },
 ];
 
 const settingsCategoryStorageKey = "arc.settings.category";
@@ -310,64 +308,6 @@ function FontFamilySetting({ id, value, options, fallback, themeDefault, onChang
   </SettingRow>;
 }
 
-function PluginConfigField({ id, label, property, value, onChange }: {
-  id: string;
-  label: string;
-  property: PluginConfigurationProperty;
-  value: unknown;
-  onChange: (value: unknown) => void;
-}) {
-  const [draft, setDraft] = useState(() => typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : String(value ?? ""));
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (property.type !== "object" && property.type !== "array") return;
-  // eslint-disable-next-line react/set-state-in-effect -- Syncs the plugin JSON draft with saved plugins.
-    setDraft(typeof value === "object" && value !== null ? JSON.stringify(value, null, 2) : String(value ?? ""));
-  }, [property.type, value]);
-  if (property.enum?.length) {
-    const selected = property.enum.find((option) => option === value) ?? value;
-    return <SettingRow id={id} label={label} description={property.description}>
-      <Select
-        value={String(selected ?? "")}
-        ariaLabel={label}
-        options={property.enum.map((option) => ({ value: String(option), label: String(option) }))}
-        onChange={(next) => {
-          const option = property.enum?.find((entry) => String(entry) === next);
-          onChange(option);
-        }}
-      />
-    </SettingRow>;
-  }
-  if (property.type === "boolean") {
-    return <SettingToggleRow id={id} label={label} description={property.description} checked={Boolean(value)} onChange={onChange} />;
-  }
-  if (property.type === "number" || property.type === "integer") {
-    return <SettingRow id={id} label={label} description={property.description}>
-      <Input type="number" aria-label={label} value={typeof value === "number" ? value : 0} min={property.minimum} max={property.maximum} onChange={(event) => {
-        const parsed = Number(event.target.value);
-        onChange(Number.isFinite(parsed) ? (property.type === "integer" ? Math.trunc(parsed) : parsed) : 0);
-      }} />
-    </SettingRow>;
-  }
-  if (property.type === "object" || property.type === "array") {
-    return <SettingRow id={id} label={label} description={property.description} wide>
-      <textarea className="settings-textarea" value={draft} aria-label={label} spellCheck={false} onChange={(event) => {
-        setDraft(event.target.value);
-        try {
-          onChange(JSON.parse(event.target.value));
-          setError("");
-        } catch {
-          setError("Enter valid JSON.");
-        }
-      }} />
-      {error && <span className="settings-note settings-note-error">{error}</span>}
-    </SettingRow>;
-  }
-  return <SettingRow id={id} label={label} description={property.description}>
-    <Input type="text" aria-label={label} value={typeof value === "string" ? value : value === undefined || value === null ? "" : String(value)} onChange={(event) => onChange(event.target.value)} />
-  </SettingRow>;
-}
-
 function SpeechToTextSettings({ settings, onChange }: {
   settings: AppSettings;
   onChange: (settings: Partial<AppSettings>) => void;
@@ -509,9 +449,6 @@ export default function SettingsPanel({
   onDeleteTheme,
   onDeleteAppTheme,
   onRefreshThemes,
-  pluginConfigurations,
-  getPluginConfigValue,
-  onUpdatePluginConfig,
   appVersion,
   updateAvailable,
   updateChecking,
@@ -532,9 +469,6 @@ export default function SettingsPanel({
   onDeleteTheme: (id: string) => void;
   onDeleteAppTheme: (id: string) => void;
   onRefreshThemes: () => Promise<void>;
-  pluginConfigurations?: PluginConfigurationContribution[];
-  getPluginConfigValue?: (pluginId: string, key: string, fallback?: unknown) => unknown;
-  onUpdatePluginConfig?: (pluginId: string, key: string, value: unknown, scope?: "global" | "workspace") => void;
   appVersion: string;
   updateAvailable: UpdateInfo | null;
   updateChecking: boolean;
@@ -773,15 +707,7 @@ export default function SettingsPanel({
       keywords: ["update", "install", "available"],
       when: () => Boolean(updateAvailable),
     },
-    ...(pluginConfigurations ?? []).flatMap((contribution) => Object.entries(contribution.properties).map(([key, property]) => ({
-      id: `${contribution.id}-${key}`,
-      label: key,
-      description: property.description,
-      category: "plugins" as const,
-      section: contribution.title,
-      keywords: [contribution.pluginName],
-    }))),
-  ], [pluginConfigurations, updateAvailable, agentModels]);
+  ], [updateAvailable, agentModels]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -1428,21 +1354,6 @@ export default function SettingsPanel({
               <p className="settings-note">Automatic checks run only in packaged builds.</p>
               {updateError && <p className="settings-note settings-note-error">{updateError}</p>}
               {updateInstalling && <p className="settings-note">{updatePercent === null ? "Downloading update…" : `Downloading update… ${updatePercent}%`}</p>}
-            </SettingsPage>
-            <SettingsPage title="Plugins" description="Settings contributed by installed plugins." hidden={activeCategory !== "plugins"}>
-              {(!pluginConfigurations || pluginConfigurations.length === 0) && <SettingsSection title="Plugin settings">
-                <p className="settings-empty">No installed plugin contributes settings.</p>
-              </SettingsSection>}
-              {pluginConfigurations?.map((contribution) => <SettingsSection title={contribution.title} description={contribution.pluginName} key={contribution.id}>
-                {Object.entries(contribution.properties).map(([key, property]) => <PluginConfigField
-                  key={key}
-                  id={`${contribution.id}-${key}`}
-                  label={key}
-                  property={property}
-                  value={getPluginConfigValue?.(contribution.pluginId, key, property.default) ?? property.default}
-                  onChange={(value) => onUpdatePluginConfig?.(contribution.pluginId, key, value, property.scope)}
-                />)}
-              </SettingsSection>)}
             </SettingsPage>
           </div>
         </section>
