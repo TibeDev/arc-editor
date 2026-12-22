@@ -187,6 +187,26 @@ export type PluginKeybinding = {
   pluginName: string;
 };
 
+export type PluginDebugAdapterDescriptor = {
+  protocol?: "dap" | "node-inspector";
+  label?: string;
+  command?: string;
+  args?: string[];
+  cwd?: string;
+  env?: Record<string, string>;
+  extensions?: string[];
+};
+
+export type PluginDebugAdapterContribution = {
+  id: string;
+  type: string;
+  pluginId: string;
+  pluginName: string;
+  descriptor: PluginDebugAdapterDescriptor;
+};
+
+export type PluginDebugAdapterFactory = () => PluginDebugAdapterDescriptor | Promise<PluginDebugAdapterDescriptor>;
+
 export type PluginLanguageProviderKind =
   | "completion"
   | "hover"
@@ -764,7 +784,7 @@ export type PluginApi = {
   };
   tests: { createController: (id: string, label: string) => { id: string; label: string; setItems: (items: unknown[]) => void; reportResult: (item: unknown) => void; dispose: () => void } };
   debug: {
-    registerAdapter: (type: string, factory: DebugAdapterFactory) => () => void;
+    registerAdapter: (type: string, factory: PluginDebugAdapterFactory) => () => void;
     start: (configuration: unknown) => Promise<{ id: string; stop: () => Promise<void> }>;
     stop: (sessionId: string) => Promise<void>;
     getActiveSession: () => unknown;
@@ -932,6 +952,7 @@ type Contributions = {
   panels: PluginPanelContribution[];
   languages: PluginLanguageContribution[];
   keybindings: PluginKeybinding[];
+  debugAdapters: PluginDebugAdapterContribution[];
 };
 
 type ContributionKind = keyof Contributions;
@@ -946,6 +967,7 @@ const EMPTY_CONTRIBUTIONS: Contributions = {
   panels: [],
   languages: [],
   keybindings: [],
+  debugAdapters: [],
 };
 
 type ContributionAction =
@@ -1094,7 +1116,7 @@ export function usePluginRuntime(
     setPluginReloadToken((token) => token + 1);
   }, []);
   const [contributions, dispatchContribution] = useReducer(contributionsReducer, EMPTY_CONTRIBUTIONS);
-  const { actions, toolbarGroups, contextMenuItems, commands, statusItems, panels, languages, keybindings } = contributions;
+  const { actions, toolbarGroups, contextMenuItems, commands, statusItems, panels, languages, keybindings, debugAdapters } = contributions;
   const setContribution = <K extends ContributionKind>(kind: K, update: (current: Contributions[K]) => Contributions[K]) => {
     dispatchContribution({ type: "set", kind, update: update as (current: ContributionEntry[]) => ContributionEntry[] });
   };
@@ -1112,13 +1134,15 @@ export function usePluginRuntime(
   const providerDisposables = useRef<PluginDisposable | null>(null);
   const activeModules = useRef(new Map<string, ActivePlugin>());
   const commandRef = useRef(new Map<string, PluginCommand>());
+  const debugAdaptersRef = useRef<PluginDebugAdapterContribution[]>([]);
   useLayoutEffect(() => {
     hostActionsRef.current = hostActions;
     workspaceRef.current = workspace;
     pluginsRef.current = plugins;
     languagesRef.current = languages;
     commandRef.current = new Map(commands.map((command) => [command.id, command]));
-  }, [hostActions, workspace, plugins, languages, commands]);
+    debugAdaptersRef.current = debugAdapters;
+  }, [hostActions, workspace, plugins, languages, commands, debugAdapters]);
   const pluginsChangedListeners = useRef(new Set<() => void>());
   const toggleTokens = useRef(new Map<string, number>());
   const setEnabledRef = useRef<(id: string, enabled: boolean) => Promise<void>>(async () => undefined);
@@ -2767,47 +2791,67 @@ export function usePluginRuntime(
             debug: {
               registerAdapter: (type, factory) => {
                 if (!type.trim()) throw new Error("A debug adapter type is required.");
-                debugAdapters.set(`${plugin.id}:${type}`, factory);
-                const dispose = () => debugAdapters.delete(`${plugin.id}:${type}`);
+                if (typeof factory !== "function") throw new Error("A debug adapter factory is required.");
+                const id = `${plugin.id}:${type}`;
+                let disposed = false;
+                const dispose = () => {
+                  disposed = true;
+                  setContribution("debugAdapters", (current) => current.filter((entry) => entry.id !== id));
+                };
                 track(active, dispose);
+                const register = (raw: unknown) => {
+                  const descriptor = normalizeDebugAdapterDescriptor(type, raw);
+                  if (disposed || !isLive(active, activeModules.current.get(plugin.id))) return;
+                  const contribution: PluginDebugAdapterContribution = { id, type, pluginId: plugin.id, pluginName: plugin.name, descriptor };
+                  setContribution("debugAdapters", (current) => [...current.filter((entry) => entry.id !== id), contribution]);
+                };
+                const result = factory();
+                if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+                  void Promise.resolve(result).then(register).catch((error: unknown) => {
+                    notify(`Could not register debug adapter ${type}: ${String(error)}`);
+                  });
+                } else {
+                  register(result);
+                }
                 return dispose;
               },
               start: async (configuration) => {
                 const config = (configuration ?? {}) as { type?: string };
                 if (!config.type) throw new Error("Debug configuration requires a type.");
-                const factory = debugAdapters.get(`${plugin.id}:${config.type}`);
-                if (!factory) throw new Error(`No debug adapter registered for type: ${config.type}`);
+                const entry = debugAdaptersRef.current.find((candidate) => candidate.type === config.type);
+                if (!entry) throw new Error(`No debug adapter registered for type: ${config.type}`);
+                const workspace = workspaceRef.current;
+                if (!workspace) throw new Error("Open a workspace first.");
                 const id = `debug-${Date.now()}-${++debugCounter}`;
-                const adapter = await factory(configuration);
-                const candidate = (adapter ?? {}) as { start?: (configuration: unknown) => unknown; stop?: () => unknown; command?: string; executable?: string; args?: string[]; cwd?: string; env?: Record<string, string> };
-                // eslint-disable-next-line unicorn/consistent-function-scoping
-                let stop: () => Promise<void> = async () => undefined;
-                if (typeof candidate.start === "function") {
-                  await candidate.start(configuration);
-                  if (typeof candidate.stop === "function") stop = async () => { await candidate.stop?.(); };
-                } else if (candidate.command || candidate.executable) {
-                  const process = await spawnPluginProcess(invoke, plugin.id, candidate.executable ?? candidate.command ?? "", candidate.args ?? [], { cwd: candidate.cwd ?? workspaceRef.current, env: candidate.env });
-                  const sendDap = async (message: unknown) => {
-                    const body = JSON.stringify(message);
-                    await process.write(`Content-Length: ${new TextEncoder().encode(body).length}\r\n\r\n${body}`);
-                  };
-                  await sendDap({ seq: 1, type: "request", command: "initialize", arguments: { adapterID: config.type, clientID: "arc", linesStartAt1: true, columnsStartAt1: true, pathFormat: "path" } });
-                  await sendDap({ seq: 2, type: "request", command: (configuration as { request?: string }).request === "attach" ? "attach" : "launch", arguments: configuration });
-                  process.onExit(() => {
-                    if (activeDebugSession?.id === id) {
-                      activeDebugSession = null;
-                      emitEvent("debug:session-changed", null);
-                    }
-                  });
-                  process.onStderr((chunk) => emitEvent("debug:output", { id, output: chunk, category: "stderr" }));
-                  stop = () => process.stop();
+                let breakpoints: unknown[];
+                try {
+                  const loaded: unknown = await invoke("debug_breakpoints_load", { workspace });
+                  breakpoints = Array.isArray(loaded) ? (loaded as unknown[]) : [];
+                } catch {
+                  breakpoints = [];
                 }
-                activeDebugSession = { id, configuration, pluginId: plugin.id, stop };
+                const descriptor = entry.descriptor;
+                await invoke("debug_start", {
+                  request: {
+                    id,
+                    adapter: {
+                      protocol: descriptor.protocol ?? "dap",
+                      command: descriptor.command,
+                      args: descriptor.args ?? [],
+                      cwd: descriptor.cwd,
+                      env: descriptor.env ?? {},
+                    },
+                    configuration,
+                    cwd: workspace,
+                    breakpoints,
+                  },
+                });
+                activeDebugSession = { id, configuration, pluginId: plugin.id };
                 emitEvent("debug:session-changed", { id, configuration, pluginId: plugin.id });
                 return {
                   id,
                   stop: async () => {
-                    await stop();
+                    await invoke("debug_stop", { id });
                     if (activeDebugSession?.id === id) {
                       activeDebugSession = null;
                       emitEvent("debug:session-changed", null);
@@ -2816,15 +2860,38 @@ export function usePluginRuntime(
                 };
               },
               stop: async (sessionId) => {
-                const session = activeDebugSession?.id === sessionId ? activeDebugSession : null;
-                await session?.stop?.();
+                await invoke("debug_stop", { id: sessionId });
                 if (activeDebugSession?.id === sessionId) {
                   activeDebugSession = null;
                   emitEvent("debug:session-changed", null);
                 }
               },
               getActiveSession: () => activeDebugSession ? { id: activeDebugSession.id, configuration: activeDebugSession.configuration, pluginId: activeDebugSession.pluginId } : null,
-              onSessionChanged: (handler) => subscribeRawEvent("debug:session-changed", handler, active),
+              onSessionChanged: (handler) => {
+                let closed = false;
+                let unlisten: (() => void) | null = null;
+                const dispose = () => {
+                  closed = true;
+                  unlisten?.();
+                };
+                track(active, dispose);
+                void listen<{ id: string; status: string }>("debug:state", (event) => {
+                  if (closed) return;
+                  const state = event.payload;
+                  if (state.status === "stopped") {
+                    if (activeDebugSession?.id === state.id) activeDebugSession = null;
+                    handler(null);
+                  } else if (activeDebugSession?.id === state.id) {
+                    handler({ id: state.id, status: state.status, configuration: activeDebugSession.configuration, pluginId: activeDebugSession.pluginId });
+                  } else {
+                    handler({ id: state.id, status: state.status });
+                  }
+                }).then((stop) => {
+                  if (closed) stop();
+                  else unlisten = stop;
+                }).catch(() => undefined);
+                return dispose;
+              },
             },
             auth: {
               registerProvider: (id, provider) => {
@@ -3279,6 +3346,7 @@ export function usePluginRuntime(
     statusItems,
     panels,
     languages,
+    debugAdapters,
     conditionMatches: pluginConditionMatches,
     languageCommands: {
       workspaceSymbols: pluginWorkspaceSymbols,
@@ -3459,10 +3527,52 @@ let willSaveCounter = 0;
 let taskCounter = 0;
 let debugCounter = 0;
 let linkCounter = 0;
-let activeDebugSession: { id: string; configuration: unknown; pluginId: string; stop?: () => Promise<void> } | null = null;
+let activeDebugSession: { id: string; configuration: unknown; pluginId: string } | null = null;
 const taskProviders = new Map<string, { pluginId: string; provider: { provideTasks: () => unknown[] | Promise<unknown[]>; resolveTask?: (task: unknown) => unknown } }>();
-type DebugAdapterFactory = (configuration: unknown) => unknown | Promise<unknown>;
-const debugAdapters = new Map<string, DebugAdapterFactory>();
+export function normalizeDebugAdapterDescriptor(type: string, value: unknown): PluginDebugAdapterDescriptor {
+  const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const protocol = raw.protocol === undefined ? "dap" : raw.protocol;
+  if (protocol !== "dap" && protocol !== "node-inspector") {
+    throw new Error(`Debug adapter ${type} has an unsupported protocol.`);
+  }
+  const label = typeof raw.label === "string" && raw.label.trim() ? raw.label.trim() : undefined;
+  const command = typeof raw.command === "string" && raw.command.trim() ? raw.command.trim() : undefined;
+  if (protocol === "dap" && !command) throw new Error(`DAP debug adapter ${type} needs a command.`);
+  const cwd = typeof raw.cwd === "string" && raw.cwd.trim() ? raw.cwd.trim() : undefined;
+  const readStringList = (value: unknown, label: string): string[] => {
+    if (!Array.isArray(value)) {
+      throw new Error(`Debug adapter ${type} ${label} must be an array of strings.`);
+    }
+    const entries: string[] = [];
+    for (const entry of value as unknown[]) {
+      if (typeof entry !== "string") {
+        throw new Error(`Debug adapter ${type} ${label} must be an array of strings.`);
+      }
+      entries.push(entry);
+    }
+    return entries;
+  };
+  const readEnv = (value: unknown): Record<string, string> => {
+    if (!value || typeof value !== "object" || Array.isArray(value) || Object.values(value).some((entry) => typeof entry !== "string")) {
+      throw new Error(`Debug adapter ${type} env must contain string values.`);
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, String(entry)]));
+  };
+  let args: string[] | undefined;
+  if (raw.args !== undefined) args = readStringList(raw.args, "args");
+  let env: Record<string, string> | undefined;
+  if (raw.env !== undefined) env = readEnv(raw.env);
+  let extensions: string[] | undefined;
+  if (raw.extensions !== undefined) extensions = readStringList(raw.extensions, "extensions");
+  const descriptor: PluginDebugAdapterDescriptor = { protocol };
+  if (label !== undefined) descriptor.label = label;
+  if (command !== undefined) descriptor.command = command;
+  if (args !== undefined) descriptor.args = args;
+  if (cwd !== undefined) descriptor.cwd = cwd;
+  if (env !== undefined) descriptor.env = env;
+  if (extensions !== undefined) descriptor.extensions = extensions;
+  return descriptor;
+}
 const authProviders = new Map<string, { getSessions?: (scopes: string[]) => unknown; createSession?: (scopes: string[]) => unknown; removeSession?: (sessionId: string) => unknown }>();
 const linkHandlers = new Map<string, { pluginId: string; handler: (uri: string) => void }>();
 

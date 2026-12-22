@@ -31,11 +31,13 @@ import {
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
 import {
+  Bug,
   CircleDot,
   FolderOpen,
   GitBranch,
   MessagesSquare,
   MonitorSmartphone,
+  Play,
   Puzzle,
   Settings as SettingsIcon,
   WandSparkles,
@@ -96,6 +98,7 @@ import { EditorArea } from "./app/EditorArea";
 import { ContextMenus } from "./app/ContextMenus";
 import { FileExplorer } from "./app/FileExplorer";
 import { useCommandPalette } from "./app/hooks/useCommandPalette";
+import { useDebugController } from "./app/hooks/useDebugController";
 import { useEditorLayout } from "./app/hooks/useEditorLayout";
 import { useFileClipboard } from "./app/hooks/useFileClipboard";
 import { useFileTreeActions } from "./app/hooks/useFileTreeActions";
@@ -120,15 +123,18 @@ import { requestWorkspaceAccess } from "./app/PluginViewHost";
 import { SplitContainer } from "./app/SplitContainer";
 import { UpdateBanner } from "./app/UpdateBanner";
 import { WelcomeScreen } from "./app/WelcomeScreen";
+import DebugToolbar from "./components/DebugToolbar";
 import {
   AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
+  DEBUG_CONSOLE_TAB_KEY,
   GITHUB_TAB_KEY,
   ISSUES_TAB_KEY,
   MIN_VIEWER_WIDTH,
   PLUGIN_TAB_KEY,
   PREVIEW_PREFIX,
   REMOTE_TAB_KEY,
+  RUN_DEBUG_TAB_KEY,
 } from "./app/constants";
 import {
   isRemovedPath,
@@ -166,6 +172,8 @@ const BuildWizard = lazy(() => import("./components/BuildWizard"));
 const AgentsWorkspace = lazy(
   () => import("./components/agents/DesktopAgentsWorkspace"),
 );
+const RunDebugPanel = lazy(() => import("./components/RunDebugPanel"));
+const DebugConsole = lazy(() => import("./components/DebugConsole"));
 
 function App() {
   // #region App state
@@ -178,6 +186,12 @@ function App() {
   } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMakerOpen, setThemeMakerOpen] = useState(false);
+  const [revealRequest, setRevealRequest] = useState<{
+    path: string;
+    line: number;
+    nonce: number;
+  } | null>(null);
+  const revealNonceRef = useRef(0);
   const [builderInitialTarget, setBuilderInitialTarget] = useState<
     "plugin" | "theme" | "app-theme" | undefined
   >(undefined);
@@ -204,6 +218,7 @@ function App() {
   );
   const selectionEventAt = useRef(0);
   const lastActiveEditorPath = useRef("");
+  const [lastActiveEditorPathState, setLastActiveEditorPathState] = useState("");
   const pluginEmitRef = useRef<(event: string, payload: unknown) => void>(
     () => undefined,
   );
@@ -290,6 +305,7 @@ function App() {
     setPreviews,
     updateTerminalTitle,
     openTerminal,
+    openRunTerminal,
     openProjectTerminal,
     openPreview,
     addPreviewTab,
@@ -1822,6 +1838,49 @@ function App() {
     lastActiveEditorPath,
   });
 
+  const debug = useDebugController({
+    workspace,
+    activeFile:
+      activeEditorPath() ??
+      (openFiles.some((file) => file.path === lastActiveEditorPathState)
+        ? lastActiveEditorPathState
+        : undefined),
+    settings,
+    debugAdapters: pluginRuntime.debugAdapters,
+    showTab,
+    openTerminal: openRunTerminal,
+    openFile: (file) => openFile(file),
+    revealLine: (relativePath, line) => {
+      revealNonceRef.current += 1;
+      setRevealRequest({
+        path: relativePath,
+        line,
+        nonce: revealNonceRef.current,
+      });
+    },
+    setMessage,
+  });
+
+  const openRunDebugPanel = () => {
+    showTab(RUN_DEBUG_TAB_KEY);
+    void debug.refreshConfigs();
+  };
+
+  const openDebugConsole = () => showTab(DEBUG_CONSOLE_TAB_KEY);
+
+  const toggleBreakpointAtActiveLine = () => {
+    const group = groups.find((entry) => entry.id === activeGroupId);
+    const path = group?.activePath;
+    if (!path || !openFiles.some((file) => file.path === path)) {
+      setMessage("Open a file to toggle a breakpoint.");
+      return;
+    }
+    const views = editorViews.current.get(path);
+    const editor = views?.get(activeGroupId) ?? views?.values().next().value;
+    const line = editor?.getPosition()?.lineNumber ?? 1;
+    debug.toggleBreakpoint(path, line);
+  };
+
   useMarketplaceDeepLinks({
     openPluginPanel,
     installPlugin: pluginRuntime.installFromMarketplace,
@@ -1831,7 +1890,11 @@ function App() {
 
   useEffect(() => {
     const path = activeEditorPath();
-    if (path) lastActiveEditorPath.current = path;
+    if (path) {
+      lastActiveEditorPath.current = path;
+      // eslint-disable-next-line react/set-state-in-effect -- Tracks the last editable file while a terminal group is active.
+      setLastActiveEditorPathState(path);
+    }
     const context = getPluginEditorContext();
     pluginRuntime.emitEvent("editor:active", getPluginEditorSnapshot());
     pluginRuntime.emitEvent("editor:active-changed", context);
@@ -1893,6 +1956,13 @@ function App() {
     pluginCommands: pluginRuntime.commands,
     pluginPanels: pluginRuntime.panels,
     setMessage,
+    runActiveFile: debug.runActiveFile,
+    debugActiveFile: debug.debugActiveFile,
+    openRunDebugPanel,
+    openDebugConsole,
+    toggleBreakpoint: toggleBreakpointAtActiveLine,
+    stopDebugging: () => void debug.stop(),
+    restartDebugging: () => void debug.restart(),
   });
 
   // #endregion
@@ -1948,6 +2018,13 @@ function App() {
     openPreview,
     openAgentsPanel,
     createSplitGroup,
+    onDebugStart: debug.startOrContinue,
+    onDebugStop: () => void debug.stop(),
+    onDebugRestart: () => void debug.restart(),
+    onDebugStepOver: debug.stepOver,
+    onDebugStepInto: debug.stepInto,
+    onDebugStepOut: debug.stepOut,
+    onDebugToggleBreakpoint: toggleBreakpointAtActiveLine,
   });
 
   // #region Editor layout rendering
@@ -2035,6 +2112,51 @@ function App() {
         pluginRuntime.emitEvent("editor:selection-changed", context);
         pluginRuntime.emitEvent("editor:context-changed", context);
       }}
+      breakpointLines={debug.breakpointLinesFor(group.activePath)}
+      onToggleBreakpointAt={(path, line) => debug.toggleBreakpoint(path, line)}
+      onDebugStart={debug.startOrContinue}
+      onDebugStop={() => void debug.stop()}
+      onDebugRestart={() => void debug.restart()}
+      onDebugStepOver={debug.stepOver}
+      onDebugStepInto={debug.stepInto}
+      onDebugStepOut={debug.stepOut}
+      revealRequest={revealRequest}
+      runDebugPanel={
+        <Suspense fallback={<div className="editor-empty" />}>
+          <RunDebugPanel
+            configs={debug.configs}
+            launchError={debug.launchError}
+            configsLoading={debug.configsLoading}
+            status={debug.status}
+            frames={debug.frames}
+            selectedFrameId={debug.selectedFrameId}
+            scopes={debug.scopes}
+            variables={debug.variables}
+            expandedVariables={debug.expandedVariables}
+            breakpointRows={debug.breakpointRows}
+            onRunConfig={debug.runConfig}
+            onDebugConfig={debug.debugConfig}
+            onEditLaunchJson={() => void debug.editLaunchConfig()}
+            onRefreshConfigs={() => void debug.refreshConfigs()}
+            onOpenBreakpoint={(source, line) =>
+              void debug.openBreakpoint(source, line)
+            }
+            onRemoveBreakpoint={debug.toggleBreakpointSource}
+            onSelectFrame={debug.selectFrame}
+            onToggleVariable={(reference) => void debug.expandVariable(reference)}
+          />
+        </Suspense>
+      }
+      debugConsolePanel={
+        <Suspense fallback={<div className="editor-empty" />}>
+          <DebugConsole
+            output={debug.output}
+            status={debug.status}
+            onEvaluate={debug.evaluate}
+            onClear={debug.clearOutput}
+          />
+        </Suspense>
+      }
       builderPanel={
         <Suspense fallback={<div className="editor-empty" />}>
           <BuildWizard
@@ -2262,6 +2384,36 @@ function App() {
   );
 
   const toolbarItems: { id: string; node: ReactNode }[] = [
+    {
+      id: "run",
+      node: (
+        <IconButton
+          className={toolbarButtonClass("run")}
+          data-toolbar-id="run"
+          label="Run"
+          title="Run active file"
+          onClick={() => debug.runActiveFile()}
+          {...toolbarDragProps("run")}
+        >
+          <Play size={15} />
+        </IconButton>
+      ),
+    },
+    {
+      id: "debug",
+      node: (
+        <IconButton
+          className={toolbarButtonClass("debug")}
+          data-toolbar-id="debug"
+          label="Open Run & Debug"
+          title="Open Run & Debug"
+          onClick={openRunDebugPanel}
+          {...toolbarDragProps("debug")}
+        >
+          <Bug size={15} />
+        </IconButton>
+      ),
+    },
     {
       id: "plugins",
       node: (
@@ -2840,6 +2992,21 @@ function App() {
           onRun={(command) => void runPaletteCommand(command)}
         />
       </div>
+      <DebugToolbar
+        status={debug.status}
+        pausedReason={debug.session.pausedReason}
+        x={settings.debugToolbarX}
+        y={settings.debugToolbarY}
+        onContinueOrPause={debug.continueOrPause}
+        onStepOver={debug.stepOver}
+        onStepInto={debug.stepInto}
+        onStepOut={debug.stepOut}
+        onRestart={() => void debug.restart()}
+        onStop={() => void debug.stop()}
+        onCommitPosition={(x, y) =>
+          updateSettings({ debugToolbarX: x, debugToolbarY: y })
+        }
+      />
       {settingsOpen && (
         <Suspense fallback={null}>
           <SettingsPanel

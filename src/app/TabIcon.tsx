@@ -1,4 +1,5 @@
 import {
+  Bug,
   CircleDot,
   GitBranch,
   Globe,
@@ -20,6 +21,8 @@ const INTERNAL_ICONS: Record<TabIconName, LucideIcon> = {
   plugins: Puzzle,
   remote: MonitorSmartphone,
   builder: WandSparkles,
+  "run-debug": Bug,
+  "debug-console": TerminalIcon,
 };
 
 export function TabIcon({

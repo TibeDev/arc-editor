@@ -1,4 +1,5 @@
 mod agent;
+mod debug;
 mod fsutil;
 mod github;
 mod http;
@@ -24,6 +25,7 @@ mod workspace;
 
 use agent::ids::{now_millis, percent_encode_path};
 use base64::Engine as _;
+use debug::*;
 use github::*;
 use http::*;
 use notify_debouncer_full::{
@@ -246,6 +248,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .manage(process::ProcessManager::default())
         .manage(TerminalState::default())
+        .manage(DebugState::default())
         .manage(LocalHttpServerState::default())
         .manage(PreviewBrowserState::default())
         .manage(PluginProcessState::default())
@@ -309,6 +312,12 @@ pub fn run() {
             terminal_write,
             terminal_resize,
             terminal_close,
+            debug_start,
+            debug_stop,
+            debug_restart,
+            debug_request,
+            debug_breakpoints_load,
+            debug_breakpoints_save,
             github_status,
             github_configure_identity,
             github_stage,

@@ -33,6 +33,7 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 getrandom = "0.3"
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["net", "sync", "time", "rt", "macros"] }
+tokio-tungstenite = "0.29"
 futures-util = "0.3"
 sha2 = "0.10"
 base64 = "0.22"

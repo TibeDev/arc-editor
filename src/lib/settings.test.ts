@@ -25,7 +25,23 @@ describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
-    expect(APP_SETTINGS_VERSION).toBe(15);
+    expect(APP_SETTINGS_VERSION).toBe(16);
+  });
+
+  it("validates debug settings and defaults", () => {
+    expect(DEFAULT_SETTINGS.debugAutoOpenConsole).toBe(true);
+    expect(DEFAULT_SETTINGS.debugToolbarX).toBe(-1);
+    expect(DEFAULT_SETTINGS.debugToolbarY).toBe(-1);
+    storeSettings({ version: 16, debugAutoOpenConsole: "yes", debugToolbarX: 99999, debugToolbarY: -99999 });
+    const clamped = loadSettings();
+    expect(clamped.debugAutoOpenConsole).toBe(true);
+    expect(clamped.debugToolbarX).toBe(10000);
+    expect(clamped.debugToolbarY).toBe(-10000);
+    storeSettings({ version: 16, debugAutoOpenConsole: false, debugToolbarX: 120, debugToolbarY: 80 });
+    const saved = loadSettings();
+    expect(saved.debugAutoOpenConsole).toBe(false);
+    expect(saved.debugToolbarX).toBe(120);
+    expect(saved.debugToolbarY).toBe(80);
   });
 
   it("migrates v14 settings with hover activation on by default", () => {

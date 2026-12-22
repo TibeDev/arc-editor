@@ -1,0 +1,9 @@
+{
+  "id": "debug-node",
+  "name": "Node Debugger",
+  "version": "1.0.0",
+  "description": "Run and debug Node.js and TypeScript files.",
+  "main": "main.js",
+  "icon": "icon.svg",
+  "tags": ["debugger", "node", "javascript", "typescript"]
+}

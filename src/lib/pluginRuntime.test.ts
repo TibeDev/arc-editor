@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLive, subscribeHostHandler, track } from "./plugin/api";
-import { describeSettings, mcpScopeFromUrl, teardownActivePlugin } from './pluginRuntime';
+import { describeSettings, mcpScopeFromUrl, normalizeDebugAdapterDescriptor, teardownActivePlugin } from './pluginRuntime';
 import type { ActivePlugin, PluginAppSnapshot } from './pluginRuntime';
 import { DEFAULT_SETTINGS, DEFAULT_THEME } from './settings';
 
@@ -120,6 +120,30 @@ describe("mcpScopeFromUrl", () => {
     expect(mcpScopeFromUrl("/mcp/plugin/arc-assistant/?x=1")).toBe("arc-assistant");
     expect(mcpScopeFromUrl("/mcp")).toBeUndefined();
     expect(mcpScopeFromUrl("/mcp/plugin/a/b")).toBeUndefined();
+  });
+});
+
+describe("normalizeDebugAdapterDescriptor", () => {
+  it("accepts DAP and node-inspector descriptors", () => {
+    expect(normalizeDebugAdapterDescriptor("node", { protocol: "node-inspector", label: "Node.js", extensions: [".js"] })).toEqual({
+      protocol: "node-inspector",
+      label: "Node.js",
+      extensions: [".js"],
+    });
+    expect(normalizeDebugAdapterDescriptor("custom", { command: "dap", args: ["--stdio"], env: { A: "1" } })).toEqual({
+      protocol: "dap",
+      command: "dap",
+      args: ["--stdio"],
+      env: { A: "1" },
+    });
+  });
+
+  it("rejects missing commands and invalid fields", () => {
+    expect(() => normalizeDebugAdapterDescriptor("custom", {})).toThrow("needs a command");
+    expect(() => normalizeDebugAdapterDescriptor("custom", { protocol: "unknown", command: "x" })).toThrow("unsupported protocol");
+    expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", args: [1] })).toThrow("array of strings");
+    expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", env: { A: 1 } })).toThrow("string values");
+    expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", extensions: [true] })).toThrow("array of strings");
   });
 });
 

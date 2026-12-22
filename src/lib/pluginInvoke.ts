@@ -17,6 +17,7 @@ const BLOCKED_PREFIXES = [
   "remote_",
   "push_",
   "stt_",
+  "debug_",
 ];
 
 export function isPluginCommandBlocked(command: string): boolean {
