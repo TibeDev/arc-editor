@@ -1,4 +1,4 @@
-import { LoaderCircle, Menu, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { FolderOpen, LoaderCircle, Menu, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
@@ -444,6 +444,8 @@ export default function SettingsPanel({
   onChange,
   onClose,
   onOpenThemeMaker,
+  onOpenAppThemeBuilder,
+  onOpenAppThemesFolder,
   customThemeIds,
   customAppThemeIds,
   onDeleteTheme,
@@ -464,6 +466,8 @@ export default function SettingsPanel({
   onChange: (settings: Partial<AppSettings>) => void;
   onClose: () => void;
   onOpenThemeMaker: () => void;
+  onOpenAppThemeBuilder: () => void;
+  onOpenAppThemesFolder: () => void;
   customThemeIds: Set<string>;
   customAppThemeIds: Set<string>;
   onDeleteTheme: (id: string) => void;
@@ -1020,7 +1024,11 @@ export default function SettingsPanel({
                     })}
                     {!filteredAppThemes.length && <div className="theme-list-empty">No matching app themes.</div>}
                   </div>
-                  <div className="settings-inline"><Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button></div>
+                  <div className="settings-inline">
+                    <Button size="sm" onClick={onOpenAppThemeBuilder}><Plus size={14} /> New app theme</Button>
+                    <Button size="sm" variant="ghost" onClick={onOpenAppThemesFolder}><FolderOpen size={14} /> Open folder</Button>
+                    <Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button>
+                  </div>
                 </SettingRow>
                 <SettingRow id="selectedTheme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={themeSearch} onChange={(event) => setThemeSearch(event.target.value)} placeholder="Search color themes" aria-label="Search color themes" />

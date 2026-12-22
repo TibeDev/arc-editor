@@ -45,6 +45,8 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
           onChange={noop}
           onClose={noop}
           onOpenThemeMaker={noop}
+          onOpenAppThemeBuilder={noop}
+          onOpenAppThemesFolder={noop}
           customThemeIds={customThemeIds}
           customAppThemeIds={new Set()}
           onDeleteTheme={noop}
@@ -155,7 +157,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
       return (
         <section className="editor-pane">
           <div className="builder-host active">
-            <BuildWizard onLaunch={noop} />
+            <BuildWizard onLaunch={noop} onCreateStarter={noop} />
           </div>
         </section>
       );
