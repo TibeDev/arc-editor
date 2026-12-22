@@ -12,6 +12,8 @@ const ICON_PATTERN = /\.(svg|png|webp)$/i;
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 5 * 1024 * 1024;
+const MAX_README_BYTES = 512 * 1024;
+const GITHUB_WEB_BASE = "https://github.com/TibeDev/arc-marketplace/tree/main";
 
 export type MarketplaceFile = { path: string; size: number; sha256: string };
 
@@ -280,6 +282,122 @@ export function marketplaceFileUrl(entry: MarketplaceEntry, file: Pick<Marketpla
   return `${directory}/${encodePath(file.path)}`;
 }
 
+function sourceBases(entry: MarketplaceEntry) {
+  const safe = validateEntry(entry, entry.id, 2);
+  if (safe.source.kind === "marketplace") {
+    return {
+      raw: `${PLUGIN_RAW_BASE}/${encodePath(safe.source.path)}/`,
+      tree: `${GITHUB_WEB_BASE}/${encodePath(safe.source.path)}/`,
+    };
+  }
+  const [owner, repo] = safe.source.repository.split("/");
+  const ownerRepo = `${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const ref = encodeURIComponent(safe.source.ref);
+  const rawRoot = `https://raw.githubusercontent.com/${ownerRepo}/${ref}/`;
+  const treeRoot = `https://github.com/${ownerRepo}/tree/${ref}/`;
+  if (!safe.source.path) return { raw: rawRoot, tree: treeRoot };
+  const path = encodePath(safe.source.path);
+  return { raw: `${rawRoot}${path}/`, tree: `${treeRoot}${path}/` };
+}
+
+export function marketplaceRawBase(entry: MarketplaceEntry): string {
+  return sourceBases(entry).raw;
+}
+
+export function marketplaceTreeBase(entry: MarketplaceEntry): string {
+  return sourceBases(entry).tree;
+}
+
+export function resolveMarketplaceUrl(value: string, base: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed, base);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function safeGithubRepositoryUrl(value: string | undefined): string | null {
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (
+    url.protocol !== "https:" ||
+    url.hostname !== "github.com" ||
+    url.port ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    return null;
+  }
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (segments.length !== 2) return null;
+  const [owner, rawRepo] = segments;
+  if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(rawRepo)) return null;
+  if (owner === "." || owner === ".." || rawRepo === "." || rawRepo === "..") return null;
+  const repo = rawRepo.replace(/\.git$/i, "");
+  if (!repo || repo === "." || repo === "..") return null;
+  return `https://github.com/${owner}/${repo}`;
+}
+
+export type MarketplaceReadme = {
+  text: string;
+  rawBase: string;
+  treeBase: string;
+};
+
+export async function fetchMarketplaceReadme(entry: MarketplaceEntry): Promise<MarketplaceReadme | null> {
+  if (entry.type !== "plugin") return null;
+  const safe = validateEntry(entry, entry.id, 2);
+  const candidates = [sourceBases(safe)];
+  if (safe.source.kind === "github" && safe.source.path) {
+    const [owner, repo] = safe.source.repository.split("/");
+    const ownerRepo = `${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const ref = encodeURIComponent(safe.source.ref);
+    candidates.push({
+      raw: `https://raw.githubusercontent.com/${ownerRepo}/${ref}/`,
+      tree: `https://github.com/${ownerRepo}/tree/${ref}/`,
+    });
+  }
+  let failure: Error | null = null;
+  for (const base of candidates) {
+    let response: Response;
+    try {
+      response = await fetch(`${base.raw}README.md`, { cache: "no-store" });
+    } catch (error) {
+      failure = error instanceof Error ? error : new Error(String(error));
+      continue;
+    }
+    if (!response.ok) {
+      if (response.status >= 500) {
+        failure = new Error(`Could not download README for ${safe.id} (status ${response.status}).`);
+      }
+      continue;
+    }
+    const declared = response.headers.get("content-length");
+    if (declared && Number(declared) > MAX_README_BYTES) {
+      throw new Error(`README for ${safe.id} exceeds the 512 KiB limit.`);
+    }
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > MAX_README_BYTES) {
+      throw new Error(`README for ${safe.id} exceeds the 512 KiB limit.`);
+    }
+    const text = new TextDecoder().decode(bytes);
+    if (!text.trim()) continue;
+    return { text, rawBase: base.raw, treeBase: base.tree };
+  }
+  if (failure) throw failure;
+  return null;
+}
+
 async function fetchVerifiedFile(entry: MarketplaceEntry, file: MarketplaceFile): Promise<Uint8Array> {
   const url = marketplaceFileUrl(entry, file);
   const response = await fetch(url, { cache: "no-store" });
@@ -307,9 +425,92 @@ export async function fetchPluginFiles(entry: MarketplaceEntry): Promise<Map<str
 
 export type ThemeSwatches = [string, string, string, string];
 
+export type ThemeColors = {
+  background: string;
+  editor: string;
+  sidebar: string;
+  border: string;
+  text: string;
+  keyword: string;
+  string: string;
+  function: string;
+  number: string;
+  type: string;
+  comment: string;
+  accent: string;
+};
+
+export const THEME_COLOR_KEYS = [
+  "background",
+  "editor",
+  "sidebar",
+  "border",
+  "text",
+  "keyword",
+  "string",
+  "function",
+  "number",
+  "type",
+  "comment",
+  "accent",
+] as const satisfies readonly (keyof ThemeColors)[];
+
+const THEME_COLOR_FALLBACKS: ThemeColors = {
+  background: "#1c1714",
+  editor: "#1a1512",
+  sidebar: "#211a16",
+  border: "#3a2e26",
+  text: "#ece2d4",
+  keyword: "#e0a45c",
+  string: "#a8b56a",
+  function: "#e6c07b",
+  number: "#d47a5a",
+  type: "#c9a06a",
+  comment: "#937f67",
+  accent: "#e6c07b",
+};
+
 const SWATCH_KEYS = ["background", "keyword", "string", "function"] as const;
 const HEX_COLOR = /^#[\da-f]{6}(?:[\da-f]{2})?$/i;
+const THEME_HEX_COLOR = /^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i;
 const swatchesCache = new Map<string, ThemeSwatches | null>();
+const themeColorsCache = new Map<string, ThemeColors>();
+
+function safeThemeColor(value: unknown, fallback: string): string {
+  return typeof value === "string" && THEME_HEX_COLOR.test(value.trim()) ? value.trim() : fallback;
+}
+
+export function extractThemeColors(value: unknown): ThemeColors {
+  const colors = { ...THEME_COLOR_FALLBACKS };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return colors;
+  const palette = (value as { colors?: unknown }).colors;
+  if (!palette || typeof palette !== "object" || Array.isArray(palette)) return colors;
+  const record = palette as Record<string, unknown>;
+  for (const key of THEME_COLOR_KEYS) {
+    colors[key] = safeThemeColor(record[key], THEME_COLOR_FALLBACKS[key]);
+  }
+  return colors;
+}
+
+export async function fetchThemeColors(entry: MarketplaceEntry): Promise<ThemeColors> {
+  if (entry.type !== "theme") return { ...THEME_COLOR_FALLBACKS };
+  const safe = validateEntry(entry, entry.id, 2);
+  const file = safe.files.find((candidate) => candidate.path === "theme.json");
+  if (!file) return { ...THEME_COLOR_FALLBACKS };
+  const key = `${safe.id}:${file.sha256}`;
+  const cached = themeColorsCache.get(key);
+  if (cached) return cached;
+  const bytes = await fetchVerifiedFile(safe, file);
+  const content = new TextDecoder().decode(bytes);
+  let colors: ThemeColors;
+  try {
+    colors = extractThemeColors(JSON.parse(content));
+  } catch {
+    colors = extractThemeColors(null);
+  }
+  themeColorsCache.set(key, colors);
+  return colors;
+}
 
 export function extractThemeSwatches(value: unknown): ThemeSwatches | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
