@@ -251,6 +251,35 @@ api.ui.registerAction({
 
 Toolbar icons: `puzzle`, `globe`, or `server`. Unknown icon values use the puzzle icon. Users can right-click a plugin toolbar icon to hide it and show hidden icons again from the Plugins panel.
 
+### Toolbar groups
+
+```js
+api.ui.registerGroup({
+  id: "build-tools",
+  label: "Build tools",
+  items: [
+    {
+      id: "build",
+      label: "Build",
+      icon: "puzzle",
+      onClick: async () => {
+        await api.terminal.open("npm run build");
+      },
+    },
+    {
+      id: "test",
+      label: "Test",
+      icon: "server",
+      onClick: async () => {
+        await api.terminal.open("npm test");
+      },
+    },
+  ],
+});
+```
+
+A group renders as one toolbar folder button. Hovering or clicking opens a floating popup with the member actions. Item IDs must be unique within the group, each label must be non-empty, and each `onClick` must be a function; invalid registrations throw. Icons follow the same values and fallback as toolbar actions. Disabling or uninstalling the plugin removes its groups. Users can hide individual items or the whole group, and can restore them from the Plugins panel.
+
 ### Context menu items
 
 ```js

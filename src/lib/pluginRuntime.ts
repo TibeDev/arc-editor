@@ -121,6 +121,20 @@ export type PluginToolbarAction = PluginActionDefinition & {
   pluginName: string;
 };
 
+export type PluginToolbarGroupDefinition = {
+  id: string;
+  label: string;
+  items: PluginActionDefinition[];
+};
+
+export type PluginToolbarGroup = {
+  id: string;
+  label: string;
+  items: PluginToolbarAction[];
+  pluginId: string;
+  pluginName: string;
+};
+
 export type PluginContext = {
   workspace: string;
   target?: { name: string; path: string; kind: "file" | "directory" };
@@ -637,6 +651,7 @@ export type PluginApi = {
     confirm: (message: string) => boolean;
     prompt: (message: string, defaultValue?: string) => string | null;
     registerAction: (action: PluginActionDefinition) => void;
+    registerGroup: (group: PluginToolbarGroupDefinition) => void;
     updateAction: (id: string, changes: Partial<Omit<PluginActionDefinition, "id">>) => void;
     registerContextMenuItem: (item: PluginContextMenuDefinition) => void;
     registerMenuItem: (menu: string, item: PluginContextMenuDefinition & { when?: string; group?: string }) => () => void;
@@ -825,6 +840,7 @@ export type PluginApi = {
     stop: () => Promise<boolean>;
   };
   registerAction: (action: PluginActionDefinition) => void;
+  registerGroup: (group: PluginToolbarGroupDefinition) => void;
   registerContextMenuItem: (item: PluginContextMenuDefinition) => void;
 };
 
@@ -929,6 +945,7 @@ export function teardownActivePlugin(active: ActivePlugin, { shutdown }: { shutd
 
 type Contributions = {
   actions: PluginToolbarAction[];
+  toolbarGroups: PluginToolbarGroup[];
   contextMenuItems: PluginContextMenuItem[];
   commands: PluginCommand[];
   statusItems: PluginStatusItem[];
@@ -943,6 +960,7 @@ type ContributionEntry = Contributions[ContributionKind][number];
 
 const EMPTY_CONTRIBUTIONS: Contributions = {
   actions: [],
+  toolbarGroups: [],
   contextMenuItems: [],
   commands: [],
   statusItems: [],
@@ -1098,7 +1116,7 @@ export function usePluginRuntime(
     setPluginReloadToken((token) => token + 1);
   }, []);
   const [contributions, dispatchContribution] = useReducer(contributionsReducer, EMPTY_CONTRIBUTIONS);
-  const { actions, contextMenuItems, commands, statusItems, panels, languages, keybindings, debugAdapters } = contributions;
+  const { actions, toolbarGroups, contextMenuItems, commands, statusItems, panels, languages, keybindings, debugAdapters } = contributions;
   const setContribution = <K extends ContributionKind>(kind: K, update: (current: Contributions[K]) => Contributions[K]) => {
     dispatchContribution({ type: "set", kind, update: update as (current: ContributionEntry[]) => ContributionEntry[] });
   };
@@ -1339,6 +1357,22 @@ export function usePluginRuntime(
             if (!definition.label.trim() || typeof definition.onClick !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid toolbar action.`);
             const action = { ...definition, id: `${plugin.id}:${definition.id}`, pluginId: plugin.id, pluginName: plugin.name };
             setContribution("actions", (current) => [...current.filter((entry) => entry.id !== action.id), action]);
+          };
+          const registerGroup = (definition: PluginToolbarGroupDefinition) => {
+            if (!isLive(active, activeModules.current.get(plugin.id))) return;
+            validateId(definition.id);
+            if (!definition.label.trim() || !Array.isArray(definition.items) || definition.items.length === 0) throw new Error(`Plugin ${plugin.name} registered an invalid toolbar group.`);
+            const seen = new Set<string>();
+            const items: PluginToolbarAction[] = definition.items.map((item) => {
+              if (!item || typeof item !== "object" || typeof item.id !== "string") throw new Error(`Plugin ${plugin.name} registered an invalid toolbar group item.`);
+              validateId(item.id);
+              if (seen.has(item.id)) throw new Error(`Plugin ${plugin.name} registered a duplicate toolbar group item "${item.id}".`);
+              seen.add(item.id);
+              if (!item.label.trim() || typeof item.onClick !== "function") throw new Error(`Plugin ${plugin.name} registered an invalid toolbar group item.`);
+              return { ...item, id: `${plugin.id}:${item.id}`, pluginId: plugin.id, pluginName: plugin.name };
+            });
+            const group: PluginToolbarGroup = { id: `${plugin.id}:${definition.id}`, label: definition.label, items, pluginId: plugin.id, pluginName: plugin.name };
+            setContribution("toolbarGroups", (current) => [...current.filter((entry) => entry.id !== group.id), group]);
           };
           const registerContextMenuItem = (definition: PluginContextMenuDefinition) => {
             if (!isLive(active, activeModules.current.get(plugin.id))) return;
@@ -2224,6 +2258,7 @@ export function usePluginRuntime(
               confirm: (message) => window.confirm(message),
               prompt: (message, defaultValue) => window.prompt(message, defaultValue),
               registerAction,
+              registerGroup,
               updateAction: (id, changes) => {
                 const fullId = id.includes(":") ? id : `${plugin.id}:${id}`;
                 setContribution("actions", (current) => current.map((action) => action.id === fullId ? { ...action, ...changes, id: fullId, pluginId: plugin.id, pluginName: plugin.name } : action));
@@ -3003,6 +3038,7 @@ export function usePluginRuntime(
               stop: () => invoke<boolean>("plugin_local_server_stop", { pluginId: plugin.id }),
             },
             registerAction,
+            registerGroup,
             registerContextMenuItem,
           };
           const cleanup = await pluginModule.activate(api);
@@ -3304,6 +3340,7 @@ export function usePluginRuntime(
   return {
     plugins,
     actions,
+    toolbarGroups,
     contextMenuItems,
     commands,
     statusItems,

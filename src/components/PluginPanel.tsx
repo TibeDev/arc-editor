@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Eye, EyeOff, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Eye, EyeOff, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2 } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
 import { readFile } from "@tauri-apps/plugin-fs";
 import pluginApiMarkdown from "../../PLUGIN_API.md?raw";
@@ -486,9 +486,9 @@ export default function PluginPanel({
         {sidebarTagFilters}
         <div className="plugin-sidebar-group plugin-sidebar-actions">
           <span className="plugin-sidebar-label">Manage</span>
-          <Button variant="secondary" size="sm" className="plugin-sidebar-action" disabled={!pluginDirectory} onClick={() => void openPluginFolder()}><FolderOpen size={14} /> Open folder</Button>
-          <Button variant="secondary" size="sm" className="plugin-sidebar-action" onClick={() => setShowDocs(true)}><BookOpen size={14} /> API docs</Button>
-          <Button variant="primary" size="sm" className="plugin-sidebar-action" disabled={busy} onClick={() => void install()}><Upload size={14} /> Import plugin ZIP</Button>
+          <Button variant="secondary" size="sm" className="plugin-sidebar-action" disabled={!pluginDirectory} onClick={() => void openPluginFolder()}>Open folder</Button>
+          <Button variant="secondary" size="sm" className="plugin-sidebar-action" onClick={() => setShowDocs(true)}>API docs</Button>
+          <Button variant="primary" size="sm" className="plugin-sidebar-action" disabled={busy} onClick={() => void install()}>Import plugin ZIP</Button>
         </div>
       </aside>
       <section className={`plugin-content plugin-view-${view}`}>
