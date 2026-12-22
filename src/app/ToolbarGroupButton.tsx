@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
-import { useEffect, useRef } from "react";
-import { Folder } from "lucide-react";
+import { createElement, useEffect, useRef } from "react";
 import { IconButton } from "../ui";
+import { toolbarGroupIcon } from "./toolbarGroupIcons";
 
 const OPEN_DELAY = 120;
 const CLOSE_DELAY = 160;
@@ -9,6 +9,7 @@ const CLOSE_DELAY = 160;
 export function ToolbarGroupButton({
   id,
   label,
+  icon,
   count,
   items,
   open,
@@ -19,6 +20,7 @@ export function ToolbarGroupButton({
 }: {
   id: string;
   label: string;
+  icon?: string;
   count: number;
   items: ReactNode;
   open: boolean;
@@ -107,7 +109,7 @@ export function ToolbarGroupButton({
         onContextMenu={onContextMenu}
         {...dragProps}
       >
-        <Folder size={15} />
+        {createElement(toolbarGroupIcon(icon), { size: 15 })}
         <span className="toolbar-group-count" aria-hidden="true">
           {count}
         </span>

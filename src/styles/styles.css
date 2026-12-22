@@ -1164,6 +1164,50 @@ input:focus-visible {
   width: 26px;
   height: 26px;
 }
+.toolbar-context-menu {
+  left: 0;
+  top: 0;
+  visibility: hidden;
+}
+.toolbar-icon-picker {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 268px;
+  padding: var(--space-sm);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  box-shadow: var(--app-shadow-md);
+}
+.toolbar-icon-picker-search.ui-input {
+  width: 100%;
+}
+.toolbar-icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-xs);
+  max-height: 220px;
+  overflow-y: auto;
+}
+.toolbar-icon-picker-item.icon-button {
+  width: 100%;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--app-muted);
+}
+.toolbar-icon-picker-item.icon-button:hover,
+.toolbar-icon-picker-item.icon-button:focus-visible,
+.toolbar-icon-picker-item.icon-button.is-active {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+.toolbar-icon-picker-item.icon-button.is-active {
+  color: var(--app-accent);
+}
 .editor-footer .settings-launch.toolbar-drop-group {
   border-radius: var(--radius-sm);
   background: var(--app-hover);

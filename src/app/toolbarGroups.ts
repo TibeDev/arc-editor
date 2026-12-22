@@ -2,6 +2,7 @@ export type ToolbarGroup = {
   id: string;
   label: string;
   items: string[];
+  icon?: string;
 };
 
 export type ToolbarLayout = {
@@ -56,11 +57,15 @@ export function normalizeToolbarLayout(layout: ToolbarLayout): ToolbarLayout {
     );
     if (items.length === 0) continue;
     for (const id of items) groupedItems.add(id);
-    groups.push({
+    const normalized: ToolbarGroup = {
       id: group.id,
       label: group.label.trim() || "Group",
       items,
-    });
+    };
+    if (typeof group.icon === "string" && group.icon.trim()) {
+      normalized.icon = group.icon.trim();
+    }
+    groups.push(normalized);
   }
 
   let order = [
@@ -109,14 +114,18 @@ export function parseToolbarLayout(
         const group = value as Record<string, unknown>;
         if (typeof group.id !== "string" || !group.id) continue;
         if (isToolbarGroupKey(group.id)) continue;
-        groups.push({
+        const parsed: ToolbarGroup = {
           id: group.id,
           label:
             typeof group.label === "string" && group.label.trim()
               ? group.label
               : "Group",
           items: readIds(group.items),
-        });
+        };
+        if (typeof group.icon === "string" && group.icon.trim()) {
+          parsed.icon = group.icon.trim();
+        }
+        groups.push(parsed);
       }
       return normalizeToolbarLayout({
         version: 1,
@@ -243,6 +252,21 @@ export function renameToolbarGroup(
     ...layout,
     groups: layout.groups.map((group) =>
       group.id === groupId ? { ...group, label: trimmed } : group,
+    ),
+  };
+}
+
+export function setToolbarGroupIcon(
+  layout: ToolbarLayout,
+  groupId: string,
+  icon: string,
+): ToolbarLayout {
+  const trimmed = icon.trim();
+  if (!trimmed) return layout;
+  return {
+    ...layout,
+    groups: layout.groups.map((group) =>
+      group.id === groupId ? { ...group, icon: trimmed } : group,
     ),
   };
 }

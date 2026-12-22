@@ -6,6 +6,7 @@ import {
   parseToolbarLayout,
   removeToolbarGroup,
   renameToolbarGroup,
+  setToolbarGroupIcon,
   toolbarGroupForItem,
   toolbarGroupIdFromKey,
   toolbarGroupKey,
@@ -167,6 +168,18 @@ describe("toolbar group helpers", () => {
       "Build tools",
     );
     expect(renameToolbarGroup(grouped, "g:one", "   ")).toBe(grouped);
+  });
+
+  it("stores and restores a group icon", () => {
+    const grouped = groupToolbarItem(base, "issues", "github", {
+      groupId: "g:one",
+    });
+    const withIcon = setToolbarGroupIcon(grouped, "g:one", " Rocket ");
+    expect(withIcon.groups[0].icon).toBe("Rocket");
+    expect(
+      parseToolbarLayout(JSON.stringify(withIcon), null).groups[0].icon,
+    ).toBe("Rocket");
+    expect(setToolbarGroupIcon(grouped, "g:one", "  ")).toBe(grouped);
   });
 
   it("reorders top-level entries before and after a target", () => {

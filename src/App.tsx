@@ -42,6 +42,8 @@ import {
   Terminal as TerminalIcon,
 } from "lucide-react";
 import { ToolbarGroupButton } from "./app/ToolbarGroupButton";
+import { ToolbarIconPicker } from "./app/ToolbarIconPicker";
+import type { ToolbarIconPickerAnchor } from "./app/ToolbarIconPicker";
 import { appDataDir, homeDir, join } from "@tauri-apps/api/path";
 import TitleBar from "./components/TitleBar";
 import { Button, IconButton } from "./ui";
@@ -60,6 +62,7 @@ import {
   parseToolbarLayout,
   removeToolbarGroup,
   renameToolbarGroup,
+  setToolbarGroupIcon,
   TOOLBAR_GROUPS_KEY,
   TOOLBAR_ORDER_KEY,
   toolbarGroupForItem,
@@ -344,13 +347,40 @@ function App() {
     ),
   );
   const [pluginToolbarMenu, setPluginToolbarMenu] = useState<{
-    x: number;
-    y: number;
     target:
       | { kind: "action"; actionId: string }
       | { kind: "group"; groupId: string; plugin: boolean };
   } | null>(null);
+  const [toolbarIconPicker, setToolbarIconPicker] = useState<{
+    groupId: string;
+    anchor: ToolbarIconPickerAnchor | null;
+  } | null>(null);
+  const pluginToolbarMenuRef = useRef<HTMLDivElement | null>(null);
   const pluginToolbarMenuTrigger = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!pluginToolbarMenu) return;
+    const menu = pluginToolbarMenuRef.current;
+    const trigger = pluginToolbarMenuTrigger.current;
+    if (!menu || !trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const left = Math.max(
+      8,
+      Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8),
+    );
+    const above = rect.top - height - 8;
+    const top =
+      above >= 8
+        ? above
+        : Math.max(
+            8,
+            Math.min(rect.bottom + 8, window.innerHeight - height - 8),
+          );
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.visibility = "visible";
+  }, [pluginToolbarMenu]);
   const messageHovered = useRef(false);
   useEffect(() => {
     if (!pluginToolbarMenu) return;
@@ -2155,11 +2185,8 @@ function App() {
     pluginToolbarMenuTrigger.current = event.currentTarget;
     setContextMenu(null);
     setOpenToolbarGroup(null);
-    setPluginToolbarMenu({
-      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 208)),
-      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 120)),
-      target,
-    });
+    setToolbarIconPicker(null);
+    setPluginToolbarMenu({ target });
   };
 
   const dropToolbar = (
@@ -2379,6 +2406,7 @@ function App() {
       <ToolbarGroupButton
         id={key}
         label={group.label}
+        icon={group.icon}
         count={visible.length}
         open={openToolbarGroup === key}
         buttonClass={toolbarButtonClass(key)}
@@ -2630,7 +2658,8 @@ function App() {
             />
             {pluginToolbarMenu && (
               <div
-                className="context-menu ui-menu"
+                ref={pluginToolbarMenuRef}
+                className="context-menu ui-menu toolbar-context-menu"
                 role="menu"
                 aria-label={
                   pluginToolbarMenu.target.kind === "group"
@@ -2638,7 +2667,6 @@ function App() {
                     : "Toolbar action"
                 }
                 tabIndex={-1}
-                style={{ left: pluginToolbarMenu.x, top: pluginToolbarMenu.y }}
                 onMouseLeave={() => setPluginToolbarMenu(null)}
               >
                 {pluginToolbarMenu.target.kind === "group" &&
@@ -2672,6 +2700,32 @@ function App() {
                         }}
                       >
                         Rename group
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        role="menuitem"
+                        className="ui-menu-item"
+                        onClick={() => {
+                          const target = pluginToolbarMenu.target;
+                          if (target.kind !== "group") return;
+                          const rect =
+                            pluginToolbarMenuTrigger.current?.getBoundingClientRect();
+                          const anchor = rect
+                            ? {
+                                left: rect.left,
+                                top: rect.top,
+                                width: rect.width,
+                                height: rect.height,
+                              }
+                            : null;
+                          setPluginToolbarMenu(null);
+                          setToolbarIconPicker({
+                            groupId: target.groupId,
+                            anchor,
+                          });
+                        }}
+                      >
+                        Change icon
                       </Button>
                       <Button
                         variant="ghost"
@@ -2730,6 +2784,24 @@ function App() {
                     </Button>
                   )}
               </div>
+            )}
+            {toolbarIconPicker && (
+              <ToolbarIconPicker
+                anchor={toolbarIconPicker.anchor}
+                selected={
+                  toolbarLayout.groups.find(
+                    (entry) => entry.id === toolbarIconPicker.groupId,
+                  )?.icon
+                }
+                onSelect={(icon) => {
+                  const groupId = toolbarIconPicker.groupId;
+                  setToolbarLayout((current) =>
+                    setToolbarGroupIcon(current, groupId, icon),
+                  );
+                  setToolbarIconPicker(null);
+                }}
+                onClose={() => setToolbarIconPicker(null)}
+              />
             )}
             {contextMenu && (
               <ContextMenus
