@@ -1125,6 +1125,50 @@ input:focus-visible {
 .editor-footer .settings-launch[draggable="true"]:active {
   cursor: grabbing;
 }
+.toolbar-group-button {
+  position: relative;
+}
+.toolbar-group-count {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  min-width: 10px;
+  height: 10px;
+  padding: 0 2px;
+  border-radius: var(--radius-pill);
+  background: var(--app-accent);
+  color: var(--app-accent-text);
+  font-family: var(--font-ui);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  line-height: 10px;
+  text-align: center;
+  pointer-events: none;
+}
+.toolbar-group-popup {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  box-shadow: var(--app-shadow-md);
+}
+.toolbar-group-popup .settings-launch {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: 26px;
+  height: 26px;
+}
+.editor-footer .settings-launch.toolbar-drop-group {
+  border-radius: var(--radius-sm);
+  background: var(--app-hover);
+  box-shadow: 0 0 0 2px var(--app-accent);
+}
 .editor-footer {
   min-width: 0;
   height: 28px;
@@ -1387,36 +1431,4 @@ html.arc-resizing-col * {
 html.arc-resizing-row,
 html.arc-resizing-row * {
   cursor: row-resize !important;
-}
-
-body.dictation-active::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--z-select) - 1);
-  pointer-events: none;
-  opacity: calc(0.42 + var(--dictation-level, 0) * 0.58);
-  background: radial-gradient(
-    ellipse at center,
-    transparent 58%,
-    rgb(255 255 255 / 0.045) 100%
-  );
-  box-shadow:
-    inset 0 0 calc(16px + var(--dictation-level, 0) * 32px)
-      calc(1px + var(--dictation-level, 0) * 3px) rgb(255 255 255 / 0.26),
-    inset 0 0 calc(48px + var(--dictation-level, 0) * 76px) 0
-      color-mix(in srgb, var(--app-accent) 34%, transparent);
-  transition:
-    opacity var(--motion-fast) ease,
-    box-shadow var(--motion-fast) ease;
-}
-
-.agents-dictation-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
 }

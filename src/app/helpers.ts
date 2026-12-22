@@ -45,20 +45,44 @@ export function setHiddenToolbarAction(
   return current.filter((entry) => entry !== id);
 }
 
-export function toolbarDropTarget(footer: HTMLDivElement, clientX: number) {
+export function toolbarDropTarget(
+  footer: HTMLDivElement,
+  clientX: number,
+  clientY?: number,
+) {
   let targetId = "";
   let after = false;
   for (const button of footer.querySelectorAll<HTMLElement>(
-    "[data-toolbar-id]",
+    ":scope > [data-toolbar-id]",
   )) {
     const rect = button.getBoundingClientRect();
+    if (
+      clientY !== undefined &&
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    ) {
+      const quarter = rect.width / 4;
+      if (clientX >= rect.left + quarter && clientX <= rect.right - quarter) {
+        return {
+          targetId: button.dataset.toolbarId ?? "",
+          after: false,
+          group: true,
+        };
+      }
+    }
     if (clientX < rect.left + rect.width / 2) {
-      return { targetId: button.dataset.toolbarId ?? "", after: false };
+      return {
+        targetId: button.dataset.toolbarId ?? "",
+        after: false,
+        group: false,
+      };
     }
     targetId = button.dataset.toolbarId ?? "";
     after = true;
   }
-  return { targetId, after };
+  return { targetId, after, group: false };
 }
 
 // eslint-disable-next-line quality/no-known-value-widening -- extensions come from arbitrary file names.
