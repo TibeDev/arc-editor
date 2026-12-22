@@ -72,6 +72,23 @@ type LaunchState = {
   loaded: boolean;
 };
 
+export type PendingBreakpointToggle = {
+  source: string;
+  line: number;
+};
+
+export function applyPendingBreakpointToggles(
+  breakpoints: BreakpointsMap,
+  toggles: readonly PendingBreakpointToggle[],
+): BreakpointsMap {
+  return toggles.reduce(
+    (next, toggle) => toggleBreakpointMap(next, toggle.source, toggle.line),
+    breakpoints,
+  );
+}
+
+const EMPTY_BREAKPOINT_LINES: number[] = [];
+
 export function useDebugController({
   workspace,
   activeFile,
@@ -99,7 +116,7 @@ export function useDebugController({
   const debugCounterRef = useRef(0);
   const [breakpoints, setBreakpoints] = useState<BreakpointsMap>({});
   const breakpointsRef = useRef<BreakpointsMap>({});
-  const breakpointsTouchedRef = useRef(false);
+  const pendingBreakpointTogglesRef = useRef<PendingBreakpointToggle[]>([]);
   const loadedWorkspaceRef = useRef("");
   const saveTimerRef = useRef<number | null>(null);
   const pendingSaveRef = useRef<{ workspace: string; breakpoints: BreakpointsMap } | null>(null);
@@ -171,7 +188,7 @@ export function useDebugController({
 
   useEffect(() => {
     flushBreakpointSave();
-    breakpointsTouchedRef.current = false;
+    pendingBreakpointTogglesRef.current = [];
     let cancelled = false;
     if (!workspace) {
       loadedWorkspaceRef.current = "";
@@ -191,22 +208,27 @@ export function useDebugController({
       .then((entries) => {
         if (cancelled || workspaceRef.current !== workspace) return;
         const loaded = deserializeBreakpoints(entries);
-        const next = breakpointsTouchedRef.current
-          ? { ...loaded, ...breakpointsRef.current }
+        const pending = pendingBreakpointTogglesRef.current;
+        pendingBreakpointTogglesRef.current = [];
+        const next = pending.length
+          ? applyPendingBreakpointToggles(loaded, pending)
           : loaded;
         breakpointsRef.current = next;
         setBreakpoints(next);
         loadedWorkspaceRef.current = workspace;
+        if (pending.length) scheduleBreakpointSave(next);
       })
       .catch((error: unknown) => {
         if (cancelled || workspaceRef.current !== workspace) return;
+        pendingBreakpointTogglesRef.current = [];
         setMessageRef.current(`Could not load breakpoints: ${String(error)}`);
         loadedWorkspaceRef.current = workspace;
       });
     return () => {
       cancelled = true;
+      pendingBreakpointTogglesRef.current = [];
     };
-  }, [workspace, flushBreakpointSave]);
+  }, [workspace, flushBreakpointSave, scheduleBreakpointSave]);
 
   useEffect(() => () => flushBreakpointSave(), [flushBreakpointSave]);
 
@@ -645,9 +667,12 @@ export function useDebugController({
   const toggleBreakpointSource = useCallback((source: string, line: number) => {
     const next = toggleBreakpointMap(breakpointsRef.current, source, line);
     breakpointsRef.current = next;
-    breakpointsTouchedRef.current = true;
     setBreakpoints(next);
-    scheduleBreakpointSave(next);
+    if (loadedWorkspaceRef.current !== workspaceRef.current) {
+      pendingBreakpointTogglesRef.current.push({ source, line });
+    } else {
+      scheduleBreakpointSave(next);
+    }
     const id = activeSessionIdRef.current;
     if (id) {
       void debugApi
@@ -762,13 +787,24 @@ export function useDebugController({
     return rows;
   }, [breakpoints, workspace]);
 
-  const breakpointLinesFor = (relativePath?: string): number[] => {
-    if (!relativePath || !workspace) return [];
-    return breakpointLinesForFile(
-      breakpoints,
-      absoluteFilePath(workspace, relativePath),
-    );
-  };
+  const breakpointLinesBySource = useMemo(() => {
+    const map = new Map<string, number[]>();
+    for (const source of Object.keys(breakpoints)) {
+      map.set(source, breakpointLinesForFile(breakpoints, source));
+    }
+    return map;
+  }, [breakpoints]);
+
+  const breakpointLinesFor = useCallback(
+    (relativePath?: string): number[] => {
+      if (!relativePath || !workspace) return EMPTY_BREAKPOINT_LINES;
+      return (
+        breakpointLinesBySource.get(absoluteFilePath(workspace, relativePath)) ??
+        EMPTY_BREAKPOINT_LINES
+      );
+    },
+    [breakpointLinesBySource, workspace],
+  );
 
   return {
     session,
