@@ -25,7 +25,14 @@ describe("launch variable substitution", () => {
       "${fileBasename}",
     );
     expect(absoluteFilePath("/tmp/project/", "src/app.js")).toBe("/tmp/project/src/app.js");
+    expect(absoluteFilePath("C:\\project", "C:\\project\\src\\app.js")).toBe(
+      "C:/project/src/app.js",
+    );
+    expect(absoluteFilePath("C:\\project", "src\\app.js")).toBe("C:/project/src/app.js");
     expect(relativeFilePath("/tmp/project", "/tmp/project/src/app.js")).toBe("src/app.js");
+    expect(relativeFilePath("/tmp/project", "/other/app.js")).toBe("/other/app.js");
+    expect(relativeFilePath("C:\\project", "C:\\project\\src\\app.js")).toBe("src/app.js");
+    expect(relativeFilePath("C:\\project", "D:\\other\\app.js")).toBe("D:/other/app.js");
   });
 });
 
@@ -79,7 +86,12 @@ describe("launch.json parsing", () => {
 describe("run commands", () => {
   it("builds terminal commands for runnable launch configurations", () => {
     expect(runCommandForConfiguration({ type: "node", program: "/tmp/project/src/app.js" }, workspace)).toBe("node src/app.js");
+    expect(runCommandForConfiguration({ type: "node", program: "/other/app.js" }, workspace)).toBe("node /other/app.js");
+    expect(runCommandForConfiguration({ type: "node", program: "C:\\project\\app.js" }, "C:\\project")).toBe("node app.js");
+    expect(runCommandForConfiguration({ type: "node", program: "D:\\other\\app.js" }, "C:\\project")).toBe("node D:/other/app.js");
     expect(runCommandForConfiguration({ type: "node", script: "dev", packageManager: "yarn" }, workspace)).toBe("yarn run dev");
+    expect(runCommandForConfiguration({ type: "node", script: "dev", packageManager: "my pm; echo x" }, workspace)).toBe("'my pm; echo x' run dev");
+    expect(runCommandForConfiguration({ type: "node", script: "dev" }, workspace)).toBe("npm run dev");
     expect(runCommandForConfiguration({ type: "python", program: "app.py" }, workspace)).toBeNull();
     expect(runCommandForConfiguration({ type: "node" }, workspace)).toBeNull();
   });

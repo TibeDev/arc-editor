@@ -61,9 +61,10 @@ function normalizeSlashes(value: string): string {
 }
 
 export function absoluteFilePath(workspaceFolder: string, relativePath: string): string {
-  const relative = normalizeSlashes(relativePath).replace(/^\/+/, "");
-  if (/^(?:[A-Za-z]:)?\//.test(relativePath)) return relativePath;
-  const base = workspaceFolder.replace(/[\\/]+$/, "");
+  const normalized = normalizeSlashes(relativePath);
+  if (/^(?:[A-Za-z]:)?\//.test(normalized)) return normalized;
+  const relative = normalized.replace(/^\/+/, "");
+  const base = normalizeSlashes(workspaceFolder).replace(/\/+$/, "");
   return base ? `${base}/${relative}` : relative;
 }
 
@@ -73,7 +74,7 @@ export function relativeFilePath(workspaceFolder: string, absolutePath: string):
   if (normalizedPath === normalizedWorkspace) return "";
   const prefix = `${normalizedWorkspace}/`;
   if (normalizedPath.startsWith(prefix)) return normalizedPath.slice(prefix.length);
-  return normalizedPath.replace(/^\/+/, "");
+  return normalizedPath;
 }
 
 function fileVariables(context: LaunchVariableContext) {
@@ -237,7 +238,7 @@ export function runCommandForConfiguration(
 ): string | null {
   if (configuration.type !== "node") return null;
   if (configuration.script) {
-    const packageManager = configuration.packageManager ?? "npm";
+    const packageManager = quoteShellArg(configuration.packageManager ?? "npm");
     return `${packageManager} run ${quoteShellArg(configuration.script)}`;
   }
   if (configuration.program) {
