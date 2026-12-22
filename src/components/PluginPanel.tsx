@@ -260,11 +260,11 @@ export default function PluginPanel({
     }
   };
 
-  const openRepository = async (url: string) => {
+  const openMarketplacePage = async (entry: MarketplaceEntry) => {
     try {
-      await openUrl(url);
+      await openUrl(`https://arc-editor-psi.vercel.app/marketplace/item.html?id=${encodeURIComponent(entry.id)}`);
     } catch (error_) {
-      setError(`Could not open repository: ${String(error_)}`);
+      setError(`Could not open marketplace page: ${String(error_)}`);
     }
   };
 
@@ -407,7 +407,7 @@ export default function PluginPanel({
                 </div>
               </div>
               <div className="plugin-card-actions">
-                {entry.repository?.startsWith("https://github.com/") && <IconButton label={`Open ${entry.name} repository`} onClick={() => entry.repository && void openRepository(entry.repository)}><ExternalLink size={14} /></IconButton>}
+                <IconButton label={`Open ${entry.name} on the Arc website`} onClick={() => void openMarketplacePage(entry)}><ExternalLink size={14} /></IconButton>
                 <IconButton label={entryBusy ? `Installing ${entry.name}` : state === "update" ? `Update ${entry.name}` : state === "installed" ? `${entry.name} is installed` : `Install ${entry.name}`} disabled={state === "installed" || entryBusy} onClick={() => void installMarketplace(entry)}>
                   {entryBusy ? <RefreshCw size={14} className="spin" /> : state === "update" ? <RefreshCw size={14} /> : state === "installed" ? <Check size={14} /> : <Download size={14} />}
                 </IconButton>
