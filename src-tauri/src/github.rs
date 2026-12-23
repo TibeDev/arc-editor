@@ -130,9 +130,8 @@ const PROFILE_GIST_FILE: &str = "arc-profile.json";
 const PROFILE_GIST_DESCRIPTION: &str = "Arc profile";
 const MAX_PROFILE_CONTENT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_GIST_PAGES: u32 = 30;
-static PROFILE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GithubAccount {
     pub(crate) login: String,
@@ -150,69 +149,7 @@ pub(crate) struct GithubProfileGist {
     pub(crate) content: String,
 }
 
-fn require_gh() -> Result<(), String> {
-    if find_executable("gh").is_none() {
-        return Err(
-            "GitHub CLI is not installed. Install gh to sign in and sync your profile.".to_string(),
-        );
-    }
-    Ok(())
-}
-
-fn gh_failure_message(output: &Output) -> String {
-    let message = output_message(output);
-    let lower = message.to_lowercase();
-    if lower.contains("http 401")
-        || lower.contains("requires authentication")
-        || lower.contains("bad credentials")
-        || lower.contains("not logged into any github hosts")
-        || lower.contains("gh auth login")
-    {
-        return "GitHub CLI is not signed in.".to_string();
-    }
-    if lower.contains("http 404") || lower.contains("not found") {
-        return "GitHub resource was not found.".to_string();
-    }
-    if lower.contains("rate limit") {
-        return "GitHub API rate limit reached. Try again later.".to_string();
-    }
-    message
-}
-
-fn gh_output_is_not_found(output: &Output) -> bool {
-    let message = output_message(output).to_lowercase();
-    message.contains("http 404") || message.contains("not found")
-}
-
-fn gh_api_json(path: &str) -> Result<serde_json::Value, String> {
-    require_gh()?;
-    let mut command = gh_command();
-    command.args(["api", path]);
-    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
-    if !output.status.success() {
-        return Err(gh_failure_message(&output));
-    }
-    serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("Could not read GitHub response: {error}"))
-}
-
-fn gh_api_json_optional(path: &str) -> Result<Option<serde_json::Value>, String> {
-    require_gh()?;
-    let mut command = gh_command();
-    command.args(["api", path]);
-    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
-    if !output.status.success() {
-        if gh_output_is_not_found(&output) {
-            return Ok(None);
-        }
-        return Err(gh_failure_message(&output));
-    }
-    serde_json::from_slice(&output.stdout)
-        .map(Some)
-        .map_err(|error| format!("Could not read GitHub response: {error}"))
-}
-
-fn parse_github_account(value: &serde_json::Value) -> Result<GithubAccount, String> {
+pub(crate) fn parse_github_account(value: &serde_json::Value) -> Result<GithubAccount, String> {
     let required = |key: &str| {
         value
             .get(key)
@@ -346,36 +283,42 @@ fn build_profile_gist_payload(content: &str) -> Result<String, String> {
     .map_err(|error| format!("Could not build profile payload: {error}"))
 }
 
-#[tauri::command(async)]
-pub(crate) fn github_account_get() -> Result<GithubAccount, String> {
-    let value = gh_api_json("user")?;
-    parse_github_account(&value)
+#[tauri::command]
+pub(crate) async fn github_account_get() -> Result<Option<GithubAccount>, String> {
+    crate::github_oauth::run_blocking(crate::github_oauth::account_get).await
 }
 
-#[tauri::command(async)]
-pub(crate) fn github_profile_gist_get(
+fn github_profile_gist_get_blocking(
     gist_id: Option<String>,
 ) -> Result<Option<GithubProfileGist>, String> {
-    require_gh()?;
     if let Some(id) = gist_id
         .as_deref()
         .map(str::trim)
         .filter(|id| !id.is_empty() && is_safe_gist_id(id))
     {
-        if let Some(value) = gh_api_json_optional(&format!("gists/{id}"))? {
+        if let Some(value) =
+            crate::github_oauth::api_json("GET", &format!("gists/{id}"), None, true)?
+        {
             if gist_matches_profile(&value) {
                 return parse_profile_gist(&value).map(Some);
             }
         }
     }
     for page in 1..=MAX_GIST_PAGES {
-        let value = gh_api_json(&format!("gists?per_page=100&page={page}"))?;
+        let value = crate::github_oauth::api_json(
+            "GET",
+            &format!("gists?per_page=100&page={page}"),
+            None,
+            false,
+        )?
+        .ok_or_else(|| "GitHub resource was not found.".to_string())?;
         let count = value
             .as_array()
             .ok_or_else(|| "Could not read GitHub Gists.".to_string())?
             .len();
         if let Some(id) = select_profile_gist_id(&value) {
-            let value = gh_api_json(&format!("gists/{id}"))?;
+            let value = crate::github_oauth::api_json("GET", &format!("gists/{id}"), None, false)?
+                .ok_or_else(|| "GitHub resource was not found.".to_string())?;
             return parse_profile_gist(&value).map(Some);
         }
         if count < 100 {
@@ -385,12 +328,17 @@ pub(crate) fn github_profile_gist_get(
     Ok(None)
 }
 
-#[tauri::command(async)]
-pub(crate) fn github_profile_gist_save(
+#[tauri::command]
+pub(crate) async fn github_profile_gist_get(
+    gist_id: Option<String>,
+) -> Result<Option<GithubProfileGist>, String> {
+    crate::github_oauth::run_blocking(move || github_profile_gist_get_blocking(gist_id)).await
+}
+
+fn github_profile_gist_save_blocking(
     gist_id: Option<String>,
     content: String,
 ) -> Result<GithubProfileGist, String> {
-    require_gh()?;
     let gist_id = gist_id
         .as_deref()
         .map(str::trim)
@@ -401,33 +349,23 @@ pub(crate) fn github_profile_gist_save(
         }
     }
     let payload = build_profile_gist_payload(&content)?;
-    let temp = env::temp_dir().join(format!(
-        "arc-profile-{}-{}-{}.json",
-        std::process::id(),
-        now_millis(),
-        PROFILE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    crate::fsutil::write_private_file(&temp, payload.as_bytes())
-        .map_err(|error| format!("Could not write profile payload: {error}"))?;
-    let result = (|| {
-        let mut command = gh_command();
-        if let Some(id) = gist_id {
-            let path = format!("gists/{id}");
-            command.args(["api", path.as_str(), "--method", "PATCH", "--input"]);
-        } else {
-            command.args(["api", "gists", "--method", "POST", "--input"]);
-        }
-        command.arg(&temp);
-        let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
-        if !output.status.success() {
-            return Err(gh_failure_message(&output));
-        }
-        let value: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|error| format!("Could not read GitHub response: {error}"))?;
-        parse_profile_gist(&value)
-    })();
-    let _ = fs::remove_file(&temp);
-    result
+    let (method, path) = if let Some(id) = gist_id {
+        ("PATCH", format!("gists/{id}"))
+    } else {
+        ("POST", "gists".to_string())
+    };
+    let value = crate::github_oauth::api_json(method, &path, Some(&payload), false)?
+        .ok_or_else(|| "GitHub resource was not found.".to_string())?;
+    parse_profile_gist(&value)
+}
+
+#[tauri::command]
+pub(crate) async fn github_profile_gist_save(
+    gist_id: Option<String>,
+    content: String,
+) -> Result<GithubProfileGist, String> {
+    crate::github_oauth::run_blocking(move || github_profile_gist_save_blocking(gist_id, content))
+        .await
 }
 
 pub(crate) fn git_output(root: &Path, args: &[&str]) -> Result<Output, String> {

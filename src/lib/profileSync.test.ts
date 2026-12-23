@@ -5,6 +5,7 @@ import {
   buildProfileSnapshot,
   canonicalProfileJson,
   hashProfileSnapshot,
+  oauthPollDelayMs,
   parseProfileSnapshot,
   profileDecision,
   readProfileMeta,
@@ -322,6 +323,14 @@ describe("profile decisions", () => {
 });
 
 describe("profile metadata", () => {
+  it("clamps OAuth poll intervals", () => {
+    expect(oauthPollDelayMs(5)).toBe(5000);
+    expect(oauthPollDelayMs(0)).toBe(1000);
+    expect(oauthPollDelayMs(-2)).toBe(1000);
+    expect(oauthPollDelayMs(2.9)).toBe(2000);
+    expect(oauthPollDelayMs(Number.NaN)).toBe(5000);
+  });
+
   it("stores and clears sync metadata", () => {
     expect(readProfileMeta()).toEqual({
       gistId: "",

@@ -41,10 +41,18 @@ export type GithubProfileGist = {
   content: string;
 };
 
-export type GithubCliStatus = {
-  gitInstalled: boolean;
-  ghInstalled: boolean;
-  authenticated: boolean;
+export type GithubOAuthStart = {
+  attemptId: number;
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  intervalSeconds: number;
+};
+
+export type GithubOAuthPoll = {
+  status: "pending" | "complete";
+  intervalSeconds: number;
+  account: GithubAccount | null;
 };
 
 export type ProfilePlugin = {
@@ -390,6 +398,11 @@ function canonicalValue(value: unknown): CanonicalJson {
 
 export function canonicalProfileJson(snapshot: ProfileSnapshot): string {
   return JSON.stringify(canonicalValue(snapshot));
+}
+
+export function oauthPollDelayMs(intervalSeconds: number): number {
+  if (!Number.isFinite(intervalSeconds)) return 5000;
+  return Math.max(1, Math.floor(intervalSeconds)) * 1000;
 }
 
 export async function hashProfileSnapshot(snapshot: ProfileSnapshot): Promise<string> {

@@ -1862,8 +1862,6 @@ function App() {
     setToolbarLayout,
     hiddenToolbarActions: hiddenPluginActionIds,
     setHiddenToolbarActions,
-    workspace,
-    openGithubPanel,
     setMessage,
   });
   useLayoutEffect(() => {
@@ -2717,6 +2715,20 @@ function App() {
               expanded={expanded}
               selectedPaths={selectedPaths}
               selectedPath={selectedPath}
+              profileBar={
+                <ProfileBar
+                  account={profileSync.account}
+                  accountLoading={profileSync.accountLoading}
+                  status={profileSync.status}
+                  error={profileSync.error}
+                  signInOpen={profileSync.signInOpen}
+                  userCode={profileSync.userCode}
+                  onSignIn={profileSync.signIn}
+                  onCancelSignIn={profileSync.cancelSignIn}
+                  onSignOut={profileSync.signOut}
+                  onSyncNow={profileSync.syncNow}
+                />
+              }
               selectedDirectory={selectedDirectory}
               dropTargetPath={dropTargetPath}
               newItemKind={newItemKind}
@@ -2798,22 +2810,6 @@ function App() {
               runPluginStatusItem={runPluginStatusItem}
               toolbarDrag={toolbarDrag}
               setToolbarDrag={setToolbarDrag}
-              profileBar={
-                <ProfileBar
-                  account={profileSync.account}
-                  accountLoading={profileSync.accountLoading}
-                  ghMissing={profileSync.ghMissing}
-                  status={profileSync.status}
-                  error={profileSync.error}
-                  signInOpen={profileSync.signInOpen}
-                  deviceCode={profileSync.deviceCode}
-                  authError={profileSync.authError}
-                  authStarting={profileSync.authStarting}
-                  onSignIn={profileSync.signIn}
-                  onCancelSignIn={profileSync.cancelSignIn}
-                  onSyncNow={profileSync.syncNow}
-                />
-              }
               orderedToolbarItems={orderedToolbarItems}
               dropToolbar={dropToolbar}
               message={message}

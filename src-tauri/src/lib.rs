@@ -2,6 +2,7 @@ mod agent;
 mod debug;
 mod fsutil;
 mod github;
+mod github_oauth;
 mod http;
 #[cfg(target_os = "linux")]
 mod linux_vblank;
@@ -28,6 +29,9 @@ use agent::ids::{now_millis, percent_encode_path};
 use base64::Engine as _;
 use debug::*;
 use github::*;
+use github_oauth::{
+    github_oauth_cancel, github_oauth_logout, github_oauth_poll, github_oauth_start,
+};
 use http::*;
 use notify_debouncer_full::{
     new_debouncer,
@@ -311,6 +315,10 @@ pub fn run() {
             github_list_issues,
             github_issue_detail,
             github_account_get,
+            github_oauth_start,
+            github_oauth_poll,
+            github_oauth_cancel,
+            github_oauth_logout,
             github_profile_gist_get,
             github_profile_gist_save,
             updater_check,

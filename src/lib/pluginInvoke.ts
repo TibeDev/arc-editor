@@ -11,6 +11,10 @@ const BLOCKED_COMMANDS = new Set([
   "agent_thread_mcp_clear",
   "usage_overview",
   "github_account_get",
+  "github_oauth_start",
+  "github_oauth_poll",
+  "github_oauth_cancel",
+  "github_oauth_logout",
   "github_profile_gist_get",
   "github_profile_gist_save",
 ]);

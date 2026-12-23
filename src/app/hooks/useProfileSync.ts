@@ -1,9 +1,9 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { showArcDialog } from "../../lib/dialog";
 import { errorMessage } from "../../lib/errors";
-import { startGithubDeviceAuth } from "../../lib/githubAuth";
 import {
   APP_SETTINGS_VERSION,
   APP_THEMES,
@@ -14,6 +14,7 @@ import {
   buildProfileSnapshot,
   canonicalProfileJson,
   hashProfileSnapshot,
+  oauthPollDelayMs,
   parseProfileSnapshot,
   profileDecision,
   readProfileMeta,
@@ -21,7 +22,8 @@ import {
 } from "../../lib/profileSync";
 import type {
   GithubAccount,
-  GithubCliStatus,
+  GithubOAuthPoll,
+  GithubOAuthStart,
   GithubProfileGist,
   ProfilePlugin,
   ProfileSnapshot,
@@ -54,8 +56,6 @@ type LatestState = {
   setSettings: Dispatch<SetStateAction<AppSettings>>;
   setToolbarLayout: Dispatch<SetStateAction<ToolbarLayout>>;
   setHiddenToolbarActions: Dispatch<SetStateAction<string[]>>;
-  workspace: string;
-  openGithubPanel: () => void;
   setMessage: (update: string | ((current: string) => string)) => void;
 };
 
@@ -76,8 +76,6 @@ export function useProfileSync({
   setToolbarLayout,
   hiddenToolbarActions,
   setHiddenToolbarActions,
-  workspace,
-  openGithubPanel,
   setMessage,
 }: {
   settings: AppSettings;
@@ -92,20 +90,14 @@ export function useProfileSync({
   setToolbarLayout: Dispatch<SetStateAction<ToolbarLayout>>;
   hiddenToolbarActions: string[];
   setHiddenToolbarActions: Dispatch<SetStateAction<string[]>>;
-  workspace: string;
-  openGithubPanel: () => void;
   setMessage: (update: string | ((current: string) => string)) => void;
 }) {
   const [account, setAccount] = useState<GithubAccount | null>(null);
   const [accountLoading, setAccountLoading] = useState(() => isTauri());
-  const [ghMissing, setGhMissing] = useState(false);
   const [status, setStatus] = useState<ProfileSyncStatus>("idle");
   const [error, setError] = useState("");
   const [signInOpen, setSignInOpen] = useState(false);
-  const [deviceCode, setDeviceCode] = useState("");
-  const [authError, setAuthError] = useState("");
-  const [authStarting, setAuthStarting] = useState(false);
-  const [authActive, setAuthActive] = useState(false);
+  const [userCode, setUserCode] = useState("");
 
   const latestRef = useRef<LatestState>({
     settings,
@@ -121,8 +113,6 @@ export function useProfileSync({
     setSettings,
     setToolbarLayout,
     setHiddenToolbarActions,
-    workspace,
-    openGithubPanel,
     setMessage,
   });
   useLayoutEffect(() => {
@@ -140,18 +130,15 @@ export function useProfileSync({
       setSettings,
       setToolbarLayout,
       setHiddenToolbarActions,
-      workspace,
-      openGithubPanel,
       setMessage,
     };
   });
 
   const accountRef = useRef<GithubAccount | null>(null);
-  const ghMissingRef = useRef(false);
   const signInOpenRef = useRef(false);
-  const authSessionRef = useRef<(() => void) | null>(null);
   const authAttemptRef = useRef(0);
-  const authFailedRef = useRef(false);
+  const authAttemptIdRef = useRef<number | null>(null);
+  const authTimerRef = useRef<number | null>(null);
   const launchReconciledRef = useRef<string | null>(null);
   const syncingRef = useRef(false);
   const syncPromiseRef = useRef<Promise<void> | null>(null);
@@ -199,22 +186,10 @@ export function useProfileSync({
       return null;
     }
     try {
-      const cli = await invoke<GithubCliStatus>("github_cli_status");
-      const missing = !cli.ghInstalled;
-      setGhMissing(missing);
-      ghMissingRef.current = missing;
-      if (missing || !cli.authenticated) {
-        setAccount(null);
-        return null;
-      }
-      const accountInfo = await invoke<GithubAccount>("github_account_get");
+      const accountInfo = await invoke<GithubAccount | null>("github_account_get");
       setAccount(accountInfo);
       return accountInfo;
-    } catch (error_) {
-      if (/not installed/i.test(errorMessage(error_))) {
-        setGhMissing(true);
-        ghMissingRef.current = true;
-      }
+    } catch {
       setAccount(null);
       return null;
     } finally {
@@ -224,122 +199,148 @@ export function useProfileSync({
 
   useEffect(() => {
     if (!isTauri()) return;
-    // eslint-disable-next-line react/set-state-in-effect -- Loads the GitHub CLI status and account on mount.
+    // eslint-disable-next-line react/set-state-in-effect -- Loads the cached GitHub OAuth account on mount.
     void refreshAccount();
   }, [refreshAccount]);
+
+  const clearAuthTimer = useCallback(() => {
+    if (authTimerRef.current !== null) {
+      window.clearTimeout(authTimerRef.current);
+      authTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelAuthRequest = useCallback(() => {
+    const attemptId = authAttemptIdRef.current;
+    authAttemptIdRef.current = null;
+    if (attemptId !== null) {
+      void invoke("github_oauth_cancel", { attemptId }).catch(() => undefined);
+    }
+  }, []);
+
+  const scheduleOAuthPoll = useCallback(
+    (attemptId: number, attempt: number, intervalSeconds: number) => {
+      clearAuthTimer();
+      const schedule = (seconds: number) => {
+        authTimerRef.current = window.setTimeout(() => {
+          authTimerRef.current = null;
+          if (authAttemptRef.current !== attempt || !signInOpenRef.current) return;
+          void invoke<GithubOAuthPoll>("github_oauth_poll", { attemptId })
+            .then((poll) => {
+              if (authAttemptRef.current !== attempt || !signInOpenRef.current) return;
+              if (poll.status === "complete") {
+                if (!poll.account) {
+                  authAttemptIdRef.current = null;
+                  setSignInOpen(false);
+                  signInOpenRef.current = false;
+                  setUserCode("");
+                  setMessage("GitHub did not return an account. Try again.");
+                  return;
+                }
+                authAttemptRef.current += 1;
+                authAttemptIdRef.current = null;
+                setAccount(poll.account);
+                setAccountLoading(false);
+                setSignInOpen(false);
+                signInOpenRef.current = false;
+                setUserCode("");
+                launchReconciledRef.current = null;
+                return;
+              }
+              schedule(poll.intervalSeconds);
+            })
+            .catch((error_: unknown) => {
+              if (authAttemptRef.current !== attempt || !signInOpenRef.current) return;
+              authAttemptIdRef.current = null;
+              setSignInOpen(false);
+              signInOpenRef.current = false;
+              setUserCode("");
+              setMessage(`Could not sign in: ${errorMessage(error_)}`);
+            });
+        }, oauthPollDelayMs(seconds));
+      };
+      schedule(intervalSeconds);
+    },
+    [clearAuthTimer, setMessage],
+  );
+
+  const cancelSignIn = useCallback(() => {
+    authAttemptRef.current += 1;
+    clearAuthTimer();
+    cancelAuthRequest();
+    setSignInOpen(false);
+    signInOpenRef.current = false;
+    setUserCode("");
+  }, [cancelAuthRequest, clearAuthTimer]);
+
+  const signOut = useCallback(async () => {
+    if (!isTauri()) return;
+    authAttemptRef.current += 1;
+    clearAuthTimer();
+    cancelAuthRequest();
+    setSignInOpen(false);
+    signInOpenRef.current = false;
+    setUserCode("");
+    try {
+      await invoke("github_oauth_logout");
+      setAccount(null);
+      setStatus("idle");
+      setError("");
+      launchReconciledRef.current = null;
+      setMessage("Signed out of GitHub.");
+    } catch (error_: unknown) {
+      setMessage(`Could not sign out: ${errorMessage(error_)}`);
+    }
+  }, [cancelAuthRequest, clearAuthTimer, setMessage]);
 
   const signIn = useCallback(async () => {
     if (!isTauri()) {
       setMessage("Could not sign in: GitHub sign-in is available in Arc desktop.");
       return;
     }
-    const latest = latestRef.current;
-    if (ghMissingRef.current) {
-      if (latest.workspace) {
-        latest.openGithubPanel();
-        return;
-      }
-      setError("GitHub CLI (gh) is not installed. Install it from the GitHub panel to sign in.");
-      setMessage("Could not sign in: GitHub CLI (gh) is not installed. Install it, then try again.");
-      return;
-    }
-    const attempt = authAttemptRef.current + 1;
-    authAttemptRef.current = attempt;
-    authFailedRef.current = false;
-    authSessionRef.current?.();
-    authSessionRef.current = null;
+    authAttemptRef.current += 1;
+    const attempt = authAttemptRef.current;
+    clearAuthTimer();
+    cancelAuthRequest();
     setError("");
-    setDeviceCode("");
-    setAuthError("");
-    setAuthStarting(true);
-    setAuthActive(false);
+    setUserCode("");
     setSignInOpen(true);
     signInOpenRef.current = true;
     try {
-      const stop = await startGithubDeviceAuth({
-        cwd: latest.workspace || null,
-        onCode: (code) => {
-          if (authAttemptRef.current === attempt) setDeviceCode(code);
-        },
-        onFailed: () => {
-          if (authAttemptRef.current !== attempt) return;
-          authFailedRef.current = true;
-          const currentStop = authSessionRef.current;
-          authSessionRef.current = null;
-          currentStop?.();
-          setAuthActive(false);
-          setAuthError("GitHub sign-in did not complete. Try again.");
-        },
-      });
-      if (authAttemptRef.current !== attempt || !signInOpenRef.current || authFailedRef.current) {
-        stop();
+      const started = await invoke<GithubOAuthStart>("github_oauth_start");
+      if (authAttemptRef.current !== attempt || !signInOpenRef.current) {
+        void invoke("github_oauth_cancel", { attemptId: started.attemptId }).catch(() => undefined);
         return;
       }
-      authSessionRef.current = stop;
-      setAuthActive(true);
-    } catch {
+      authAttemptIdRef.current = started.attemptId;
+      setUserCode(started.userCode);
+      void openUrl(started.verificationUri).catch(() => undefined);
+      scheduleOAuthPoll(started.attemptId, attempt, started.intervalSeconds);
+    } catch (error_: unknown) {
       if (authAttemptRef.current === attempt) {
-        setAuthError("GitHub sign-in could not start. Try again.");
-        setAuthActive(false);
+        setSignInOpen(false);
+        signInOpenRef.current = false;
+        setUserCode("");
+        setMessage(`Could not sign in: ${errorMessage(error_)}`);
       }
-    } finally {
-      if (authAttemptRef.current === attempt) setAuthStarting(false);
     }
-  }, [setMessage]);
+  }, [cancelAuthRequest, clearAuthTimer, scheduleOAuthPoll, setMessage]);
 
-  const cancelSignIn = useCallback(() => {
-    authAttemptRef.current += 1;
-    const stop = authSessionRef.current;
-    authSessionRef.current = null;
-    stop?.();
-    setAuthActive(false);
-    setSignInOpen(false);
-    signInOpenRef.current = false;
-    setDeviceCode("");
-    setAuthError("");
-    setAuthStarting(false);
-  }, []);
-
-  useEffect(() => () => {
-    authAttemptRef.current += 1;
-    const stop = authSessionRef.current;
-    authSessionRef.current = null;
-    stop?.();
-  }, []);
-
-  useEffect(() => {
-    if (!authActive || !signInOpen) return;
-    let inFlight = false;
-    let cancelled = false;
-    const interval = window.setInterval(() => {
-      if (inFlight) return;
-      inFlight = true;
-      void invoke<GithubCliStatus>("github_cli_status")
-        .then(async (cli) => {
-          if (cancelled || !cli.authenticated) return;
-          authAttemptRef.current += 1;
-          const stop = authSessionRef.current;
-          authSessionRef.current = null;
-          stop?.();
-          setAuthActive(false);
-          setSignInOpen(false);
-          signInOpenRef.current = false;
-          setDeviceCode("");
-          setAuthError("");
-          setAuthStarting(false);
-          launchReconciledRef.current = null;
-          await refreshAccount();
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          inFlight = false;
-        });
-    }, 1500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [authActive, refreshAccount, signInOpen]);
+  useEffect(
+    () => () => {
+      authAttemptRef.current += 1;
+      if (authTimerRef.current !== null) {
+        window.clearTimeout(authTimerRef.current);
+        authTimerRef.current = null;
+      }
+      const attemptId = authAttemptIdRef.current;
+      authAttemptIdRef.current = null;
+      if (attemptId !== null) {
+        void invoke("github_oauth_cancel", { attemptId }).catch(() => undefined);
+      }
+    },
+    [],
+  );
 
   const reconcile = useCallback(async (reason: "launch" | "manual") => {
     if (!isTauri() || !accountRef.current || syncingRef.current) return;
@@ -587,9 +588,16 @@ export function useProfileSync({
         }
       } catch (error_) {
         const message = errorMessage(error_);
-        setStatus("error");
-        setError(message);
-        if (manualMessage) setMessage(`Could not sync profile: ${message}`);
+        const signedIn = await refreshAccount();
+        if (!signedIn) {
+          setStatus("idle");
+          setError("");
+          setMessage(message);
+        } else {
+          setStatus("error");
+          setError(message);
+          if (manualMessage) setMessage(`Could not sync profile: ${message}`);
+        }
       }
     })();
     syncPromiseRef.current = run;
@@ -599,7 +607,7 @@ export function useProfileSync({
       syncingRef.current = false;
       if (syncPromiseRef.current === run) syncPromiseRef.current = null;
     }
-  }, [buildCurrentSnapshot, setMessage]);
+  }, [buildCurrentSnapshot, refreshAccount, setMessage]);
 
   const syncNow = useCallback(async () => {
     if (!isTauri() || !accountRef.current) return;
@@ -711,15 +719,13 @@ export function useProfileSync({
   return {
     account,
     accountLoading,
-    ghMissing,
     status,
     error,
     signInOpen,
-    deviceCode,
-    authError,
-    authStarting,
+    userCode,
     signIn,
     cancelSignIn,
+    signOut,
     syncNow,
     flushBeforeClose,
   };

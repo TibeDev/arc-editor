@@ -707,7 +707,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .editor-pane { background:${editorBackground}; color:${c.text}; }
     .welcome-screen { background:${c.background}; color:${c.text}; }
     .tab-strip,.editor-tab { background:${c.raised}; }
-    .editor-footer { background:${c.sidebar}; }
+    .editor-footer,.file-explorer-footer,.collapsed-file-explorer-footer { background:${c.sidebar}; }
     .context-menu { background:${c.raised}; }
     .settings-panel,.settings-header { background:${c.background}; border-color:${c.border}; }
     .split-divider { background:${c.raised}; }

@@ -2,15 +2,15 @@
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
-  padding-right: var(--space-sm);
-  margin-right: var(--space-xs);
-  border-right: 1px solid var(--app-border);
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .profile-chip.action-button {
   height: 24px;
   min-height: 24px;
+  max-width: 100%;
+  min-width: 0;
   padding: 0 var(--space-xs);
   gap: var(--space-xs);
   color: var(--app-secondary);
@@ -20,6 +20,30 @@
 .profile-chip.action-button:hover:not(:disabled) {
   background: var(--app-hover);
   color: var(--app-text);
+}
+
+.collapsed-file-explorer .profile-bar {
+  flex: 0 0 auto;
+  width: 100%;
+  justify-content: center;
+}
+
+.collapsed-file-explorer .profile-chip.action-button {
+  width: var(--space-2xl);
+  padding: 0;
+  gap: var(--space-xs);
+  justify-content: center;
+}
+
+.collapsed-file-explorer .profile-login,
+.collapsed-file-explorer .profile-sign-in-label,
+.collapsed-file-explorer .profile-loading-label,
+.collapsed-file-explorer .profile-chevron {
+  display: none;
+}
+
+.collapsed-file-explorer .profile-status-dot {
+  display: none;
 }
 
 .profile-avatar {
@@ -41,6 +65,8 @@
 
 .profile-login {
   max-width: 120px;
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -71,13 +97,18 @@
 }
 
 .profile-menu {
-  position: absolute;
-  bottom: calc(100% + var(--space-sm));
-  left: 0;
+  position: fixed;
+  bottom: calc(var(--control-height-sm) + var(--space-sm));
+  left: var(--space-sm);
+  right: auto;
   z-index: var(--z-popover);
-  min-width: 200px;
-  width: max-content;
-  max-width: min(320px, calc(100vw - var(--space-xl)));
+  width: fit-content;
+  max-width: min(260px, calc(100vw - var(--space-xl)));
+  min-width: 0;
+}
+
+.profile-menu .ui-menu-item {
+  justify-content: flex-start;
 }
 
 .profile-menu-status {
@@ -105,21 +136,6 @@
   gap: var(--space-lg);
 }
 
-.profile-auth p {
-  margin: 0;
-  color: var(--app-secondary);
-  font-size: var(--font-md);
-  line-height: var(--leading-normal);
-}
-
-.profile-auth-waiting {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  color: var(--app-secondary);
-  font-size: var(--font-md);
-}
-
 .profile-device-code {
   display: flex;
   align-items: center;
@@ -138,25 +154,6 @@
   font-weight: 500;
   letter-spacing: 0.15em;
   text-align: center;
-}
-
-.profile-auth-error {
-  color: var(--app-error);
-  font-size: var(--font-sm);
-  line-height: var(--leading-normal);
-  overflow-wrap: anywhere;
-}
-
-.profile-auth-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.profile-auth-hint {
-  color: var(--app-muted);
-  font-size: var(--font-sm);
 }
 
 .profile-spin {
