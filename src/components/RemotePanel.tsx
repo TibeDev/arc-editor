@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { QrCode, Trash2 } from "lucide-react";
+import { Link2, QrCode, RefreshCw, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { remoteApi, useRemoteStatus } from '../lib/remote';
+import { peerApi, remoteApi, useRemoteStatus } from '../lib/remote';
 import type { RemoteRoute } from '../lib/remote';
+import type { PeerOverview } from "../lib/agents/types";
 import { errorMessage } from "../lib/errors";
 import { showArcDialog } from "../lib/dialog";
-import { Button, IconButton } from "../ui";
+import { listen } from "../lib/transport";
+import { Button, Dialog, IconButton, Input } from "../ui";
 import "./RemotePanel.css";
 
 const QR_SIZE = 200;
+let remoteStopped = false;
 
 export default function RemotePanel() {
   const {
@@ -22,6 +25,42 @@ export default function RemotePanel() {
   const [copied, setCopied] = useState("");
   const [qrKind, setQrKind] = useState<RemoteRoute["kind"] | null>(null);
   const copyTimer = useRef<number | null>(null);
+  const [overview, setOverview] = useState<PeerOverview | null>(null);
+  const [peerBusy, setPeerBusy] = useState(false);
+  const [peerError, setPeerError] = useState("");
+  const [linkValue, setLinkValue] = useState("");
+  const [requested, setRequested] = useState<Set<string>>(new Set());
+  const [responded, setResponded] = useState<string | null>(null);
+  const reloadPeers = useCallback(() => {
+    void peerApi
+      .overview()
+      .then((next) => {
+        setOverview(next);
+        setRequested((current) => {
+          const connected = new Set(next.direct.map((peer) => peer.environmentId));
+          const nextRequested = new Set([...current].filter((id) => !connected.has(id)));
+          return nextRequested.size === current.size ? current : nextRequested;
+        });
+      })
+      .catch((error_: unknown) => setPeerError(errorMessage(error_)));
+  }, []);
+  useEffect(() => {
+    reloadPeers();
+    let cancelled = false;
+    const unlisteners: (() => void)[] = [];
+    for (const event of ["peer_discovery_changed", "pair_requested", "peer_changed"]) {
+      void listen(event, () => {
+        if (!cancelled) reloadPeers();
+      }).then((unlisten) => {
+        if (cancelled) unlisten();
+        else unlisteners.push(unlisten);
+      });
+    }
+    return () => {
+      cancelled = true;
+      for (const unlisten of unlisteners) unlisten();
+    };
+  }, [reloadPeers]);
 
   useEffect(() => () => {
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
@@ -39,8 +78,9 @@ export default function RemotePanel() {
     }
   };
 
-  const start = () =>
-    run(async () => {
+  const start = useCallback(() => {
+    remoteStopped = false;
+    return run(async () => {
       setActionError("");
       const next = await remoteApi.start();
       if (!next.running || !next.firewall || next.firewallAllowed) return next;
@@ -52,13 +92,17 @@ export default function RemotePanel() {
         return next;
       }
     });
+  }, [run]);
 
   const runAction = (op: Parameters<typeof run>[0]) => {
     setActionError("");
     return run(op);
   };
 
-  const stop = () => runAction(() => remoteApi.stop());
+  const stop = () => {
+    remoteStopped = true;
+    return runAction(() => remoteApi.stop());
+  };
 
   const toggleHttps = (enable: boolean) =>
     runAction(() =>
@@ -68,6 +112,15 @@ export default function RemotePanel() {
     );
 
   const running = status?.running ?? false;
+  useEffect(() => {
+    if (running) reloadPeers();
+  }, [running, reloadPeers]);
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!status || status.running || autoStarted.current || remoteStopped) return;
+    autoStarted.current = true;
+    void start();
+  }, [status, start]);
   const url = status?.url ?? null;
   const sessions = status?.sessions ?? [];
   const routes = status?.routes ?? [];
@@ -81,7 +134,7 @@ export default function RemotePanel() {
   const resetLink = async () => {
     const choice = await showArcDialog({
       title: "Reset access link?",
-      message: "Every paired device will need the new link to reconnect.",
+      message: "Every paired phone or browser will need the new link to reconnect. Arc computers stay paired; manage them under Computers.",
       buttons: [
         { label: "Cancel", value: "cancel" },
         { label: "Reset link", value: "reset", danger: true },
@@ -123,6 +176,56 @@ export default function RemotePanel() {
       });
     }
   };
+
+  const runPeer = async (op: () => Promise<unknown>) => {
+    setPeerBusy(true);
+    setPeerError("");
+    try {
+      await op();
+      reloadPeers();
+    } catch (error_) {
+      setPeerError(errorMessage(error_));
+    } finally {
+      setPeerBusy(false);
+    }
+  };
+
+  const connectLink = async () => {
+    const link = linkValue.trim();
+    if (!link) {
+      setPeerError("Paste a Remote link to connect another Arc computer.");
+      return;
+    }
+    if (!status?.running) {
+      await start();
+      const next = await remoteApi.status();
+      if (!next.running) return;
+    }
+    await runPeer(async () => {
+      await peerApi.join(link);
+      setLinkValue("");
+    });
+  };
+
+  const confirmDisconnect = async (peer: { environmentId: string; name: string }) => {
+    const choice = await showArcDialog({
+      title: `Disconnect ${peer.name}?`,
+      message:
+        "This removes the Arc computer link on both sides when reachable. Browser sessions and access links are managed separately.",
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Disconnect", value: "disconnect", primary: true, danger: true },
+      ],
+    });
+    if (choice === "disconnect") {
+      await runPeer(() => peerApi.disconnect(peer.environmentId));
+    }
+  };
+
+  const pendingRequest = overview?.pending[0];
+  const directPeers = overview?.direct ?? [];
+  const indirectPeers = overview?.indirect ?? [];
+  const candidates = overview?.candidates ?? [];
 
   return (
     <div className="remote-panel">
@@ -212,6 +315,103 @@ export default function RemotePanel() {
           {actionError || error ? <div className="remote-error">{actionError || error}</div> : null}
         </section>
 
+        <section className="remote-computers">
+          <div className="remote-section-heading">
+            <h2>Computers</h2>
+            <IconButton label="Refresh nearby computers" title="Refresh" onClick={() => reloadPeers()}>
+              <RefreshCw size={15} />
+            </IconButton>
+          </div>
+          {peerError ? <div className="remote-error" role="alert">{peerError}</div> : null}
+          {directPeers.length + indirectPeers.length + candidates.length > 0 ? (
+            <div className="remote-computer-list">
+              {directPeers.map((peer) => (
+                <div className="remote-device" key={peer.environmentId}>
+                  <div>
+                    <strong>{peer.name || "Arc computer"}</strong>
+                    <span>{peer.connected ? "Connected" : "Offline — reconnecting"}</span>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={peerBusy}
+                    onClick={() => void confirmDisconnect(peer)}
+                  >
+                    Disconnect
+                  </Button>
+                </div>
+              ))}
+              {indirectPeers.map((peer) => (
+                <div className="remote-device" key={peer.environmentId}>
+                  <div>
+                    <strong>{peer.name || "Arc computer"}</strong>
+                    <span>{peer.hidden ? "Hidden on this computer" : "Shown in Agents"}</span>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={peerBusy}
+                    onClick={() => void runPeer(() => peerApi.hide(peer.environmentId, !peer.hidden))}
+                  >
+                    {peer.hidden ? "Unhide" : "Hide"}
+                  </Button>
+                </div>
+              ))}
+              {candidates.map((candidate) => (
+                <div className="remote-device" key={candidate.environmentId}>
+                  <div>
+                    <strong>{candidate.name || "Arc computer"}</strong>
+                    <span>
+                      {candidate.source === "tailscale" ? "Tailscale" : "Home network"} · {candidate.address}:{candidate.port}
+                    </span>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={peerBusy || requested.has(candidate.environmentId)}
+                    onClick={() => {
+                      setRequested((current) => new Set(current).add(candidate.environmentId));
+                      window.setTimeout(() => {
+                        setRequested((current) => {
+                          if (!current.has(candidate.environmentId)) return current;
+                          const next = new Set(current);
+                          next.delete(candidate.environmentId);
+                          return next;
+                        });
+                      }, 12000);
+                      void runPeer(() => peerApi.request(candidate.environmentId));
+                    }}
+                  >
+                    {requested.has(candidate.environmentId) ? "Request sent" : "Connect"}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="remote-hint">
+              {running ? "No other Arc computers found yet." : "Remote is stopped."}
+            </p>
+          )}
+          <div className="remote-connect-row">
+            <Input
+              value={linkValue}
+              placeholder="Paste a Remote access link"
+              aria-label="Remote access link"
+              onChange={(event) => setLinkValue(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void connectLink();
+              }}
+            />
+            <Button
+              variant="secondary"
+              disabled={peerBusy || !linkValue.trim()}
+              onClick={() => void connectLink()}
+            >
+              <Link2 size={15} /> Connect
+            </Button>
+          </div>
+        </section>
+
         <section className="remote-devices">
           <div className="remote-section-heading">
             <h2>Trusted devices</h2>
@@ -241,6 +441,50 @@ export default function RemotePanel() {
           {sessions.length > 0 && <p className="remote-hint">Revoking a device disconnects it within 25 seconds.</p>}
         </section>
       </div>
+      {pendingRequest ? (
+        <Dialog
+          open
+          size="sm"
+          title={`Allow ${pendingRequest.name} to connect?`}
+          description={`${pendingRequest.address}${pendingRequest.port ? `:${pendingRequest.port}` : ""} requested at ${new Date(pendingRequest.createdAt).toLocaleTimeString()}. Allowing creates a two-way Arc computer connection with chat access.`}
+          onClose={() => undefined}
+          closeOnBackdrop={false}
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                disabled={peerBusy}
+                onClick={() => {
+                  setResponded(pendingRequest.environmentId);
+                  void runPeer(() => peerApi.reject(pendingRequest.environmentId)).finally(() =>
+                    setResponded(null),
+                  );
+                }}
+              >
+                Reject
+              </Button>
+              <Button
+                variant="primary"
+                loading={peerBusy || responded === pendingRequest.environmentId}
+                disabled={peerBusy}
+                onClick={() => {
+                  setResponded(pendingRequest.environmentId);
+                  void runPeer(() => peerApi.approve(pendingRequest.environmentId)).finally(() =>
+                    setResponded(null),
+                  );
+                }}
+              >
+                Allow
+              </Button>
+            </>
+          }
+        >
+          <p className="remote-hint">
+            Over a home network this connection uses plain HTTP. Use Tailscale for
+            encrypted traffic.
+          </p>
+        </Dialog>
+      ) : null}
     </div>
   );
 }

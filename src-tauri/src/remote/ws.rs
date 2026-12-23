@@ -19,11 +19,20 @@ async fn handle_text(ctx: &Ctx, token: &str, text: &str) -> String {
         return json!({ "id": id, "error": "Missing method." }).to_string();
     };
     let params = message.get("params").cloned().unwrap_or(Value::Null);
-    let session = ctx.auth.lock_or_recover().find(token);
-    let Some(session) = session else {
-        return json!({ "id": id, "error": "Session was revoked." }).to_string();
+    let (scopes, session_id) = match ctx.auth.lock_or_recover().find(token) {
+        Some(session) => (session.scopes, session.id),
+        None => match ctx.peer().auth_peer_token(token) {
+            Ok(peer) => (
+                crate::remote::auth::ALL_SCOPES
+                    .iter()
+                    .map(|scope| scope.to_string())
+                    .collect(),
+                format!("peer:{}", peer.environment_id),
+            ),
+            Err(_) => return json!({ "id": id, "error": "Session was revoked." }).to_string(),
+        },
     };
-    match rpc::dispatch(ctx, method, params, &session.scopes, &session.id).await {
+    match rpc::dispatch(ctx, method, params, &scopes, &session_id).await {
         Ok(result) => json!({ "id": id, "result": result }).to_string(),
         Err(error) => json!({ "id": id, "error": error }).to_string(),
     }
@@ -62,7 +71,8 @@ pub async fn run(ctx: Arc<Ctx>, socket: WebSocket, token: String) {
                     .auth
                     .lock_or_recover()
                     .find(&token)
-                    .is_some();
+                    .is_some()
+                    || ctx.peer().auth_peer_token(&token).is_ok();
                 if !running || !alive || sink.send(Message::Ping(Vec::new().into())).await.is_err() {
                     break;
                 }

@@ -9,7 +9,7 @@ import type {
 } from "react";
 import { MessagesSquare, Plus, X } from "lucide-react";
 import { agentsApi } from "../../lib/agents/api";
-import { store } from "../../lib/agents/store";
+import { store, sourceOfId } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { IssueChatSeed, OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
@@ -392,9 +392,18 @@ export default function AgentsWorkspace({
   const installProvider = state.installProviderId
     ? state.providers.find((provider) => provider.id === state.installProviderId)
     : undefined;
-  const enabledProviders = state.providers.filter((provider) =>
-    enabledProviderIds.includes(provider.id),
+  const localEnabled = state.providers.filter(
+    (provider) =>
+      !provider.sourceId &&
+      !sourceOfId(provider.id) &&
+      enabledProviderIds.includes(provider.id),
   );
+  const peerProviders = state.providers.filter(
+    (provider) => Boolean(provider.sourceId ?? sourceOfId(provider.id)),
+  );
+  const baseProviders = enabledProviderIds.length
+    ? [...localEnabled, ...peerProviders]
+    : state.providers;
   const terminalAvailable = Boolean(host.renderTerminalPane);
 
   const activeProject = state.projects.find(
@@ -403,24 +412,44 @@ export default function AgentsWorkspace({
   const activeThread = state.threads.find(
     (thread) => thread.id === state.activeThreadId,
   );
-  const conversationProviderId = state.detail?.thread.providerInstanceId;
-  const baseProviders = enabledProviders.length
-    ? enabledProviders
-    : state.providers;
-  const conversationProviders =
-    conversationProviderId &&
-    !baseProviders.some((provider) => provider.id === conversationProviderId)
-      ? [
-          ...baseProviders,
-          ...state.providers.filter(
-            (provider) => provider.id === conversationProviderId,
-          ),
-        ]
-      : baseProviders;
-  const providersFor = (providerId: string) =>
-    baseProviders.some((provider) => provider.id === providerId)
-      ? baseProviders
-      : [...baseProviders, ...state.providers.filter((provider) => provider.id === providerId)];
+  const sourceForDetail = (
+    detail: (typeof state.detail),
+    project: (typeof state.projects)[number] | undefined,
+  ) =>
+    detail?.sourceId ??
+    detail?.thread.sourceId ??
+    sourceOfId(detail?.thread.id) ??
+    project?.sourceId ??
+    sourceOfId(project?.id);
+  const providersForSource = (source?: string, providerId?: string) => {
+    const scoped = source
+      ? state.providers.filter(
+          (provider) =>
+            provider.sourceId === source ||
+            sourceOfId(provider.id) === source ||
+            provider.id.startsWith(`peer:${source}:`),
+        )
+      : baseProviders.filter(
+          (provider) =>
+            !provider.sourceId &&
+            !sourceOfId(provider.id) &&
+            (enabledProviderIds.length === 0 ||
+              enabledProviderIds.includes(provider.id)),
+        );
+    if (providerId && !scoped.some((provider) => provider.id === providerId)) {
+      const provider = state.providers.find((entry) => entry.id === providerId);
+      if (provider) return [...scoped, provider];
+    }
+    return scoped;
+  };
+  const statusForSource = (source?: string) => {
+    if (!source) return state.status;
+    const localId = state.computers.find((computer) => computer.local)?.id;
+    if (localId && source === localId) {
+      return state.statusBySource[source] ?? state.status;
+    }
+    return state.statusBySource[source] ?? null;
+  };
 
   useEffect(() => {
     const projectId = state.activeProjectId;
@@ -582,10 +611,24 @@ export default function AgentsWorkspace({
         await store.openThreadForProject(projectId, draft.id);
       }
     } else {
-      const enabled = current.providers.filter((provider) =>
-        enabledProviderIds.includes(provider.id),
-      );
-      const providers = enabled.length ? enabled : current.providers;
+      const source = project?.sourceId ?? sourceOfId(projectId);
+      if (source && !current.providers.some((provider) => provider.sourceId === source || sourceOfId(provider.id) === source)) {
+        await store.loadSourceProviders(source);
+      }
+      const latest = store.getSnapshot();
+      const scoped = source
+        ? latest.providers.filter(
+            (provider) => provider.sourceId === source || sourceOfId(provider.id) === source,
+          )
+        : latest.providers.filter((provider) => {
+            if (provider.sourceId || sourceOfId(provider.id)) return false;
+            return enabledProviderIds.length === 0 || enabledProviderIds.includes(provider.id);
+          });
+      const providers = scoped.length
+        ? scoped
+        : source
+          ? []
+          : latest.providers;
       const protocolProviders = providers.filter(
         (entry) => entry.kind !== "terminal",
       );
@@ -655,6 +698,11 @@ export default function AgentsWorkspace({
     const candidate = focused ? state.detail : state.paneDetails[threadId];
     const detail = candidate?.thread.id === threadId ? candidate : null;
     const drop = paneDrop?.threadId === threadId ? paneDrop : null;
+    const paneSource =
+      detail && activeProject ? sourceForDetail(detail, activeProject) : undefined;
+    const paneProviders = detail
+      ? providersForSource(paneSource, detail.thread.providerInstanceId)
+      : [];
     return (
       <div
         key={threadId}
@@ -693,8 +741,8 @@ export default function AgentsWorkspace({
                 ? ["arc", "vscode", "cursor", "zed"]
                 : ["vscode", "cursor", "zed"]
             }
-            providers={focused ? conversationProviders : providersFor(detail.thread.providerInstanceId)}
-            status={state.status}
+            providers={paneProviders}
+            status={statusForSource(paneSource)}
             modelsByProvider={state.modelsByProvider}
             hiddenModelIds={hiddenModelIds}
             catalogs={state.catalogs}
@@ -750,6 +798,7 @@ export default function AgentsWorkspace({
         ) : null}
         {sidebarOpen && !collapsedDuringDrag ? (
           <AgentSidebar
+            computers={state.computers}
             projects={state.projects}
             threads={state.threads}
             providers={state.providers}
@@ -804,7 +853,7 @@ export default function AgentsWorkspace({
         )}
         {paneLayout && activeThread && activeProject ? (
           <div className="agents-panes">{renderPane(paneLayout, true)}</div>
-        ) : !enabledProviders.length ? (
+        ) : !baseProviders.length ? (
           <section className="agents-empty-conversation">
             <MessagesSquare size={32} />
             <h2>Enable a provider</h2>

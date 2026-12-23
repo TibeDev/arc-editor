@@ -242,7 +242,7 @@ pub struct AgentThread {
     pub instructions: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentThreadSummary {
     pub id: String,
@@ -453,7 +453,7 @@ pub struct AgentQuestion {
     pub created_at: String,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentThreadDetail {
     pub thread: AgentThread,
@@ -465,7 +465,7 @@ pub struct AgentThreadDetail {
     pub subagents: Vec<AgentSubagent>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSubagentDetail {
     pub subagent: AgentSubagent,
@@ -487,7 +487,7 @@ pub struct AgentModel {
     pub variants: Vec<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentOption {
     pub id: String,
@@ -496,7 +496,7 @@ pub struct AgentOption {
     pub description: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderCommand {
     pub name: String,
@@ -504,7 +504,7 @@ pub struct ProviderCommand {
     pub description: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderSkill {
     pub name: String,
@@ -512,7 +512,7 @@ pub struct ProviderSkill {
     pub description: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStatus {
     pub instance_id: String,

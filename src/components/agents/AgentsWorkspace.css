@@ -317,19 +317,8 @@
 }
 
 .agents-thread-sublist {
-  position: relative;
-  margin:2px 0 2px calc(var(--space-2xl) + 2px) !important;
-  padding-left:var(--space-sm) !important;
-}
-
-.agents-thread-sublist::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 1px;
-  background: var(--app-border);
+  margin:2px 0 var(--space-xs) !important;
+  padding-left:0 !important;
 }
 
 .agents-thread-sublist .agents-thread-button {
@@ -339,7 +328,7 @@
 }
 
 .agents-thread-sublist + .agents-archived-toggle {
-  margin-left:calc(var(--space-2xl) + var(--space-lg));
+  margin-left:var(--space-sm);
 }
 
 .agents-chat-topbar {
@@ -2377,4 +2366,59 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+.agents-computer-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+}
+
+.agents-computer-section,
+.agents-project-list > .agents-computer-section {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+}
+
+.agents-project-list li.agents-computer-section:hover {
+  background: transparent;
+}
+
+.agents-computer-section > .agents-project-list {
+  width: 100%;
+  min-width: 0;
+}
+
+.agents-computer-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 28px;
+  padding: 0 var(--space-xs);
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.agents-computer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-computer-tag {
+  margin-left: auto;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--app-surface);
+  color: var(--app-muted);
+  font-size: var(--font-xs);
+  font-weight: 500;
+}
+
+.agents-computer-chevron {
+  flex: 0 0 auto;
 }

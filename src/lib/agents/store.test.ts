@@ -7,6 +7,11 @@ import type {
 } from "./types";
 
 const api = vi.hoisted(() => ({
+  computers: vi.fn(),
+  send: vi.fn(),
+  providerStop: vi.fn(),
+  providerRestart: vi.fn(),
+  setProjectTrust: vi.fn(),
   listProjects: vi.fn(),
   listProviders: vi.fn(),
   providerStart: vi.fn(),
@@ -37,6 +42,7 @@ const transport = vi.hoisted(() => ({
     onProviderStatus: (status: unknown) => void;
     onNotice: () => void;
     onModelsUpdated: (payload: { providerInstanceId: string; models: unknown[] }) => void;
+    onComputers: (payload: { computers?: Array<{ id: string; name: string; direct: boolean; hidden: boolean; local: boolean }> }) => void;
   },
 }));
 
@@ -136,6 +142,7 @@ describe("agents catalog loading", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     transport.handlers = null;
+    api.computers.mockResolvedValue([{ id: "local-env", name: "This computer", direct: false, hidden: false, local: true }]);
     api.listProjects.mockResolvedValue([]);
     api.listProviders.mockResolvedValue([provider]);
     api.providerStart.mockResolvedValue(status);
@@ -237,6 +244,7 @@ describe("agents store reducers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     transport.handlers = null;
+    api.computers.mockResolvedValue([{ id: "local-env", name: "This computer", direct: false, hidden: false, local: true }]);
     api.listProjects.mockResolvedValue([]);
     api.listProviders.mockResolvedValue([provider]);
     api.providerStart.mockResolvedValue(status);
@@ -418,5 +426,242 @@ describe("chat seeds", () => {
 
     store.setComposerSeed({ threadId: "t1", text: "B", autoSend: false });
     expect(store.takeComposerSeed("t1")?.id).not.toBe(first?.id);
+  });
+});
+
+describe("multi-computer sources", () => {
+  const localComputer = {
+    id: "local-env",
+    name: "Studio desktop",
+    direct: false,
+    hidden: false,
+    local: true,
+  };
+  const peerComputer = {
+    id: "env-peer",
+    name: "Travel laptop",
+    direct: true,
+    hidden: false,
+    local: false,
+  };
+  const peerProvider = {
+    ...provider,
+    id: "peer:env-peer:opencode-default",
+    label: "Laptop OpenCode",
+    sourceId: "env-peer",
+  };
+  const localProject = {
+    id: "project-local",
+    path: "/work/local",
+    name: "local",
+    trusted: true,
+    createdAt: "1",
+    updatedAt: "1",
+  };
+  const peerProject = {
+    id: "peer:env-peer:project-peer",
+    path: "/work/peer",
+    name: "peer-app",
+    trusted: true,
+    sourceId: "env-peer",
+    createdAt: "1",
+    updatedAt: "1",
+  };
+  const localSummary = {
+    ...summary(),
+    id: "thread-local",
+    projectId: localProject.id,
+    title: "Local chat",
+  };
+  const peerSummary = {
+    ...summary(),
+    id: "peer:env-peer:thread-peer",
+    projectId: peerProject.id,
+    providerInstanceId: peerProvider.id,
+    title: "Peer chat",
+    sourceId: "env-peer",
+  };
+  const peerStatus = {
+    running: true,
+    instanceId: peerProvider.id,
+    driver: "opencode",
+    activeRuns: 0,
+    sourceId: "env-peer",
+  };
+
+  function setupMocks() {
+    vi.clearAllMocks();
+    transport.handlers = null;
+    api.computers.mockResolvedValue([localComputer, peerComputer]);
+    api.listProjects.mockResolvedValue([localProject, peerProject]);
+    api.listThreads.mockResolvedValue([localSummary, peerSummary]);
+    api.listProviders.mockImplementation(async (source?: string) =>
+      source === "env-peer" ? [peerProvider] : [provider],
+    );
+    api.providerStatus.mockImplementation(async (source?: string) =>
+      source === "env-peer" ? peerStatus : status,
+    );
+    api.modelCache.mockImplementation(async (source?: string) =>
+      source === "env-peer" ? { [peerProvider.id]: [model] } : {},
+    );
+    api.models.mockResolvedValue([model]);
+    api.agents.mockResolvedValue([]);
+    api.commands.mockResolvedValue([{ name: "peer-command", description: "Owner command" }]);
+    api.skills.mockResolvedValue([]);
+    api.providerStart.mockResolvedValue(peerStatus);
+    api.providerStop.mockResolvedValue({ ...peerStatus, running: false });
+    api.providerRestart.mockResolvedValue(peerStatus);
+    api.detectProviders.mockResolvedValue([]);
+    api.reconcile.mockResolvedValue(undefined);
+    api.send.mockResolvedValue("peer:env-peer:run-1");
+    api.openThread.mockImplementation(async (threadId: string) => {
+      if (threadId === peerSummary.id) {
+        return {
+          sourceId: "env-peer",
+          thread: {
+            ...thread,
+            id: peerSummary.id,
+            projectId: peerProject.id,
+            providerInstanceId: peerProvider.id,
+            sourceId: "env-peer",
+            title: "Peer chat",
+          },
+          runs: [],
+          items: [],
+          approvals: [],
+          questions: [],
+          subagents: [],
+        };
+      }
+      if (threadId === "peer:env-peer:thread-pane") {
+        return {
+          sourceId: "env-peer",
+          thread: {
+            ...thread,
+            id: threadId,
+            projectId: peerProject.id,
+            providerInstanceId: peerProvider.id,
+            sourceId: "env-peer",
+            title: "Peer pane",
+          },
+          runs: [],
+          items: [],
+          approvals: [],
+          questions: [],
+          subagents: [],
+        };
+      }
+      return {
+        ...detail(),
+        thread: { ...thread, id: threadId, title: "Local chat" },
+      };
+    });
+  }
+
+  beforeEach(() => {
+    vi.resetModules();
+    setupMocks();
+  });
+
+  it("loads a peer computer with its own providers, status, and model cache", async () => {
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    const snapshot = store.getSnapshot();
+    expect(snapshot.computers.map((computer) => computer.id)).toEqual([
+      "local-env",
+      "env-peer",
+    ]);
+    expect(snapshot.providers.some((entry) => entry.id === peerProvider.id && entry.sourceId === "env-peer")).toBe(true);
+    expect(snapshot.statusBySource["env-peer"]?.instanceId).toBe(peerProvider.id);
+    expect(snapshot.modelsByProvider[peerProvider.id]).toEqual([model]);
+    expect(snapshot.projects.some((project) => project.id === peerProject.id && project.sourceId === "env-peer")).toBe(true);
+  });
+
+  it("routes peer catalog loading and sends through the qualified owner", async () => {
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    await store.ensureModels(peerProvider.id, "env-peer");
+    expect(api.models).toHaveBeenCalledWith(peerProvider.id, "env-peer");
+    expect(api.commands).toHaveBeenCalledWith(peerProvider.id, "env-peer");
+    expect(store.getSnapshot().catalogs[peerProvider.id]?.commands).toEqual([
+      { name: "peer-command", description: "Owner command" },
+    ]);
+    await store.openThread(peerSummary.id);
+    await store.send(peerSummary.id, "hello peer");
+    expect(api.send).toHaveBeenCalledWith(peerSummary.id, "hello peer", undefined);
+  });
+
+  it("starts a stopped provider on its owner computer", async () => {
+    api.providerStatus.mockImplementation(async (source?: string) =>
+      source === "env-peer"
+        ? { ...peerStatus, running: false }
+        : status,
+    );
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    await store.ensureModels(peerProvider.id, "env-peer");
+    expect(api.providerStart).toHaveBeenCalledWith(peerProvider.id, "env-peer");
+    expect(store.getSnapshot().statusBySource["env-peer"]?.running).toBe(true);
+  });
+
+  it("removes projects, chats, catalogs, details, and panes when a source goes offline or hidden", async () => {
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    await store.openThread(peerSummary.id);
+    transport.handlers?.onThread({
+      ...peerSummary,
+      id: "peer:env-peer:thread-pane",
+      title: "Peer pane",
+    });
+    await store.syncPanes([peerSummary.id, "peer:env-peer:thread-pane"]);
+    expect(store.getSnapshot().detail?.thread.id).toBe(peerSummary.id);
+    expect(store.getSnapshot().paneDetails["peer:env-peer:thread-pane"]?.thread.id).toBe(
+      "peer:env-peer:thread-pane",
+    );
+    api.computers.mockResolvedValue([localComputer]);
+    api.listProjects.mockResolvedValue([localProject]);
+    api.listThreads.mockResolvedValue([localSummary]);
+    transport.handlers?.onComputers({ computers: [localComputer] });
+    await vi.waitFor(() =>
+      expect(store.getSnapshot().computers.map((computer) => computer.id)).toEqual([
+        "local-env",
+      ]),
+    );
+    await vi.waitFor(() => expect(store.getSnapshot().projects.every((project) => !project.id.startsWith("peer:"))).toBe(true));
+    const snapshot = store.getSnapshot();
+    expect(snapshot.threads.every((entry) => !entry.id.startsWith("peer:"))).toBe(true);
+    expect(Object.keys(snapshot.paneDetails).filter((id) => id.startsWith("peer:"))).toEqual([]);
+    expect(snapshot.providers.some((entry) => entry.sourceId === "env-peer")).toBe(false);
+    expect(snapshot.catalogs[peerProvider.id]).toBeUndefined();
+    expect(snapshot.modelsByProvider[peerProvider.id]).toBeUndefined();
+    expect(snapshot.detail?.thread.id).toBe("thread-local");
+    expect(snapshot.statusBySource["env-peer"]).toBeUndefined();
+  });
+
+  it("keeps local bare IDs and live peer event patches separate", async () => {
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    await store.openThread("thread-local");
+    transport.handlers?.onThread({
+      ...thread,
+      id: "peer:env-peer:thread-live",
+      projectId: peerProject.id,
+      providerInstanceId: peerProvider.id,
+      sourceId: "env-peer",
+      title: "Live peer chat",
+    });
+    transport.handlers?.onItem({
+      ...item({ text: "from peer" }),
+      id: "peer:env-peer:item-1",
+      runId: "peer:env-peer:run-1",
+      threadId: "peer:env-peer:thread-live",
+      sourceId: "env-peer",
+    });
+    const snapshot = store.getSnapshot();
+    expect(snapshot.detail?.thread.id).toBe("thread-local");
+    expect(snapshot.threads.find((entry) => entry.id === "peer:env-peer:thread-live")?.sourceId).toBe(
+      "env-peer",
+    );
+    expect(snapshot.threads.find((entry) => entry.id === "peer:env-peer:thread-live")?.hasMessages).toBe(true);
   });
 });
