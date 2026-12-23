@@ -19,10 +19,6 @@ root.style.setProperty("--reveal-duration", `${REVEAL_MS}ms`);
 
 let running = false;
 
-const nextFrame = () =>
-  new Promise<void>((resolve) => {
-    requestAnimationFrame(() => resolve());
-  });
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
 const round = (value: number) => Math.round(value);
@@ -39,11 +35,10 @@ export async function revealThemeChange(apply: () => void, colors: ThemeColors):
   try {
     root.dataset.themeReveal = "";
     let bands: Bands | null = null;
-    const transition = document.startViewTransition(async () => {
+    const transition = document.startViewTransition(() => {
       flushSync(apply);
       bands = createBands(colors);
       document.body.append(bands.svg);
-      await nextFrame();
     });
     try {
       await transition.ready;
