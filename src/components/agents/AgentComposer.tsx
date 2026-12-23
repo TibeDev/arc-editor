@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, FileText, Mic, Paperclip, Square, X } from "lucide-react";
 import { useAgentsHost } from './host';
 import type { AgentsHostFiles } from './host';
@@ -8,7 +8,6 @@ import { formatShortcut, matchesShortcut, releasesShortcut } from "../../lib/sho
 import { spacedDictation, useSpeechToText } from "../../lib/stt";
 import type {
   AgentContextUsage,
-  AgentModel,
   AgentPermissionMode,
   AgentProviderInstance,
   ProviderCommand,
@@ -175,7 +174,7 @@ export default function AgentComposer({
   providerId,
   onProviderChange,
   projectPath,
-  models,
+  sourceId,
   hiddenModelIds = [],
   modelKey,
   variant = "",
@@ -187,6 +186,8 @@ export default function AgentComposer({
   contextWindow,
   seedText = null,
   shortcutEnabled = true,
+  initialText = "",
+  onDraftChange,
 }: {
   onSend: (text: string) => void;
   onStop: () => void;
@@ -198,11 +199,15 @@ export default function AgentComposer({
   providerId: string;
   onProviderChange: (providerId: string) => void;
   projectPath: string;
-  models: AgentModel[];
+  sourceId?: string;
   hiddenModelIds?: string[];
   modelKey: string;
   variant?: string;
-  onModelChange: (key: string, variant?: string) => void;
+  onModelChange: (selection: {
+    providerId: string;
+    modelKey: string;
+    variant?: string;
+  }) => void;
   permissionMode: AgentPermissionMode;
   onPermissionModeChange: (mode: AgentPermissionMode) => void;
   providerRunning: boolean;
@@ -210,8 +215,10 @@ export default function AgentComposer({
   contextWindow?: number;
   seedText?: { id: number; text: string } | null;
   shortcutEnabled?: boolean;
+  initialText?: string;
+  onDraftChange?: (text: string) => void;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(initialText);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const historyNavRef = useRef<{ index: number | null; draft: string }>({
@@ -229,6 +236,14 @@ export default function AgentComposer({
   const host = useAgentsHost();
   const hostFiles = host.files;
   const dictationRangeRef = useRef<Range | null>(null);
+  const initialDraftRef = useRef(initialText);
+
+  useLayoutEffect(() => {
+    const text = initialDraftRef.current;
+    const editor = editorRef.current;
+    if (!text || !editor) return;
+    editor.textContent = text;
+  }, []);
 
   const hints = useMemo(() => {
     const trimmed = value.trimStart();
@@ -261,7 +276,9 @@ export default function AgentComposer({
   }, [commands, skills, value]);
 
   const syncValue = () => {
-    setValue(editorRef.current?.innerText ?? "");
+    const next = editorRef.current?.innerText ?? "";
+    setValue(next);
+    onDraftChange?.(next);
   };
 
   const currentRange = () => {
@@ -602,13 +619,16 @@ export default function AgentComposer({
     return true;
   };
 
+  const applySeedText = useEffectEvent((nextSeed: { text: string }) => {
+    const existing = editorRef.current?.innerText.trim() ?? "";
+    replaceEditorText(
+      existing ? `${existing}\n\n${nextSeed.text}` : nextSeed.text,
+    );
+  });
   useEffect(() => {
     if (!seedText || appliedSeedIdRef.current === seedText.id) return;
     appliedSeedIdRef.current = seedText.id;
-    const existing = editorRef.current?.innerText.trim() ?? "";
-    replaceEditorText(
-      existing ? `${existing}\n\n${seedText.text}` : seedText.text,
-    );
+    applySeedText(seedText);
   }, [seedText]);
 
   const pickFiles = async () => {
@@ -638,6 +658,7 @@ export default function AgentComposer({
       editor.innerHTML = "";
       setValue("");
       applyAttachments([]);
+      onDraftChange?.("");
       setModelPickerOpen(true);
       return;
     }
@@ -653,6 +674,7 @@ export default function AgentComposer({
     editor.innerHTML = "";
     setValue("");
     applyAttachments([]);
+    onDraftChange?.("");
     onSend(paths.length ? `${text}\n\nAttached files:\n${paths.join("\n")}` : text);
   };
 
@@ -986,11 +1008,11 @@ export default function AgentComposer({
               providers={providers}
               providerId={providerId}
               onProviderChange={onProviderChange}
-              models={models}
               hiddenModelIds={hiddenModelIds}
               modelKey={modelKey}
               variant={variant}
               onModelChange={onModelChange}
+              sourceId={sourceId}
               providerRunning={providerRunning}
               open={modelPickerOpen}
               onOpenChange={setModelPickerOpen}

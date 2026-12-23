@@ -1,8 +1,11 @@
 import {
   agentComputers,
+  agentModelCache,
   agentModels,
+  agentModelsForProvider,
   agentProjects,
   agentProviders,
+  agentThreadFor,
   agentThreadSummaries,
   peerAgentProviders,
   peerProviderStatus,
@@ -108,13 +111,33 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
     return projectId ? agentThreadSummaries.filter((thread) => thread.projectId === projectId) : agentThreadSummaries;
   },
   agent_thread_open: (args) => threadDetail(arg(args, "threadId")),
-  agent_model_list: () => agentModels,
+  agent_thread_set_model: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    model:
+      args?.model && typeof args.model === "object"
+        ? (args.model as {
+            providerID: string;
+            modelID: string;
+            variant?: string;
+          })
+        : undefined,
+  }),
+  agent_thread_set_permission_mode: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    permissionMode: arg(args, "mode") || "supervised",
+  }),
+  agent_thread_set_provider: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    providerInstanceId: arg(args, "providerInstanceId"),
+  }),
+  agent_model_list: (args) =>
+    agentModelsForProvider(arg(args, "providerInstanceId")),
   agent_model_cache: (args) =>
     arg(args, "source") === "env-peer"
       ? { "peer:env-peer:opencode-default": agentModels }
       : arg(args, "source") === "env-indirect"
         ? { "peer:env-indirect:opencode-default": agentModels }
-        : Object.fromEntries(agentProviders.map((provider) => [provider.id, agentModels])),
+        : agentModelCache(),
   agent_agent_list: () => [{ id: "build", name: "build" }, { id: "plan", name: "plan" }],
   agent_command_list: () => [{ name: "init", description: "Create an AGENTS.md" }],
   agent_skill_list: () => [],

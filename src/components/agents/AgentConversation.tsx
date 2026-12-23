@@ -1,8 +1,16 @@
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen, SquareTerminal, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  PanelLeftClose,
+  PanelLeftOpen,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
+  AgentComputer,
   AgentModel,
   AgentModelRef,
   AgentProject,
@@ -24,6 +32,7 @@ import { useAgentsHost } from "./host";
 import ProviderIcon from "./ProviderIcon";
 import AgentTranscript from "./AgentTranscript";
 import OpenInEditorButton from "./OpenInEditorButton";
+import useMenuKeyboard from "./useMenuKeyboard";
 
 
 function formatWorked(startedAt: string, endedAt: string): string {
@@ -36,6 +45,117 @@ function formatWorked(startedAt: string, endedAt: string): string {
 }
 
 
+function ProjectSwitcher({
+  projects,
+  computers,
+  projectId,
+  projectName,
+  onSwitchProject,
+}: {
+  projects: AgentProject[];
+  computers: AgentComputer[];
+  projectId: string;
+  projectName: string;
+  onSwitchProject: (projectId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menu = useMenuKeyboard({
+    open,
+    onClose: () => setOpen(false),
+    rootRef,
+    triggerRef,
+    itemsDependency: projects.length,
+  });
+  const localId = computers.find((computer) => computer.local)?.id;
+  const sections =
+    computers.length > 0
+      ? computers
+          .map((computer) => ({
+            id: computer.id,
+            name: computer.name.trim() || "Arc computer",
+            projects: projects.filter(
+              (project) =>
+                (project.sourceId ??
+                  sourceOfId(project.id) ??
+                  localId ??
+                  "local") === computer.id,
+            ),
+          }))
+          .filter((section) => section.projects.length > 0)
+      : [{ id: "local", name: "", projects }];
+  return (
+    <span className="agents-start-project-switcher" ref={rootRef}>
+      <Button
+        ref={triggerRef}
+        variant="ghost"
+        className="agents-start-project-trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Switch project"
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        {projectName}
+        <ChevronDown size={14} />
+      </Button>
+      {open ? (
+        <div
+          ref={menu.menuRef}
+          className="agents-start-project-menu ui-menu"
+          role="menu"
+          aria-label="Switch project"
+          tabIndex={-1}
+          onKeyDown={menu.onMenuKeyDown}
+        >
+          {sections.map((section) => (
+            <div
+              key={section.id}
+              className="agents-start-project-group"
+              role="group"
+              aria-label={section.name || "Projects"}
+            >
+              {computers.length > 0 && section.name ? (
+                <div className="agents-start-project-group-label">
+                  {section.name}
+                </div>
+              ) : null}
+              {section.projects.map((project) => (
+                <Button
+                  key={project.id}
+                  variant="ghost"
+                  size="sm"
+                  role="menuitemradio"
+                  aria-checked={project.id === projectId}
+                  className={`ui-menu-item agents-start-project-option${project.id === projectId ? " selected" : ""}`}
+                  onClick={() => {
+                    menu.closeAndRestore();
+                    if (project.id !== projectId) onSwitchProject(project.id);
+                  }}
+                >
+                  <span className="agents-start-project-option-label">
+                    {project.name}
+                  </span>
+                  <span className="agents-start-project-option-path">
+                    {project.path}
+                  </span>
+                  {project.id === projectId ? <Check size={14} /> : null}
+                </Button>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
 export default function AgentConversation({
   detail,
   subagentDetail,
@@ -43,6 +163,11 @@ export default function AgentConversation({
   project,
   projectName,
   projectPath,
+  projects,
+  computers,
+  onSwitchProject,
+  initialDraft = "",
+  onDraftChange,
   sidebarOpen = true,
   onToggleSidebar,
   openInEditor,
@@ -71,6 +196,11 @@ export default function AgentConversation({
   project: AgentProject;
   projectName: string;
   projectPath: string;
+  projects: AgentProject[];
+  computers: AgentComputer[];
+  onSwitchProject: (projectId: string) => void;
+  initialDraft?: string;
+  onDraftChange?: (text: string) => void;
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   openInEditor: OpenInEditor;
@@ -241,6 +371,43 @@ export default function AgentConversation({
     }
     return providerChanged ? undefined : thread.model;
   })();
+  const composerSourceId =
+    thread.sourceId ?? sourceOfId(thread.id) ?? sourceOfId(thread.projectId);
+  const changeModel = ({
+    providerId: nextProviderId,
+    modelKey: key,
+    variant: nextVariant,
+  }: {
+    providerId: string;
+    modelKey: string;
+    variant?: string;
+  }) => {
+    const nextModel = (modelsByProvider[nextProviderId] ?? []).find(
+      (entry) => `${entry.providerID}/${entry.modelID}` === key,
+    );
+    const nextVariantValue =
+      nextVariant && nextModel?.variants?.includes(nextVariant)
+        ? nextVariant
+        : "";
+    setProviderId(nextProviderId);
+    setModelKey(key);
+    setVariant(nextVariantValue);
+    void store.ensureModels(nextProviderId, composerSourceId);
+    if (nextProviderId !== thread.providerInstanceId) return;
+    if (!nextModel) {
+      void store.setThreadModel(thread.id, null);
+      return;
+    }
+    const ref: AgentModelRef = {
+      providerID: nextModel.providerID,
+      modelID: nextModel.modelID,
+    };
+    if (nextVariantValue) ref.variant = nextVariantValue;
+    void store.setThreadModel(thread.id, ref);
+  };
+  const showStartScreen =
+    !child && !terminalProvider && !started && pending.length === 0;
+  const chatTitle = thread.title.trim() || "New chat";
 
   const send = async (text: string) => {
     if (!(await ensureProjectTrusted(project))) return;
@@ -291,43 +458,97 @@ export default function AgentConversation({
     if (next) applySeed(next);
   }, [seed, thread.id]);
 
+  const renderComposer = (startMode: boolean) => (
+    <AgentComposer
+      seedText={composerInsert}
+      shortcutEnabled={focused}
+      onSend={(text) => void send(text)}
+      onStop={() => void store.interrupt(thread.id)}
+      busy={busy}
+      commands={catalogs[providerId]?.commands ?? []}
+      skills={catalogs[providerId]?.skills ?? []}
+      history={detail.items
+        .filter((item) => item.kind === "user" && item.text)
+        .map((item) => item.text ?? "")}
+      providers={composerProviders}
+      providerId={providerId}
+      projectPath={projectPath}
+      sourceId={composerSourceId}
+      onProviderChange={(nextProviderId) => {
+        if (busy) return;
+        changeProvider(nextProviderId);
+      }}
+      hiddenModelIds={hiddenModelIds}
+      modelKey={modelKey}
+      variant={variant}
+      permissionMode={thread.permissionMode}
+      onPermissionModeChange={(mode) =>
+        void store.setThreadPermissionMode(thread.id, mode)
+      }
+      onModelChange={changeModel}
+      providerRunning={Boolean(
+        status?.running && status.instanceId === providerId,
+      )}
+      contextUsage={startMode ? undefined : thread.contextUsage}
+      contextWindow={
+        startMode
+          ? undefined
+          : (thread.contextUsage?.size ?? conversationModelEntry?.contextWindow)
+      }
+      initialText={startMode ? initialDraft : ""}
+      onDraftChange={startMode ? onDraftChange : undefined}
+    />
+  );
+
   return (
-    <section className="agents-conversation" aria-label="Conversation">
-      <div className="agents-chat-topbar">
-        {onToggleSidebar ? (
-          <IconButton
-            label={sidebarOpen ? "Hide projects" : "Show projects"}
-            className="agents-chat-sidebar-toggle"
-            title={sidebarOpen ? "Hide projects" : "Show projects"}
-            onClick={onToggleSidebar}
-          >
-            {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
-          </IconButton>
-        ) : null}
-        <span className="agents-chat-topbar-title">{projectName}</span>
-        {host.openTerminal ? (
-          <IconButton
-            label="Open terminal in project"
-            title="Open terminal in project"
-            onClick={() => host.openTerminal?.(openPath)}
-          >
-            <SquareTerminal size={16} />
-          </IconButton>
-        ) : null}
-        <OpenInEditorButton
-          editor={openInEditor}
-          editors={editors}
-          targetPath={openPath}
-          onOpen={onOpenInEditor}
-          onChange={onOpenInEditorChange}
-          lightSurface={lightSurface}
-        />
-        {onClosePane ? (
-          <IconButton label="Close split" title="Close split" onClick={onClosePane}>
-            <X size={16} />
-          </IconButton>
-        ) : null}
-      </div>
+    <section
+      className={`agents-conversation${showStartScreen ? " agents-conversation-start" : ""}`}
+      aria-label="Conversation"
+    >
+      {!showStartScreen ? (
+        <div className="agents-chat-topbar">
+          {onToggleSidebar ? (
+            <IconButton
+              label={sidebarOpen ? "Hide projects" : "Show projects"}
+              className="agents-chat-sidebar-toggle"
+              title={sidebarOpen ? "Hide projects" : "Show projects"}
+              onClick={onToggleSidebar}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose size={15} />
+              ) : (
+                <PanelLeftOpen size={15} />
+              )}
+            </IconButton>
+          ) : null}
+          <div className="agents-chat-topbar-heading">
+            <span className="agents-chat-topbar-title">{chatTitle}</span>
+            <span className="agents-chat-topbar-project">{projectName}</span>
+          </div>
+          {host.openTerminal ? (
+            <IconButton
+              label="Open terminal in project"
+              title="Open terminal in project"
+              onClick={() => host.openTerminal?.(openPath)}
+            >
+              <SquareTerminal size={16} />
+            </IconButton>
+          ) : null}
+          <OpenInEditorButton
+            editor={openInEditor}
+            editors={editors}
+            targetPath={openPath}
+            onOpen={onOpenInEditor}
+            onChange={onOpenInEditorChange}
+            lightSurface={lightSurface}
+          />
+          {onClosePane ? (
+            <IconButton label="Close split" title="Close split" onClick={onClosePane}>
+              <X size={16} />
+            </IconButton>
+          ) : null}
+        </div>
+      ) : null}
       {child ? (
         <>
           <div className="agents-subagent-breadcrumb">
@@ -362,6 +583,36 @@ export default function AgentConversation({
             </p>
           </section>
         )
+      ) : showStartScreen ? (
+        <div className="agents-start-screen">
+          {onToggleSidebar ? (
+            <div className="agents-start-actions">
+              <IconButton
+                label={sidebarOpen ? "Hide projects" : "Show projects"}
+                title={sidebarOpen ? "Hide projects" : "Show projects"}
+                onClick={onToggleSidebar}
+              >
+                {sidebarOpen ? (
+                  <PanelLeftClose size={15} />
+                ) : (
+                  <PanelLeftOpen size={15} />
+                )}
+              </IconButton>
+            </div>
+          ) : null}
+          <div className="agents-start-inner">
+            <h1 className="agents-start-title">
+              <ProjectSwitcher
+                projects={projects}
+                computers={computers}
+                projectId={project.id}
+                projectName={projectName}
+                onSwitchProject={onSwitchProject}
+              />
+            </h1>
+            {renderComposer(true)}
+          </div>
+        </div>
       ) : (
         <>
           <AgentTranscript
@@ -400,62 +651,7 @@ export default function AgentConversation({
               )}
             </div>
           ) : null}
-      <AgentComposer
-        seedText={composerInsert}
-        shortcutEnabled={focused}
-        onSend={(text) => void send(text)}
-        onStop={() => void store.interrupt(thread.id)}
-        busy={busy}
-        commands={catalogs[providerId]?.commands ?? []}
-        skills={catalogs[providerId]?.skills ?? []}
-        history={detail.items
-          .filter((item) => item.kind === "user" && item.text)
-          .map((item) => item.text ?? "")}
-        providers={composerProviders}
-        providerId={providerId}
-        projectPath={projectPath}
-        onProviderChange={(nextProviderId) => {
-          if (busy) return;
-          changeProvider(nextProviderId);
-        }}
-        models={models}
-        hiddenModelIds={hiddenModelIds}
-        modelKey={modelKey}
-        variant={variant}
-        permissionMode={thread.permissionMode}
-        onPermissionModeChange={(mode) =>
-          void store.setThreadPermissionMode(thread.id, mode)
-        }
-        onModelChange={(key, nextVariant) => {
-          const nextModel = models.find(
-            (entry) => `${entry.providerID}/${entry.modelID}` === key,
-          );
-          const nextVariantValue =
-            nextVariant && nextModel?.variants?.includes(nextVariant)
-              ? nextVariant
-              : "";
-          setModelKey(key);
-          setVariant(nextVariantValue);
-          if (providerChanged) return;
-          if (!nextModel) {
-            void store.setThreadModel(thread.id, null);
-            return;
-          }
-          const ref: AgentModelRef = {
-            providerID: nextModel.providerID,
-            modelID: nextModel.modelID,
-          };
-          if (nextVariantValue) ref.variant = nextVariantValue;
-          void store.setThreadModel(thread.id, ref);
-        }}
-        providerRunning={Boolean(
-          status?.running && status.instanceId === providerId,
-        )}
-        contextUsage={thread.contextUsage}
-        contextWindow={
-          thread.contextUsage?.size ?? conversationModelEntry?.contextWindow
-        }
-      />
+          {renderComposer(false)}
         </>
       )}
     </section>
