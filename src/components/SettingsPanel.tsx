@@ -1,4 +1,5 @@
-import { FolderOpen, LoaderCircle, Menu, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Bell, Bot, Code2, FolderOpen, Globe, LoaderCircle, Menu, Mic, Palette, Plus, RefreshCw, RotateCcw, Search, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { open } from "@tauri-apps/plugin-dialog";
@@ -50,20 +51,20 @@ function keyTarget(
 type SettingsCategoryDefinition = {
   id: SettingsCategoryId;
   label: string;
-  description: string;
+  icon: LucideIcon;
 };
 
 const settingsCategories: SettingsCategoryDefinition[] = [
-  { id: "appearance", label: "Appearance", description: "Themes, interface font, and zoom." },
-  { id: "effects", label: "Effects", description: "Transparency, blur, and the app background." },
-  { id: "editor", label: "Editor", description: "Code display, editing, and formatting." },
-  { id: "terminal", label: "Terminal", description: "Terminal appearance and behavior." },
-  { id: "ai", label: "Agents", description: "Providers, remaining usage, and forecasts." },
-  { id: "speech", label: "Speech", description: "Dictation for the Agents composer." },
-  { id: "remote", label: "Remote", description: "Remote server and Tailscale access." },
-  { id: "general", label: "General", description: "File explorer, split panes, and background behavior." },
-  { id: "notifications", label: "Notifications", description: "In-app status messages, chat alerts, and browser push." },
-  { id: "updates", label: "Updates", description: "Release channel and automatic updates." },
+  { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "effects", label: "Effects", icon: Sparkles },
+  { id: "editor", label: "Editor", icon: Code2 },
+  { id: "terminal", label: "Terminal", icon: SquareTerminal },
+  { id: "ai", label: "Agents", icon: Bot },
+  { id: "speech", label: "Speech", icon: Mic },
+  { id: "remote", label: "Remote", icon: Globe },
+  { id: "general", label: "General", icon: SlidersHorizontal },
+  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "updates", label: "Updates", icon: RefreshCw },
 ];
 
 const SETTINGS_NAV_GROUPS: { label: string; categories: SettingsCategoryId[] }[] = [
@@ -170,17 +171,12 @@ function isFontAvailable(stack: string) {
 
 const SETTINGS_BY_ID = new Map(SETTINGS_INDEX.map((entry) => [entry.id, entry]));
 
-function SettingsPage({ title, description, hidden, children }: {
+function SettingsPage({ title, hidden, children }: {
   title: string;
-  description: string;
   hidden: boolean;
   children: ReactNode;
 }) {
   return <section className="settings-page" aria-label={title} hidden={hidden}>
-    <header className="settings-page-header">
-      <h2 className="settings-page-title">{title}</h2>
-      <p className="settings-page-description">{description}</p>
-    </header>
     {children}
   </section>;
 }
@@ -996,7 +992,9 @@ export default function SettingsPanel({
               <p className="settings-nav-caption">{group.label}</p>
               {group.categories.map((id) => {
                 const category = settingsCategories.find((item) => item.id === id);
-                return category ? <button type="button" key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}>{category.label}</button> : null;
+                if (!category) return null;
+                const Icon = category.icon;
+                return <button type="button" key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}><Icon size={14} />{category.label}</button>;
               })}
             </div>)}
           </div>
@@ -1006,7 +1004,7 @@ export default function SettingsPanel({
         </nav>
         <section className="settings-main" aria-label="Settings content">
           <div className="settings-scroll" ref={scrollRef}>
-            <SettingsPage title="Appearance" description="Themes, interface font, and zoom." hidden={activeCategory !== "appearance"}>
+            <SettingsPage title="Appearance" hidden={activeCategory !== "appearance"}>
               <SettingsSection title="Theme">
                 <SettingRow id="appTheme" wide>
                   <Input className="settings-theme-search" leading={<Search size={14} />} value={appThemeSearch} onChange={(event) => setAppThemeSearch(event.target.value)} placeholder="Search app themes" aria-label="Search app themes" />
@@ -1056,7 +1054,7 @@ export default function SettingsPanel({
                 <SettingSlider id="resizeSmoothness" value={settings.resizeSmoothness} min={SETTINGS_LIMITS.resizeSmoothness.min} max={SETTINGS_LIMITS.resizeSmoothness.max} step={SETTINGS_LIMITS.resizeSmoothness.step} display={`${settings.resizeSmoothness}%`} onChange={(resizeSmoothness) => onChange({ resizeSmoothness })} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Effects" description="Transparency, blur, and the app background." hidden={activeCategory !== "effects"}>
+            <SettingsPage title="Effects" hidden={activeCategory !== "effects"}>
               <SettingsSection title="Transparency">
                 {toggle("editorGlassEnabled")}
                 {settings.editorGlassEnabled && <>
@@ -1097,7 +1095,7 @@ export default function SettingsPanel({
                 </>}
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Editor" description="Code display, editing, and formatting." hidden={activeCategory !== "editor"}>
+            <SettingsPage title="Editor" hidden={activeCategory !== "editor"}>
               <SettingsSection title="Typography">
                 <FontFamilySetting id="fontFamily" value={settings.fontFamily} options={availableFonts.editor} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).editorFont} onChange={(fontFamily) => onChange({ fontFamily })} />
                 <SettingSlider id="fontSize" value={settings.fontSize} min={SETTINGS_LIMITS.fontSize.min} max={SETTINGS_LIMITS.fontSize.max} step={SETTINGS_LIMITS.fontSize.step} display={`${settings.fontSize}px`} onChange={(fontSize) => onChange({ fontSize })} />
@@ -1124,7 +1122,7 @@ export default function SettingsPanel({
               </SettingsSection>
               <p className="settings-note"><kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zooms the app, or changes editor font size when a code editor is focused.</p>
             </SettingsPage>
-            <SettingsPage title="Terminal" description="Terminal appearance and behavior." hidden={activeCategory !== "terminal"}>
+            <SettingsPage title="Terminal" hidden={activeCategory !== "terminal"}>
               <SettingsSection title="Appearance">
                 <FontFamilySetting id="terminalFontFamily" value={settings.terminalFontFamily} options={availableFonts.terminal} fallback="monospace" themeDefault={appThemeDefinition(settings.appTheme).terminalFont} onChange={(terminalFontFamily) => onChange({ terminalFontFamily })} />
                 <SettingSlider id="terminalFontSize" value={settings.terminalFontSize} min={SETTINGS_LIMITS.terminalFontSize.min} max={SETTINGS_LIMITS.terminalFontSize.max} step={SETTINGS_LIMITS.terminalFontSize.step} display={`${settings.terminalFontSize}px`} onChange={(terminalFontSize) => onChange({ terminalFontSize })} />
@@ -1144,7 +1142,7 @@ export default function SettingsPanel({
                 <SettingSlider id="terminalPadding" value={settings.terminalPadding} min={SETTINGS_LIMITS.terminalPadding.min} max={SETTINGS_LIMITS.terminalPadding.max} step={SETTINGS_LIMITS.terminalPadding.step} display={`${settings.terminalPadding}px`} onChange={(terminalPadding) => onChange({ terminalPadding })} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Agents" description="Providers, remaining usage, and model visibility." hidden={activeCategory !== "ai"}>
+            <SettingsPage title="Agents" hidden={activeCategory !== "ai"}>
               <SettingsSection
                 title="Providers"
                 description={agentProviders.length > 0 ? `${enabledAgentProviders.length} of ${agentProviders.length} enabled. Select a provider to see its usage and models.` : undefined}
@@ -1198,85 +1196,87 @@ export default function SettingsPanel({
                       })}
                     </div>
                     {selectedAgentProvider && (
-                      <div className="settings-agent-detail" role="tabpanel" aria-labelledby={`settings-agent-tab-${selectedAgentProvider.id}`} tabIndex={0}>
-                        <div className="settings-agent-detail-head">
-                          <ProviderIcon driver={selectedAgentProvider.driver} size={16} />
-                          <h4>{selectedAgentProvider.label}</h4>
-                          {selectedAgentProvider.kind === "terminal" && <Badge>Terminal</Badge>}
-                          {!settings.agentEnabledProviderIds.includes(selectedAgentProvider.id) && (
-                            <Button size="sm" onClick={() => setProviderEnabled(selectedAgentProvider.id, true)}>Enable provider</Button>
-                          )}
-                        </div>
-                        {settings.agentEnabledProviderIds.includes(selectedAgentProvider.id) ? (
-                          <div data-setting-id="providerUsage">
-                            <ProviderUsage enabledProviderIds={settings.agentEnabledProviderIds} providerId={selectedAgentProvider.id} />
+                      <div className="settings-agent-detail-wrap">
+                        <div className="settings-agent-detail" role="tabpanel" aria-labelledby={`settings-agent-tab-${selectedAgentProvider.id}`} tabIndex={0}>
+                          <div className="settings-agent-detail-head">
+                            <ProviderIcon driver={selectedAgentProvider.driver} size={16} />
+                            <h4>{selectedAgentProvider.label}</h4>
+                            {selectedAgentProvider.kind === "terminal" && <Badge>Terminal</Badge>}
+                            {!settings.agentEnabledProviderIds.includes(selectedAgentProvider.id) && (
+                              <Button size="sm" onClick={() => setProviderEnabled(selectedAgentProvider.id, true)}>Enable provider</Button>
+                            )}
                           </div>
-                        ) : (
-                          <p className="settings-note settings-agent-detail-note">
-                            {selectedAgentProvider.label} is off. Enable it to see usage{selectedAgentProvider.kind === "terminal" ? "" : " and forecasts"}.
-                          </p>
-                        )}
-                        <div className="settings-agent-models" data-setting-id="agentHiddenModelIds">
-                          {selectedAgentProvider.kind === "terminal" ? (
-                            <div className="settings-agent-model-state">
-                              <p className="settings-note">{selectedAgentProvider.label} picks its model in its own terminal. {TERMINAL_PROVIDER_NOTE}</p>
-                            </div>
-                          ) : selectedAgentModelsLoading ? (
-                            <div className="settings-agent-model-state">
-                              <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
-                              <span>Loading models…</span>
-                            </div>
-                          ) : selectedAgentModels.length === 0 ? (
-                            <div className="settings-agent-empty">
-                              <EmptyState
-                                compact
-                                title="No models loaded"
-                                description="Open a chat with this provider to load its models."
-                                action={<Button size="sm" onClick={() => reloadAgentModels(selectedAgentProvider.id)}>Retry</Button>}
-                              />
+                          {settings.agentEnabledProviderIds.includes(selectedAgentProvider.id) ? (
+                            <div data-setting-id="providerUsage">
+                              <ProviderUsage enabledProviderIds={settings.agentEnabledProviderIds} providerId={selectedAgentProvider.id} />
                             </div>
                           ) : (
-                            <>
-                              <div className="settings-agent-models-actions">
-                                <Button size="sm" variant="ghost" disabled={matchingModelCount === 0} onClick={() => setShownModelsVisible(true)}>Show all</Button>
-                                <Button size="sm" variant="ghost" disabled={matchingModelCount === 0} onClick={() => setShownModelsVisible(false)}>Hide all</Button>
-                                <div className="settings-agent-models-search">
-                                  <Input
-                                    type="search"
-                                    leading={<Search size={14} />}
-                                    value={agentModelQuery}
-                                    onChange={(event) => setAgentModelQuery(event.target.value)}
-                                    placeholder="Search models"
-                                    aria-label={`Search ${selectedAgentProvider.label} models`}
-                                  />
-                                </div>
-                              </div>
-                              <div className="settings-agent-models-list">
-                                {selectedAgentModels.map((model) => {
-                                  const key = `${model.providerID}/${model.modelID}`;
-                                  return <label
-                                    key={key}
-                                    hidden={!modelMatches(model)}
-                                    className="settings-row--toggle settings-agent-model"
-                                    data-setting-id={`agentModel:${key}`}
-                                  >
-                                    <span className="settings-agent-model-name">{model.name}</span>
-                                    {model.contextWindow ? (
-                                      <span className="settings-agent-model-meta">{Math.round(model.contextWindow / 1000)}k context</span>
-                                    ) : null}
-                                    <SettingsToggleInput
-                                      checked={!hiddenModelSet.has(key)}
-                                      ariaLabel={`Show ${model.name} in model picker`}
-                                      onChange={(next) => setModelVisible(key, next)}
-                                    />
-                                  </label>;
-                                })}
-                                {matchingModelCount === 0 && (
-                                  <p className="settings-note settings-agent-models-empty">No models match &ldquo;{agentModelQuery.trim()}&rdquo;.</p>
-                                )}
-                              </div>
-                            </>
+                            <p className="settings-note settings-agent-detail-note">
+                              {selectedAgentProvider.label} is off. Enable it to see usage{selectedAgentProvider.kind === "terminal" ? "" : " and forecasts"}.
+                            </p>
                           )}
+                          <div className="settings-agent-models" data-setting-id="agentHiddenModelIds">
+                            {selectedAgentProvider.kind === "terminal" ? (
+                              <div className="settings-agent-model-state">
+                                <p className="settings-note">{selectedAgentProvider.label} picks its model in its own terminal. {TERMINAL_PROVIDER_NOTE}</p>
+                              </div>
+                            ) : selectedAgentModelsLoading ? (
+                              <div className="settings-agent-model-state">
+                                <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
+                                <span>Loading models…</span>
+                              </div>
+                            ) : selectedAgentModels.length === 0 ? (
+                              <div className="settings-agent-empty">
+                                <EmptyState
+                                  compact
+                                  title="No models loaded"
+                                  description="Open a chat with this provider to load its models."
+                                  action={<Button size="sm" onClick={() => reloadAgentModels(selectedAgentProvider.id)}>Retry</Button>}
+                                />
+                              </div>
+                            ) : (
+                              <>
+                                <div className="settings-agent-models-actions">
+                                  <Button size="sm" variant="ghost" disabled={matchingModelCount === 0} onClick={() => setShownModelsVisible(true)}>Show all</Button>
+                                  <Button size="sm" variant="ghost" disabled={matchingModelCount === 0} onClick={() => setShownModelsVisible(false)}>Hide all</Button>
+                                  <div className="settings-agent-models-search">
+                                    <Input
+                                      type="search"
+                                      leading={<Search size={14} />}
+                                      value={agentModelQuery}
+                                      onChange={(event) => setAgentModelQuery(event.target.value)}
+                                      placeholder="Search models"
+                                      aria-label={`Search ${selectedAgentProvider.label} models`}
+                                    />
+                                  </div>
+                                </div>
+                                <div className="settings-agent-models-list">
+                                  {selectedAgentModels.map((model) => {
+                                    const key = `${model.providerID}/${model.modelID}`;
+                                    return <label
+                                      key={key}
+                                      hidden={!modelMatches(model)}
+                                      className="settings-row--toggle settings-agent-model"
+                                      data-setting-id={`agentModel:${key}`}
+                                    >
+                                      <span className="settings-agent-model-name">{model.name}</span>
+                                      {model.contextWindow ? (
+                                        <span className="settings-agent-model-meta">{Math.round(model.contextWindow / 1000)}k context</span>
+                                      ) : null}
+                                      <SettingsToggleInput
+                                        checked={!hiddenModelSet.has(key)}
+                                        ariaLabel={`Show ${model.name} in model picker`}
+                                        onChange={(next) => setModelVisible(key, next)}
+                                      />
+                                    </label>;
+                                  })}
+                                  {matchingModelCount === 0 && (
+                                    <p className="settings-note settings-agent-models-empty">No models match &ldquo;{agentModelQuery.trim()}&rdquo;.</p>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1284,10 +1284,10 @@ export default function SettingsPanel({
                 )}
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Speech" description="Dictation for the Agents composer." hidden={activeCategory !== "speech"}>
+            <SettingsPage title="Speech" hidden={activeCategory !== "speech"}>
               <SpeechToTextSettings settings={settings} onChange={onChange} />
             </SettingsPage>
-            <SettingsPage title="Remote" description="Remote server and Tailscale access." hidden={activeCategory !== "remote"}>
+            <SettingsPage title="Remote" hidden={activeCategory !== "remote"}>
               <SettingsSection title="Server">
                 <SettingRow id="remotePort">
                   <Input type="number" aria-label="Port" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
@@ -1302,7 +1302,7 @@ export default function SettingsPanel({
                 <SettingToggleRow id="remoteTailscale" label="Show Tailscale link" checked={remoteStatus?.tailscaleEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteTailscale(enabled)} />
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="General" description="File explorer, split panes, and background behavior." hidden={activeCategory !== "general"}>
+            <SettingsPage title="General" hidden={activeCategory !== "general"}>
               <SettingsSection title="Editor">
                 {toggle("activatePaneOnHover")}
               </SettingsSection>
@@ -1319,7 +1319,7 @@ export default function SettingsPanel({
                 </SettingRow>
               </SettingsSection>
             </SettingsPage>
-            <SettingsPage title="Notifications" description="In-app status messages, chat alerts, and browser push." hidden={activeCategory !== "notifications"}>
+            <SettingsPage title="Notifications" hidden={activeCategory !== "notifications"}>
               <SettingsSection title="Agent notifications">
                 {toggle("agentNotifications")}
                 <SettingRow id="agentNotificationTest" label="Send test notification" description="Checks that Arc can reach the system notification service.">
@@ -1346,7 +1346,7 @@ export default function SettingsPanel({
               </SettingsSection>
               <p className="settings-note">Hover over a notification to pause its timer.</p>
             </SettingsPage>
-            <SettingsPage title="Updates" description="Release channel and automatic updates." hidden={activeCategory !== "updates"}>
+            <SettingsPage title="Updates" hidden={activeCategory !== "updates"}>
               <SettingsSection title="Version and channel">
                 <SettingRow id="updateChannel">
                   <Select value={settings.updateChannel} ariaLabel="Channel" onChange={(next) => onChange({ updateChannel: next as AppSettings["updateChannel"] })} options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} />
