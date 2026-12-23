@@ -19,7 +19,6 @@ export default function ViewSwitch({
     <button
       type="button"
       className={`ui-view-switch ${className}`.trim()}
-      title={label}
       aria-label={label}
       aria-pressed={value === "grid"}
       onClick={() => onChange(value === "list" ? "grid" : "list")}

@@ -850,7 +850,6 @@ export function EditorPane({
               <IconButton
                 label={`Close ${label}`}
                 className="tab-close"
-                title="Close editor (Ctrl+W)"
                 onClick={(event) => {
                   event.stopPropagation();
                   onClose(group.id, key);

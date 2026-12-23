@@ -285,7 +285,6 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
           <section className="editor-pane" />
           <DebugToolbar
             status="paused"
-            pausedReason="breakpoint"
             x={-1}
             y={-1}
             onContinueOrPause={noop}

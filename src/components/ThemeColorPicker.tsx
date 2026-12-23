@@ -97,7 +97,7 @@ export default function ThemeColorPicker({ label, value, onChange, onOpenChange,
 
   return <div className="theme-color-picker">
     <div ref={anchor} className={`theme-color-anchor ${opensAbove ? "opens-above" : ""}`} onMouseLeave={() => changeOpen(false)}>
-      <button type="button" className="theme-color-swatch" aria-label={`Change ${label} color`} aria-expanded={open} title={`${label}: ${value}`} disabled={disabled} style={{ backgroundColor: value.slice(0, 7), borderColor: "#ffffff70" }} onClick={() => changeOpen(!open)} />
+      <button type="button" className="theme-color-swatch" aria-label={`Change ${label} color`} aria-expanded={open} disabled={disabled} style={{ backgroundColor: value.slice(0, 7), borderColor: "#ffffff70" }} onClick={() => changeOpen(!open)} />
       {open && !disabled && <div ref={popover} className="theme-color-popover">
       <strong>{label}</strong>
       <label className="theme-picker-hex">Hex<input value={hexDraft} spellCheck={false} onChange={(event) => {

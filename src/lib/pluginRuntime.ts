@@ -4158,7 +4158,6 @@ function showNotificationToast(message: string, options?: { severity?: "info" | 
   const dismiss = document.createElement("button");
   dismiss.type = "button";
   dismiss.textContent = "×";
-  dismiss.title = "Dismiss";
   dismiss.setAttribute("aria-label", "Dismiss notification");
   dismiss.addEventListener("click", () => toast.remove());
   toast.append(dismiss);

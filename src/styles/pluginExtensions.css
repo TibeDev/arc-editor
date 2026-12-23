@@ -155,8 +155,6 @@
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--app-raised) 94%, transparent);
   box-shadow: var(--app-shadow-md);
-  -webkit-backdrop-filter: var(--glass-surface-filter);
-  backdrop-filter: var(--glass-surface-filter);
   color: var(--app-text);
   font-size: var(--font-md);
   line-height: var(--leading-normal);

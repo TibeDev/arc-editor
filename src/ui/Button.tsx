@@ -3,7 +3,7 @@ import "./Button.css";
 
 /* eslint-disable react/button-has-type -- The component forwards a defaulted type prop. */
 
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title"> & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "sm" | "md";
   iconOnly?: boolean;

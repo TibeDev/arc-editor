@@ -78,7 +78,6 @@ export function EditorArea({
               <button
                 type="button"
                 key={item.id}
-                title={item.tooltip ?? item.pluginName}
                 onClick={() => void runPluginStatusItem(item)}
               >
                 {item.text}
@@ -91,7 +90,6 @@ export function EditorArea({
               <button
                 type="button"
                 key={item.id}
-                title={item.tooltip ?? item.pluginName}
                 onClick={() => void runPluginStatusItem(item)}
               >
                 {item.text}

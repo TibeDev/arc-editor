@@ -32,7 +32,7 @@ export function useSettings() {
     let objectUrl = "";
     // eslint-disable-next-line react/set-state-in-effect -- Clears the previous editor background before loading a new one.
     setEditorBackgroundUrl("");
-    if (!settings.editorBackgroundImage || settings.editorGlassEnabled) return;
+    if (!settings.editorBackgroundImage) return;
     void (async () => {
       try {
         const bytes = await readFile(settings.editorBackgroundImage);
@@ -49,7 +49,7 @@ export function useSettings() {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [settings.editorBackgroundImage, settings.editorGlassEnabled]);
+  }, [settings.editorBackgroundImage]);
 
   const updateSettings = (patch: Partial<AppSettings>) =>
     setSettings((current) => ({ ...current, ...patch }));

@@ -25,7 +25,7 @@ describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
-    expect(APP_SETTINGS_VERSION).toBe(16);
+    expect(APP_SETTINGS_VERSION).toBe(17);
   });
 
   it("validates debug settings and defaults", () => {
@@ -101,16 +101,6 @@ describe("loadSettings", () => {
     expect(loadSettings().appTheme).toBe("arc-modern");
   });
 
-  it("repairs a fully transparent app background below version 1", () => {
-    storeSettings({ glassAppTransparency: 100 });
-    expect(loadSettings().glassAppTransparency).toBe(DEFAULT_SETTINGS.glassAppTransparency);
-  });
-
-  it("keeps a fully transparent app background once versioned", () => {
-    storeSettings({ version: 1, glassAppTransparency: 100 });
-    expect(loadSettings().glassAppTransparency).toBe(100);
-  });
-
   it("clamps stored numbers to their UI ranges", () => {
     storeSettings({
       version: 12,
@@ -122,7 +112,6 @@ describe("loadSettings", () => {
       terminalScrollback: 1,
       terminalPadding: 100,
       editorBackgroundBlur: 99,
-      glassSidebarTransparency: -5,
       agentSidebarWidth: 999,
       sidebarWidth: 1,
     });
@@ -135,7 +124,6 @@ describe("loadSettings", () => {
     expect(settings.terminalScrollback).toBe(500);
     expect(settings.terminalPadding).toBe(24);
     expect(settings.editorBackgroundBlur).toBe(40);
-    expect(settings.glassSidebarTransparency).toBe(0);
     expect(settings.agentSidebarWidth).toBe(520);
     expect(settings.sidebarWidth).toBe(140);
   });
@@ -183,7 +171,6 @@ describe("loadSettings", () => {
   it("drops retired fields", () => {
     storeSettings({
       version: 12,
-      editorGlassSaturation: 3,
       frameRateMode: "limited",
       frameRateLimit: 60,
       panelZoom: 2,
@@ -191,7 +178,6 @@ describe("loadSettings", () => {
       agentCommand: "x",
     });
     const settings = loadSettings() as Record<string, unknown>;
-    expect(settings.editorGlassSaturation).toBeUndefined();
     expect(settings.frameRateMode).toBeUndefined();
     expect(settings.frameRateLimit).toBeUndefined();
     expect(settings.panelZoom).toBeUndefined();
@@ -229,22 +215,20 @@ describe("themeCss", () => {
     expect(themeCss(theme, DEFAULT_SETTINGS)).toContain("--app-success:#00ff00");
   });
 
-  it("keeps modal overlays visibly dimmed at default glass transparency", () => {
-    const css = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, glassFloatingTransparency: 100 });
-    const match = /--app-overlay:rgba\(0,0,0,([\d.]+)\)/.exec(css);
-    expect(match).not.toBeNull();
-    expect(Number(match?.[1])).toBeGreaterThanOrEqual(0.35);
-    expect(Number(match?.[1])).toBeLessThanOrEqual(0.55);
+  it("emits opaque surfaces, a fixed overlay, and background controls", () => {
+    const css = themeCss(DEFAULT_THEME, DEFAULT_SETTINGS);
+    expect(css).toContain("--app-overlay:rgba(0,0,0,0.55)");
+    expect(css).toContain(`--app-chrome:${DEFAULT_THEME.colors.background}`);
+    expect(css).toContain("--editor-background-opacity:");
+    expect(css).toContain("--editor-background-blur:6px");
+    expect(css).not.toContain("--glass-");
+    expect(css).not.toContain("--editor-glass");
+    expect(css).not.toContain(":root {");
   });
 
-  it("disables glass filters when transparency is off", () => {
-    const off = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, editorGlassEnabled: false });
-    expect(off).toContain("--glass-chrome-filter:none");
-    expect(off).toContain("--glass-surface-filter:none");
-    expect(off).toContain("--glass-settings-filter:none");
-    expect(off).toContain("--glass-overlay-filter:none");
-    const on = themeCss(DEFAULT_THEME, DEFAULT_SETTINGS);
-    expect(on).toContain("--glass-chrome-filter:blur(12px) saturate(1.2)");
-    expect(on).toContain("--glass-surface-filter:blur(18px) saturate(130%)");
+  it("keeps the app background active whenever an image is set", () => {
+    const css = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, editorBackgroundImage: "/tmp/bg.png" });
+    expect(css).toContain(`.editor-pane { background:transparent; color:${DEFAULT_THEME.colors.text}; }`);
+    expect(css).toContain(`--app-chrome:${DEFAULT_THEME.colors.background}`);
   });
 });

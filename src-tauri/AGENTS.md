@@ -20,7 +20,7 @@ Subsystem detail: `src/agent/AGENTS.md` (Agents) and `src/remote/AGENTS.md` (Rem
 - Updates (`updater.rs`): `updater_check`, `updater_install`. Signed GitHub releases, Stable and Beta channels. Do not change endpoints without updating `tauri.conf.json` and `.github/workflows/release.yml`.
 - Speech to text (`stt/`): `stt_status`, `stt_models`, `stt_model_install`, `stt_model_remove`, `stt_start`, `stt_stop`, `stt_cancel`, `remote_stt_sync`. `remote_stt_sync` pushes the desktop dictation settings (enabled, model, activation) to Rust for Remote; `remote.rs` holds that snapshot and the remote batch and live jobs, and `audio.rs` decodes remote PCM16 and AAC (m4a) clips with Symphonia. `models.rs` pins the catalog (Hugging Face revision, size, and SHA-256 per file); `download.rs` verifies each file before renaming it into `<app_data>/stt/<model-id>/`; `capture.rs` records the default microphone with cpal on its own thread as 16 kHz mono; the worker sends a `level` event (0..1 loudness, about every 60 ms) beside partial and final text; `engine.rs` wraps the sherpa-onnx online (live) and offline (Whisper) recognizers. Audio and transcripts are never written to disk or logged. Linux builds need `libasound2-dev` and `pkg-config`; `Info.plist` holds the macOS microphone prompt. The real-model smoke test is `#[ignore]` (see `engine.rs`).
 - Provider usage (`usage/`): `usage_overview(refresh)` returns per-provider quota windows, local OpenCode and Claude history, and forecasts. Live adapters use OpenCode Go, Codex app-server, Claude OAuth usage, `grok usage --json`, and `agy usage --json`; other providers report `not_reported`. Snapshots live in `<app_data>/usage/history.json` with private permissions.
-- Window and tray: `set_native_background_blur` (window-vibrancy; the Linux build pins a git rev in `Cargo.toml`), `app_hide_to_tray`, `app_quit` (`tray.rs`).
+- Window and tray: `app_hide_to_tray`, `app_quit` (`tray.rs`).
 - Agents and remote: see the nested files.
 
 ## Shared helpers
@@ -37,7 +37,7 @@ Subsystem detail: `src/agent/AGENTS.md` (Agents) and `src/remote/AGENTS.md` (Rem
 - Canonical paths use `dunce::canonicalize`, never `std::fs::canonicalize` or `Path::canonicalize`, so Windows paths stay `C:\...` and compare equal to frontend paths.
 - `tauri-plugin-single-instance` is registered first so a second launch focuses the running window instead of writing agent data twice. Window close hides to the tray (`tray.rs`); the close handler in `App.tsx` runs the unsaved-files guard, then hides when `closeToTray` is on and quits when it is off. Do not replace this with a normal close.
 - `capabilities/default.json` restricts fs access to `$HOME`, `$DOCUMENT`, `$DOWNLOAD`, `$APPDATA` and opening URLs to `http://127.0.0.1:*`, `github.com`, `cli.github.com`, `git-scm.com`. Widen scopes only deliberately. CSP is `null` because the plugin system needs broad JS. The capability stays scoped to the `"main"` window; preview child webview labels never receive it.
-- Linux-only features (`plugin_process_is_running`, native background blur) are gated at runtime.
+- Linux-only features (`plugin_process_is_running`) are gated at runtime.
 - `src/main.rs` sets `__NV_DISABLE_EXPLICIT_SYNC=1` on NVIDIA/Wayland and migrates the app data dir `dev.glasswing.ide` to `dev.arc.ide`.
 - Never log prompts, passwords, tokens, or environment values.
 

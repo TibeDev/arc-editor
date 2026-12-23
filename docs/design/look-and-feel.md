@@ -26,10 +26,10 @@ Panels are flat with 1 px borders. Only overlays (menus, popovers, dialogs, toas
 Why: shadows signal "this floats above"; on flat panels they add noise.
 Bad: `box-shadow` on a settings card, or a raised card inside a raised card.
 
-## LF-5 Glass only where the theme provides it
+## LF-5 Glass only on the settings dialog
 
-Glass comes from `themeCss()` and the `--glass-*` tokens when the user enables it. Feature CSS does not add `backdrop-filter` of its own.
-Why: glass depends on user settings and WebKitGTK support.
+Glass is reserved for the settings dialog and its overlay via `--glass-settings-filter` and `--glass-overlay-filter`. Feature CSS does not add `backdrop-filter` of its own.
+Why: glass depends on WebKitGTK support.
 Bad: a new panel with `backdrop-filter: blur(20px)` hardcoded.
 
 ## LF-6 Type does the hierarchy

@@ -55,7 +55,6 @@ export default function AgentModePicker({
         className="agents-model-trigger agents-mode-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`${selected.label}: ${selected.hint}`}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={(event) => {
           if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {

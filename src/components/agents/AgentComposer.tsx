@@ -441,7 +441,6 @@ export default function AgentComposer({
       token.dataset.fileId = attachment.id;
       token.dataset.fileKey = attachment.key;
       if (attachment.path) token.dataset.filePath = attachment.path;
-      token.title = attachment.path ?? attachment.name;
       if (attachment.thumbnail) {
         const image = document.createElement("img");
         image.className = "agents-file-thumb";
@@ -742,7 +741,6 @@ export default function AgentComposer({
                 <button
                   type="button"
                   className="agents-file-chip-name"
-                  title={attachment.path ?? attachment.name}
                   onClick={() => {
                     if (attachment.path) hostFiles.reveal(attachment.path);
                   }}
@@ -752,7 +750,6 @@ export default function AgentComposer({
               ) : (
                 <span
                   className="agents-file-chip-name"
-                  title={attachment.path ?? attachment.name}
                 >
                   {attachment.name}
                 </span>
@@ -760,7 +757,6 @@ export default function AgentComposer({
               <button
                 type="button"
                 className="agents-file-chip-remove"
-                title={`Remove ${attachment.name}`}
                 aria-label={`Remove ${attachment.name}`}
                 onClick={() => removeAttachment(attachment.id, true)}
               >
@@ -1075,7 +1071,6 @@ export default function AgentComposer({
                 label="Stop"
                 className="agents-composer-send agents-composer-stop"
                 onClick={onStop}
-                title="Stop the running request"
               >
                 <Square size={14} />
               </IconButton>
@@ -1085,7 +1080,6 @@ export default function AgentComposer({
                 className="agents-composer-send"
                 onClick={submit}
                 disabled={!value.trim()}
-                title="Send"
               >
                 <ArrowUp size={16} />
               </IconButton>
@@ -1097,7 +1091,6 @@ export default function AgentComposer({
         {contextText ? (
           <div
             className="agents-context-usage"
-            title={contextTitle}
             aria-label={contextTitle}
           >
             {contextText}

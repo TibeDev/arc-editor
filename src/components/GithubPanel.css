@@ -360,11 +360,6 @@
   grid-template-columns: 1fr 1fr;
   gap:var(--space-sm);
 }
-.app-shell.editor-glass-enabled .github-setup-card,
-.app-shell.editor-glass-enabled .github-identity-card {
-  backdrop-filter: var(--glass-surface-filter);
-  -webkit-backdrop-filter: var(--glass-surface-filter);
-}
 @media (max-width: 600px) {
   .github-branch-row {
     grid-template-columns: 1fr;

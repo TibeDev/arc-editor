@@ -3,7 +3,7 @@ import "./IconButton.css";
 
 /* eslint-disable react/button-has-type -- The component forwards a defaulted type prop. */
 
-export type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title"> & {
   label: string;
   size?: "sm" | "md";
   active?: boolean;
@@ -39,7 +39,6 @@ export default function IconButton({
       type={type}
       className={classes}
       aria-label={label}
-      title={props.title ?? label}
       aria-pressed={active || undefined}
     >
       {children}

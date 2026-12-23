@@ -56,7 +56,6 @@ function ProjectActions({
     <span className="agents-project-actions" ref={rootRef}>
       <IconButton
         label={`New chat in ${project.name}`}
-        title="New chat"
         className="agents-project-action"
         onClick={() => onNewThread(project.id)}
       >
@@ -65,7 +64,6 @@ function ProjectActions({
       <IconButton
         ref={triggerRef}
         label={`${project.name} actions`}
-        title="Project actions"
         className="agents-project-menu-button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -502,12 +500,11 @@ export default function AgentSidebar({
           draggable
           onDragStart={(event) => startThreadDrag(event, thread.id, thread.projectId)}
           onClick={() => onOpenThread(thread.id)}
-          title={thread.worktreePath}
           aria-current={thread.id === activeThreadId ? "true" : undefined}
         >
           <AgentStatusDot status={thread.uiStatus} />
           <span>{thread.title}</span>
-          <span className="agents-thread-provider" title={provider?.label}>
+          <span className="agents-thread-provider">
             <ProviderIcon
               driver={provider?.driver ?? "opencode"}
               size={15}
@@ -516,7 +513,6 @@ export default function AgentSidebar({
         </button>
         <IconButton
           label={`Chat actions for ${thread.title}`}
-          title="Chat actions"
           className="agents-thread-menu-button"
           aria-haspopup="menu"
           aria-expanded={contextMenu?.threadId === thread.id}
@@ -701,7 +697,6 @@ export default function AgentSidebar({
                         onSelectProject(project.id);
                       }
                     }}
-                    title={`${project.name} (${project.path})`}
                     aria-current={
                       project.id === activeProjectId ? "true" : undefined
                     }
@@ -790,7 +785,6 @@ export default function AgentSidebar({
         ) : showHide && onHide ? (
           <IconButton
             label="Hide projects and chats"
-            title="Hide projects and chats"
             onClick={onHide}
           >
             <PanelLeftClose size={18} />
@@ -820,7 +814,6 @@ export default function AgentSidebar({
           <h2>Projects</h2>
           <IconButton
             label="Add project"
-            title="Add project"
             onClick={() => {
               setContextMenu(null);
               onAddProject();

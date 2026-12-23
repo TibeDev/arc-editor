@@ -30,7 +30,6 @@ import { invoke } from "../lib/transport";
 import {
   buildIssueContext,
   buildQuickActionPrompt,
-  formatIssueLabels,
   formatRelativeTime,
   issueKey,
   matchProjectForRepo,
@@ -502,11 +501,11 @@ export default function IssuesPanel({
                     <li key={issue.id} className="issues-row">
                       <CircleDot className="issues-row-icon" size={14} />
                       <div className="issues-row-details">
-                        <strong className="issues-title" title={issue.title}>
+                        <strong className="issues-title">
                           {issue.title}
                         </strong>
                         <div className="issues-meta">
-                          <span className="issues-repo" title={issue.repo}>
+                          <span className="issues-repo">
                             {issue.repo}
                           </span>
                           <span className="issues-number">#{issue.number}</span>
@@ -520,7 +519,6 @@ export default function IssuesPanel({
                         {issue.labels.length ? (
                           <div
                             className="issues-labels"
-                            title={formatIssueLabels(issue.labels)}
                           >
                             {issue.labels.map((label) => (
                               <Badge key={label.name}>{label.name}</Badge>
@@ -628,7 +626,7 @@ export default function IssuesPanel({
                   <FolderGit2 size={16} />
                   <span className="issues-choice-text">
                     <strong>{chatDraft.project.name}</strong>
-                    <span title={chatDraft.project.path}>
+                    <span>
                       {chatDraft.project.path}
                     </span>
                   </span>
@@ -660,7 +658,7 @@ export default function IssuesPanel({
                           <Icon size={16} />
                           <span className="issues-choice-text">
                             <strong>{label}</strong>
-                            <span title={hint}>{hint}</span>
+                            <span>{hint}</span>
                           </span>
                           <Check className="issues-choice-check" size={14} />
                         </Button>

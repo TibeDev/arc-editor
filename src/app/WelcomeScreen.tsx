@@ -25,7 +25,6 @@ export function WelcomeScreen({
         <IconButton
           className="settings-launch"
           label="New terminal (Ctrl+T)"
-          title="New terminal (Ctrl+T)"
           onClick={onOpenTerminal}
         >
           <TerminalIcon size={15} />
@@ -33,7 +32,6 @@ export function WelcomeScreen({
         <IconButton
           className="settings-launch"
           label="Open plugins"
-          title="Open plugins"
           onClick={onOpenPlugins}
         >
           <Puzzle size={15} />
@@ -41,7 +39,6 @@ export function WelcomeScreen({
         <IconButton
           className="settings-launch"
           label="Open settings (Ctrl+,)"
-          title="Settings (Ctrl+,)"
           onClick={onOpenSettings}
         >
           <SettingsIcon size={15} />

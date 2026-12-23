@@ -7,7 +7,7 @@ Before changing anything here, read `DESIGN_SYSTEM.md` (the contract) and load `
 - Primitives are plain React: no context, no provider, no Tauri import. The desktop app, the remote SPA, and arc-mobile share them.
 - No new primitive without two real usages. Add a variant or state to an existing primitive before creating a new one.
 - Plugin-facing classes are public API: `.action-button`, `.icon-button`, `.arc-plugin-*`, `.arc-dialog*`, `.arc-select*`. Never rename them; new modifiers are additive.
-- `IconButton` requires `label`, which becomes the accessible name and tooltip.
+- `IconButton` requires `label`, which becomes the accessible name.
 - Values come from `--app-*` and scale tokens only. `npm run check:ui` ratchets hex, font sizes, spacing, radius, z-index, durations, icon sizes, and font families.
 - Every change shows up in the gallery (`npm run dev`, then `http://localhost:1420/?ui`) with all states. Update the gallery and the `DESIGN_SYSTEM.md` catalog in the same change.
 

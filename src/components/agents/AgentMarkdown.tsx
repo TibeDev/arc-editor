@@ -37,7 +37,6 @@ export default function AgentMarkdown({ text }: { text: string }) {
               <button
                 type="button"
                 className="agents-link-copy"
-                title="Copy link"
                 onClick={() => void copyText(value)}
               >
                 {children}

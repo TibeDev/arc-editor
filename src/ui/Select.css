@@ -76,8 +76,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   font: inherit;
-  backdrop-filter: var(--glass-surface-filter);
-  -webkit-backdrop-filter: var(--glass-surface-filter);
 }
 
 .arc-select-option {
@@ -146,11 +144,6 @@
   border-color: var(--app-focus-ring);
   outline: 1px solid var(--app-focus-ring);
   outline-offset: 1px;
-}
-
-.app-shell.editor-glass-enabled .settings-row .arc-select-trigger {
-  backdrop-filter: var(--glass-surface-filter);
-  -webkit-backdrop-filter: var(--glass-surface-filter);
 }
 
 .github-field .arc-select {

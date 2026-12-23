@@ -195,7 +195,6 @@ export default function ThemeMaker({
         <div className="theme-maker-panel-source">
           <Select
             ariaLabel="Base theme"
-            title="Choose a theme to base this one on"
             size="sm"
             value={sourceValue}
             placeholder="New theme"
@@ -384,7 +383,6 @@ export default function ThemeMaker({
               <Button
                 onClick={() => save(true)}
                 disabled={!canSaveAsNew}
-                title={createConflict ? "A theme with this name already exists." : undefined}
               >
                 <Plus size={14} />
                 Save as new
@@ -399,7 +397,6 @@ export default function ThemeMaker({
             <Button
               className="theme-maker-build"
               onClick={onOpenBuilder}
-              title="Build a theme in an Agents chat"
             >
               <Sparkles size={14} />
               Build with agent

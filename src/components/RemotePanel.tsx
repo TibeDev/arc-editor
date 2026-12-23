@@ -264,14 +264,12 @@ export default function RemotePanel() {
                       <Button
                         variant="ghost"
                         className="remote-link"
-                        title={`Copy ${route.label} link`}
                         onClick={() => void copy(routeLink(route), route.label)}
                       >
                         {copied === route.label ? "Copied" : `${route.label}: ${routeLink(route)}`}
                       </Button>
                       <IconButton
                         label={`Show ${route.label} QR code`}
-                        title={`Show ${route.label} QR code`}
                         className="remote-qr-toggle"
                         active={qrKind === route.kind}
                         onClick={() => setQrKind(route.kind)}
@@ -281,7 +279,7 @@ export default function RemotePanel() {
                     </div>
                   ))
                 ) : url ? (
-                  <Button variant="ghost" className="remote-link" title="Copy link" onClick={() => void copy(url, "Copied link")}>{copied === "Copied link" ? copied : url}</Button>
+                  <Button variant="ghost" className="remote-link" onClick={() => void copy(url, "Copied link")}>{copied === "Copied link" ? copied : url}</Button>
                 ) : (
                   <div className="remote-link remote-link-empty">Start the server to create an access link.</div>
                 )}
@@ -318,7 +316,7 @@ export default function RemotePanel() {
         <section className="remote-computers">
           <div className="remote-section-heading">
             <h2>Computers</h2>
-            <IconButton label="Refresh nearby computers" title="Refresh" onClick={() => reloadPeers()}>
+            <IconButton label="Refresh nearby computers" onClick={() => reloadPeers()}>
               <RefreshCw size={15} />
             </IconButton>
           </div>
@@ -432,7 +430,7 @@ export default function RemotePanel() {
                   <strong>{session.label}</strong>
                   <span>Last seen {new Date(session.lastSeenAt).toLocaleString()}</span>
                 </div>
-                <IconButton label={`Revoke ${session.label}`} title="Revoke session" disabled={busy} onClick={() => void revokeSession(session)}>
+                <IconButton label={`Revoke ${session.label}`} disabled={busy} onClick={() => void revokeSession(session)}>
                   <Trash2 size={15} />
                 </IconButton>
               </div>

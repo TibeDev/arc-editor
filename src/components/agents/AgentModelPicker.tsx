@@ -211,11 +211,6 @@ export default function AgentModelPicker({
             ? `Install ${entry.label}`
             : `Show ${entry.label} models`
         }
-        title={
-          missing
-            ? `${entry.label} is not installed. Install`
-            : entry.label
-        }
         className={`agents-model-rail-button${entry.id === scopeProviderId && !missing ? " selected" : ""}${missing ? " missing" : ""}`}
         active={entry.id === scopeProviderId && !missing}
         onClick={() => {
@@ -283,9 +278,6 @@ export default function AgentModelPicker({
   };
 
   const triggerLabel = selected?.name || fallbackName || "Select model";
-  const triggerTitle = selectedVariant
-    ? `${triggerLabel} · ${selectedVariant}`
-    : triggerLabel;
   const variants = pendingModel?.variants ?? [];
 
   return (
@@ -297,7 +289,6 @@ export default function AgentModelPicker({
         className="agents-model-trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={triggerTitle}
         onClick={() => onOpenChange(!open)}
         onKeyDown={(event) => {
           if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {

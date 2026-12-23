@@ -31,7 +31,6 @@ function clampPosition(
 
 export default function DebugToolbar({
   status,
-  pausedReason,
   x,
   y,
   onContinueOrPause,
@@ -43,7 +42,6 @@ export default function DebugToolbar({
   onCommitPosition,
 }: {
   status: DebugSessionState["status"];
-  pausedReason?: string;
   x: number;
   y: number;
   onContinueOrPause: () => void;
@@ -113,7 +111,6 @@ export default function DebugToolbar({
       className={`debug-toolbar ${positioned ? "" : "is-default"}`}
       role="toolbar"
       aria-label="Debug controls"
-      title={paused && pausedReason ? `Paused: ${pausedReason}` : undefined}
       style={
         positioned
           ? { left: positioned.x, top: positioned.y }
@@ -123,7 +120,6 @@ export default function DebugToolbar({
     >
       <IconButton
         label={paused ? "Continue" : "Pause"}
-        title={paused ? "Continue (F5)" : "Pause (F5)"}
         disabled={!started}
         active={paused}
         onClick={onContinueOrPause}
@@ -132,7 +128,6 @@ export default function DebugToolbar({
       </IconButton>
       <IconButton
         label="Step over"
-        title="Step over (F10)"
         disabled={!paused}
         onClick={onStepOver}
       >
@@ -140,7 +135,6 @@ export default function DebugToolbar({
       </IconButton>
       <IconButton
         label="Step into"
-        title="Step into (F11)"
         disabled={!paused}
         onClick={onStepInto}
       >
@@ -148,7 +142,6 @@ export default function DebugToolbar({
       </IconButton>
       <IconButton
         label="Step out"
-        title="Step out (Shift+F11)"
         disabled={!paused}
         onClick={onStepOut}
       >
@@ -156,7 +149,6 @@ export default function DebugToolbar({
       </IconButton>
       <IconButton
         label="Restart"
-        title="Restart (Ctrl+Shift+F5)"
         disabled={status === "starting"}
         onClick={onRestart}
       >
@@ -164,7 +156,6 @@ export default function DebugToolbar({
       </IconButton>
       <IconButton
         label="Stop"
-        title="Stop (Shift+F5)"
         onClick={onStop}
       >
         <Square size={15} />

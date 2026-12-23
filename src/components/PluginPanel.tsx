@@ -437,7 +437,7 @@ export default function PluginPanel({
     <header className="plugin-header">
       {showDocs ? <>
         <div className="plugin-heading"><BookOpen size={17} /><div><strong>Plugin API documentation</strong></div></div>
-        <div className="plugin-header-actions"><Button variant="secondary" iconOnly title="Download API guide" aria-label="Download API guide" onClick={downloadApiGuide}><Download size={15} /></Button><Button variant="secondary" iconOnly title="Back to plugins" aria-label="Back to plugins" onClick={() => setShowDocs(false)}><ArrowLeft size={15} /></Button></div>
+        <div className="plugin-header-actions"><Button variant="secondary" iconOnly aria-label="Download API guide" onClick={downloadApiGuide}><Download size={15} /></Button><Button variant="secondary" iconOnly aria-label="Back to plugins" onClick={() => setShowDocs(false)}><ArrowLeft size={15} /></Button></div>
       </> : <div className="plugin-heading"><Puzzle size={19} /><div><strong>Plugins</strong></div></div>}
     </header>
 
@@ -496,7 +496,7 @@ export default function PluginPanel({
           <div className="plugin-section-heading">
             <h2>Installed</h2><span>{visiblePlugins.length + visibleBuiltins.length + visibleThemes.length}</span>
             <div className="plugin-section-tools">
-              <Button variant="secondary" iconOnly title="Refresh installed" aria-label="Refresh installed" disabled={pluginsLoading} onClick={onReloadPlugins}><RefreshCw size={14} className={pluginsLoading ? "spin" : ""} /></Button>
+              <Button variant="secondary" iconOnly aria-label="Refresh installed" disabled={pluginsLoading} onClick={onReloadPlugins}><RefreshCw size={14} className={pluginsLoading ? "spin" : ""} /></Button>
               {searchField("Search installed")}
               {viewSwitch}
             </div>
@@ -513,9 +513,9 @@ export default function PluginPanel({
                   {plugin.tags?.length ? <div className="plugin-marketplace-meta">{plugin.tags.map((tag) => <span className="plugin-tag" key={tag}>{tag}</span>)}</div> : null}
                 </div>
                 <div className="plugin-card-actions">
-                  {pluginToolbarActions.length > 0 && <IconButton label={toolbarIconVisible ? `Hide ${plugin.name} toolbar icon` : `Show ${plugin.name} toolbar icon`} title={toolbarIconVisible ? "Hide toolbar icon" : "Show toolbar icon"} onClick={() => pluginToolbarActions.forEach((action) => onSetToolbarActionHidden(action.id, toolbarIconVisible))}>{toolbarIconVisible ? <Eye size={14} /> : <EyeOff size={14} />}</IconButton>}
+                  {pluginToolbarActions.length > 0 && <IconButton label={toolbarIconVisible ? `Hide ${plugin.name} toolbar icon` : `Show ${plugin.name} toolbar icon`} onClick={() => pluginToolbarActions.forEach((action) => onSetToolbarActionHidden(action.id, toolbarIconVisible))}>{toolbarIconVisible ? <Eye size={14} /> : <EyeOff size={14} />}</IconButton>}
                   {panel && <IconButton label={`Open ${panel.title} panel`} onClick={() => onOpenPanel(panel.id)}><SquareArrowOutUpRight size={14} /></IconButton>}
-                  <Button size="sm" variant="secondary" className={`plugin-toggle-button${plugin.enabled ? " enabled" : ""}`} title={plugin.enabled ? "Disable plugin" : "Enable plugin"} disabled={busy} onClick={() => onTogglePlugin(plugin.id, !plugin.enabled)}>{plugin.enabled ? "Enabled" : "Disabled"}</Button>
+                  <Button size="sm" variant="secondary" className={`plugin-toggle-button${plugin.enabled ? " enabled" : ""}`} disabled={busy} onClick={() => onTogglePlugin(plugin.id, !plugin.enabled)}>{plugin.enabled ? "Enabled" : "Disabled"}</Button>
                   <IconButton label={`Open ${plugin.name} files`} disabled={!pluginDirectory || busy} onClick={() => void openPluginFiles(plugin.id)}><FolderOpen size={14} /></IconButton>
                   <IconButton label={`Uninstall ${plugin.name}`} className="plugin-uninstall" disabled={busy} onClick={() => void uninstall(plugin)}><Trash2 size={14} /></IconButton>
                 </div>
@@ -537,7 +537,7 @@ export default function PluginPanel({
                   <div className="theme-swatches" aria-hidden="true">{[theme.colors.background, theme.colors.keyword, theme.colors.string, theme.colors.function].map((color, index) => <i key={index} style={{ background: color }} />)}</div>
                 </div>
                 <div className="plugin-card-actions">
-                  <Button size="sm" variant="secondary" className={`plugin-toggle-button${enabled ? " enabled" : ""}`} title={enabled ? `${theme.name} is enabled` : `Enable ${theme.name}`} disabled={busy} onClick={() => onSelectTheme(theme.id)}>{enabled ? "Enabled" : "Disabled"}</Button>
+                  <Button size="sm" variant="secondary" className={`plugin-toggle-button${enabled ? " enabled" : ""}`} disabled={busy} onClick={() => onSelectTheme(theme.id)}>{enabled ? "Enabled" : "Disabled"}</Button>
                   {custom && <IconButton label={`Delete ${theme.name}`} className="plugin-uninstall" disabled={busy} onClick={() => void removeTheme(theme.id)}><Trash2 size={14} /></IconButton>}
                 </div>
               </article>;
@@ -559,7 +559,7 @@ export default function PluginPanel({
             <h2>Marketplace</h2><span>{visibleMarketplace.length}</span>
             <div className="plugin-section-tools">
               {updatedLabel && <small className="plugin-marketplace-updated">{marketplaceStale ? "Cached" : "Updated"} {updatedLabel}</small>}
-              <Button variant="secondary" iconOnly title="Refresh marketplace" aria-label="Refresh marketplace" disabled={marketplaceLoading} onClick={() => void loadMarketplace()}><RefreshCw size={14} className={marketplaceLoading ? "spin" : ""} /></Button>
+              <Button variant="secondary" iconOnly aria-label="Refresh marketplace" disabled={marketplaceLoading} onClick={() => void loadMarketplace()}><RefreshCw size={14} className={marketplaceLoading ? "spin" : ""} /></Button>
               {searchField("Search marketplace")}
               {viewSwitch}
             </div>

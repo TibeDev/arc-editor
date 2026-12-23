@@ -606,25 +606,6 @@ function App() {
 
   useEffect(() => {
     if (!isTauri()) return;
-    const enabled =
-      settings.editorGlassEnabled && settings.nativeBackgroundBlurEnabled;
-    void invoke("set_native_background_blur", { enabled }).catch(
-      (error: unknown) => {
-        if (enabled) {
-          setSettings((current) => ({
-            ...current,
-            nativeBackgroundBlurEnabled: false,
-          }));
-        }
-        setMessage(
-          `Could not ${enabled ? "enable" : "disable"} desktop blur: ${String(error)}`,
-        );
-      },
-    );
-  }, [settings.editorGlassEnabled, settings.nativeBackgroundBlurEnabled]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
     void getCurrentWindow()
       .setDecorations(!settings.titleBarEnabled)
       .catch((error: unknown) =>
@@ -2365,7 +2346,6 @@ function App() {
       className={toolbarButtonClass(action.id)}
       data-toolbar-id={action.id}
       aria-label={action.label}
-      title={action.title ?? action.label}
       onClick={() => void runPluginAction(action)}
       onContextMenu={(event) =>
         openToolbarMenu(event, { kind: "action", actionId: action.id })
@@ -2391,7 +2371,6 @@ function App() {
           className={toolbarButtonClass("run")}
           data-toolbar-id="run"
           label="Run"
-          title="Run active file"
           onClick={() => debug.runActiveFile()}
           {...toolbarDragProps("run")}
         >
@@ -2406,7 +2385,6 @@ function App() {
           className={toolbarButtonClass("debug")}
           data-toolbar-id="debug"
           label="Open Run & Debug"
-          title="Open Run & Debug"
           onClick={openRunDebugPanel}
           {...toolbarDragProps("debug")}
         >
@@ -2422,7 +2400,6 @@ function App() {
           className={toolbarButtonClass("plugins")}
           data-toolbar-id="plugins"
           aria-label="Open plugins"
-          title="Open plugins"
           onClick={openPluginPanel}
           {...toolbarDragProps("plugins")}
         >
@@ -2438,7 +2415,6 @@ function App() {
           className={toolbarButtonClass("github")}
           data-toolbar-id="github"
           aria-label="Open Git"
-          title="Open Git"
           onClick={() => openGithubPanel()}
           {...toolbarDragProps("github")}
         >
@@ -2453,7 +2429,6 @@ function App() {
           className={toolbarButtonClass("issues")}
           data-toolbar-id="issues"
           label="Open Issues"
-          title="Open Issues"
           onClick={openIssuesPanel}
           {...toolbarDragProps("issues")}
         >
@@ -2469,7 +2444,6 @@ function App() {
           className={toolbarButtonClass("remote")}
           data-toolbar-id="remote"
           aria-label="Open Remote Development"
-          title="Open Remote Development"
           onClick={openRemotePanel}
           {...toolbarDragProps("remote")}
         >
@@ -2485,7 +2459,6 @@ function App() {
           className={toolbarButtonClass("agents")}
           data-toolbar-id="agents"
           aria-label="Open Agents"
-          title="Open Agents (Ctrl+Shift+A)"
           onClick={openAgentsPanel}
           {...toolbarDragProps("agents")}
         >
@@ -2501,7 +2474,6 @@ function App() {
           className={toolbarButtonClass("builder")}
           data-toolbar-id="builder"
           aria-label="Create plugin or theme"
-          title="Create plugin or theme"
           onClick={openBuilderPanel}
           {...toolbarDragProps("builder")}
         >
@@ -2517,7 +2489,6 @@ function App() {
           className={toolbarButtonClass("terminal")}
           data-toolbar-id="terminal"
           aria-label="New terminal (Ctrl+T)"
-          title="New terminal (Ctrl+T)"
           onClick={() => openTerminal()}
           {...toolbarDragProps("terminal")}
         >
@@ -2651,7 +2622,7 @@ function App() {
   const lightTheme = isLightTheme(activeTheme);
   return (
     <main
-      className={`app-shell app-theme-${activeAppTheme.id} ${settings.editorGlassEnabled ? "editor-glass-enabled" : ""} ${editorBackgroundUrl ? "has-editor-background" : ""}       ${settings.titleBarEnabled ? "" : "titlebar-off"}`}
+      className={`app-shell app-theme-${activeAppTheme.id} ${editorBackgroundUrl ? "has-editor-background" : ""}       ${settings.titleBarEnabled ? "" : "titlebar-off"}`}
       style={
         {
           fontFamily: resolveInterfaceFont(settings),
@@ -2762,7 +2733,6 @@ function App() {
                 <IconButton
                   className="settings-launch"
                   label="Open folder"
-                  title="Open folder"
                   onClick={() => void openWorkspace()}
                 >
                   <FolderOpen size={15} />
@@ -2770,7 +2740,6 @@ function App() {
                 <IconButton
                   className="settings-launch"
                   label="New terminal (Ctrl+T)"
-                  title="New terminal (Ctrl+T)"
                   onClick={() => openTerminal()}
                 >
                   <TerminalIcon size={15} />
@@ -2778,7 +2747,6 @@ function App() {
                 <IconButton
                   className="settings-launch"
                   label="Open plugins"
-                  title="Open plugins"
                   onClick={openPluginPanel}
                 >
                   <Puzzle size={15} />
@@ -2786,7 +2754,6 @@ function App() {
                 <IconButton
                   className="settings-launch"
                   label="Open settings (Ctrl+,)"
-                  title="Settings (Ctrl+,)"
                   onClick={() => setSettingsOpen(true)}
                 >
                   <SettingsIcon size={15} />
@@ -2994,7 +2961,6 @@ function App() {
       </div>
       <DebugToolbar
         status={debug.status}
-        pausedReason={debug.session.pausedReason}
         x={settings.debugToolbarX}
         y={settings.debugToolbarY}
         onContinueOrPause={debug.continueOrPause}

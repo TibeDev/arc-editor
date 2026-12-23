@@ -559,8 +559,6 @@ input:focus-visible {
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--app-raised) 94%, transparent);
   box-shadow: var(--app-shadow-md);
-  -webkit-backdrop-filter: var(--glass-surface-filter);
-  backdrop-filter: var(--glass-surface-filter);
   color: var(--app-text);
   font-size: var(--font-md);
   line-height: var(--leading-normal);
@@ -619,8 +617,6 @@ input:focus-visible {
   box-shadow: 0 8px 24px #0006;
   color: var(--text);
   font-size: var(--font-sm);
-  -webkit-backdrop-filter: var(--glass-surface-filter);
-  backdrop-filter: var(--glass-surface-filter);
 }
 .update-banner-copy {
   display: flex;
@@ -1348,19 +1344,6 @@ input:focus-visible {
   left: 0;
   width: 100%;
   height: 100%;
-}
-.app-shell.editor-glass-enabled .editor-content,
-.app-shell.editor-glass-enabled .context-menu,
-.app-shell.editor-glass-enabled .search-row,
-.app-shell.editor-glass-enabled .welcome-open,
-.app-shell.editor-glass-enabled .tree-edit-row,
-.app-shell.editor-glass-enabled .editor-pane .monaco-editor .suggest-widget {
-  backdrop-filter: var(--glass-surface-filter);
-  -webkit-backdrop-filter: var(--glass-surface-filter);
-}
-.app-shell.editor-glass-enabled .editor-root,
-.app-shell.editor-glass-enabled .editor-empty {
-  background: transparent;
 }
 .icon-php {
   color: #777bb4;

@@ -60,7 +60,6 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   workspace_pick: () => PREVIEW_WORKSPACE,
   watch_project: () => null,
   unwatch_project: () => null,
-  set_native_background_blur: () => null,
   updater_check: () => null,
   github_status: () => githubStatus,
   github_auth_status: () => true,

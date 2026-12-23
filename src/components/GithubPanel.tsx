@@ -336,7 +336,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
 
   return <div className="github-panel">
     <header className="github-header">
-      <div className="github-heading"><GitBranch size={17} /><strong title={displayedRepoName}>{displayedRepoName}</strong></div>
+      <div className="github-heading"><GitBranch size={17} /><strong>{displayedRepoName}</strong></div>
       <div className="github-header-actions">
         {status?.repoUrl && <IconButton label="Open repository in browser" onClick={() => status.repoUrl && void openLink(status.repoUrl)}><ExternalLink size={15} /></IconButton>}
         <IconButton label="Fetch and refresh repository" disabled={busy} onClick={() => void checkForUpdates()}>{busy ? <LoaderCircle size={15} className="github-spin" /> : <RefreshCw size={15} />}</IconButton>
@@ -435,7 +435,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
         <div className="github-section-heading"><strong>Changes</strong><span>{status.changes.length}</span>
           {status.changes.length > 0 && <Button variant="ghost" size="sm" className="github-text-button" disabled={busy} onClick={() => void stageAll()}>{status.changes.every((change) => change.staged) ? "Unstage all" : "Stage all"}</Button>}
         </div>
-        {status.changes.length ? <div className="github-change-list">{status.changes.map((change) => <label className="github-change" key={change.path} title={change.path}>
+        {status.changes.length ? <div className="github-change-list">{status.changes.map((change) => <label className="github-change" key={change.path}>
           <input type="checkbox" checked={change.staged} disabled={busy} onChange={(event) => void perform(() => invoke("github_stage", { root: workspace, path: change.path, stage: event.target.checked }))} />
           <Badge className={`github-change-status ${change.status.toLowerCase()}`} tone={change.status === "A" ? "success" : change.status === "D" ? "danger" : change.status === "M" ? "warning" : "neutral"}>{change.status.slice(0, 1)}</Badge>
           <span className="github-change-path">{change.path}</span>

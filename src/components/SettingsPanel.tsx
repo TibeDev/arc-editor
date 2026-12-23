@@ -794,16 +794,6 @@ export default function SettingsPanel({
     }
     setPendingJump(entry.id);
   };
-  const transparency = (key: "glassAppTransparency" | "glassSidebarTransparency" | "editorGlassTransparency" | "glassTabsTransparency" | "glassTerminalTransparency" | "glassFloatingTransparency" | "glassSettingsTransparency" | "glassControlsTransparency") => <SettingSlider
-    key={key}
-    id={key}
-    value={settings[key]}
-    min={SETTINGS_LIMITS.transparency.min}
-    max={SETTINGS_LIMITS.transparency.max}
-    step={SETTINGS_LIMITS.transparency.step}
-    display={`${settings[key]}%`}
-    onChange={(value) => onChange({ [key]: value })}
-  />;
   const toggle = (key: keyof AppSettings) => <SettingToggleRow
     key={key}
     id={key}
@@ -888,105 +878,102 @@ export default function SettingsPanel({
     });
     if (choice === "remove") onDeleteAppTheme(theme.id);
   };
+  const activeCategoryLabel = settingsCategories.find((category) => category.id === activeCategory)?.label ?? activeCategory;
   return <Dialog open title="Settings" size="lg" className="settings-dialog" closeOnBackdrop onClose={onClose} initialFocusRef={searchInputRef}>
     <section className="settings-panel" aria-label="Settings">
-      <header className="settings-header">
-        <IconButton
-          className="settings-nav-toggle"
-          label="Toggle settings menu"
-          aria-expanded={navOpen}
-          aria-controls="settings-nav"
-          onClick={() => setNavOpen((current) => !current)}
-        >
-          <Menu size={16} />
-        </IconButton>
-        <h2 className="settings-header-title">Settings</h2>
-        <div className="settings-search-wrap" ref={searchWrapRef} onKeyDown={(event) => {
-          if (event.key !== "Escape" || !searchQuery) return;
-          event.preventDefault();
-          event.stopPropagation();
-          setSearchQuery("");
-          setSearchOpen(false);
-        }}>
-          <Input
-            ref={searchInputRef}
-            className="settings-search-input"
-            type="text"
-            role="combobox"
-            aria-label="Search settings"
-            aria-expanded={resultsOpen}
-            aria-controls={searchListId}
-            aria-autocomplete="list"
-            aria-activedescendant={resultsOpen && searchResults.length ? `${searchListId}-option-${activeResultIndex}` : undefined}
-            placeholder="Search settings"
-            leading={<Search size={14} />}
-            value={searchQuery}
-            onFocus={() => setSearchOpen(Boolean(searchQuery.trim()))}
-            onChange={(event) => {
-              const value = event.target.value;
-              setSearchQuery(value);
-              setSearchOpen(Boolean(value.trim()));
-              setActiveResult(0);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                if (!searchQuery) return;
-                event.preventDefault();
-                event.stopPropagation();
-                setSearchQuery("");
-                setSearchOpen(false);
-                return;
-              }
-              if (!resultsOpen || !searchResults.length) return;
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setActiveResult((activeResultIndex + 1) % searchResults.length);
-                return;
-              }
-              if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setActiveResult((activeResultIndex - 1 + searchResults.length) % searchResults.length);
-                return;
-              }
-              if (event.key === "Enter") {
-                event.preventDefault();
-                selectSearchResult(searchResults[activeResultIndex]);
-              }
-            }}
-          />
-          {resultsOpen && <div className="settings-search-results" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
-            {searchResults.map((entry, index) => {
-              const category = settingsCategories.find((item) => item.id === entry.category);
-              return <Button
-                key={entry.id}
-                id={`${searchListId}-option-${index}`}
-                variant="ghost"
-                role="option"
-                aria-selected={index === activeResultIndex}
-                className={`settings-search-result${index === activeResultIndex ? " is-active" : ""}`}
-                onMouseEnter={() => setActiveResult(index)}
-                onClick={() => selectSearchResult(entry)}
-              >
-                <span className="settings-search-result-label">{entry.label}</span>
-                <span className="settings-search-result-path">{category?.label ?? entry.category} / {entry.section}</span>
-              </Button>;
-            })}
-            {!searchResults.length && <div className="settings-search-empty">
-              <p>No settings match &quot;{searchQuery}&quot;.</p>
-              <div className="settings-search-suggestions">
-                {(["appearance", "editor", "terminal"] as const).map((id) => {
-                  const category = settingsCategories.find((item) => item.id === id);
-                  return category ? <Button key={id} variant="ghost" onClick={() => selectCategory(id)}>{category.label}</Button> : null;
-                })}
-              </div>
-            </div>}
-          </div>}
-        </div>
-        <IconButton label="Close settings" onClick={onClose}><X size={16} /></IconButton>
-      </header>
+      <IconButton
+        className="settings-nav-toggle"
+        label="Toggle settings menu"
+        aria-expanded={navOpen}
+        aria-controls="settings-nav"
+        onClick={() => setNavOpen((current) => !current)}
+      >
+        <Menu size={16} />
+      </IconButton>
       <div className="settings-layout">
         {navOpen && <div className="settings-nav-scrim" aria-hidden="true" onClick={() => setNavOpen(false)} />}
         <nav id="settings-nav" className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
+          <div className="settings-search-wrap" ref={searchWrapRef} onKeyDown={(event) => {
+            if (event.key !== "Escape" || !searchQuery) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setSearchQuery("");
+            setSearchOpen(false);
+          }}>
+            <Input
+              ref={searchInputRef}
+              className="settings-search-input"
+              type="text"
+              role="combobox"
+              aria-label="Search settings"
+              aria-expanded={resultsOpen}
+              aria-controls={searchListId}
+              aria-autocomplete="list"
+              aria-activedescendant={resultsOpen && searchResults.length ? `${searchListId}-option-${activeResultIndex}` : undefined}
+              placeholder="Search settings"
+              leading={<Search size={14} />}
+              value={searchQuery}
+              onFocus={() => setSearchOpen(Boolean(searchQuery.trim()))}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSearchQuery(value);
+                setSearchOpen(Boolean(value.trim()));
+                setActiveResult(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  if (!searchQuery) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setSearchQuery("");
+                  setSearchOpen(false);
+                  return;
+                }
+                if (!resultsOpen || !searchResults.length) return;
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setActiveResult((activeResultIndex + 1) % searchResults.length);
+                  return;
+                }
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setActiveResult((activeResultIndex - 1 + searchResults.length) % searchResults.length);
+                  return;
+                }
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  selectSearchResult(searchResults[activeResultIndex]);
+                }
+              }}
+            />
+            {resultsOpen && <div className="settings-search-results" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
+              {searchResults.map((entry, index) => {
+                const category = settingsCategories.find((item) => item.id === entry.category);
+                return <Button
+                  key={entry.id}
+                  id={`${searchListId}-option-${index}`}
+                  variant="ghost"
+                  role="option"
+                  aria-selected={index === activeResultIndex}
+                  className={`settings-search-result${index === activeResultIndex ? " is-active" : ""}`}
+                  onMouseEnter={() => setActiveResult(index)}
+                  onClick={() => selectSearchResult(entry)}
+                >
+                  <span className="settings-search-result-label">{entry.label}</span>
+                  <span className="settings-search-result-path">{category?.label ?? entry.category} / {entry.section}</span>
+                </Button>;
+              })}
+              {!searchResults.length && <div className="settings-search-empty">
+                <p>No settings match &quot;{searchQuery}&quot;.</p>
+                <div className="settings-search-suggestions">
+                  {(["appearance", "editor", "terminal"] as const).map((id) => {
+                    const category = settingsCategories.find((item) => item.id === id);
+                    return category ? <Button key={id} variant="ghost" onClick={() => selectCategory(id)}>{category.label}</Button> : null;
+                  })}
+                </div>
+              </div>}
+            </div>}
+          </div>
           <div className="settings-nav-list">
             {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group" key={group.label}>
               <p className="settings-nav-caption">{group.label}</p>
@@ -999,10 +986,18 @@ export default function SettingsPanel({
             </div>)}
           </div>
           <div className="settings-nav-footer">
-            <Button variant="ghost" className="settings-reset" title="Reset all settings" onClick={() => setResetConfirmOpen(true)}><RotateCcw size={15} /> Reset all settings</Button>
+            <Button variant="ghost" className="settings-reset" onClick={() => setResetConfirmOpen(true)}><RotateCcw size={15} /> Reset all settings</Button>
           </div>
         </nav>
         <section className="settings-main" aria-label="Settings content">
+          <header className="settings-main-header">
+            <div className="settings-breadcrumb">
+              <span>Settings</span>
+              <span aria-hidden="true">/</span>
+              <strong>{activeCategoryLabel}</strong>
+            </div>
+            <IconButton label="Close settings" onClick={onClose}><X size={16} /></IconButton>
+          </header>
           <div className="settings-scroll" ref={scrollRef}>
             <SettingsPage title="Appearance" hidden={activeCategory !== "appearance"}>
               <SettingsSection title="Theme">
@@ -1055,31 +1050,6 @@ export default function SettingsPanel({
               </SettingsSection>
             </SettingsPage>
             <SettingsPage title="Effects" hidden={activeCategory !== "effects"}>
-              <SettingsSection title="Transparency">
-                {toggle("editorGlassEnabled")}
-                {settings.editorGlassEnabled && <>
-                  {toggle("nativeBackgroundBlurEnabled")}
-                  {transparency("glassAppTransparency")}
-                  {transparency("glassSidebarTransparency")}
-                  {transparency("editorGlassTransparency")}
-                  {transparency("glassTabsTransparency")}
-                  {transparency("glassTerminalTransparency")}
-                  {transparency("glassFloatingTransparency")}
-                  {transparency("glassControlsTransparency")}
-                  <SettingRow id="resetTransparency">
-                    <Button size="sm" onClick={() => onChange({
-                      glassAppTransparency: DEFAULT_SETTINGS.glassAppTransparency,
-                      glassSidebarTransparency: DEFAULT_SETTINGS.glassSidebarTransparency,
-                      editorGlassTransparency: DEFAULT_SETTINGS.editorGlassTransparency,
-                      glassTabsTransparency: DEFAULT_SETTINGS.glassTabsTransparency,
-                      glassTerminalTransparency: DEFAULT_SETTINGS.glassTerminalTransparency,
-                      glassFloatingTransparency: DEFAULT_SETTINGS.glassFloatingTransparency,
-                      glassSettingsTransparency: DEFAULT_SETTINGS.glassSettingsTransparency,
-                      glassControlsTransparency: DEFAULT_SETTINGS.glassControlsTransparency,
-                    })}><RotateCcw size={14} /> Reset</Button>
-                  </SettingRow>
-                </>}
-              </SettingsSection>
               <SettingsSection title="Background">
                 <SettingRow id="editorBackgroundImage" wide>
                   <div className="settings-inline">
@@ -1087,9 +1057,8 @@ export default function SettingsPanel({
                     {settings.editorBackgroundImage && <Button size="sm" variant="ghost" onClick={() => onChange({ editorBackgroundImage: "" })}>Remove</Button>}
                   </div>
                   {settings.editorBackgroundImage && <span className="settings-value">{editorBackgroundName}</span>}
-                  {settings.editorBackgroundImage && settings.editorGlassEnabled && <p className="settings-note">Disabled while transparency is enabled. Turn off Transparency above to use it.</p>}
                 </SettingRow>
-                {settings.editorBackgroundImage && !settings.editorGlassEnabled && <>
+                {settings.editorBackgroundImage && <>
                   <SettingSlider id="editorBackgroundTransparency" value={settings.editorBackgroundTransparency} min={SETTINGS_LIMITS.transparency.min} max={SETTINGS_LIMITS.transparency.max} step={SETTINGS_LIMITS.transparency.step} display={`${settings.editorBackgroundTransparency}%`} onChange={(editorBackgroundTransparency) => onChange({ editorBackgroundTransparency })} />
                   <SettingSlider id="editorBackgroundBlur" value={settings.editorBackgroundBlur} min={SETTINGS_LIMITS.editorBackgroundBlur.min} max={SETTINGS_LIMITS.editorBackgroundBlur.max} step={SETTINGS_LIMITS.editorBackgroundBlur.step} display={`${settings.editorBackgroundBlur}px`} onChange={(editorBackgroundBlur) => onChange({ editorBackgroundBlur })} />
                 </>}
@@ -1172,7 +1141,6 @@ export default function SettingsPanel({
                             variant="ghost"
                             size="sm"
                             className="settings-agent-provider"
-                            title={provider.kind === "terminal" ? TERMINAL_PROVIDER_NOTE : undefined}
                             onClick={() => selectAgentProvider(provider.id)}
                             onKeyDown={(event) => handleAgentTabKeyDown(event, index)}
                           >

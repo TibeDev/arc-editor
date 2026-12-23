@@ -47,7 +47,6 @@ function CommandBlock({
         size="sm"
         iconOnly
         aria-label="Copy command"
-        title="Copy command"
         onClick={onCopy}
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}

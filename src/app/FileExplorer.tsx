@@ -649,7 +649,7 @@ export function FileExplorer({
         <button
           type="button"
           className="show-file-explorer"
-          title="Show file viewer (Ctrl+B)"
+          aria-label="Show file viewer (Ctrl+B)"
           onClick={() => setViewerOpen(true)}
         >
           <PanelLeftOpen size={15} />

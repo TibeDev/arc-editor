@@ -371,7 +371,7 @@ Structural allowlist for raw controls: file tree rows, editor tabs, split divide
 2. Replace raw controls with primitives. Keep handlers, labels, validation, and permissions.
 3. Delete the replaced CSS. Do not layer overrides.
 4. Replace literals with tokens. Round spacing only when the visual delta is under 2px.
-5. Check the default theme, Arc Modern, a light theme if present, glass on and off, and a narrow width.
+5. Check the default theme, Arc Modern, a light theme if present, and a narrow width.
 6. Check keyboard order, Escape, focus return, disabled, loading, invalid, empty, error, and selected states.
 7. Lower the ratchet baseline in the same change.
 

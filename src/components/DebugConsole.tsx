@@ -84,7 +84,6 @@ export default function DebugConsole({
           trailing={
             <IconButton
               label="Clear Debug Console"
-              title="Clear output"
               size="sm"
               disabled={output.length === 0}
               onClick={onClear}

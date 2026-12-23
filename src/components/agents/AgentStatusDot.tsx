@@ -55,7 +55,6 @@ export default function AgentStatusDot({ status }: { status: AgentStatus }) {
       className={`agents-status-icon agents-status-${visualStatus}`}
       role="img"
       aria-label={label}
-      title={label}
     >
       {icon}
     </span>

@@ -40,7 +40,6 @@ describe("generateAppTheme", () => {
       "Monospace interface",
       "Quiet transitions",
       "Custom scrollbars",
-      "Glass chrome",
       "Minimal chrome",
     ];
     const generated = generateAppTheme("all-traits", {

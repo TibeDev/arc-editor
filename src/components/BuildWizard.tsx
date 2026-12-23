@@ -712,7 +712,6 @@ export default function BuildWizard({
                 <Button
                   type="button"
                   className="bw-btn bw-btn-secondary"
-                  title="Create a custom app theme from these answers and apply it now"
                   onClick={() => void createStarter()}
                 >
                   <WandSparkles size={14} />
@@ -722,7 +721,6 @@ export default function BuildWizard({
               <Button
                 type="button"
                 className="bw-btn bw-btn-secondary"
-                title="Copy the brief and Arc docs for any free chat AI"
                 onClick={() => void copyFreePrompt()}
               >
                 <Copy size={14} />
@@ -731,7 +729,6 @@ export default function BuildWizard({
               <Button
                 type="button"
                 className="bw-btn bw-btn-secondary"
-                title="Save a self-contained prompt file"
                 disabled={savingPrompt}
                 onClick={() => void saveFreePrompt()}
               >

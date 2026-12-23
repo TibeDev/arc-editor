@@ -162,14 +162,14 @@ export function ImageView({
   return (
     <div className="image-view">
       <div className="image-toolbar">
-        <button type="button" onClick={() => zoomBy(1 / 1.25)} title="Zoom out">
+        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>
           <ZoomOut size={15} />
         </button>
         <span className="image-zoom-level">{Math.round(scale * 100)}%</span>
-        <button type="button" onClick={() => zoomBy(1.25)} title="Zoom in">
+        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
           <ZoomIn size={15} />
         </button>
-        <button type="button" onClick={reset} title="Reset zoom and position">
+        <button type="button" onClick={reset}>
           Reset
         </button>
       </div>

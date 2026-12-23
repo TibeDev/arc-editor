@@ -140,7 +140,6 @@ export default function RunDebugPanel({
         <div className="run-debug-header-actions">
           <IconButton
             label="Refresh debug configurations"
-            title="Refresh"
             onClick={onRefreshConfigs}
           >
             <RefreshCw size={15} />
@@ -181,7 +180,7 @@ export default function RunDebugPanel({
                     <div className="run-debug-config-row" role="listitem" key={config.id}>
                       <div className="run-debug-config-main">
                         <div className="run-debug-config-title">
-                          <span className="run-debug-config-name" title={config.name}>
+                          <span className="run-debug-config-name">
                             {config.name}
                           </span>
                           {config.type && (
@@ -202,7 +201,6 @@ export default function RunDebugPanel({
                           <IconButton
                             size="sm"
                             label={`Run ${config.name}`}
-                            title="Run in terminal"
                             onClick={() => onRunConfig(config.id)}
                           >
                             <Play size={14} />
@@ -211,7 +209,6 @@ export default function RunDebugPanel({
                         <IconButton
                           size="sm"
                           label={`Debug ${config.name}`}
-                          title={disabled ? config.error ?? "Debugger plugin is not available" : "Debug"}
                           disabled={disabled}
                           onClick={() => onDebugConfig(config.id)}
                         >
@@ -261,7 +258,6 @@ export default function RunDebugPanel({
                       variant="ghost"
                       size="sm"
                       className="run-debug-breakpoint-link"
-                      title={`${row.relativePath}:${row.line}`}
                       onClick={() => onOpenBreakpoint(row.source, row.line)}
                     >
                       <span className="run-debug-breakpoint-dot" aria-hidden="true" />

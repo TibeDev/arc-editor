@@ -17,7 +17,6 @@ export type SelectProps = {
   onChange: (value: string) => void;
   disabled?: boolean;
   ariaLabel?: string;
-  title?: string;
   placeholder?: string;
   size?: "sm" | "md";
   invalid?: boolean;
@@ -35,7 +34,6 @@ export default function Select({
   onChange,
   disabled = false,
   ariaLabel,
-  title,
   placeholder = "",
   size = "md",
   invalid = false,
@@ -242,7 +240,6 @@ export default function Select({
         aria-label={ariaLabel}
         aria-describedby={describedBy}
         aria-invalid={isInvalid || undefined}
-        title={title ?? selected?.label ?? undefined}
         onClick={() => (open ? closeMenu() : openMenu())}
         onKeyDown={onKeyDown}
       >

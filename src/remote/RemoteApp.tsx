@@ -398,7 +398,6 @@ export default function RemoteApp() {
         {tab === "agents" && activeThread && !renaming ? (
           <IconButton
             label="Rename chat"
-            title="Rename chat"
             onClick={startRenameThread}
           >
             <Pencil size={18} />

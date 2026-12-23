@@ -1,60 +1,23 @@
 import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
-import { ColorResolver, defaultTheme, open } from 'rioterm';
+import { defaultTheme, open } from 'rioterm';
 import type { RioTermHandle, Theme } from 'rioterm';
 import { subscribeTerminalOutput, terminalOutputReady } from "../lib/terminalOutput";
-import { resolveTerminalFont, themeColorWithOpacity } from '../lib/settings';
+import { resolveTerminalFont } from '../lib/settings';
 import type { AppSettings, ThemeDefinition } from '../lib/settings';
 
 type TerminalSession = { id: string; cwd: string; command?: string };
 type TerminalSettings = Pick<AppSettings,
   "terminalFontFamily" | "terminalFontSize" | "terminalCursorStyle"
   | "terminalScrollback" | "terminalPadding" | "terminalSelectionColor"
-  | "editorGlassEnabled" | "glassTerminalTransparency" | "appTheme"
+  | "appTheme"
 >;
-
-function backgroundAlpha(color: string): number {
-  const match = /^rgba\([^)]*,\s*([\d.]+)\)$/i.exec(color);
-  return match ? Number(match[1]) : 1;
-}
-
-function colorChannels(color: string): [number, number, number] | undefined {
-  const hex = /^#([\da-f]{6})(?:[\da-f]{2})?$/i.exec(color)?.[1];
-  if (hex) return [0, 2, 4].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16)) as [number, number, number];
-  const rgb = /^rgba?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color);
-  return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : undefined;
-}
-
-function withCellAlpha(color: string, alpha: number): string {
-  if (alpha >= 1) return color;
-  const channels = colorChannels(color);
-  if (!channels) return color;
-  const hex = channels.map((value) => value.toString(16).padStart(2, "0")).join("");
-  return `#${hex}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
-}
-
-function isDark(color: string): boolean {
-  const channels = colorChannels(color);
-  return channels !== undefined && Math.max(...channels) < 96;
-}
-
-// eslint-disable-next-line typescript/unbound-method
-const resolveCellColor = ColorResolver.prototype.resolve;
-ColorResolver.prototype.resolve = function (this: ColorResolver, packed: number, isForeground: boolean) {
-  const color = resolveCellColor.call(this, packed, isForeground);
-  const alpha = backgroundAlpha(this.theme.background);
-  if (alpha >= 1) return color;
-  if (!isForeground) return color === this.theme.background ? color : withCellAlpha(color, 1 - (1 - alpha) / 3);
-  return isDark(this.theme.background) && isDark(color) ? withCellAlpha(color, alpha) : color;
-};
 
 function terminalTheme(theme: ThemeDefinition, settings: TerminalSettings): Theme {
   return {
     ...defaultTheme,
-    background: settings.editorGlassEnabled
-      ? themeColorWithOpacity(theme.colors.editor, 1 - settings.glassTerminalTransparency / 100)
-      : theme.colors.editor,
+    background: theme.colors.editor,
     foreground: theme.colors.text,
     cursor: theme.colors.cursor,
     selectionBackground: settings.terminalSelectionColor || theme.colors.selection,
@@ -72,7 +35,6 @@ export default function TerminalView({ session, active, theme, settings, onTitle
   const handle = useRef<RioTermHandle | null>(null);
   const activeRef = useRef(active);
   const fontFamily = resolveTerminalFont(settings);
-  const transparent = settings.editorGlassEnabled && settings.glassTerminalTransparency > 0;
 
   useEffect(() => {
     activeRef.current = active;
@@ -90,7 +52,7 @@ export default function TerminalView({ session, active, theme, settings, onTitle
         await terminalOutputReady();
         if (disposed) return;
         const opened = await open(element, {
-          renderer: transparent ? "dom" : "canvas",
+          renderer: "canvas",
           autoFocus: false,
           fit: false,
           scrollback: settings.terminalScrollback,
@@ -133,7 +95,6 @@ export default function TerminalView({ session, active, theme, settings, onTitle
         };
 
         const renderer = opened.renderer;
-        if (transparent) renderer.element.style.backgroundColor = "transparent";
         const baseCellWidth = renderer.cellWidth;
         const baseCellHeight = renderer.cellHeight;
         let fitFrame: number | null = null;
@@ -248,8 +209,6 @@ export default function TerminalView({ session, active, theme, settings, onTitle
     settings.terminalScrollback,
     settings.terminalCursorStyle,
     settings.terminalSelectionColor,
-    settings.editorGlassEnabled,
-    settings.glassTerminalTransparency,
     theme,
   ]);
 

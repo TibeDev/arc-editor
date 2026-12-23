@@ -67,53 +67,6 @@ use watcher::*;
 use workspace::*;
 
 #[tauri::command]
-fn set_native_background_blur(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        if enabled {
-            window_vibrancy::apply_acrylic(&window, None)
-        } else {
-            window_vibrancy::clear_acrylic(&window)
-        }
-        .map_err(|error| error.to_string())
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if enabled {
-            window_vibrancy_wayland::apply_blur(&window, None)
-        } else {
-            match window_vibrancy_wayland::clear_blur(&window) {
-                Err(
-                    window_vibrancy_wayland::Error::UnsupportedPlatform(_)
-                    | window_vibrancy_wayland::Error::UnsupportedPlatformVersion(_),
-                ) => Ok(()),
-                result => result,
-            }
-        }
-        .map_err(|error| error.to_string())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if enabled {
-            window_vibrancy::apply_vibrancy(
-                &window,
-                window_vibrancy::NSVisualEffectMaterial::UnderWindowBackground,
-                None,
-                None,
-            )
-        } else {
-            window_vibrancy::clear_vibrancy(&window).map(|_| ())
-        }
-        .map_err(|error| error.to_string())
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        let _ = (window, enabled);
-        Err("Native desktop blur is unsupported on this platform.".to_string())
-    }
-}
-
-#[tauri::command]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("Only http:// and https:// URLs can be opened.".to_string());
@@ -316,7 +269,6 @@ pub fn run() {
             plugin_trash_path,
             workspace_save_file,
             github_diff,
-            set_native_background_blur,
             terminal_spawn,
             terminal_write,
             terminal_resize,

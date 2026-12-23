@@ -93,7 +93,6 @@ function ProjectSwitcher({
         className="agents-start-project-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Switch project"
         onClick={() => setOpen((value) => !value)}
         onKeyDown={(event) => {
           if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -511,7 +510,6 @@ export default function AgentConversation({
             <IconButton
               label={sidebarOpen ? "Hide projects" : "Show projects"}
               className="agents-chat-sidebar-toggle"
-              title={sidebarOpen ? "Hide projects" : "Show projects"}
               onClick={onToggleSidebar}
             >
               {sidebarOpen ? (
@@ -528,7 +526,6 @@ export default function AgentConversation({
           {host.openTerminal ? (
             <IconButton
               label="Open terminal in project"
-              title="Open terminal in project"
               onClick={() => host.openTerminal?.(openPath)}
             >
               <SquareTerminal size={16} />
@@ -543,7 +540,7 @@ export default function AgentConversation({
             lightSurface={lightSurface}
           />
           {onClosePane ? (
-            <IconButton label="Close split" title="Close split" onClick={onClosePane}>
+            <IconButton label="Close split" onClick={onClosePane}>
               <X size={16} />
             </IconButton>
           ) : null}
@@ -589,7 +586,6 @@ export default function AgentConversation({
             <div className="agents-start-actions">
               <IconButton
                 label={sidebarOpen ? "Hide projects" : "Show projects"}
-                title={sidebarOpen ? "Hide projects" : "Show projects"}
                 onClick={onToggleSidebar}
               >
                 {sidebarOpen ? (

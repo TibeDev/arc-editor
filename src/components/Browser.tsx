@@ -547,7 +547,6 @@ function BrowserTabView({
           className="browser-zoom"
           onKeyDown={handleShortcut}
           aria-label="Reset zoom"
-          title="Reset zoom"
           disabled={!browserTab.url}
           onClick={() => applyZoom(1)}
         >
@@ -657,7 +656,6 @@ export default function Browser({
                 className="browser-tab-label"
                 role="tab"
                 aria-selected={selected}
-                title={title}
                 onClick={() => onActivateTab(browserTab.id)}
               >
                 <Globe size={14} />

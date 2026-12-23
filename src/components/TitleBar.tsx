@@ -67,7 +67,6 @@ export default function TitleBar({ light }: { light: boolean }) {
           <button type="button"
             className="titlebar-button"
             aria-label="Minimize window"
-            title="Minimize"
             onClick={() => withWindow((window) => void window.minimize())}
           >
             <Minus size={14} />
@@ -75,7 +74,6 @@ export default function TitleBar({ light }: { light: boolean }) {
           <button type="button"
             className="titlebar-button"
             aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-            title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             aria-pressed={fullscreen}
             onClick={() =>
               withWindow((window) => void window.setFullscreen(!fullscreen))
@@ -86,7 +84,6 @@ export default function TitleBar({ light }: { light: boolean }) {
           <button type="button"
             className="titlebar-button titlebar-close"
             aria-label="Close window"
-            title="Close"
             onClick={() => withWindow((window) => void window.close())}
           >
             <X size={14} />

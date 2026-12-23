@@ -92,7 +92,7 @@ export default function AgentTerminalPane({
       <div className="agents-terminal-intro">
         <ProviderIcon driver={provider.driver} size={28} />
         <h2>{provider.label}</h2>
-        <p className="agents-terminal-path" title={workingPath}>
+        <p className="agents-terminal-path">
           {workingPath}
         </p>
         <p>
@@ -140,7 +140,7 @@ export default function AgentTerminalPane({
       <div className="agents-terminal-header">
         <ProviderIcon driver={provider.driver} size={15} />
         <span className="agents-terminal-label">{provider.label}</span>
-        <span className="agents-terminal-path" title={launch.cwd}>
+        <span className="agents-terminal-path">
           {launch.cwd}
         </span>
         {error ? (
@@ -150,7 +150,6 @@ export default function AgentTerminalPane({
         ) : null}
         <IconButton
           label={`Restart ${provider.label}`}
-          title={`Restart ${provider.label}`}
           disabled={busy}
           onClick={() => restart(launch.sessionId)}
         >
