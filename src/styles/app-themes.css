@@ -4,6 +4,12 @@
   --font-sm: 11px;
   --font-md: 13px;
   --font-lg: 15px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
   --titlebar-height: 32px;
   --tab-strip-height: 36px;
   font-size: var(--font-lg);
@@ -257,6 +263,17 @@
 .app-shell.app-theme-arc-modern .agents-add-project-choice {
   border-color: var(--app-border);
   background: var(--app-raised);
+}
+
+.app-theme-arc-modern .settings-dialog,
+.app-theme-arc-modern .plugin-tab.action-button.active,
+.app-theme-arc-modern .plugin-type-tabs .plugin-type-tab.action-button.active,
+.app-theme-arc-modern .plugin-filter-button.active,
+.app-theme-arc-modern .plugin-sidebar-tags .plugin-filter-button.action-button.active,
+.app-theme-arc-modern .issues-row,
+.app-theme-arc-modern .issues-row:hover,
+.app-theme-arc-modern .issues-row:focus-within {
+  border-color: transparent;
 }
 
 .app-theme-arc-modern ::-webkit-scrollbar {
@@ -810,4 +827,11 @@
 .app-theme-arc-sonoma .ui-menu-item:focus-visible {
   outline: 2px solid var(--app-focus-ring);
   outline-offset: 2px;
+}
+
+:focus,
+:focus-visible,
+:focus-within,
+:focus-visible::after {
+  outline: none !important;
 }
