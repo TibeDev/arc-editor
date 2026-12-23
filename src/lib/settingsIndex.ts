@@ -12,6 +12,38 @@ export type SettingsCategoryId =
   | "notifications"
   | "updates";
 
+export const SETTINGS_CATEGORY_STORAGE_KEY = "arc.settings.category";
+const SETTINGS_CATEGORY_IDS = new Set<SettingsCategoryId>([
+  "appearance",
+  "effects",
+  "editor",
+  "terminal",
+  "ai",
+  "speech",
+  "general",
+  "remote",
+  "notifications",
+  "updates",
+]);
+
+export function rememberSettingsCategory(category: SettingsCategoryId) {
+  try {
+    localStorage.setItem(SETTINGS_CATEGORY_STORAGE_KEY, category);
+  } catch {
+    // localStorage can be unavailable in restricted webviews.
+  }
+}
+
+export function readRememberedSettingsCategory(): SettingsCategoryId | null {
+  try {
+    const saved = localStorage.getItem(SETTINGS_CATEGORY_STORAGE_KEY);
+    const migrated = saved === "typography" ? "appearance" : saved === "files" ? "general" : saved;
+    return SETTINGS_CATEGORY_IDS.has(migrated as SettingsCategoryId) ? migrated as SettingsCategoryId : null;
+  } catch {
+    return null;
+  }
+}
+
 export type SettingsIndexEntry = {
   id: string;
   label: string;

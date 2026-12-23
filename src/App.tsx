@@ -36,7 +36,6 @@ import {
   FolderOpen,
   GitBranch,
   MessagesSquare,
-  MonitorSmartphone,
   Play,
   Puzzle,
   Settings as SettingsIcon,
@@ -78,6 +77,7 @@ import type {
   PluginToolbarGroup,
 } from "./lib/pluginRuntime";
 import { resolveInterfaceFont } from "./lib/settings";
+import { rememberSettingsCategory } from "./lib/settingsIndex";
 import {
   contentFingerprint,
   extensionOf,
@@ -133,7 +133,6 @@ import {
   MIN_VIEWER_WIDTH,
   PLUGIN_TAB_KEY,
   PREVIEW_PREFIX,
-  REMOTE_TAB_KEY,
   RUN_DEBUG_TAB_KEY,
 } from "./app/constants";
 import {
@@ -166,7 +165,6 @@ const IssuesPanel = lazy(() =>
   })),
 );
 const PluginPanel = lazy(() => import("./components/PluginPanel"));
-const RemotePanel = lazy(() => import("./components/RemotePanel"));
 const ThemeMaker = lazy(() => import("./components/ThemeMaker"));
 const BuildWizard = lazy(() => import("./components/BuildWizard"));
 const AgentsWorkspace = lazy(
@@ -276,6 +274,7 @@ function App() {
     commitSettings,
     themeMakerOpen,
     setThemeMakerOpen,
+    settingsOpen,
     setSettingsOpen,
     setMessage,
   });
@@ -961,7 +960,10 @@ function App() {
     openAgentsPanel();
   };
 
-  const openRemotePanel = () => showTab(REMOTE_TAB_KEY);
+  const openRemoteSettings = () => {
+    rememberSettingsCategory("remote");
+    setSettingsOpen(true);
+  };
 
   const openPluginPanel = () => showTab(PLUGIN_TAB_KEY);
 
@@ -1801,7 +1803,7 @@ function App() {
     openAgentsPanel,
     openBuilderPanel,
     openIssuesPanel,
-    openRemotePanel,
+    openRemoteSettings,
     openFile,
     deleteEntries,
     renameEntry,
@@ -1918,7 +1920,7 @@ function App() {
     openBuilderPanel,
     openGithubPanel,
     openIssuesPanel,
-    openRemotePanel,
+    openRemoteSettings,
     openPreview,
     activeEditorPath,
     saveFile,
@@ -2151,11 +2153,6 @@ function App() {
       agentsPanel={agentsPanel}
       agentsVisible={
         group.id === activeGroupId && group.activePath === AGENTS_TAB_KEY
-      }
-      remotePanel={
-        <Suspense fallback={<div className="editor-empty" />}>
-          <RemotePanel />
-        </Suspense>
       }
       issuesPanel={
         <Suspense fallback={<div className="editor-empty" />}>
@@ -2434,21 +2431,6 @@ function App() {
         >
           <CircleDot size={15} />
         </IconButton>
-      ),
-    },
-    {
-      id: "remote",
-      node: (
-        <button
-          type="button"
-          className={toolbarButtonClass("remote")}
-          data-toolbar-id="remote"
-          aria-label="Open Remote Development"
-          onClick={openRemotePanel}
-          {...toolbarDragProps("remote")}
-        >
-          <MonitorSmartphone size={15} />
-        </button>
       ),
     },
     {

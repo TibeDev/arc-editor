@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 const themes = ["classic", "modern", "light"] as const;
-const surfaces = ["settings", "github", "issues", "plugins", "agents", "build", "remote-panel", "app"] as const;
+const surfaces = ["settings", "github", "issues", "plugins", "agents", "build", "app"] as const;
 const widths = [1280, 760, 640, 480] as const;
 
 async function settle(page: Page) {
@@ -248,7 +248,7 @@ test("pointer targets meet minimum size for sliders and remote revocation", asyn
   const slider = page.locator('.settings-row input[type="range"]').first();
   const sliderBox = await slider.boundingBox();
   expect(sliderBox?.height ?? 0).toBeGreaterThanOrEqual(24);
-  await page.goto("/?preview=remote-panel&theme=modern");
+  await page.goto("/?preview=settings&category=remote&theme=modern");
   await settle(page);
   const revokeBox = await page.getByRole("button", { name: "Revoke all" }).boundingBox();
   expect(revokeBox?.height ?? 0).toBeGreaterThanOrEqual(24);

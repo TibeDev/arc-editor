@@ -35,8 +35,8 @@ Files, editor, terminal, browser, GitHub, and AI agents in one window. Works wit
 | GitHub | Settings |
 | --- | --- |
 | ![GitHub](docs/design/screens/github-modern-wide.png) | ![Settings](docs/design/screens/settings-modern-wide.png) |
-| **Plugins** | **Remote** |
-| ![Plugins](docs/design/screens/plugins-modern-wide.png) | ![Remote](docs/design/screens/remote-panel-modern-wide.png) |
+| **Plugins** | **Build** |
+| ![Plugins](docs/design/screens/plugins-modern-wide.png) | ![Build](docs/design/screens/build-modern-wide.png) |
 
 ## Install
 

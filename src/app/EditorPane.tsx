@@ -34,7 +34,6 @@ import {
   ISSUES_TAB_KEY,
   PLUGIN_TAB_KEY,
   PLUGIN_VIEW_PREFIX,
-  REMOTE_TAB_KEY,
   RUN_DEBUG_TAB_KEY,
 } from "./constants";
 import "./EditorPane.css";
@@ -78,7 +77,6 @@ export function EditorPane({
   onConflictKeep,
   issuesPanel,
   pluginPanel,
-  remotePanel,
   builderPanel,
   agentsPanel,
   agentsVisible,
@@ -130,7 +128,6 @@ export function EditorPane({
   onConflictKeep?: (path: string) => void;
   issuesPanel: ReactNode;
   pluginPanel: ReactNode;
-  remotePanel: ReactNode;
   builderPanel: ReactNode;
   agentsPanel: (visible: boolean) => ReactNode;
   agentsVisible: boolean;
@@ -886,7 +883,6 @@ export function EditorPane({
       )}
       {group.activePath === ISSUES_TAB_KEY && issuesPanel}
       {group.activePath === PLUGIN_TAB_KEY && pluginPanel}
-      {group.activePath === REMOTE_TAB_KEY && remotePanel}
       {group.activePath === RUN_DEBUG_TAB_KEY && runDebugPanel}
       {group.activePath === DEBUG_CONSOLE_TAB_KEY && debugConsolePanel}
       {(() => {

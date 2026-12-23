@@ -362,7 +362,8 @@
   border-color: var(--app-border);
 }
 .app-shell.app-theme-arc-modern .settings-dialog {
-  background: var(--app-canvas);
+  border-color: color-mix(in srgb, var(--app-border) 42%, transparent);
+  background: color-mix(in srgb, var(--app-canvas) 94%, var(--app-text));
 }
 @media (min-width: 861px) {
   .app-shell.app-theme-arc-modern .settings-nav {
@@ -370,8 +371,8 @@
   }
 }
 .app-shell.app-theme-arc-modern .settings-card {
-  border-color: var(--app-border);
-  background: color-mix(in srgb, var(--app-surface) 55%, var(--app-canvas));
+  border-color: color-mix(in srgb, var(--app-border) 38%, transparent);
+  background: color-mix(in srgb, var(--app-surface) 45%, var(--app-canvas));
 }
 .app-shell.app-theme-arc-modern .debug-console-eval,
 .app-shell.app-theme-arc-modern .plugin-header,
@@ -379,11 +380,13 @@
 .app-shell.app-theme-arc-modern .run-debug-config-row,
 .app-shell.app-theme-arc-modern .run-debug-breakpoint-row,
 .app-shell.app-theme-arc-modern .run-debug-scope,
-.app-shell.app-theme-arc-modern .settings-row + .settings-row,
 .app-shell.app-theme-arc-modern .settings-agent-detail,
 .app-shell.app-theme-arc-modern .ui-card-header,
 .app-shell.app-theme-arc-modern .ui-card-footer {
   border-color: var(--app-border-subtle);
+}
+.app-shell.app-theme-arc-modern .settings-row + .settings-row {
+  border-color: color-mix(in srgb, var(--app-border) 30%, transparent);
 }
 .app-shell.app-theme-arc-modern .github-change {
   border-bottom-color: color-mix(in srgb, var(--app-border), transparent 40%);

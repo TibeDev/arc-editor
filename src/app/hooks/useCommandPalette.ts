@@ -18,7 +18,7 @@ export function useCommandPalette({
   openBuilderPanel,
   openGithubPanel,
   openIssuesPanel,
-  openRemotePanel,
+  openRemoteSettings,
   openPreview,
   activeEditorPath,
   saveFile,
@@ -54,7 +54,7 @@ export function useCommandPalette({
   openBuilderPanel: () => void;
   openGithubPanel: () => void;
   openIssuesPanel: () => void;
-  openRemotePanel: () => void;
+  openRemoteSettings: () => void;
   openPreview: (url?: string) => void;
   activeEditorPath: () => string | undefined;
   saveFile: (path: string) => Promise<boolean>;
@@ -118,8 +118,8 @@ export function useCommandPalette({
     { id: "open-issues", title: "Open Issues", run: openIssuesPanel },
     {
       id: "open-remote",
-      title: "Open Remote Development",
-      run: openRemotePanel,
+      title: "Open Remote Settings",
+      run: openRemoteSettings,
     },
     {
       id: "open-preview",

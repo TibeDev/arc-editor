@@ -2,7 +2,7 @@
 
 Anatomy of each surface type, measured from the code on 2026-12-04. Copy the reference file's structure and classes; do not invent a new layout. Reference images live in `screens/` as `<surface>-<theme>-<wide|narrow>.png`.
 
-## Editor-tab panel (Git, Plugins, Remote, Build, Agents)
+## Editor-tab panel (Git, Plugins, Build, Agents)
 
 Opens as an editor tab inside `.editor-pane`.
 
@@ -14,7 +14,7 @@ Opens as an editor tab inside `.editor-pane`.
 | Section gap | `--space-xl` (16 px) between groups, `--space-sm` inside a group |
 | Narrow width | Header actions stay on one row; secondary text truncates with ellipsis; columns stack |
 
-Reference: `src/components/GithubPanel.tsx` with `GithubPanel.css`. For a list-plus-actions panel copy `src/components/PluginPanel.tsx`. Screens: `screens/github-*.png`, `screens/plugins-*.png`, `screens/remote-panel-*.png`, `screens/build-*.png`.
+Reference: `src/components/GithubPanel.tsx` with `GithubPanel.css`. For a list-plus-actions panel copy `src/components/PluginPanel.tsx`. Screens: `screens/github-*.png`, `screens/plugins-*.png`, `screens/build-*.png`.
 
 ## Settings-like panel
 

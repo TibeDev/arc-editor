@@ -42,6 +42,7 @@ export function useThemes({
   commitSettings,
   themeMakerOpen,
   setThemeMakerOpen,
+  settingsOpen,
   setSettingsOpen,
   setMessage,
 }: {
@@ -50,6 +51,7 @@ export function useThemes({
   commitSettings: (patch: Partial<AppSettings>) => void;
   themeMakerOpen: boolean;
   setThemeMakerOpen: (open: boolean) => void;
+  settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
   setMessage: (update: string | ((current: string) => string)) => void;
 }) {
@@ -169,7 +171,7 @@ export function useThemes({
       ("selectedTheme" in patch &&
         patch.selectedTheme !== settings.selectedTheme) ||
       ("appTheme" in patch && patch.appTheme !== settings.appTheme);
-    if (settings.themeTransitionEnabled && themeChanged)
+    if (settings.themeTransitionEnabled && themeChanged && !settingsOpen)
       void revealThemeChange(
         () => commitSettings(patch),
         (
