@@ -24,8 +24,9 @@ import type * as Monaco from "monaco-editor";
 import type { AppSettings, ThemeDefinition } from "./settings";
 import { loadSettings } from "./settings";
 import { SETTINGS_INDEX } from "./settingsIndex";
-import { compareVersions, fetchPluginFiles } from './marketplace';
+import { compareVersions, fetchPluginFiles, fetchRegistryIndex } from './marketplace';
 import type { MarketplaceEntry } from './marketplace';
+import type { ProfilePlugin } from './profileSync';
 import { loadPluginModuleGraph } from "./pluginModules";
 import { showArcDialog } from "./dialog";
 import {
@@ -90,6 +91,7 @@ const builtinPluginSourceLoaders: Record<string, () => Promise<string>> = import
 const builtinIconLoaders: Record<string, () => Promise<string>> = import.meta.glob<string>("../../plugins/*/icon.svg", { query: "?raw", import: "default" });
 
 const disabledStorageKey = "arc.plugins.disabled";
+const marketplaceStorageKey = "arc.plugins.marketplace";
 const builtinsSeededKey = "arc.plugins.builtinsSeeded";
 const prunedBuiltinsKey = "arc.plugins.prunedBuiltins";
 const removedBuiltinPluginIds = ["xampp", "api-tester"];
@@ -1000,6 +1002,29 @@ function readDisabledIds(): Set<string> {
   } catch {
     return new Set();
   }
+}
+
+type MarketplaceVersions = Record<string, string>;
+
+function readMarketplaceVersions(): MarketplaceVersions {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(marketplaceStorageKey) ?? "{}");
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const records: MarketplaceVersions = {};
+    for (const [id, version] of Object.entries(value)) {
+      if (/^[a-z0-9][a-z0-9._-]{1,63}$/.test(id) && typeof version === "string" && version.trim()) {
+        records[id] = version;
+      }
+    }
+    // eslint-disable-next-line quality/no-known-value-widening -- Marketplace keys are arbitrary plugin IDs.
+    return records;
+  } catch {
+    return {};
+  }
+}
+
+function writeMarketplaceVersions(records: Record<string, string>): void {
+  localStorage.setItem(marketplaceStorageKey, JSON.stringify(records));
 }
 
 function parseManifest(value: unknown, allowBuiltin = false): PluginManifest {
@@ -3099,7 +3124,7 @@ export function usePluginRuntime(
 
   const installPluginFromFiles = useCallback(async (
     files: Map<string, Uint8Array>,
-    options: { preserveEnabledState?: boolean } = {},
+    options: { preserveEnabledState?: boolean; enabled?: boolean; marketplace?: boolean } = {},
   ): Promise<PluginManifest> => {
     if (files.size === 0) throw new Error("Plugin contains no files.");
     for (const path of files.keys()) assertSafePluginFile(path);
@@ -3158,10 +3183,14 @@ export function usePluginRuntime(
     }
 
     const disabled = readDisabledIds();
-    const enabled = options.preserveEnabledState ? !disabled.has(manifest.id) : true;
+    const enabled = options.enabled ?? (options.preserveEnabledState ? !disabled.has(manifest.id) : true);
     if (enabled) disabled.delete(manifest.id);
     else disabled.add(manifest.id);
     localStorage.setItem(disabledStorageKey, JSON.stringify([...disabled]));
+    const marketplace = readMarketplaceVersions();
+    if (options.marketplace) marketplace[manifest.id] = manifest.version;
+    else delete marketplace[manifest.id];
+    writeMarketplaceVersions(marketplace);
     const nextPlugin: InstalledPlugin = { ...manifest, enabled, builtin: false };
     if (enabled) nextPlugin.source = source;
     setPlugins((current) => [
@@ -3250,7 +3279,7 @@ export function usePluginRuntime(
     } else if (!(await confirmPluginInstall(`Install “${manifest.name}”${entry.author ? ` by ${entry.author}` : ""}?`, "Install"))) {
       return null;
     }
-    return installPluginFromFiles(files, { preserveEnabledState: true });
+    return installPluginFromFiles(files, { preserveEnabledState: true, marketplace: true });
   }, [installPluginFromFiles]);
 
   const installBuiltin = useCallback(async (id: string) => {
@@ -3301,7 +3330,137 @@ export function usePluginRuntime(
     const disabled = readDisabledIds();
     disabled.delete(id);
     localStorage.setItem(disabledStorageKey, JSON.stringify([...disabled]));
+    const marketplace = readMarketplaceVersions();
+    delete marketplace[id];
+    writeMarketplaceVersions(marketplace);
   }, []);
+
+  const getProfilePlugins = useCallback(() => {
+    const marketplace = readMarketplaceVersions();
+    const managed: ProfilePlugin[] = [];
+    const localNames: string[] = [];
+    for (const plugin of pluginsRef.current) {
+      if (plugin.builtin) continue;
+      if (Object.hasOwn(marketplace, plugin.id)) {
+        managed.push({ id: plugin.id, version: plugin.version, enabled: plugin.enabled });
+      } else {
+        localNames.push(plugin.name);
+      }
+    }
+    managed.sort((left, right) => left.id.localeCompare(right.id));
+    localNames.sort((left, right) => left.localeCompare(right));
+    return { managed, localNames };
+  }, []);
+
+  const applyProfilePlugins = useCallback(async (
+    desired: ProfilePlugin[],
+    options: { beforeApply?: () => Promise<void> } = {},
+  ): Promise<string[]> => {
+    if (!Array.isArray(desired)) throw new Error("Profile plugins must be a list.");
+    const seen = new Set<string>();
+    for (const target of desired) {
+      if (
+        !target ||
+        typeof target.id !== "string" ||
+        !/^[a-z0-9][a-z0-9._-]{1,63}$/.test(target.id) ||
+        typeof target.version !== "string" ||
+        !target.version.trim() ||
+        typeof target.enabled !== "boolean" ||
+        seen.has(target.id)
+      ) {
+        throw new Error("Profile plugins contain an invalid entry.");
+      }
+      seen.add(target.id);
+      if (builtinPackages.some((builtin) => builtin.manifest.id === target.id)) {
+        throw new Error(`Plugin ID ${target.id} is reserved by a built-in plugin.`);
+      }
+    }
+    const localPluginNames = () => {
+      const marketplace = readMarketplaceVersions();
+      return pluginsRef.current
+        .filter((plugin) => !plugin.builtin && !Object.hasOwn(marketplace, plugin.id))
+        .map((plugin) => plugin.name)
+        .sort((left, right) => left.localeCompare(right));
+    };
+    const assertNoLocalCollisions = () => {
+      const local = pluginsRef.current.filter((plugin) => {
+        if (plugin.builtin) return false;
+        return !Object.hasOwn(readMarketplaceVersions(), plugin.id);
+      });
+      for (const target of desired) {
+        const collision = local.find((plugin) => plugin.id === target.id);
+        if (collision) {
+          throw new Error(`Cannot apply plugin ${target.id}: local plugin “${collision.name}” uses the same ID.`);
+        }
+      }
+    };
+    assertNoLocalCollisions();
+    const prepared: { desired: ProfilePlugin; files: Map<string, Uint8Array> }[] = [];
+    if (desired.length > 0) {
+      const { index } = await fetchRegistryIndex();
+      const entries = new Map(
+        index.plugins
+          .filter((entry) => entry.type === "plugin")
+          .map((entry) => [entry.id, entry]),
+      );
+      for (const target of desired) {
+        const entry = entries.get(target.id);
+        if (!entry) {
+          throw new Error(`Plugin ${target.id} is not in the marketplace registry.`);
+        }
+        if (entry.version !== target.version) {
+          throw new Error(
+            `Marketplace version ${entry.version} does not match profile version ${target.version} for ${target.id}.`,
+          );
+        }
+      }
+      for (const target of desired) {
+        const entry = entries.get(target.id) as MarketplaceEntry;
+        const files = await fetchPluginFiles(entry);
+        const manifestBytes = files.get("plugin.json");
+        if (!manifestBytes) throw new Error(`Plugin ${target.id} is missing plugin.json.`);
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(new TextDecoder().decode(manifestBytes));
+        } catch {
+          throw new Error(`Plugin ${target.id} has an invalid plugin.json.`);
+        }
+        const manifest = parseManifest(parsed);
+        if (manifest.id !== target.id) {
+          throw new Error(`Plugin ${target.id} plugin.json ID does not match the marketplace entry.`);
+        }
+        if (manifest.version !== target.version) {
+          throw new Error(`Plugin ${target.id} plugin.json version does not match the profile.`);
+        }
+        if (!files.has(manifest.main)) throw new Error(`Plugin ${target.id} is missing main.js.`);
+        prepared.push({ desired: target, files });
+      }
+    }
+    assertNoLocalCollisions();
+    const skippedLocalNames = localPluginNames();
+    if (options.beforeApply) await options.beforeApply();
+    for (const item of prepared) {
+      await installPluginFromFiles(item.files, {
+        enabled: item.desired.enabled,
+        marketplace: true,
+      });
+    }
+    const desiredIds = new Set(desired.map((plugin) => plugin.id));
+    const marketplace = readMarketplaceVersions();
+    for (const id of Object.keys(marketplace)) {
+      if (desiredIds.has(id)) continue;
+      const folder = await join(await appDataDir(), "plugins", id);
+      if (await exists(folder)) await remove(folder, { recursive: true });
+      setPlugins((current) => current.filter((plugin) => plugin.id !== id));
+      const disabled = readDisabledIds();
+      disabled.delete(id);
+      localStorage.setItem(disabledStorageKey, JSON.stringify([...disabled]));
+      const records = readMarketplaceVersions();
+      delete records[id];
+      writeMarketplaceVersions(records);
+    }
+    return skippedLocalNames;
+  }, [installPluginFromFiles]);
 
   useEffect(() => {
     let disposed = false;
@@ -3361,6 +3520,8 @@ export function usePluginRuntime(
     installBuiltin,
     setEnabled,
     uninstall,
+    getProfilePlugins,
+    applyProfilePlugins,
     formatWithPlugins,
     applyWillSave,
   };

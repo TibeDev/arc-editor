@@ -3,6 +3,7 @@ import type {
   DragEvent as ReactDragEvent,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
+  ReactNode,
   RefObject,
 } from "react";
 import {
@@ -43,6 +44,7 @@ export function FileExplorer({
   expanded,
   selectedPaths,
   selectedPath,
+  profileBar,
   selectedDirectory,
   dropTargetPath,
   newItemKind,
@@ -102,6 +104,7 @@ export function FileExplorer({
   expanded: Set<string>;
   selectedPaths: Set<string>;
   selectedPath: string;
+  profileBar?: ReactNode;
   selectedDirectory: string;
   dropTargetPath: string | null;
   newItemKind: NewItemKind | null;
@@ -617,6 +620,7 @@ export function FileExplorer({
               <div className="empty-hint">No visible files.</div>
             )}
           </div>
+          <div className="file-explorer-footer">{profileBar}</div>
         </aside>
       )}
       {workspace && (
@@ -646,14 +650,17 @@ export function FileExplorer({
         </div>
       )}
       {workspace && !viewerOpen && (
-        <button
-          type="button"
-          className="show-file-explorer"
-          aria-label="Show file viewer (Ctrl+B)"
-          onClick={() => setViewerOpen(true)}
-        >
-          <PanelLeftOpen size={15} />
-        </button>
+        <div className="collapsed-file-explorer">
+          <button
+            type="button"
+            className="show-file-explorer"
+            aria-label="Show file viewer (Ctrl+B)"
+            onClick={() => setViewerOpen(true)}
+          >
+            <PanelLeftOpen size={15} />
+          </button>
+          <div className="collapsed-file-explorer-footer">{profileBar}</div>
+        </div>
       )}
     </>
   );

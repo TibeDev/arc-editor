@@ -14,7 +14,7 @@ import {
   providerStatus,
   threadDetail,
 } from "./agents";
-import { githubRepos, githubStatus } from "./github";
+import { githubAccount, githubProfileGist, githubRepos, githubStatus } from "./github";
 import { githubIssueDetail, githubIssuePage } from "./githubIssues";
 import { peerOverview, remoteStatus } from "./remote";
 import { sttModels, sttStatus } from "./stt";
@@ -64,6 +64,22 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   github_status: () => githubStatus,
   github_auth_status: () => true,
   github_cli_status: () => githubCliStatus,
+  github_account_get: () => githubAccount,
+  github_oauth_start: () => ({
+    attemptId: 1,
+    userCode: "ABCD-1234",
+    verificationUri: "https://github.com/login/device",
+    expiresIn: 900,
+    intervalSeconds: 5,
+  }),
+  github_oauth_poll: () => ({ status: "pending", intervalSeconds: 5, account: null }),
+  github_oauth_cancel: () => null,
+  github_oauth_logout: () => null,
+  github_profile_gist_get: () => null,
+  github_profile_gist_save: (args) => ({
+    ...githubProfileGist,
+    content: typeof args?.content === "string" ? args.content : "",
+  }),
   github_list_repos: () => githubRepos,
   github_list_issues: (args) =>
     githubIssuePage(Number(args?.page ?? 1) || 1, Number(args?.perPage ?? 30) || 30),

@@ -46,6 +46,8 @@ sherpa-onnx = "2.0.3"
 cpal = "0.18"
 chrono = "0.4"
 rusqlite = { version = "0.44", features = ["bundled"] }
+# Compile OpenSSL (used by web-push) into the app: CI runners and user machines have none.
+openssl = { version = "0.10", features = ["vendored"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -57,9 +59,6 @@ windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Securit
 gtk = "0.19"
 gdk = "0.19"
 webkit2gtk = "3.0"
-
-# Compile OpenSSL (used by web-push) into the app: CI runners and user machines have none.
-openssl = { version = "0.10", features = ["vendored"] }
 
 [profile.release]
 opt-level = 3

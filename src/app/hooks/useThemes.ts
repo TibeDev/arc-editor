@@ -12,8 +12,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   deleteAppTheme as deleteAppThemeFiles,
   loadAppThemes,
+  normalizeAppThemeDefinition,
   saveAppTheme,
   setAppThemeRegistry,
+  validateAppThemeCss,
 } from "../../lib/appThemes";
 import { appThemeBaseId, generateAppTheme } from "../../lib/appThemeGenerator";
 import type { AppThemeDraft } from "../../lib/appThemeGenerator";
@@ -61,31 +63,65 @@ export function useThemes({
   const [customAppThemeIds, setCustomAppThemeIds] = useState<Set<string>>(
     new Set(),
   );
+  const [colorThemesReady, setColorThemesReady] = useState(false);
+  const [appThemesReady, setAppThemesReady] = useState(false);
   const [themePreview, setThemePreview] = useState<ThemeDefinition | null>(
     null,
   );
 
   const reloadColorThemes = useCallback(async () => {
-    if (!isTauri()) {
-      const saved = Object.keys(localStorage)
-        .filter((key) => key.startsWith("arc.theme."))
-        .flatMap((key) => {
-          try {
-            const value: unknown = JSON.parse(
-              localStorage.getItem(key) ?? "null",
-            );
-            const theme = normalizeThemeDefinition(value);
-            return theme ? [theme] : [];
-          } catch {
-            return [];
-          }
-        });
+    try {
+      if (!isTauri()) {
+        const saved = Object.keys(localStorage)
+          .filter((key) => key.startsWith("arc.theme."))
+          .flatMap((key) => {
+            try {
+              const value: unknown = JSON.parse(
+                localStorage.getItem(key) ?? "null",
+              );
+              const theme = normalizeThemeDefinition(value);
+              return theme ? [theme] : [];
+            } catch {
+              return [];
+            }
+          });
+        const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
+        saved.forEach((theme) => merged.set(theme.id, theme));
+        setThemes([...merged.values()]);
+        setCustomThemeIds(
+          new Set(
+            saved
+              .filter(
+                (theme) =>
+                  !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id),
+              )
+              .map((theme) => theme.id),
+          ),
+        );
+        return;
+      }
+      const themesPath = await join(await appDataDir(), "themes");
+      const entries = await readDir(themesPath).catch(() => []);
+      const loaded = (
+        await Promise.all(
+          entries.map(async (entry): Promise<ThemeDefinition | null> => {
+            if (!entry.isDirectory) return null;
+            try {
+              const path = await join(themesPath, entry.name, "theme.json");
+              const value: unknown = JSON.parse(await readTextFile(path));
+              return normalizeThemeDefinition(value);
+            } catch {
+              return null;
+            }
+          }),
+        )
+      ).filter((theme): theme is ThemeDefinition => theme !== null);
       const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
-      saved.forEach((theme) => merged.set(theme.id, theme));
+      loaded.forEach((theme) => merged.set(theme.id, theme));
       setThemes([...merged.values()]);
       setCustomThemeIds(
         new Set(
-          saved
+          loaded
             .filter(
               (theme) =>
                 !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id),
@@ -93,53 +129,33 @@ export function useThemes({
             .map((theme) => theme.id),
         ),
       );
-      return;
+    } finally {
+      setColorThemesReady(true);
     }
-    const themesPath = await join(await appDataDir(), "themes");
-    const entries = await readDir(themesPath).catch(() => []);
-    const loaded = (
-      await Promise.all(
-        entries.map(async (entry): Promise<ThemeDefinition | null> => {
-          if (!entry.isDirectory) return null;
-          try {
-            const path = await join(themesPath, entry.name, "theme.json");
-            const value: unknown = JSON.parse(await readTextFile(path));
-            return normalizeThemeDefinition(value);
-          } catch {
-            return null;
-          }
-        }),
-      )
-    ).filter((theme): theme is ThemeDefinition => theme !== null);
-    const merged = new Map(BUILTIN_THEMES.map((theme) => [theme.id, theme]));
-    loaded.forEach((theme) => merged.set(theme.id, theme));
-    setThemes([...merged.values()]);
-    setCustomThemeIds(
-      new Set(
-        loaded
-          .filter(
-            (theme) =>
-              !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id),
-          )
-          .map((theme) => theme.id),
-      ),
-    );
   }, []);
 
-  const reloadAppThemeList = useCallback(async () => {
-    const loaded = await loadAppThemes();
-    const custom = loaded.filter(
-      (theme) => !APP_THEMES.some((builtin) => builtin.id === theme.id),
-    );
-    const merged = [...APP_THEMES, ...custom];
-    setAppThemes(merged);
-    setCustomAppThemeIds(new Set(custom.map((theme) => theme.id)));
-    setAppThemeRegistry(merged);
-    setSettings((current) =>
-      merged.some((theme) => theme.id === current.appTheme)
-        ? current
-        : { ...current, appTheme: DEFAULT_SETTINGS.appTheme },
-    );
+  const reloadAppThemeList = useCallback(async (options?: {
+    preserveSelection?: boolean;
+  }) => {
+    try {
+      const loaded = await loadAppThemes();
+      const custom = loaded.filter(
+        (theme) => !APP_THEMES.some((builtin) => builtin.id === theme.id),
+      );
+      const merged = [...APP_THEMES, ...custom];
+      setAppThemes(merged);
+      setCustomAppThemeIds(new Set(custom.map((theme) => theme.id)));
+      setAppThemeRegistry(merged);
+      if (!options?.preserveSelection) {
+        setSettings((current) =>
+          merged.some((theme) => theme.id === current.appTheme)
+            ? current
+            : { ...current, appTheme: DEFAULT_SETTINGS.appTheme },
+        );
+      }
+    } finally {
+      setAppThemesReady(true);
+    }
   }, [setSettings]);
 
   const refreshThemes = async () => {
@@ -225,6 +241,125 @@ export function useThemes({
     );
     if (custom) setCustomThemeIds((current) => new Set([...current, theme.id]));
   };
+
+  const replaceCustomThemes = useCallback(
+    async (desired: ThemeDefinition[]) => {
+      const normalized: ThemeDefinition[] = [];
+      const seen = new Set<string>();
+      for (const value of desired) {
+        const theme = normalizeThemeDefinition(value);
+        if (!theme) throw new Error("Profile contains an invalid color theme.");
+        if (BUILTIN_THEMES.some((builtin) => builtin.id === theme.id)) {
+          throw new Error(`Color theme ID ${theme.id} is reserved by a built-in theme.`);
+        }
+        if (seen.has(theme.id)) {
+          throw new Error(`Profile contains duplicate color theme ${theme.id}.`);
+        }
+        seen.add(theme.id);
+        normalized.push(theme);
+      }
+      if (isTauri()) {
+        const themesPath = await join(await appDataDir(), "themes");
+        await mkdir(themesPath, { recursive: true });
+        const entries = await readDir(themesPath).catch(() => []);
+        for (const entry of entries) {
+          if (!entry.isDirectory) continue;
+          const id = entry.name;
+          if (seen.has(id) || BUILTIN_THEMES.some((builtin) => builtin.id === id)) continue;
+          await remove(await join(themesPath, id), { recursive: true });
+        }
+        for (const theme of normalized) {
+          const folder = await join(themesPath, theme.id);
+          await mkdir(folder, { recursive: true });
+          await writeTextFile(
+            await join(folder, "theme.json"),
+            JSON.stringify(theme, null, 2),
+          );
+        }
+      } else {
+        for (const key of Object.keys(localStorage)) {
+          if (!key.startsWith("arc.theme.")) continue;
+          const id = key.slice("arc.theme.".length);
+          if (seen.has(id) || BUILTIN_THEMES.some((builtin) => builtin.id === id)) continue;
+          localStorage.removeItem(key);
+        }
+        for (const theme of normalized) {
+          localStorage.setItem(`arc.theme.${theme.id}`, JSON.stringify(theme));
+        }
+      }
+      await reloadColorThemes();
+    },
+    [reloadColorThemes],
+  );
+
+  const replaceCustomAppThemes = useCallback(
+    async (desired: AppThemeDefinition[]) => {
+      const normalized: AppThemeDefinition[] = [];
+      const seen = new Set<string>();
+      for (const value of desired) {
+        const theme = normalizeAppThemeDefinition(
+          {
+            id: value.id,
+            name: value.name,
+            description: value.description,
+            tags: value.tags,
+            interfaceFont: value.interfaceFont,
+            editorFont: value.editorFont,
+            terminalFont: value.terminalFont,
+            defaultColorTheme: value.defaultColorTheme,
+          },
+          value.css ?? "",
+        );
+        if (!theme) throw new Error("Profile contains an invalid app theme manifest.");
+        if (APP_THEMES.some((builtin) => builtin.id === theme.id)) {
+          throw new Error(`App theme ID ${theme.id} is reserved by a built-in app theme.`);
+        }
+        const validation = validateAppThemeCss(theme.css ?? "", theme.id);
+        if (!validation.ok) {
+          throw new Error(`Invalid app theme CSS for ${theme.id}: ${validation.reason}.`);
+        }
+        if (seen.has(theme.id)) {
+          throw new Error(`Profile contains duplicate app theme ${theme.id}.`);
+        }
+        seen.add(theme.id);
+        normalized.push(theme);
+      }
+      if (isTauri()) {
+        const appThemesPath = await join(await appDataDir(), "app-themes");
+        const entries = await readDir(appThemesPath).catch(() => []);
+        for (const entry of entries) {
+          if (!entry.isDirectory) continue;
+          const id = entry.name;
+          if (seen.has(id) || APP_THEMES.some((builtin) => builtin.id === id)) continue;
+          await remove(await join(appThemesPath, id), { recursive: true });
+        }
+      } else {
+        for (const key of Object.keys(localStorage)) {
+          if (!key.startsWith("arc.app-theme.")) continue;
+          const id = key.slice("arc.app-theme.".length);
+          if (seen.has(id) || APP_THEMES.some((builtin) => builtin.id === id)) continue;
+          localStorage.removeItem(key);
+        }
+      }
+      for (const theme of normalized) {
+        await saveAppTheme(
+          {
+            id: theme.id,
+            name: theme.name,
+            description: theme.description,
+            tags: theme.tags,
+            interfaceFont: theme.interfaceFont,
+            editorFont: theme.editorFont,
+            terminalFont: theme.terminalFont,
+            defaultColorTheme: theme.defaultColorTheme,
+          },
+          theme.css ?? "",
+        );
+      }
+      await reloadAppThemeList({ preserveSelection: true });
+    },
+    [reloadAppThemeList],
+  );
 
   const persistTheme = async (theme: ThemeDefinition, custom: boolean) => {
     const saved = { ...theme, name: theme.name.trim() };
@@ -390,6 +525,7 @@ export function useThemes({
     appThemes,
     customAppThemeIds,
     themePreview,
+    themesReady: colorThemesReady && appThemesReady,
     setThemePreview,
     activeTheme,
     activeAppTheme,
@@ -407,6 +543,8 @@ export function useThemes({
     openAppThemesFolder,
     openThemeFolder,
     saveThemeFile,
+    replaceCustomThemes,
+    replaceCustomAppThemes,
     reloadColorThemes,
     reloadAppThemeList,
   };

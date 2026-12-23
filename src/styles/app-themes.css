@@ -97,7 +97,9 @@
 .app-theme-arc-modern .editor-pane + .editor-pane {
   border-left-color: var(--app-highlight);
 }
-.app-theme-arc-modern .editor-footer {
+.app-theme-arc-modern .editor-footer,
+.app-theme-arc-modern .file-explorer-footer,
+.app-theme-arc-modern .collapsed-file-explorer-footer {
   height: 28px;
   flex-basis: 28px;
   padding:0 var(--space-sm);
@@ -320,7 +322,9 @@
 .app-shell.app-theme-arc-modern .editor-pane + .editor-pane {
   border-left-color: var(--app-highlight);
 }
-.app-shell.app-theme-arc-modern .editor-footer {
+.app-shell.app-theme-arc-modern .editor-footer,
+.app-shell.app-theme-arc-modern .file-explorer-footer,
+.app-shell.app-theme-arc-modern .collapsed-file-explorer-footer {
   border-top-color: var(--app-highlight);
 }
 .app-shell.app-theme-arc-modern .command-palette-dialog > input {
@@ -558,7 +562,7 @@
 @supports not (corner-shape: squircle) {
   .app-theme-arc-sonoma .welcome-screen,
   .app-theme-arc-sonoma .file-explorer,
-  .app-theme-arc-sonoma .show-file-explorer,
+  .app-theme-arc-sonoma .collapsed-file-explorer,
   .app-theme-arc-sonoma .editor-root,
   .app-theme-arc-sonoma .command-palette-dialog,
   .app-theme-arc-sonoma .ui-dialog,
@@ -653,13 +657,20 @@
   outline: 1px solid var(--app-focus-ring);
   outline-offset: 1px;
 }
-.app-theme-arc-sonoma .show-file-explorer {
+.app-theme-arc-sonoma .collapsed-file-explorer {
   width: 40px;
   flex-basis: 40px;
   margin-right: var(--space-sm);
-  padding-top: var(--space-sm);
   border-radius: var(--radius-xl);
   background: var(--app-surface);
+  box-shadow: var(--app-shadow-sm);
+  overflow: hidden;
+}
+.app-theme-arc-sonoma .collapsed-file-explorer .show-file-explorer {
+  width: 100%;
+  flex-basis: auto;
+  padding-top: var(--space-sm);
+  background: transparent;
 }
 .app-theme-arc-sonoma .file-explorer-resizer {
   width: var(--space-sm);
@@ -732,13 +743,18 @@
 .app-theme-arc-sonoma .editor-tab .tab-close {
   border-radius: var(--radius-xs);
 }
-.app-theme-arc-sonoma .editor-footer {
+.app-theme-arc-sonoma .editor-footer,
+.app-theme-arc-sonoma .file-explorer-footer,
+.app-theme-arc-sonoma .collapsed-file-explorer-footer {
   height: 32px;
   flex-basis: 32px;
   padding: 0 var(--space-sm);
   border-top: 0;
   background: transparent;
   box-shadow: none;
+}
+.app-theme-arc-sonoma .profile-menu {
+  bottom: calc(var(--control-height-md) + var(--space-xl));
 }
 .app-theme-arc-sonoma .editor-pane + .editor-pane {
   border-left-color: transparent;
