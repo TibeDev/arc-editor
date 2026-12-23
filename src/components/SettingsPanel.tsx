@@ -1293,7 +1293,7 @@ export default function SettingsPanel({
                   <Input type="number" aria-label="Port" min={1024} max={65535} defaultValue={remoteStatus?.port ?? 4780} key={remoteStatus?.port} disabled={!remoteStatus || remoteBusy} onBlur={(event) => void changeRemotePort(Number(event.target.value))} />
                 </SettingRow>
                 <SettingToggleRow id="remoteAutoStart" label="Start automatically" description="Start the remote server whenever Arc opens." checked={remoteStatus?.autoStart ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteAutoStart(enabled)} />
-                <p className="settings-note">{remoteStatus?.running ? "Server is running." : "Server is stopped. Start it from the Remote Development panel."}</p>
+                <p className="settings-note">{remoteStatus?.running ? "Server is running." : "Server is stopped. Open Remote to start it again."}</p>
                 <SettingToggleRow id="remoteLan" label="Allow home network access" description="Listen on every network interface instead of only this computer and Tailscale." checked={remoteStatus?.lanEnabled ?? false} disabled={!remoteStatus || remoteBusy} onChange={(enabled) => void setRemoteLan(enabled)} />
                 {remoteStatus?.lanEnabled && <p className="settings-note settings-note-warning">Home network access uses unencrypted HTTP. Anyone on the network who sees the link can control agents on this computer. Use Tailscale when you can.</p>}
                 {remoteError && <p className="settings-note settings-note-error">{remoteError}</p>}

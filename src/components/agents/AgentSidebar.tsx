@@ -54,7 +54,6 @@ export default function AgentSidebar({
   openInEditor = "arc",
   allowWorktreeOpen = true,
   onClose,
-  onOpenRemoteSettings,
 }: {
   computers?: AgentComputer[];
   projects: AgentProject[];
@@ -79,7 +78,6 @@ export default function AgentSidebar({
   openInEditor?: OpenInEditor;
   allowWorktreeOpen?: boolean;
   onClose?: () => void;
-  onOpenRemoteSettings?: () => void;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(activeProjectId ? [activeProjectId] : []),
@@ -517,7 +515,7 @@ export default function AgentSidebar({
     computers.length > 0
       ? computers.map((computer) => ({
           id: computer.id,
-          name: computer.name,
+          name: computer.name.trim() || "Arc computer",
           local: computer.local,
           direct: computer.direct,
           projects: visibleProjects.filter(
@@ -766,18 +764,6 @@ export default function AgentSidebar({
         {shownSections.length === 0 ? (
           <li className="agents-empty-hint">
             {projects.length === 0 ? "Add a project to begin." : "No matches."}
-          </li>
-        ) : null}
-        {onOpenRemoteSettings ? (
-          <li className="agents-computer-link-row">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="agents-computer-link"
-              onClick={onOpenRemoteSettings}
-            >
-              Pair computers and hide peers in Remote settings
-            </Button>
           </li>
         ) : null}
         </ul>

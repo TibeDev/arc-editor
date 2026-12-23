@@ -10,6 +10,7 @@
 
 .remote-content {
   width: min(1200px, calc(100% - var(--space-3xl)));
+  min-width: 0;
   margin:0 auto;
   padding:var(--space-2xl) 0 var(--space-3xl);
   display: grid;
@@ -18,6 +19,7 @@
 
 .remote-share,
 .remote-devices {
+  min-width: 0;
   border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-xl);
   background: var(--app-raised);
@@ -31,6 +33,7 @@
 }
 
 .remote-share-top {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap:var(--space-2xl);
@@ -63,6 +66,8 @@
 }
 
 .remote-link-row {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -70,6 +75,8 @@
 }
 
 .remote-link-entry {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: stretch;
   gap:var(--space-sm);
@@ -86,6 +93,8 @@
 
 .remote-link {
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   min-height: var(--control-height-lg);
   padding:0 var(--space-lg);
   border: 0;
@@ -101,6 +110,7 @@
 .remote-link.action-button {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
   min-height: var(--control-height-lg);
   height: auto;
   display: flex;
@@ -214,11 +224,12 @@
 }
 
 .remote-device {
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap:var(--space-lg);
-  padding:var(--space-sm) var(--space-lg);
+  padding:var(--space-lg) var(--space-xl);
   border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-md);
   background: var(--app-surface);
@@ -240,7 +251,7 @@
   font-size: var(--font-xs);
 }
 
-@media (max-width: 600px) {
+@media (max-width: 860px) {
   .remote-share-top {
     flex-direction: column;
   }
@@ -255,12 +266,19 @@
 }
 
 .remote-computers {
+  min-width: 0;
   border: 1px solid var(--app-border-subtle);
   border-radius: var(--radius-xl);
   background: var(--app-raised);
-  padding: var(--space-xl);
+  padding: var(--space-2xl);
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-xl);
+}
+
+.remote-computer-list {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-sm);
 }
 
 .remote-computers .remote-section-heading {
@@ -269,35 +287,15 @@
   justify-content: space-between;
 }
 
-.remote-computers-off {
+.remote-connect-row {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-  justify-content: space-between;
-}
-
-.remote-subsection {
-  display: grid;
-  gap: var(--space-sm);
-}
-
-.remote-subsection h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin: 0;
-  font-size: var(--font-md);
-  font-weight: 600;
-}
-
-.remote-connect-row {
-  display: flex;
   gap: var(--space-sm);
   align-items: center;
 }
 
 .remote-connect-row .ui-input {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
 }

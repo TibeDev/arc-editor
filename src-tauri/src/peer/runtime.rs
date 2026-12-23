@@ -218,11 +218,11 @@ impl PeerRuntime {
         Self {
             app,
             local_env: local_env.clone(),
-            local_name,
+            local_name: local_name.clone(),
             boot_nonce: new_token(),
             store: Mutex::new(store),
             pending: Mutex::new(PendingStore::new()),
-            graph: Mutex::new(PeerGraph::new(local_env, String::new())),
+            graph: Mutex::new(PeerGraph::new(local_env, local_name)),
             local_catalog: Mutex::new(None),
             links: Mutex::new(HashMap::new()),
             connected: Mutex::new(HashSet::new()),
@@ -378,21 +378,32 @@ impl PeerRuntime {
             local: true,
         }];
         let hidden = self.store.lock_or_recover().hidden();
-        let direct: HashSet<String> = self
-            .store
-            .lock_or_recover()
-            .list()
+        let records = self.store.lock_or_recover().list();
+        let direct: HashSet<String> = records
+            .iter()
+            .map(|peer| peer.environment_id.clone())
+            .collect();
+        let names: HashMap<String, String> = records
             .into_iter()
-            .map(|peer| peer.environment_id)
+            .map(|peer| (peer.environment_id, peer.name))
             .collect();
         for route in self.graph.lock_or_recover().routes() {
             let is_hidden = hidden.contains(&route.source_id);
             if is_hidden && !include_hidden {
                 continue;
             }
+            let name = if route.name.trim().is_empty() {
+                names
+                    .get(&route.source_id)
+                    .filter(|name| !name.trim().is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| "Arc computer".to_string())
+            } else {
+                route.name.clone()
+            };
             list.push(ComputerInfo {
                 id: route.source_id.clone(),
-                name: route.name.clone(),
+                name,
                 direct: direct.contains(&route.source_id),
                 hidden: is_hidden,
                 local: false,
@@ -411,7 +422,13 @@ impl PeerRuntime {
         self.graph
             .lock_or_recover()
             .route(environment_id)
-            .map(|route| route.name)
+            .map(|route| {
+                if route.name.trim().is_empty() {
+                    environment_id.to_string()
+                } else {
+                    route.name
+                }
+            })
             .unwrap_or_else(|| environment_id.to_string())
     }
 
@@ -453,7 +470,11 @@ impl PeerRuntime {
             .map(|route| PeerIndirectView {
                 hidden: hidden.contains(&route.source_id),
                 environment_id: route.source_id,
-                name: route.name,
+                name: if route.name.trim().is_empty() {
+                    "Arc computer".to_string()
+                } else {
+                    route.name
+                },
                 hops: route.path.len().saturating_sub(1),
             })
             .collect();
@@ -545,13 +566,14 @@ impl PeerRuntime {
         }
         pending.remove_outgoing(&body.requester.environment_id);
         drop(pending);
-        let mut routes = body.requester.routes;
-        if routes.is_empty() {
-            if let Ok((base, _)) =
-                crate::peer::protocol::parse_link(&format!("{}#access=placeholder", outgoing.url))
-            {
-                routes.push(base);
-            }
+        let mut routes = reachable_urls(&body.requester.routes, "", 0);
+        let outgoing_base = outgoing.url.trim_end_matches('/').trim().to_string();
+        if !outgoing_base.is_empty()
+            && !routes
+                .iter()
+                .any(|route| route.eq_ignore_ascii_case(&outgoing_base))
+        {
+            routes.push(outgoing_base);
         }
         if self
             .store
@@ -662,8 +684,10 @@ impl PeerRuntime {
         pending: &PendingIncoming,
         own_token: &str,
     ) -> Result<(), String> {
-        let url = first_reachable_url(&pending.routes, &pending.address, pending.port)
-            .ok_or_else(|| "The requesting computer has no reachable route.".to_string())?;
+        let urls = reachable_urls(&pending.routes, &pending.address, pending.port);
+        if urls.is_empty() {
+            return Err("The requesting computer has no reachable route.".to_string());
+        }
         let requester = self.local_requester();
         let body = serde_json::to_value(PeerCompleteBody {
             requester,
@@ -671,13 +695,18 @@ impl PeerRuntime {
             request_token: pending.token_from_requester.clone(),
         })
         .map_err(|error| error.to_string())?;
-        post_ok(
-            &format!("{}/api/peer/complete", url.trim_end_matches('/')),
-            None,
-            body,
-        )
-        .await
-        .map(|_| ())
+        let mut errors = Vec::new();
+        for url in urls {
+            let endpoint = format!("{}/api/peer/complete", url.trim_end_matches('/'));
+            match post_ok(&endpoint, None, body.clone()).await {
+                Ok(_) => return Ok(()),
+                Err(error) => errors.push(format!("{url}: {error}")),
+            }
+        }
+        Err(format!(
+            "No route accepted the pairing response ({})",
+            errors.join("; ")
+        ))
     }
 
     fn finish_approved(
@@ -685,10 +714,7 @@ impl PeerRuntime {
         pending: &PendingIncoming,
         own_token: &str,
     ) -> Result<(), String> {
-        let mut routes = pending.routes.clone();
-        if routes.is_empty() {
-            routes.push(format!("http://{}:{}", pending.address, pending.port));
-        }
+        let routes = reachable_urls(&pending.routes, &pending.address, pending.port);
         let record = PeerRecord {
             environment_id: pending.environment_id.clone(),
             name: pending.name.clone(),

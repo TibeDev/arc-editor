@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { CircleCheck, Laptop, Link2, QrCode, RefreshCw, Trash2, Wifi } from "lucide-react";
+import { Link2, QrCode, RefreshCw, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { peerApi, remoteApi, useRemoteStatus } from '../lib/remote';
 import type { RemoteRoute } from '../lib/remote';
@@ -12,6 +12,7 @@ import { Button, Dialog, IconButton, Input } from "../ui";
 import "./RemotePanel.css";
 
 const QR_SIZE = 200;
+let remoteStopped = false;
 
 export default function RemotePanel() {
   const {
@@ -77,8 +78,9 @@ export default function RemotePanel() {
     }
   };
 
-  const start = () =>
-    run(async () => {
+  const start = useCallback(() => {
+    remoteStopped = false;
+    return run(async () => {
       setActionError("");
       const next = await remoteApi.start();
       if (!next.running || !next.firewall || next.firewallAllowed) return next;
@@ -90,13 +92,17 @@ export default function RemotePanel() {
         return next;
       }
     });
+  }, [run]);
 
   const runAction = (op: Parameters<typeof run>[0]) => {
     setActionError("");
     return run(op);
   };
 
-  const stop = () => runAction(() => remoteApi.stop());
+  const stop = () => {
+    remoteStopped = true;
+    return runAction(() => remoteApi.stop());
+  };
 
   const toggleHttps = (enable: boolean) =>
     runAction(() =>
@@ -109,6 +115,12 @@ export default function RemotePanel() {
   useEffect(() => {
     if (running) reloadPeers();
   }, [running, reloadPeers]);
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!status || status.running || autoStarted.current || remoteStopped) return;
+    autoStarted.current = true;
+    void start();
+  }, [status, start]);
   const url = status?.url ?? null;
   const sessions = status?.sessions ?? [];
   const routes = status?.routes ?? [];
@@ -185,16 +197,6 @@ export default function RemotePanel() {
       return;
     }
     if (!status?.running) {
-      const choice = await showArcDialog({
-        title: "Turn on Remote Development?",
-        message:
-          "Other Arc computers need this computer's Remote server on so they can reach it back.",
-        buttons: [
-          { label: "Cancel", value: "cancel" },
-          { label: "Turn on and connect", value: "start", primary: true },
-        ],
-      });
-      if (choice !== "start") return;
       await start();
       const next = await remoteApi.status();
       if (!next.running) return;
@@ -320,96 +322,13 @@ export default function RemotePanel() {
               <RefreshCw size={15} />
             </IconButton>
           </div>
-          {!running ? (
-            <div className="remote-computers-off">
-              <p className="remote-hint">
-                Sharing chats between Arc computers uses Remote Development. Turn
-                the server on to connect this computer with other Arc computers.
-              </p>
-              <Button
-                variant="primary"
-                loading={busy}
-                disabled={!status || busy}
-                onClick={() => void start()}
-              >
-                Start server
-              </Button>
-            </div>
-          ) : null}
           {peerError ? <div className="remote-error" role="alert">{peerError}</div> : null}
-          <div className="remote-subsection">
-            <h3><Laptop size={15} /> Connect with link</h3>
-            <div className="remote-connect-row">
-              <Input
-                value={linkValue}
-                placeholder="Paste a Remote access link"
-                aria-label="Remote access link"
-                onChange={(event) => setLinkValue(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void connectLink();
-                }}
-              />
-              <Button
-                variant="secondary"
-                disabled={peerBusy || !linkValue.trim()}
-                onClick={() => void connectLink()}
-              >
-                <Link2 size={15} /> Connect
-              </Button>
-            </div>
-            <p className="remote-hint">
-              Possessing a valid Remote link pairs both Arc computers right away.
-              Home network links use plain HTTP; Tailscale is recommended.
-            </p>
-          </div>
-          {running ? (
-            <div className="remote-subsection">
-              <h3><Wifi size={15} /> Nearby and tailnet computers</h3>
-              {candidates.length === 0 ? (
-                <p className="remote-hint">
-                  No other Arc computers found yet. Keep Remote Development on and
-                  home network or Tailscale enabled on both computers.
-                </p>
-              ) : (
-                candidates.map((candidate) => (
-                  <div className="remote-device" key={candidate.environmentId}>
-                    <div>
-                      <strong>{candidate.name}</strong>
-                      <span>
-                        {candidate.source === "tailscale" ? "Tailscale" : "Home network"} · {candidate.address}:{candidate.port}
-                      </span>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={peerBusy || requested.has(candidate.environmentId)}
-                      onClick={() => {
-                        setRequested((current) => new Set(current).add(candidate.environmentId));
-                        window.setTimeout(() => {
-                          setRequested((current) => {
-                            if (!current.has(candidate.environmentId)) return current;
-                            const next = new Set(current);
-                            next.delete(candidate.environmentId);
-                            return next;
-                          });
-                        }, 12000);
-                        void runPeer(() => peerApi.request(candidate.environmentId));
-                      }}
-                    >
-                      {requested.has(candidate.environmentId) ? "Request sent" : "Connect"}
-                    </Button>
-                  </div>
-                ))
-              )}
-            </div>
-          ) : null}
-          {directPeers.length > 0 ? (
-            <div className="remote-subsection">
-              <h3><CircleCheck size={15} /> Paired Arc computers</h3>
+          {directPeers.length + indirectPeers.length + candidates.length > 0 ? (
+            <div className="remote-computer-list">
               {directPeers.map((peer) => (
                 <div className="remote-device" key={peer.environmentId}>
                   <div>
-                    <strong>{peer.name}</strong>
+                    <strong>{peer.name || "Arc computer"}</strong>
                     <span>{peer.connected ? "Connected" : "Offline — reconnecting"}</span>
                   </div>
                   <Button
@@ -422,15 +341,10 @@ export default function RemotePanel() {
                   </Button>
                 </div>
               ))}
-            </div>
-          ) : null}
-          {indirectPeers.length > 0 ? (
-            <div className="remote-subsection">
-              <h3>Reachable through another computer</h3>
               {indirectPeers.map((peer) => (
                 <div className="remote-device" key={peer.environmentId}>
                   <div>
-                    <strong>{peer.name}</strong>
+                    <strong>{peer.name || "Arc computer"}</strong>
                     <span>{peer.hidden ? "Hidden on this computer" : "Shown in Agents"}</span>
                   </div>
                   <Button
@@ -443,16 +357,59 @@ export default function RemotePanel() {
                   </Button>
                 </div>
               ))}
-              <p className="remote-hint">
-                Hiding is only local to this computer. Hidden computers remain
-                reachable for routing to other Arc computers.
-              </p>
+              {candidates.map((candidate) => (
+                <div className="remote-device" key={candidate.environmentId}>
+                  <div>
+                    <strong>{candidate.name || "Arc computer"}</strong>
+                    <span>
+                      {candidate.source === "tailscale" ? "Tailscale" : "Home network"} · {candidate.address}:{candidate.port}
+                    </span>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={peerBusy || requested.has(candidate.environmentId)}
+                    onClick={() => {
+                      setRequested((current) => new Set(current).add(candidate.environmentId));
+                      window.setTimeout(() => {
+                        setRequested((current) => {
+                          if (!current.has(candidate.environmentId)) return current;
+                          const next = new Set(current);
+                          next.delete(candidate.environmentId);
+                          return next;
+                        });
+                      }, 12000);
+                      void runPeer(() => peerApi.request(candidate.environmentId));
+                    }}
+                  >
+                    {requested.has(candidate.environmentId) ? "Request sent" : "Connect"}
+                  </Button>
+                </div>
+              ))}
             </div>
-          ) : null}
-          <p className="remote-hint">
-            Only the computer that owns a chat sends its notifications and Web Push
-            alerts. Chat data stays on the owning computer.
-          </p>
+          ) : (
+            <p className="remote-hint">
+              {running ? "No other Arc computers found yet." : "Remote is stopped."}
+            </p>
+          )}
+          <div className="remote-connect-row">
+            <Input
+              value={linkValue}
+              placeholder="Paste a Remote access link"
+              aria-label="Remote access link"
+              onChange={(event) => setLinkValue(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void connectLink();
+              }}
+            />
+            <Button
+              variant="secondary"
+              disabled={peerBusy || !linkValue.trim()}
+              onClick={() => void connectLink()}
+            >
+              <Link2 size={15} /> Connect
+            </Button>
+          </div>
         </section>
 
         <section className="remote-devices">

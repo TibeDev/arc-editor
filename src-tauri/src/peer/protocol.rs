@@ -233,22 +233,34 @@ mod url {
     }
 }
 
-pub fn first_reachable_url(routes: &[String], address: &str, port: u16) -> Option<String> {
+pub fn reachable_urls(routes: &[String], address: &str, port: u16) -> Vec<String> {
     let prefix = format!("http://{address}");
-    if let Some(route) = routes.iter().find(|route| {
-        route
-            .trim_end_matches('/')
-            .eq_ignore_ascii_case(&format!("{prefix}:{port}"))
-            || route
-                .trim_end_matches('/')
-                .eq_ignore_ascii_case(&format!("{prefix}:{}", port))
-    }) {
-        return Some(route.trim_end_matches('/').to_string());
+    let fallback = (!address.is_empty() && port != 0).then(|| format!("{prefix}:{port}"));
+    let normalized: Vec<String> = routes
+        .iter()
+        .map(|route| route.trim_end_matches('/').to_string())
+        .filter(|route| !route.is_empty())
+        .collect();
+    let mut urls = Vec::new();
+    if let Some(fallback) = fallback.clone() {
+        if let Some(route) = normalized
+            .iter()
+            .find(|route| route.eq_ignore_ascii_case(&fallback))
+        {
+            urls.push(route.clone());
+        }
     }
-    if let Some(route) = routes.first() {
-        return Some(route.trim_end_matches('/').to_string());
+    for route in normalized {
+        if !urls.iter().any(|url| url.eq_ignore_ascii_case(&route)) {
+            urls.push(route);
+        }
     }
-    (!address.is_empty() && port != 0).then(|| format!("{prefix}:{port}"))
+    if let Some(fallback) = fallback {
+        if !urls.iter().any(|url| url.eq_ignore_ascii_case(&fallback)) {
+            urls.push(fallback);
+        }
+    }
+    urls
 }
 
 #[cfg(test)]
@@ -267,6 +279,27 @@ mod tests {
         );
         assert!(parse_link("http://host:4780/").is_err());
         assert!(parse_link("ftp://host/#access=x").is_err());
+    }
+
+    #[test]
+    fn reachable_urls_orders_routes_and_fallback() {
+        let routes = vec![
+            "https://arc.tailnet.ts.net/".to_string(),
+            "http://10.0.0.5:4780".to_string(),
+            "https://ARC.tailnet.ts.net".to_string(),
+        ];
+        assert_eq!(
+            reachable_urls(&routes, "10.0.0.5", 4780),
+            vec![
+                "http://10.0.0.5:4780".to_string(),
+                "https://arc.tailnet.ts.net".to_string()
+            ]
+        );
+        assert_eq!(
+            reachable_urls(&[], "192.168.1.5", 4780),
+            vec!["http://192.168.1.5:4780".to_string()]
+        );
+        assert!(reachable_urls(&[], "", 0).is_empty());
     }
 
     #[test]

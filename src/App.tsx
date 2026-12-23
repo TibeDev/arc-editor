@@ -2057,7 +2057,6 @@ function App() {
         theme={activeTheme}
         terminalSettings={settings}
         onOpenTerminal={openProjectTerminal}
-        onOpenRemoteSettings={openRemotePanel}
       />
     </Suspense>
   );

@@ -167,7 +167,6 @@ export default function AgentsWorkspace({
   showSidebarToggle = true,
   host = browserAgentsHost,
   lightSurface = false,
-  onOpenRemoteSettings,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -191,7 +190,6 @@ export default function AgentsWorkspace({
   showSidebarToggle?: boolean;
   host?: AgentsHost;
   lightSurface?: boolean;
-  onOpenRemoteSettings?: () => void;
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
@@ -836,7 +834,6 @@ export default function AgentsWorkspace({
               void store.archiveThread(threadId, archived)
             }
             onClose={narrow ? closeNarrowSidebar : undefined}
-            onOpenRemoteSettings={onOpenRemoteSettings}
             showHide={false}
           />
         ) : null}

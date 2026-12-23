@@ -704,14 +704,23 @@ pub async fn remote_lan_set(
     {
         let mut config = ctx.config.lock_or_recover();
         config.lan_enabled = enabled;
+        if enabled {
+            config.enabled = true;
+        }
         config.save(&ctx.data_dir)?;
     }
-    restart_if_running(&ctx).await?;
+    if enabled {
+        let _guard = ctx.lifecycle.lock().await;
+        stop_locked(&ctx).await;
+        start_locked(&ctx).await?;
+    } else {
+        restart_if_running(&ctx).await?;
+    }
     Ok(status(&ctx))
 }
 
 #[tauri::command]
-pub fn remote_auto_start_set(
+pub async fn remote_auto_start_set(
     state: State<'_, RemoteState>,
     enabled: bool,
 ) -> Result<RemoteStatus, String> {
@@ -719,7 +728,14 @@ pub fn remote_auto_start_set(
     {
         let mut config = ctx.config.lock_or_recover();
         config.auto_start = enabled;
+        if enabled {
+            config.enabled = true;
+        }
         config.save(&ctx.data_dir)?;
+    }
+    if enabled {
+        let _guard = ctx.lifecycle.lock().await;
+        start_locked(&ctx).await?;
     }
     Ok(status(&ctx))
 }
@@ -777,9 +793,18 @@ pub async fn remote_tailscale_set(
     {
         let mut config = ctx.config.lock_or_recover();
         config.tailscale_enabled = enabled;
+        if enabled {
+            config.enabled = true;
+        }
         config.save(&ctx.data_dir)?;
     }
-    restart_if_running(&ctx).await?;
+    if enabled {
+        let _guard = ctx.lifecycle.lock().await;
+        stop_locked(&ctx).await;
+        start_locked(&ctx).await?;
+    } else {
+        restart_if_running(&ctx).await?;
+    }
     Ok(status(&ctx))
 }
 
