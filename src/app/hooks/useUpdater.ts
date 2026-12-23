@@ -135,13 +135,8 @@ export function useUpdater({
     setAvailableUpdate(null);
     setDismissedUpdateVersion("");
     setUpdateError("");
-    void (async () => {
-      const info = await checkForUpdates(false, true, settings.updateChannel);
-      if (!info || settingsRef.current.updateChannel !== settings.updateChannel)
-        return;
-      await installUpdate();
-    })();
-  }, [checkForUpdates, installUpdate, settings.updateChannel]);
+    void checkForUpdates(false, true, settings.updateChannel);
+  }, [checkForUpdates, settings.updateChannel]);
 
   useEffect(() => {
     if (import.meta.env.DEV) return;
