@@ -532,6 +532,19 @@ impl PeerRuntime {
         if body.requester.environment_id.len() > 128 || body.token.len() > 512 {
             return Err("Invalid pairing request.".to_string());
         }
+        let environment_id = body.requester.environment_id.clone();
+        if self.store.lock_or_recover().get(&environment_id).is_some() {
+            return Ok(());
+        }
+        {
+            let mut pending = self.pending.lock_or_recover();
+            if pending.outgoing_for(&environment_id).is_some() {
+                if self.local_env < environment_id {
+                    return Ok(());
+                }
+                pending.remove_outgoing(&environment_id);
+            }
+        }
         let mut routes = body.requester.routes;
         if routes.is_empty() && body.requester.port != 0 {
             routes.push(format!("http://{address}:{}", body.requester.port));
@@ -611,6 +624,17 @@ impl PeerRuntime {
         }
         if self.store.lock_or_recover().get(environment_id).is_some() {
             return Err("This computer is already connected.".to_string());
+        }
+        if self
+            .pending
+            .lock_or_recover()
+            .incoming_for(environment_id)
+            .is_some()
+        {
+            return Err(
+                "This computer already sent you a connection request. Allow that request instead."
+                    .to_string(),
+            );
         }
         let candidate = self
             .discovery
@@ -715,16 +739,7 @@ impl PeerRuntime {
         own_token: &str,
     ) -> Result<(), String> {
         let routes = reachable_urls(&pending.routes, &pending.address, pending.port);
-        let record = PeerRecord {
-            environment_id: pending.environment_id.clone(),
-            name: pending.name.clone(),
-            routes,
-            port: pending.port,
-            inbound_token_hash: token_hash(own_token),
-            outbound_token: pending.token_from_requester.clone(),
-            added_at: now_millis(),
-            last_seen_at: now_millis(),
-        };
+        let record = approved_record(pending, own_token, routes);
         self.store.lock_or_recover().upsert(record)?;
         self.pending
             .lock_or_recover()
@@ -889,6 +904,7 @@ impl PeerRuntime {
             .lock_or_recover()
             .remove_outgoing(environment_id);
         self.retry_tasks.lock_or_recover().remove(environment_id);
+        self.connected.lock_or_recover().remove(environment_id);
         if let Some(link) = self.links.lock_or_recover().remove(environment_id) {
             let value = serde_json::to_value(WireMessage::Disconnect).unwrap_or(Value::Null);
             let _ = link.tx.send(value);
@@ -904,6 +920,8 @@ impl PeerRuntime {
         let _ = self.store.lock_or_recover().remove(from);
         self.pending.lock_or_recover().remove_incoming(from);
         self.pending.lock_or_recover().remove_outgoing(from);
+        self.retry_tasks.lock_or_recover().remove(from);
+        self.connected.lock_or_recover().remove(from);
         if let Some(link) = self.links.lock_or_recover().remove(from) {
             let _ = link.tx.send(Value::Null);
         }
@@ -1452,6 +1470,7 @@ impl PeerRuntime {
         } else {
             peer.routes.clone()
         };
+        let mut rejected = false;
         for route in routes {
             let base = route.trim_end_matches('/');
             let ws_base = if let Some(rest) = base.strip_prefix("https://") {
@@ -1502,15 +1521,17 @@ impl PeerRuntime {
                         .as_ref()
                         .map(|bytes| String::from_utf8_lossy(bytes).to_string())
                         .unwrap_or_default();
-                    if status == 403 || body.to_ascii_lowercase().contains("revoked") {
-                        return DialOutcome::Revoked;
+                    if auth_rejection(status, &body) {
+                        rejected = true;
                     }
                 }
                 Err(_) => {}
                 _ => {}
             }
         }
-        if self.current_net().is_some() {
+        if rejected {
+            DialOutcome::Revoked
+        } else if self.current_net().is_some() {
             DialOutcome::Failed
         } else {
             DialOutcome::Stopped
@@ -1871,6 +1892,29 @@ enum DialOutcome {
     Stopped,
 }
 
+fn approved_record(pending: &PendingIncoming, own_token: &str, routes: Vec<String>) -> PeerRecord {
+    PeerRecord {
+        environment_id: pending.environment_id.clone(),
+        name: pending.name.clone(),
+        routes,
+        port: pending.port,
+        inbound_token_hash: token_hash(&pending.token_from_requester),
+        outbound_token: own_token.to_string(),
+        added_at: now_millis(),
+        last_seen_at: now_millis(),
+    }
+}
+
+fn auth_rejection(status: u16, body: &str) -> bool {
+    let body = body.to_ascii_lowercase();
+    status == 401
+        || status == 403
+        || body.contains("revoked")
+        || body.contains("invalid peer token")
+        || body.contains("peer token is required")
+        || body.contains("not paired")
+}
+
 fn probe_identity(url: &str) -> Option<PeerIdentity> {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(2))
@@ -1948,5 +1992,32 @@ mod tests {
         assert!(!changed);
         assert_eq!(entry.candidate.source, "tailscale");
         assert_eq!(entry.candidate.last_seen_at, 2);
+    }
+
+    #[test]
+    fn approved_record_accepts_requester_token_and_dials_with_own_token() {
+        let pending = PendingIncoming {
+            environment_id: "env-b".into(),
+            name: "Laptop".into(),
+            port: 4780,
+            routes: vec!["http://192.168.1.2:4780".into()],
+            address: "192.168.1.2".into(),
+            token_from_requester: "requester-token".into(),
+            created_at: 1,
+            approved_token: None,
+        };
+        let record = approved_record(&pending, "own-token", pending.routes.clone());
+        assert_eq!(record.inbound_token_hash, token_hash("requester-token"));
+        assert_eq!(record.outbound_token, "own-token");
+    }
+
+    #[test]
+    fn treats_invalid_peer_tokens_as_auth_rejections() {
+        assert!(auth_rejection(401, "Invalid peer token."));
+        assert!(auth_rejection(403, "Peer access was revoked."));
+        assert!(auth_rejection(400, "Peer access was revoked."));
+        assert!(auth_rejection(400, "Peer token is required."));
+        assert!(!auth_rejection(500, "Internal Server Error"));
+        assert!(!auth_rejection(404, "not found"));
     }
 }
