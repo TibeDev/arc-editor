@@ -1,7 +1,11 @@
+import { useEffect, useRef } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { PluginContextMenuItem } from "../lib/pluginRuntime";
 import type { DiskFile } from "../lib/files";
+import { menuIndex, restoreFocus, typeaheadIndex } from "../lib/a11y";
 import { parentDirectory } from "./helpers";
 import type { ContextMenuState, FileClipboard, NewItemKind } from "./types";
+import { Button } from "../ui";
 
 export function ContextMenus({
   contextMenu,
@@ -35,12 +39,68 @@ export function ContextMenus({
   onOpenContainingFolder: (target?: DiskFile) => void;
   onCopyPath: (target: DiskFile, relative: boolean) => void;
 }) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const targetPath = contextMenu.target?.path;
+    const row = targetPath
+      ? document.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(targetPath)}"]`)
+      : null;
+    returnFocusRef.current = active && active !== document.body ? active : row;
+    const menu = menuRef.current;
+    menu?.querySelector<HTMLElement>(".ui-menu-item:not(:disabled)")?.focus();
+    return () => restoreFocus(returnFocusRef.current);
+  }, [contextMenu.target?.path]);
+
+  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    const items = Array.from(menu.querySelectorAll<HTMLElement>(".ui-menu-item"))
+      .filter((element) => !(element as HTMLButtonElement).disabled);
+    if (!items.length) return;
+    const current = Math.max(0, items.indexOf(document.activeElement as HTMLElement));
+    const next = menuIndex(current, items.length, event.key);
+    if (next !== null) {
+      event.preventDefault();
+      items[next]?.focus();
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const match = typeaheadIndex(
+        items.map((item) => item.textContent ?? ""),
+        current,
+        event.key,
+      );
+      if (match !== null) {
+        event.preventDefault();
+        items[match]?.focus();
+      }
+    }
+  };
+
   return (
     <div
+      ref={menuRef}
       className="context-menu ui-menu"
+      role="menu"
+      aria-label="File actions"
+      tabIndex={-1}
       style={{ left: contextMenu.x, top: contextMenu.y }}
       onMouseLeave={onClose}
-      onClick={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        const target = event.target as HTMLElement;
+        if (target.closest("button:not(:disabled)")) onClose();
+      }}
+      onKeyDown={onMenuKeyDown}
     >
       {contextMenu.target ? (
         (() => {
@@ -48,22 +108,23 @@ export function ContextMenus({
           return (
             <>
               {pluginContextMenuItems.map((item) => (
-                <button
+                <Button
+                variant="ghost"
                   type="button"
+                  role="menuitem"
+                  className="ui-menu-item"
                   key={item.id}
                   onClick={() => void onRunPluginContextMenuItem(item, target)}
                 >
                   {item.label}
-                </button>
+                </Button>
               ))}
-              {pluginContextMenuItems.length > 0 && (
-                <div className="menu-divider" />
-              )}
-              {pluginContextMenuItems.length === 0 && (
-                <div className="menu-divider" />
-              )}
-              <button
+              <div className="menu-divider ui-menu-separator" role="separator" />
+              <Button
+                variant="ghost"
                 type="button"
+                role="menuitem"
+                className="ui-menu-item"
                 onClick={() => {
                   const directory =
                     target.kind === "directory"
@@ -73,9 +134,12 @@ export function ContextMenus({
                 }}
               >
                 Create File
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
                 type="button"
+                role="menuitem"
+                className="ui-menu-item"
                 onClick={() => {
                   const directory =
                     target.kind === "directory"
@@ -85,19 +149,22 @@ export function ContextMenus({
                 }}
               >
                 Create Folder
-              </button>
-              <div className="menu-divider" />
-              <button type="button" onClick={() => onStartRename(target)}>
-                Rename <kbd>F2</kbd>
-              </button>
-              <button type="button" onClick={() => onDuplicate(target)}>
+              </Button>
+              <div className="menu-divider ui-menu-separator" role="separator" />
+              <Button variant="ghost" type="button" role="menuitem" className="ui-menu-item" onClick={() => onStartRename(target)}>
+                Rename <kbd className="ui-menu-shortcut">F2</kbd>
+              </Button>
+              <Button variant="ghost" type="button" role="menuitem" className="ui-menu-item" onClick={() => onDuplicate(target)}>
                 Duplicate
-              </button>
-              <button type="button" onClick={() => onCopy(target)}>
-                Copy <kbd>Ctrl+C</kbd>
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost" type="button" role="menuitem" className="ui-menu-item" onClick={() => onCopy(target)}>
+                Copy <kbd className="ui-menu-shortcut">Ctrl+C</kbd>
+              </Button>
+              <Button
+                variant="ghost"
                 type="button"
+                role="menuitem"
+                className="ui-menu-item"
                 disabled={!fileClipboard}
                 onClick={() =>
                   onPaste(
@@ -109,63 +176,73 @@ export function ContextMenus({
               >
                 Paste{" "}
                 {target.kind === "directory" ? "into Folder" : "Beside"}{" "}
-                <kbd>Ctrl+V</kbd>
-              </button>
-              <div className="menu-divider" />
-              <button
+                <kbd className="ui-menu-shortcut">Ctrl+V</kbd>
+              </Button>
+              <div className="menu-divider ui-menu-separator" role="separator" />
+              <Button
+                variant="ghost"
                 type="button"
-                className="danger-item"
+                role="menuitem"
+                className="ui-menu-item danger-item is-danger"
                 onClick={onDeleteSelection}
               >
-                Delete <kbd>Del</kbd>
-              </button>
-              <div className="menu-divider" />
-              <button
+                Delete <kbd className="ui-menu-shortcut">Del</kbd>
+              </Button>
+              <div className="menu-divider ui-menu-separator" role="separator" />
+              <Button
+                variant="ghost"
                 type="button"
+                role="menuitem"
+                className="ui-menu-item"
                 onClick={() => onOpenContainingFolder(target)}
               >
                 Open Containing Folder
-              </button>
-              <button type="button" onClick={() => onCopyPath(target, false)}>
+              </Button>
+              <Button variant="ghost" type="button" role="menuitem" className="ui-menu-item" onClick={() => onCopyPath(target, false)}>
                 Copy Path
-              </button>
-              <button type="button" onClick={() => onCopyPath(target, true)}>
+              </Button>
+              <Button variant="ghost" type="button" role="menuitem" className="ui-menu-item" onClick={() => onCopyPath(target, true)}>
                 Copy Relative Path
-              </button>
+              </Button>
             </>
           );
         })()
       ) : (
         <>
           {pluginContextMenuItems.map((item) => (
-            <button
+            <Button
+                variant="ghost"
               type="button"
+              role="menuitem"
+              className="ui-menu-item"
               key={item.id}
               onClick={() => void onRunPluginContextMenuItem(item)}
             >
               {item.label}
-            </button>
+            </Button>
           ))}
-          {pluginContextMenuItems.length > 0 && <div className="menu-divider" />}
-          {pluginContextMenuItems.length === 0 && <div className="menu-divider" />}
-          <button
+          <div className="menu-divider ui-menu-separator" role="separator" />
+          <Button
+                variant="ghost"
             type="button"
+            role="menuitem"
+            className="ui-menu-item"
             disabled={!fileClipboard}
             onClick={() => onPaste("")}
           >
-            Paste here <kbd>Ctrl+V</kbd>
-          </button>
-          <div className="menu-divider" />
-          <button type="button" onClick={() => onOpenContainingFolder()}>
+            Paste here <kbd className="ui-menu-shortcut">Ctrl+V</kbd>
+          </Button>
+          <div className="menu-divider ui-menu-separator" role="separator" />
+          <Button variant="ghost" type="button" role="menuitem" className="ui-menu-item" onClick={() => onOpenContainingFolder()}>
             Open Containing Folder
-          </button>
-          <div className="menu-divider" />
-          <button type="button" onClick={() => onStartCreating("file")}>
+          </Button>
+          <div className="menu-divider ui-menu-separator" role="separator" />
+          <Button variant="ghost" type="button" role="menuitem" className="ui-menu-item" onClick={() => onStartCreating("file")}>
             Create File
-          </button>
-          <button type="button" onClick={() => onStartCreating("folder")}>
+          </Button>
+          <Button variant="ghost" type="button" role="menuitem" className="ui-menu-item" onClick={() => onStartCreating("folder")}>
             Create Folder
-          </button>
+          </Button>
         </>
       )}
     </div>

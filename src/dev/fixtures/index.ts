@@ -1,8 +1,14 @@
 import {
+  agentComputers,
+  agentModelCache,
   agentModels,
+  agentModelsForProvider,
   agentProjects,
   agentProviders,
+  agentThreadFor,
   agentThreadSummaries,
+  peerAgentProviders,
+  peerProviderStatus,
   githubCliStatus,
   providerAvailability,
   providerStatus,
@@ -10,8 +16,9 @@ import {
 } from "./agents";
 import { githubRepos, githubStatus } from "./github";
 import { githubIssueDetail, githubIssuePage } from "./githubIssues";
-import { remoteStatus } from "./remote";
+import { peerOverview, remoteStatus } from "./remote";
 import { sttModels, sttStatus } from "./stt";
+import { usageOverview } from "./usage";
 import { FIXTURE_MARKER } from "./time";
 import {
   PREVIEW_APP_DATA,
@@ -64,12 +71,39 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   github_issue_detail: () => githubIssueDetail,
   github_fetch: () => null,
   remote_status: () => remoteStatus,
+  peer_overview: () => peerOverview,
+  peer_request: () => null,
+  peer_approve: () => null,
+  peer_reject: () => null,
+  peer_join: () => null,
+  peer_disconnect: () => null,
+  peer_hide: () => null,
+  agent_computers: () => agentComputers,
   push_status: () => ({ webSubscriptions: 1 }),
   stt_models: () => sttModels,
   stt_status: () => sttStatus,
+  usage_overview: (args) => {
+    const ids = args?.providerIds;
+    if (!Array.isArray(ids)) return usageOverview;
+    const allowed = new Set(ids.filter((id): id is string => typeof id === "string"));
+    return {
+      ...usageOverview,
+      providers: usageOverview.providers.filter((provider) => allowed.has(provider.providerId)),
+    };
+  },
   agent_project_list: () => agentProjects,
-  agent_provider_list: () => agentProviders,
-  agent_provider_status: () => providerStatus,
+  agent_provider_list: (args) =>
+    arg(args, "source") === "env-peer"
+      ? peerAgentProviders.filter((provider) => provider.sourceId === "env-peer")
+      : arg(args, "source") === "env-indirect"
+        ? peerAgentProviders.filter((provider) => provider.sourceId === "env-indirect")
+        : agentProviders,
+  agent_provider_status: (args) =>
+    arg(args, "source") === "env-peer"
+      ? peerProviderStatus
+      : arg(args, "source") === "env-indirect"
+        ? { ...peerProviderStatus, instanceId: "peer:env-indirect:opencode-default", sourceId: "env-indirect" }
+        : providerStatus,
   agent_provider_start: () => providerStatus,
   agent_provider_detect: () => providerAvailability,
   agent_thread_list: (args) => {
@@ -77,14 +111,41 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
     return projectId ? agentThreadSummaries.filter((thread) => thread.projectId === projectId) : agentThreadSummaries;
   },
   agent_thread_open: (args) => threadDetail(arg(args, "threadId")),
-  agent_model_list: () => agentModels,
-  agent_model_cache: () => Object.fromEntries(agentProviders.map((provider) => [provider.id, agentModels])),
+  agent_thread_set_model: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    model:
+      args?.model && typeof args.model === "object"
+        ? (args.model as {
+            providerID: string;
+            modelID: string;
+            variant?: string;
+          })
+        : undefined,
+  }),
+  agent_thread_set_permission_mode: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    permissionMode: arg(args, "mode") || "supervised",
+  }),
+  agent_thread_set_provider: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    providerInstanceId: arg(args, "providerInstanceId"),
+  }),
+  agent_model_list: (args) =>
+    agentModelsForProvider(arg(args, "providerInstanceId")),
+  agent_model_cache: (args) =>
+    arg(args, "source") === "env-peer"
+      ? { "peer:env-peer:opencode-default": agentModels }
+      : arg(args, "source") === "env-indirect"
+        ? { "peer:env-indirect:opencode-default": agentModels }
+        : agentModelCache(),
   agent_agent_list: () => [{ id: "build", name: "build" }, { id: "plan", name: "plan" }],
   agent_command_list: () => [{ name: "init", description: "Create an AGENTS.md" }],
   agent_skill_list: () => [],
   agent_reconcile: () => null,
   agent_active_thread_set: () => null,
   agent_notification_prefs_set: () => null,
+  debug_breakpoints_load: () => [],
+  debug_breakpoints_save: () => null,
   "plugin:app|version": () => "0.0.0-preview",
   "plugin:app|name": () => "Arc",
   "plugin:path|resolve_directory": (args) => pathDirs.get(Number(args?.directory)) ?? PREVIEW_HOME,

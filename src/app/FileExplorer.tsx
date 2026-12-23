@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type {
   DragEvent as ReactDragEvent,
   MouseEvent as ReactMouseEvent,
@@ -7,6 +8,7 @@ import type {
 import {
   ChevronDown,
   ChevronRight,
+  Ellipsis,
   FilePlus2,
   Folder,
   FolderOpen,
@@ -17,7 +19,7 @@ import {
   Settings as SettingsIcon,
   X,
 } from "lucide-react";
-import { IconButton, Input } from "../ui";
+import { Button, IconButton, Input } from "../ui";
 import type { DiskFile, TreeNode } from "../lib/files";
 import type { AppSettings } from "../lib/settings";
 import { FileIcon } from "./FileIcon";
@@ -28,6 +30,7 @@ import type { ContextMenuState, NewItemKind } from "./types";
 export function FileExplorer({
   workspace,
   viewerOpen,
+  viewerWidth,
   settings,
   fileExplorerRef,
   treeScrollRef,
@@ -85,6 +88,7 @@ export function FileExplorer({
 }: {
   workspace: string;
   viewerOpen: boolean;
+  viewerWidth: number;
   openWorkspace: () => Promise<void>;
   settings: AppSettings;
   fileExplorerRef: RefObject<HTMLElement | null>;
@@ -146,6 +150,70 @@ export function FileExplorer({
   setSelectedPath: (path: string) => void;
   setTreeScrollTop: (top: number) => void;
 }) {
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [compactActions, setCompactActions] = useState(viewerWidth < 230);
+  const showActionsMenu = actionsOpen && compactActions;
+  useEffect(() => {
+    const element = fileExplorerRef.current;
+    if (!element) return;
+    const update = () => setCompactActions(element.getBoundingClientRect().width < 230);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [fileExplorerRef, viewerOpen, workspace]);
+  useEffect(() => {
+    if (!showActionsMenu) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (actionsRef.current?.contains(event.target as Node)) return;
+      setActionsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setActionsOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showActionsMenu]);
+
+  const fileActions = [
+    {
+      id: "search",
+      label: "Search files",
+      menuLabel: "Search files",
+      icon: <Search size={14} />,
+      run: () => {
+        setSearchOpen((value) => !value);
+        setFilter("");
+      },
+    },
+    {
+      id: "open-folder",
+      label: "Open another folder",
+      menuLabel: "Open folder",
+      icon: <FolderOpen size={14} />,
+      run: () => void openWorkspace(),
+    },
+    {
+      id: "new-file",
+      label: "New file (Ctrl+N)",
+      menuLabel: "New file",
+      icon: <FilePlus2 size={14} />,
+      run: () => startCreating("file"),
+    },
+    {
+      id: "new-folder",
+      label: "New folder (Ctrl+Shift+N)",
+      menuLabel: "New folder",
+      icon: <FolderPlus size={14} />,
+      run: () => startCreating("folder"),
+    },
+  ];
+
   const renderSearchResults = () => {
     const start = Math.max(0, Math.floor(treeScrollTop / 24) - 8);
     const end = Math.min(
@@ -157,7 +225,9 @@ export function FileExplorer({
         <div aria-hidden="true" style={{ height: start * 24 }} />
         {filteredFiles.slice(start, end).map((file) =>
           renamingPath === file.path ? (
-            <div key={file.path}>{renderRenameInput(file)}</div>
+            <div key={file.path}>
+              {renderRenameInput(file, 0, false)}
+            </div>
           ) : (
             <button
               type="button"
@@ -202,11 +272,16 @@ export function FileExplorer({
     );
   };
 
-  const renderRenameInput = (entry: DiskFile, depth = 0) => (
+  const renderRenameInput = (
+    entry: DiskFile,
+    depth = 0,
+    withSpacer = true,
+  ) => (
     <div
-      className="tree-row rename-row"
+      className="tree-row tree-edit-row"
       style={{ paddingLeft: `${10 + depth * 13}px` }}
     >
+      {withSpacer && <span className="tree-spacer" />}
       {entry.kind === "directory" ? (
         <Folder size={14} className="folder-icon" />
       ) : (
@@ -214,6 +289,8 @@ export function FileExplorer({
       )}
       <input
         ref={focusOnMount}
+        className="tree-inline-input"
+        aria-label={`Rename ${entry.name}`}
         value={renameName}
         onChange={(event) => setRenameName(event.target.value)}
         onBlur={() => {
@@ -237,12 +314,18 @@ export function FileExplorer({
   const renderCreateInput = (kind: NewItemKind, depth = 0) => (
     <div
       key={`create-${selectedDirectory}`}
-      className="tree-create-row"
-      style={{ marginLeft: `${21 + depth * 13}px` }}
+      className="tree-row tree-edit-row"
+      style={{ paddingLeft: `${10 + depth * 13}px` }}
     >
-      {kind === "file" ? <FilePlus2 size={14} /> : <FolderPlus size={14} />}
+      <span className="tree-spacer" />
+      {kind === "file" ? (
+        <FilePlus2 size={14} className="file-icon" />
+      ) : (
+        <FolderPlus size={14} className="folder-icon" />
+      )}
       <input
         ref={focusOnMount}
+        className="tree-inline-input"
         aria-label={`New ${kind} name`}
         placeholder={kind === "file" ? "filename.ext" : "folder name"}
         value={newItemName}
@@ -381,8 +464,8 @@ export function FileExplorer({
           ref={fileExplorerRef}
           className="file-explorer"
           style={{
-            width: settings.sidebarWidth,
-            flexBasis: settings.sidebarWidth,
+            width: viewerWidth,
+            flexBasis: viewerWidth,
           }}
           onContextMenu={(event) => {
             if ((event.target as HTMLElement).closest(".tree-row")) return;
@@ -395,7 +478,7 @@ export function FileExplorer({
           }}
         >
           <div className="explorer-heading">
-            <div className="explorer-actions">
+            <div className="explorer-actions explorer-actions-start">
               <IconButton
                 label="Settings (Ctrl+,)"
                 onClick={() => setSettingsOpen(true)}
@@ -403,40 +486,62 @@ export function FileExplorer({
                 <SettingsIcon size={14} />
               </IconButton>
             </div>
-            <div className="explorer-actions">
+            <div
+              className="explorer-actions explorer-actions-end"
+              ref={actionsRef}
+            >
+              {compactActions ? (
+                <IconButton
+                  label="More file actions"
+                  aria-haspopup="menu"
+                  aria-expanded={showActionsMenu}
+                  active={showActionsMenu}
+                  onClick={() => setActionsOpen((open) => !open)}
+                >
+                  <Ellipsis size={14} />
+                </IconButton>
+              ) : (
+                fileActions.map((action) => (
+                  <IconButton
+                    key={action.id}
+                    label={action.label}
+                    onClick={action.run}
+                  >
+                    {action.icon}
+                  </IconButton>
+                ))
+              )}
               <IconButton
-                label="Search files"
-                onClick={() => {
-                  setSearchOpen((value) => !value);
-                  setFilter("");
-                }}
-              >
-                <Search size={14} />
-              </IconButton>
-              <IconButton
-                label="Open another folder"
-                onClick={() => void openWorkspace()}
-              >
-                <FolderOpen size={14} />
-              </IconButton>
-              <IconButton
-                label="New file (Ctrl+N)"
-                onClick={() => startCreating("file")}
-              >
-                <FilePlus2 size={14} />
-              </IconButton>
-              <IconButton
-                label="New folder (Ctrl+Shift+N)"
-                onClick={() => startCreating("folder")}
-              >
-                <FolderPlus size={14} />
-              </IconButton>
-              <IconButton
+                className="explorer-hide-action"
                 label="Hide file viewer (Ctrl+B)"
                 onClick={() => setViewerOpen(false)}
               >
                 <PanelLeftClose size={14} />
               </IconButton>
+              {showActionsMenu && (
+                <div
+                  className="ui-menu explorer-overflow-menu"
+                  role="menu"
+                  aria-label="File actions"
+                >
+                  {fileActions.map((action) => (
+                    <Button
+                      key={action.id}
+                      variant="ghost"
+                      size="sm"
+                      role="menuitem"
+                      className="ui-menu-item"
+                      onClick={() => {
+                        setActionsOpen(false);
+                        action.run();
+                      }}
+                    >
+                      {action.icon}
+                      {action.menuLabel}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
           {searchOpen && (
@@ -488,9 +593,7 @@ export function FileExplorer({
             }}
             onClick={(event) => {
               if (
-                (event.target as HTMLElement).closest(
-                  ".tree-row, .tree-create-row, input",
-                )
+                (event.target as HTMLElement).closest(".tree-row, input")
               )
                 return;
               setSelectedPaths(new Set());
@@ -525,7 +628,7 @@ export function FileExplorer({
           aria-orientation="vertical"
           aria-valuemin={MIN_VIEWER_WIDTH}
           aria-valuemax={480}
-          aria-valuenow={settings.sidebarWidth}
+          aria-valuenow={viewerWidth}
           onPointerDown={beginViewerResize}
           onKeyDown={(event) => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;

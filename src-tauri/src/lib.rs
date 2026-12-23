@@ -1,11 +1,16 @@
 mod agent;
+mod debug;
 mod fsutil;
 mod github;
 mod http;
 #[cfg(target_os = "linux")]
+mod linux_vblank;
+#[cfg(target_os = "linux")]
 mod linux_webview;
+mod peer;
 mod plugin;
 mod preview;
+mod preview_browser;
 mod process;
 mod push;
 mod remote;
@@ -15,11 +20,13 @@ mod terminal;
 mod toolpath;
 mod tray;
 mod updater;
+mod usage;
 mod watcher;
 mod workspace;
 
 use agent::ids::{now_millis, percent_encode_path};
 use base64::Engine as _;
+use debug::*;
 use github::*;
 use http::*;
 use notify_debouncer_full::{
@@ -31,6 +38,7 @@ use plugin::net::*;
 use plugin::process::*;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use preview::*;
+use preview_browser::*;
 use process::*;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -115,31 +123,101 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-fn editor_program(editor: &str) -> Option<(&'static str, &'static str)> {
+#[cfg(target_os = "windows")]
+fn folder_opener_command(path: &Path) -> Command {
+    let mut command = external_command("explorer");
+    command.arg(path);
+    command
+}
+
+#[cfg(target_os = "macos")]
+fn folder_opener_command(path: &Path) -> Command {
+    let mut command = external_command("open");
+    command.arg(path);
+    command
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn folder_opener_command(path: &Path) -> Command {
+    let mut command = external_command("xdg-open");
+    command.arg(path);
+    command
+}
+
+#[tauri::command(async)]
+fn open_folder(path: String) -> Result<(), String> {
+    let path =
+        dunce::canonicalize(path).map_err(|error| format!("Could not access folder: {error}"))?;
+    if !path.is_dir() {
+        return Err("Path is not a folder.".to_string());
+    }
+    let mut child = folder_opener_command(&path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Could not open folder: {error}"))?;
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+fn editor_program(editor: &str) -> Option<(&'static [&'static str], &'static str)> {
     match editor {
-        "vscode" => Some(("code", "VS Code")),
-        "cursor" => Some(("cursor", "Cursor")),
-        "zed" => Some(("zed", "Zed")),
+        "vscode" => Some((&["code"], "VS Code")),
+        "cursor" => Some((&["cursor", "cursor-bin"], "Cursor")),
+        "zed" => Some((&["zed", "zeditor"], "Zed")),
         _ => None,
     }
 }
 
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn resolve_editor_program(candidates: &[&str]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .find_map(|candidate| find_executable(candidate).filter(|path| is_executable_file(path)))
+}
+
 #[tauri::command(async)]
 fn open_project_in_editor(path: String, editor: String) -> Result<(), String> {
-    let (program, label) =
+    let (candidates, label) =
         editor_program(&editor).ok_or_else(|| "Unsupported editor.".to_string())?;
     let path =
         dunce::canonicalize(path).map_err(|error| format!("Could not access project: {error}"))?;
     if !path.is_dir() {
         return Err("Editor target is not a folder.".to_string());
     }
-    let mut child = external_command(program)
+    let program = resolve_editor_program(candidates).ok_or_else(|| {
+        format!(
+            "{label} is not installed (looked for {}).",
+            candidates.join(", ")
+        )
+    })?;
+    let mut child = external_command(&program.to_string_lossy())
         .arg(&path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| format!("{label} is not installed on this computer."))?;
+        .map_err(|error| format!("Could not launch {label}: {error}"))?;
     thread::spawn(move || {
         let _ = child.wait();
     });
@@ -168,9 +246,12 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             tray::show_main_window(app);
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .manage(process::ProcessManager::default())
         .manage(TerminalState::default())
+        .manage(DebugState::default())
         .manage(LocalHttpServerState::default())
+        .manage(PreviewBrowserState::default())
         .manage(PluginProcessState::default())
         .manage(PluginSocketState::default())
         .manage(PluginHttpServerState::default())
@@ -206,6 +287,14 @@ pub fn run() {
             remote::remote_firewall_allow,
             remote::remote_session_revoke,
             remote::remote_session_revoke_all,
+            peer::commands::peer_overview,
+            peer::commands::peer_request,
+            peer::commands::peer_approve,
+            peer::commands::peer_reject,
+            peer::commands::peer_join,
+            peer::commands::peer_disconnect,
+            peer::commands::peer_hide,
+            peer::commands::agent_computers,
             watch_project,
             unwatch_project,
             plugin_process_is_running,
@@ -232,6 +321,12 @@ pub fn run() {
             terminal_write,
             terminal_resize,
             terminal_close,
+            debug_start,
+            debug_stop,
+            debug_restart,
+            debug_request,
+            debug_breakpoints_load,
+            debug_breakpoints_save,
             github_status,
             github_configure_identity,
             github_stage,
@@ -248,8 +343,15 @@ pub fn run() {
             plugin_local_server_start,
             plugin_local_server_stop,
             preview_server_start,
-            preview_frame_check,
+            preview_webview_ensure,
+            preview_webview_set_bounds,
+            preview_webview_set_visible,
+            preview_webview_navigate,
+            preview_webview_action,
+            preview_webview_set_zoom,
+            preview_webview_close,
             open_external_url,
+            open_folder,
             open_project_in_editor,
             github_cli_status,
             github_list_repos,
@@ -258,44 +360,44 @@ pub fn run() {
             github_issue_detail,
             updater_check,
             updater_install,
-            agent::manager::agent_project_list,
+            peer::commands::agent_project_list,
             agent::manager::agent_project_pick,
-            agent::manager::agent_project_add,
-            agent::manager::agent_project_remove,
-            agent::manager::agent_project_set_trust,
-            agent::manager::agent_provider_list,
-            agent::manager::agent_provider_status,
-            agent::manager::agent_provider_detect,
-            agent::manager::agent_provider_start,
-            agent::manager::agent_provider_stop,
-            agent::manager::agent_provider_restart,
-            agent::manager::agent_thread_list,
-            agent::manager::agent_thread_create,
+            peer::commands::agent_project_add,
+            peer::commands::agent_project_remove,
+            peer::commands::agent_project_set_trust,
+            peer::commands::agent_provider_list,
+            peer::commands::agent_provider_status,
+            peer::commands::agent_provider_detect,
+            peer::commands::agent_provider_start,
+            peer::commands::agent_provider_stop,
+            peer::commands::agent_provider_restart,
+            peer::commands::agent_thread_list,
+            peer::commands::agent_thread_create,
             agent::manager::agent_thread_create_owned,
             agent::manager::agent_thread_set_instructions,
             agent::manager::agent_thread_mcp_set,
             agent::manager::agent_thread_mcp_clear,
-            agent::manager::agent_thread_open,
-            agent::manager::agent_subagent_open,
-            agent::manager::agent_thread_rename,
-            agent::manager::agent_thread_set_model,
-            agent::manager::agent_thread_set_permission_mode,
-            agent::manager::agent_thread_archive,
-            agent::manager::agent_thread_set_provider,
-            agent::manager::agent_thread_delete,
-            agent::manager::agent_thread_send,
+            peer::commands::agent_thread_open,
+            peer::commands::agent_subagent_open,
+            peer::commands::agent_thread_rename,
+            peer::commands::agent_thread_set_model,
+            peer::commands::agent_thread_set_permission_mode,
+            peer::commands::agent_thread_archive,
+            peer::commands::agent_thread_set_provider,
+            peer::commands::agent_thread_delete,
+            peer::commands::agent_thread_send,
             agent::manager::agent_terminal_launch,
             agent::manager::agent_terminal_session,
-            agent::manager::agent_thread_interrupt,
-            agent::manager::agent_model_list,
-            agent::manager::agent_model_cache,
-            agent::manager::agent_agent_list,
-            agent::manager::agent_command_list,
-            agent::manager::agent_skill_list,
-            agent::manager::agent_approval_respond,
-            agent::manager::agent_question_respond,
-            agent::manager::agent_question_reject,
-            agent::manager::agent_reconcile,
+            peer::commands::agent_thread_interrupt,
+            peer::commands::agent_model_list,
+            peer::commands::agent_model_cache,
+            peer::commands::agent_agent_list,
+            peer::commands::agent_command_list,
+            peer::commands::agent_skill_list,
+            peer::commands::agent_approval_respond,
+            peer::commands::agent_question_respond,
+            peer::commands::agent_question_reject,
+            peer::commands::agent_reconcile,
             agent::manager::agent_notification_prefs_set,
             agent::manager::agent_active_thread_set,
             agent::manager::agent_notification_test,
@@ -309,24 +411,33 @@ pub fn run() {
             stt::remote::remote_stt_sync,
             push::push_status,
             push::push_test,
+            usage::usage_overview,
             app_hide_to_tray,
             app_quit
         ])
         .setup(|app| {
             start_tool_path_capture();
             restore_workspace_access(app.handle());
+            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.handle().deep_link().register_all() {
+                    eprintln!("[deep-link] registration failed error={error}");
+                }
+            }
             #[cfg(target_os = "linux")]
             linux_webview::install(app)?;
             let agent = agent::AgentManager::new(app.handle())
                 .map_err(|error| format!("Could not start the Agents workspace: {error}"))?;
             app.manage(agent);
-            let push = push::PushState::new(
-                &app.path()
-                    .app_data_dir()
-                    .map_err(|error| format!("Could not resolve app data: {error}"))?,
-            )
-            .map_err(|error| format!("Could not start push notifications: {error}"))?;
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .map_err(|error| format!("Could not resolve app data: {error}"))?;
+            let push = push::PushState::new(&app_data)
+                .map_err(|error| format!("Could not start push notifications: {error}"))?;
             app.manage(push);
+            app.manage(usage::UsageState::new(app_data.join("usage")));
             let remote = remote::RemoteState::new(app.handle().clone());
             let remote =
                 remote.map_err(|error| format!("Could not load remote settings: {error}"))?;

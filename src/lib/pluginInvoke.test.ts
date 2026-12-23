@@ -10,6 +10,7 @@ describe("plugin invoke denylist", () => {
       "updater_install",
       "plugin_secret_get",
       "plugin_secret_set",
+      "preview_webview_navigate",
       "remote_start",
       "remote_link_reset",
       "push_web_subscribe",
@@ -21,6 +22,13 @@ describe("plugin invoke denylist", () => {
       "agent_thread_set_instructions",
       "agent_thread_mcp_set",
       "agent_thread_mcp_clear",
+      "usage_overview",
+      "debug_start",
+      "debug_stop",
+      "debug_restart",
+      "debug_request",
+      "debug_breakpoints_load",
+      "debug_breakpoints_save",
     ])
       expect(isPluginCommandBlocked(command)).toBe(true);
     expect(() => assertPluginCommandAllowed("workspace_grant_access")).toThrow(

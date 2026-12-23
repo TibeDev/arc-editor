@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLive, subscribeHostHandler, track } from "./plugin/api";
-import { describeSettings, mcpScopeFromUrl, teardownActivePlugin } from './pluginRuntime';
-import type { ActivePlugin, PluginAppSnapshot } from './pluginRuntime';
+import { describeSettings, mcpScopeFromUrl, normalizeDebugAdapterDescriptor, registerDebugAdapter, resolveDebugAdapter, teardownActivePlugin } from './pluginRuntime';
+import type { ActivePlugin, PluginAppSnapshot, PluginDebugAdapterDescriptor } from './pluginRuntime';
 import { DEFAULT_SETTINGS, DEFAULT_THEME } from './settings';
 
 function activePlugin(): ActivePlugin {
@@ -29,6 +29,7 @@ describe("teardownActivePlugin", () => {
     vi.stubGlobal("window", globalThis);
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     const active = activePlugin();
+    active.moduleUrls = ["blob:helper"];
     const tick = vi.fn();
     active.timers.add(window.setInterval(tick, 10));
     const worker = { terminate: vi.fn() };
@@ -56,6 +57,7 @@ describe("teardownActivePlugin", () => {
     expect(dispose).toHaveBeenCalled();
     expect(cleanup).toHaveBeenCalled();
     expect(revoke).toHaveBeenCalledWith("blob:plugin");
+    expect(revoke).toHaveBeenCalledWith("blob:helper");
   });
 
   it("runs shutdown handlers on app shutdown", () => {
@@ -118,6 +120,71 @@ describe("mcpScopeFromUrl", () => {
     expect(mcpScopeFromUrl("/mcp/plugin/arc-assistant/?x=1")).toBe("arc-assistant");
     expect(mcpScopeFromUrl("/mcp")).toBeUndefined();
     expect(mcpScopeFromUrl("/mcp/plugin/a/b")).toBeUndefined();
+  });
+});
+
+describe("normalizeDebugAdapterDescriptor", () => {
+  it("accepts DAP and node-inspector descriptors", () => {
+    expect(normalizeDebugAdapterDescriptor("node", { protocol: "node-inspector", label: "Node.js", extensions: [".js"] })).toEqual({
+      protocol: "node-inspector",
+      label: "Node.js",
+      extensions: [".js"],
+    });
+    expect(normalizeDebugAdapterDescriptor("custom", { command: "dap", args: ["--stdio"], env: { A: "1" } })).toEqual({
+      protocol: "dap",
+      command: "dap",
+      args: ["--stdio"],
+      env: { A: "1" },
+    });
+  });
+
+  it("rejects missing commands and invalid fields", () => {
+    expect(() => normalizeDebugAdapterDescriptor("custom", {})).toThrow("needs a command");
+    expect(() => normalizeDebugAdapterDescriptor("custom", { protocol: "unknown", command: "x" })).toThrow("unsupported protocol");
+    expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", args: [1] })).toThrow("array of strings");
+    expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", env: { A: 1 } })).toThrow("string values");
+    expect(() => normalizeDebugAdapterDescriptor("custom", { command: "x", extensions: [true] })).toThrow("array of strings");
+  });
+});
+
+describe("debug adapter registry", () => {
+  it("resolves a synchronous adapter immediately after registration", async () => {
+    const registration = registerDebugAdapter("plugin-sync", "sync-type", () => ({
+      protocol: "node-inspector",
+      label: "Node.js",
+    }));
+    expect(registration.descriptor).toEqual({ protocol: "node-inspector", label: "Node.js" });
+    await expect(resolveDebugAdapter("sync-type")).resolves.toEqual({
+      protocol: "node-inspector",
+      label: "Node.js",
+    });
+    registration.dispose();
+  });
+
+  it("waits for an async adapter factory before resolving", async () => {
+    let resolveFactory!: (descriptor: PluginDebugAdapterDescriptor) => void;
+    const pendingFactory = new Promise<PluginDebugAdapterDescriptor>((resolve) => {
+      resolveFactory = resolve;
+    });
+    const registration = registerDebugAdapter("plugin-async", "async-type", () => pendingFactory);
+    expect(registration.descriptor).toBeUndefined();
+    const started = resolveDebugAdapter("async-type");
+    resolveFactory({ command: "adapter", args: ["--stdio"] });
+    await expect(started).resolves.toEqual({ protocol: "dap", command: "adapter", args: ["--stdio"] });
+    registration.dispose();
+  });
+
+  it("fails after dispose and does not re-register an in-flight factory", async () => {
+    let resolveFactory!: (descriptor: PluginDebugAdapterDescriptor) => void;
+    const pendingFactory = new Promise<PluginDebugAdapterDescriptor>((resolve) => {
+      resolveFactory = resolve;
+    });
+    const registration = registerDebugAdapter("plugin-dispose", "disposed-type", () => pendingFactory);
+    const started = resolveDebugAdapter("disposed-type");
+    registration.dispose();
+    resolveFactory({ command: "adapter" });
+    await expect(started).rejects.toThrow("No debug adapter registered for type: disposed-type");
+    await expect(resolveDebugAdapter("disposed-type")).rejects.toThrow("No debug adapter registered for type: disposed-type");
   });
 });
 

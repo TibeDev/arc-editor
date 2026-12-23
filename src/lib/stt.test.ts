@@ -96,8 +96,22 @@ describe("speech controller", () => {
     expect(run.state()).toEqual({
       phase: "idle",
       partial: "",
+      level: 0,
       error: "No microphone found. Connect one and try again.",
     });
+  });
+
+  it("tracks clamped microphone level only while dictating", async () => {
+    const run = harness();
+    await run.controller.start();
+    run.emit({ kind: "level", level: 0.42 });
+    expect(run.state().level).toBe(0.42);
+    run.emit({ kind: "level", level: 2 });
+    expect(run.state().level).toBe(1);
+    run.emit({ kind: "level", level: -1 });
+    expect(run.state().level).toBe(0);
+    await run.controller.stop();
+    expect(run.state()).toEqual(IDLE_SPEECH);
   });
 
   it("keeps text and the error when the device fails mid-recording", async () => {

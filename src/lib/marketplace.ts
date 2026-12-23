@@ -2,18 +2,26 @@ const REGISTRY_REPO = "https://raw.githubusercontent.com/TibeDev/arc-marketplace
 
 const PLUGIN_REGISTRY_URL = `${REGISTRY_REPO}/registry.json`;
 const PLUGIN_RAW_BASE = REGISTRY_REPO;
-const CACHE_KEY = "arc.marketplace.index";
+const CACHE_KEY = "arc.marketplace.index.v2";
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
+const COMMIT_PATTERN = /^[a-f0-9]{40}$/i;
+const REPOSITORY_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const ICON_PATTERN = /\.(svg|png|webp)$/i;
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 5 * 1024 * 1024;
+const MAX_README_BYTES = 512 * 1024;
+const GITHUB_WEB_BASE = "https://github.com/TibeDev/arc-marketplace/tree/main";
 
 export type MarketplaceFile = { path: string; size: number; sha256: string };
 
-export type MarketplaceEntryType = "plugin" | "theme";
+type MarketplaceEntryType = "plugin" | "theme";
+
+type MarketplaceSource =
+  | { kind: "marketplace"; path: string }
+  | { kind: "github"; repository: string; ref: string; path?: string };
 
 export type MarketplaceEntry = {
   id: string;
@@ -23,7 +31,7 @@ export type MarketplaceEntry = {
   description: string;
   author?: string;
   repository?: string;
-  path: string;
+  source: MarketplaceSource;
   tags?: string[];
   icon?: string;
   iconGlyph?: string;
@@ -32,7 +40,7 @@ export type MarketplaceEntry = {
 };
 
 export type MarketplaceIndex = {
-  schemaVersion: number;
+  schemaVersion: 1 | 2;
   generatedAt?: string;
   plugins: MarketplaceEntry[];
 };
@@ -87,7 +95,43 @@ function validateFile(value: unknown, label: string): MarketplaceFile {
   return { path, size: file.size, sha256: sha256.toLowerCase() };
 }
 
-function validateEntry(value: unknown, label: string): MarketplaceEntry {
+function validateSource(
+  value: unknown,
+  type: MarketplaceEntryType,
+  id: string,
+  label: string,
+): MarketplaceSource {
+  const source = asRecord(value, `${label}.source`);
+  const kind = requiredString(source.kind, `${label}.source.kind`);
+  if (kind === "marketplace") {
+    const path = requiredString(source.path, `${label}.source.path`);
+    const expected = `${type === "theme" ? "themes" : "plugins"}/${id}`;
+    if (path !== expected) throw new Error(`${label}.source.path must be "${expected}".`);
+    return { kind: "marketplace", path };
+  }
+  if (kind === "github") {
+    const repository = requiredString(source.repository, `${label}.source.repository`);
+    if (
+      !REPOSITORY_PATTERN.test(repository) ||
+      repository.split("/").some((part) => part === "." || part === "..")
+    ) {
+      throw new Error(`${label}.source.repository must be a GitHub "owner/repo" name.`);
+    }
+    const ref = requiredString(source.ref, `${label}.source.ref`);
+    if (!COMMIT_PATTERN.test(ref)) {
+      throw new Error(`${label}.source.ref must be a full 40-character commit SHA.`);
+    }
+    if (source.path === undefined) {
+      return { kind: "github", repository, ref: ref.toLowerCase() };
+    }
+    const path = requiredString(source.path, `${label}.source.path`);
+    assertSafePath(path, `${label}.source.path`);
+    return { kind: "github", repository, ref: ref.toLowerCase(), path };
+  }
+  throw new Error(`${label}.source.kind must be "marketplace" or "github".`);
+}
+
+function validateEntry(value: unknown, label: string, schemaVersion: 1 | 2): MarketplaceEntry {
   const entry = asRecord(value, label);
   const id = requiredString(entry.id, `${label}.id`);
   if (!ID_PATTERN.test(id)) throw new Error(`${label}.id is not a valid plugin ID.`);
@@ -96,9 +140,15 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
   const name = requiredString(entry.name, `${label}.name`);
   const version = requiredString(entry.version, `${label}.version`);
   const description = requiredString(entry.description, `${label}.description`);
-  const path = requiredString(entry.path, `${label}.path`);
-  if (path !== `${type === "theme" ? "themes" : "plugins"}/${id}`) {
-    throw new Error(`${label}.path must be "${type === "theme" ? "themes" : "plugins"}/${id}".`);
+  const expectedPath = `${type === "theme" ? "themes" : "plugins"}/${id}`;
+  let source: MarketplaceSource;
+  if (schemaVersion === 1) {
+    const path = requiredString(entry.path, `${label}.path`);
+    if (path !== expectedPath) throw new Error(`${label}.path must be "${expectedPath}".`);
+    source = { kind: "marketplace", path };
+  } else {
+    if (entry.path !== undefined) throw new Error(`${label}.path is not allowed in schema version 2.`);
+    source = validateSource(entry.source, type, id, label);
   }
 
   const rawFiles = entry.files;
@@ -156,7 +206,7 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
     name,
     version,
     description,
-    path,
+    source,
     files,
   };
   if (author !== undefined) marketplaceEntry.author = author;
@@ -168,18 +218,21 @@ function validateEntry(value: unknown, label: string): MarketplaceEntry {
   return marketplaceEntry;
 }
 
-function parseIndex(value: unknown): MarketplaceIndex {
+export function parseMarketplaceIndex(value: unknown): MarketplaceIndex {
   const root = asRecord(value, "Registry");
-  if (root.schemaVersion !== 1) throw new Error("Unsupported marketplace schema version.");
+  const schemaVersion = root.schemaVersion;
+  if (schemaVersion !== 1 && schemaVersion !== 2) {
+    throw new Error("Unsupported marketplace schema version.");
+  }
   if (!Array.isArray(root.plugins)) throw new Error("Registry plugins must be an array.");
-  const plugins = root.plugins.map((plugin, index) => validateEntry(plugin, `plugins[${index}]`));
+  const plugins = root.plugins.map((plugin, index) => validateEntry(plugin, `plugins[${index}]`, schemaVersion));
   const seen = new Set<string>();
   for (const plugin of plugins) {
     if (seen.has(plugin.id)) throw new Error(`Registry contains duplicate plugin ID "${plugin.id}".`);
     seen.add(plugin.id);
   }
   const generatedAt = typeof root.generatedAt === "string" ? root.generatedAt : undefined;
-  const index: MarketplaceIndex = { schemaVersion: 1, plugins };
+  const index: MarketplaceIndex = { schemaVersion, plugins };
   if (generatedAt !== undefined) index.generatedAt = generatedAt;
   return index;
 }
@@ -190,7 +243,7 @@ function readCache(): { index: MarketplaceIndex; savedAt: number } | null {
     if (!raw) return null;
     const cached = JSON.parse(raw) as { savedAt?: unknown; index?: unknown };
     if (typeof cached.savedAt !== "number") return null;
-    return { index: parseIndex(cached.index), savedAt: cached.savedAt };
+    return { index: parseMarketplaceIndex(cached.index), savedAt: cached.savedAt };
   } catch {
     return null;
   }
@@ -200,7 +253,7 @@ export async function fetchRegistryIndex(): Promise<MarketplaceResult> {
   try {
     const response = await fetch(PLUGIN_REGISTRY_URL, { cache: "no-store" });
     if (!response.ok) throw new Error(`Marketplace request failed with status ${response.status}.`);
-    const index = parseIndex(await response.json());
+    const index = parseMarketplaceIndex(await response.json());
     const savedAt = Date.now();
     localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt, index }));
     return { index, stale: false, savedAt };
@@ -215,8 +268,138 @@ function toHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function encodePath(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
+export function marketplaceFileUrl(entry: MarketplaceEntry, file: Pick<MarketplaceFile, "path">): string {
+  if (entry.source.kind === "marketplace") {
+    return `${PLUGIN_RAW_BASE}/${encodePath(entry.source.path)}/${encodePath(file.path)}`;
+  }
+  const [owner, repo] = entry.source.repository.split("/");
+  const base = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(entry.source.ref)}`;
+  const directory = entry.source.path ? `${base}/${encodePath(entry.source.path)}` : base;
+  return `${directory}/${encodePath(file.path)}`;
+}
+
+function sourceBases(entry: MarketplaceEntry) {
+  const safe = validateEntry(entry, entry.id, 2);
+  if (safe.source.kind === "marketplace") {
+    return {
+      raw: `${PLUGIN_RAW_BASE}/${encodePath(safe.source.path)}/`,
+      tree: `${GITHUB_WEB_BASE}/${encodePath(safe.source.path)}/`,
+    };
+  }
+  const [owner, repo] = safe.source.repository.split("/");
+  const ownerRepo = `${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const ref = encodeURIComponent(safe.source.ref);
+  const rawRoot = `https://raw.githubusercontent.com/${ownerRepo}/${ref}/`;
+  const treeRoot = `https://github.com/${ownerRepo}/tree/${ref}/`;
+  if (!safe.source.path) return { raw: rawRoot, tree: treeRoot };
+  const path = encodePath(safe.source.path);
+  return { raw: `${rawRoot}${path}/`, tree: `${treeRoot}${path}/` };
+}
+
+export function marketplaceRawBase(entry: MarketplaceEntry): string {
+  return sourceBases(entry).raw;
+}
+
+export function marketplaceTreeBase(entry: MarketplaceEntry): string {
+  return sourceBases(entry).tree;
+}
+
+export function resolveMarketplaceUrl(value: string, base: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed, base);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function safeGithubRepositoryUrl(value: string | undefined): string | null {
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (
+    url.protocol !== "https:" ||
+    url.hostname !== "github.com" ||
+    url.port ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    return null;
+  }
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (segments.length !== 2) return null;
+  const [owner, rawRepo] = segments;
+  if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(rawRepo)) return null;
+  if (owner === "." || owner === ".." || rawRepo === "." || rawRepo === "..") return null;
+  const repo = rawRepo.replace(/\.git$/i, "");
+  if (!repo || repo === "." || repo === "..") return null;
+  return `https://github.com/${owner}/${repo}`;
+}
+
+export type MarketplaceReadme = {
+  text: string;
+  rawBase: string;
+  treeBase: string;
+};
+
+export async function fetchMarketplaceReadme(entry: MarketplaceEntry): Promise<MarketplaceReadme | null> {
+  if (entry.type !== "plugin") return null;
+  const safe = validateEntry(entry, entry.id, 2);
+  const candidates = [sourceBases(safe)];
+  if (safe.source.kind === "github" && safe.source.path) {
+    const [owner, repo] = safe.source.repository.split("/");
+    const ownerRepo = `${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    const ref = encodeURIComponent(safe.source.ref);
+    candidates.push({
+      raw: `https://raw.githubusercontent.com/${ownerRepo}/${ref}/`,
+      tree: `https://github.com/${ownerRepo}/tree/${ref}/`,
+    });
+  }
+  let failure: Error | null = null;
+  for (const base of candidates) {
+    let response: Response;
+    try {
+      response = await fetch(`${base.raw}README.md`, { cache: "no-store" });
+    } catch (error) {
+      failure = error instanceof Error ? error : new Error(String(error));
+      continue;
+    }
+    if (!response.ok) {
+      if (response.status >= 500) {
+        failure = new Error(`Could not download README for ${safe.id} (status ${response.status}).`);
+      }
+      continue;
+    }
+    const declared = response.headers.get("content-length");
+    if (declared && Number(declared) > MAX_README_BYTES) {
+      throw new Error(`README for ${safe.id} exceeds the 512 KiB limit.`);
+    }
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > MAX_README_BYTES) {
+      throw new Error(`README for ${safe.id} exceeds the 512 KiB limit.`);
+    }
+    const text = new TextDecoder().decode(bytes);
+    if (!text.trim()) continue;
+    return { text, rawBase: base.raw, treeBase: base.tree };
+  }
+  if (failure) throw failure;
+  return null;
+}
+
 async function fetchVerifiedFile(entry: MarketplaceEntry, file: MarketplaceFile): Promise<Uint8Array> {
-  const url = `${PLUGIN_RAW_BASE}/${entry.path.split("/").map(encodeURIComponent).join("/")}/${file.path.split("/").map(encodeURIComponent).join("/")}`;
+  const url = marketplaceFileUrl(entry, file);
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) throw new Error(`Could not download ${entry.id}/${file.path} (status ${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -228,7 +411,7 @@ async function fetchVerifiedFile(entry: MarketplaceEntry, file: MarketplaceFile)
 }
 
 export async function fetchPluginFiles(entry: MarketplaceEntry): Promise<Map<string, Uint8Array>> {
-  const safe = validateEntry(entry, entry.id);
+  const safe = validateEntry(entry, entry.id, 2);
   const files = new Map<string, Uint8Array>();
   let total = 0;
   for (const file of safe.files) {
@@ -238,6 +421,125 @@ export async function fetchPluginFiles(entry: MarketplaceEntry): Promise<Map<str
     files.set(file.path, bytes);
   }
   return files;
+}
+
+export type ThemeSwatches = [string, string, string, string];
+
+export type ThemeColors = {
+  background: string;
+  editor: string;
+  sidebar: string;
+  border: string;
+  text: string;
+  keyword: string;
+  string: string;
+  function: string;
+  number: string;
+  type: string;
+  comment: string;
+  accent: string;
+};
+
+export const THEME_COLOR_KEYS = [
+  "background",
+  "editor",
+  "sidebar",
+  "border",
+  "text",
+  "keyword",
+  "string",
+  "function",
+  "number",
+  "type",
+  "comment",
+  "accent",
+] as const satisfies readonly (keyof ThemeColors)[];
+
+const THEME_COLOR_FALLBACKS: ThemeColors = {
+  background: "#1c1714",
+  editor: "#1a1512",
+  sidebar: "#211a16",
+  border: "#3a2e26",
+  text: "#ece2d4",
+  keyword: "#e0a45c",
+  string: "#a8b56a",
+  function: "#e6c07b",
+  number: "#d47a5a",
+  type: "#c9a06a",
+  comment: "#937f67",
+  accent: "#e6c07b",
+};
+
+const SWATCH_KEYS = ["background", "keyword", "string", "function"] as const;
+const HEX_COLOR = /^#[\da-f]{6}(?:[\da-f]{2})?$/i;
+const THEME_HEX_COLOR = /^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i;
+const swatchesCache = new Map<string, ThemeSwatches | null>();
+const themeColorsCache = new Map<string, ThemeColors>();
+
+function safeThemeColor(value: unknown, fallback: string): string {
+  return typeof value === "string" && THEME_HEX_COLOR.test(value.trim()) ? value.trim() : fallback;
+}
+
+export function extractThemeColors(value: unknown): ThemeColors {
+  const colors = { ...THEME_COLOR_FALLBACKS };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return colors;
+  const palette = (value as { colors?: unknown }).colors;
+  if (!palette || typeof palette !== "object" || Array.isArray(palette)) return colors;
+  const record = palette as Record<string, unknown>;
+  for (const key of THEME_COLOR_KEYS) {
+    colors[key] = safeThemeColor(record[key], THEME_COLOR_FALLBACKS[key]);
+  }
+  return colors;
+}
+
+export async function fetchThemeColors(entry: MarketplaceEntry): Promise<ThemeColors> {
+  if (entry.type !== "theme") return { ...THEME_COLOR_FALLBACKS };
+  const safe = validateEntry(entry, entry.id, 2);
+  const file = safe.files.find((candidate) => candidate.path === "theme.json");
+  if (!file) return { ...THEME_COLOR_FALLBACKS };
+  const key = `${safe.id}:${file.sha256}`;
+  const cached = themeColorsCache.get(key);
+  if (cached) return cached;
+  const bytes = await fetchVerifiedFile(safe, file);
+  const content = new TextDecoder().decode(bytes);
+  let colors: ThemeColors;
+  try {
+    colors = extractThemeColors(JSON.parse(content));
+  } catch {
+    colors = extractThemeColors(null);
+  }
+  themeColorsCache.set(key, colors);
+  return colors;
+}
+
+export function extractThemeSwatches(value: unknown): ThemeSwatches | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const colors = (value as { colors?: unknown }).colors;
+  if (!colors || typeof colors !== "object" || Array.isArray(colors)) return null;
+  const record = colors as Record<string, unknown>;
+  const colorsOut = SWATCH_KEYS.map((key) => record[key]);
+  if (!colorsOut.every((color): color is string => typeof color === "string" && HEX_COLOR.test(color))) return null;
+  return colorsOut as ThemeSwatches;
+}
+
+export async function fetchThemeSwatches(entry: MarketplaceEntry): Promise<ThemeSwatches | null> {
+  if (entry.type !== "theme") return null;
+  const safe = validateEntry(entry, entry.id, 2);
+  const file = safe.files.find((candidate) => candidate.path === "theme.json");
+  if (!file) return null;
+  const key = `${safe.id}:${file.sha256}`;
+  if (swatchesCache.has(key)) return swatchesCache.get(key) ?? null;
+  const bytes = await fetchVerifiedFile(safe, file);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    swatchesCache.set(key, null);
+    return null;
+  }
+  const swatches = extractThemeSwatches(parsed);
+  swatchesCache.set(key, swatches);
+  return swatches;
 }
 
 const iconCache = new Map<string, string>();
@@ -254,7 +556,7 @@ export function toDataUrl(bytes: Uint8Array, path: string): string {
 
 export async function fetchPluginIcon(entry: MarketplaceEntry): Promise<string | null> {
   if (!entry.icon) return null;
-  const safe = validateEntry(entry, entry.id);
+  const safe = validateEntry(entry, entry.id, 2);
   const file = safe.files.find((candidate) => candidate.path === safe.icon);
   if (!file) return null;
   const key = `${safe.id}:${file.sha256}`;
@@ -312,4 +614,22 @@ export function compareVersions(a: string, b: string): number {
     if (x !== y) return x < y ? -1 : 1;
   }
   return comparePrerelease(left.prerelease, right.prerelease);
+}
+
+export function parseMarketplaceInstallLink(url: string): { id: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "arc:" || parsed.hostname !== "install") return null;
+  if (url.includes("?") || url.includes("#")) return null;
+  if (parsed.username || parsed.password || parsed.port) return null;
+  if (!parsed.pathname.startsWith("/")) return null;
+  const segments = parsed.pathname.slice(1).split("/");
+  if (segments.length !== 1) return null;
+  const id = segments[0];
+  if (!ID_PATTERN.test(id)) return null;
+  return { id };
 }

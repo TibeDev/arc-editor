@@ -1,5 +1,6 @@
-import { Code } from "lucide-react";
 import type { OpenInEditor } from "../../lib/agents/types";
+import arcMark from "../../assets/brand/arc-mark.svg";
+import arcMarkDark from "../../assets/brand/arc-mark-dark.svg";
 
 const COLORS: Record<OpenInEditor, string> = {
   arc: "currentColor",
@@ -22,12 +23,23 @@ const PATHS: Record<OpenInEditor, string> = {
 export default function EditorIcon({
   editor,
   size = 14,
+  lightSurface = false,
 }: {
   editor: OpenInEditor;
   size?: number;
+  lightSurface?: boolean;
 }) {
   if (editor === "arc") {
-    return <Code size={size} aria-hidden="true" style={{ color: COLORS.arc }} />;
+    return (
+      <img
+        src={lightSurface ? arcMark : arcMarkDark}
+        width={size}
+        height={size}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+      />
+    );
   }
   return (
     <svg

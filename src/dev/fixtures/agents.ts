@@ -1,4 +1,5 @@
 import type {
+  AgentComputer,
   AgentItem,
   AgentModel,
   AgentProject,
@@ -13,6 +14,30 @@ import type {
 } from "../../lib/agents/types";
 import { minutesAgo } from "./time";
 import { PREVIEW_HOME, PREVIEW_WORKSPACE } from "./workspace";
+
+export const agentComputers: AgentComputer[] = [
+  {
+    id: "local-preview",
+    name: "Studio desktop",
+    direct: false,
+    hidden: false,
+    local: true,
+  },
+  {
+    id: "env-peer",
+    name: "Travel laptop",
+    direct: true,
+    hidden: false,
+    local: false,
+  },
+  {
+    id: "env-indirect",
+    name: "Build server",
+    direct: false,
+    hidden: false,
+    local: false,
+  },
+];
 
 export const agentProjects: AgentProject[] = [
   {
@@ -31,6 +56,24 @@ export const agentProjects: AgentProject[] = [
     createdAt: minutesAgo(60 * 24 * 3),
     updatedAt: minutesAgo(60 * 4),
   },
+  {
+    id: "peer:env-peer:project-api",
+    path: "/home/me/projects/api",
+    name: "api",
+    trusted: true,
+    sourceId: "env-peer",
+    createdAt: minutesAgo(60 * 24 * 12),
+    updatedAt: minutesAgo(25),
+  },
+  {
+    id: "peer:env-indirect:project-infra",
+    path: "/srv/infra",
+    name: "infra",
+    trusted: true,
+    sourceId: "env-indirect",
+    createdAt: minutesAgo(60 * 24 * 20),
+    updatedAt: minutesAgo(120),
+  },
 ];
 
 const providerRows: [string, string, string, AgentProviderInstance["kind"]][] = [
@@ -48,6 +91,25 @@ export const agentProviders: AgentProviderInstance[] = providerRows.map(([driver
   createdAt: minutesAgo(60 * 24 * 30),
 }));
 
+export const peerAgentProviders: AgentProviderInstance[] = [
+  {
+    id: "peer:env-peer:opencode-default",
+    driver: "opencode",
+    label: "Laptop OpenCode",
+    kind: "protocol",
+    sourceId: "env-peer",
+    createdAt: minutesAgo(60 * 24 * 20),
+  },
+  {
+    id: "peer:env-indirect:opencode-default",
+    driver: "opencode",
+    label: "Server OpenCode",
+    kind: "protocol",
+    sourceId: "env-indirect",
+    createdAt: minutesAgo(60 * 24 * 20),
+  },
+];
+
 export const providerStatus: ProviderStatus = {
   instanceId: "opencode-default",
   driver: "opencode",
@@ -55,6 +117,16 @@ export const providerStatus: ProviderStatus = {
   version: "1.19.5",
   activeRuns: 0,
   startedAt: minutesAgo(30),
+};
+
+export const peerProviderStatus: ProviderStatus = {
+  instanceId: "peer:env-peer:opencode-default",
+  driver: "opencode",
+  running: true,
+  version: "1.19.5",
+  activeRuns: 1,
+  sourceId: "env-peer",
+  startedAt: minutesAgo(20),
 };
 
 export const providerAvailability: ProviderAvailability[] = agentProviders.map((provider) => ({
@@ -71,17 +143,104 @@ export const providerAvailability: ProviderAvailability[] = agentProviders.map((
   nodeDocsUrl: "https://nodejs.org/en/download",
 }));
 
-export const agentModels: AgentModel[] = [
-  { providerID: "anthropic", modelID: "claude-sonnet", name: "Claude Sonnet", providerName: "Anthropic", contextWindow: 200000 },
-  { providerID: "openai", modelID: "gpt-5", name: "GPT-5", providerName: "OpenAI", contextWindow: 400000 },
-];
+export const agentModelsByProvider = {
+  "opencode-default": [
+    {
+      providerID: "anthropic",
+      modelID: "claude-sonnet",
+      name: "Claude Sonnet",
+      providerName: "Anthropic",
+      contextWindow: 200000,
+      variants: ["low", "medium", "high"],
+    },
+    {
+      providerID: "openai",
+      modelID: "gpt-5",
+      name: "GPT-5",
+      providerName: "OpenAI",
+      contextWindow: 400000,
+      variants: ["low", "high"],
+    },
+    {
+      providerID: "google",
+      modelID: "gemini-2.5-pro",
+      name: "Gemini 2.5 Pro",
+      providerName: "Google",
+      contextWindow: 1000000,
+    },
+  ],
+  "codex-default": [
+    {
+      providerID: "openai",
+      modelID: "gpt-5",
+      name: "GPT-5",
+      providerName: "OpenAI",
+      contextWindow: 400000,
+      variants: ["low", "high"],
+    },
+    {
+      providerID: "openai",
+      modelID: "gpt-5-mini",
+      name: "GPT-5 mini",
+      providerName: "OpenAI",
+      contextWindow: 200000,
+      variants: ["low"],
+    },
+  ],
+  "claude-default": [
+    {
+      providerID: "anthropic",
+      modelID: "claude-sonnet",
+      name: "Claude Sonnet",
+      providerName: "Anthropic",
+      contextWindow: 200000,
+      variants: ["low", "medium", "high"],
+    },
+    {
+      providerID: "anthropic",
+      modelID: "claude-opus",
+      name: "Claude Opus",
+      providerName: "Anthropic",
+      contextWindow: 200000,
+      variants: ["high"],
+    },
+  ],
+  "freebuff-default": [],
+} satisfies Record<string, AgentModel[]>;
+
+export const agentModels: AgentModel[] =
+  agentModelsByProvider["opencode-default"];
+
+export function agentModelsForProvider(providerId: string): AgentModel[] {
+  switch (providerId) {
+    case "opencode-default":
+      return agentModelsByProvider["opencode-default"];
+    case "codex-default":
+      return agentModelsByProvider["codex-default"];
+    case "claude-default":
+      return agentModelsByProvider["claude-default"];
+    case "freebuff-default":
+      return agentModelsByProvider["freebuff-default"];
+    default:
+      return agentModels;
+  }
+}
+
+export function agentModelCache() {
+  return {
+    "opencode-default": agentModelsByProvider["opencode-default"],
+    "codex-default": agentModelsByProvider["codex-default"],
+    "claude-default": agentModelsByProvider["claude-default"],
+    "freebuff-default": agentModelsByProvider["freebuff-default"],
+  };
+}
 
 const mainThread: AgentThread = {
   id: "thread-main",
   projectId: "project-demo",
   providerInstanceId: "opencode-default",
   title: "Add a greeting test",
-  model: { providerID: "anthropic", modelID: "claude-sonnet" },
+  model: { providerID: "anthropic", modelID: "claude-sonnet", variant: "high" },
   permissionMode: "supervised",
   handoffPending: false,
   uiStatus: "needs-input",
@@ -113,12 +272,89 @@ const docsThread: AgentThread = {
   lastVisitedAt: minutesAgo(240),
 };
 
-const agentThreads: AgentThread[] = [mainThread, secondThread, docsThread];
+const peerThread: AgentThread = {
+  ...mainThread,
+  id: "peer:env-peer:thread-api",
+  projectId: "peer:env-peer:project-api",
+  providerInstanceId: "peer:env-peer:opencode-default",
+  title: "Add rate limit headers",
+  sourceId: "env-peer",
+  createdAt: minutesAgo(50),
+  updatedAt: minutesAgo(8),
+  lastVisitedAt: minutesAgo(8),
+};
+
+const indirectThread: AgentThread = {
+  ...mainThread,
+  id: "peer:env-indirect:thread-deploy",
+  projectId: "peer:env-indirect:project-infra",
+  providerInstanceId: "peer:env-indirect:opencode-default",
+  title: "Review deploy script",
+  sourceId: "env-indirect",
+  createdAt: minutesAgo(180),
+  updatedAt: minutesAgo(100),
+  lastVisitedAt: minutesAgo(100),
+};
+
+const freshThreads: AgentThread[] = [
+  {
+    ...mainThread,
+    id: "thread-fresh",
+    title: "New chat",
+    createdAt: minutesAgo(600),
+    updatedAt: minutesAgo(600),
+    lastVisitedAt: minutesAgo(600),
+    uiStatus: "idle",
+  },
+  {
+    ...docsThread,
+    id: "thread-docs-fresh",
+    title: "New chat",
+    createdAt: minutesAgo(600),
+    updatedAt: minutesAgo(600),
+    lastVisitedAt: minutesAgo(600),
+    uiStatus: "idle",
+  },
+  {
+    ...peerThread,
+    id: "peer:env-peer:thread-api-fresh",
+    title: "New chat",
+    createdAt: minutesAgo(600),
+    updatedAt: minutesAgo(600),
+    lastVisitedAt: minutesAgo(600),
+    uiStatus: "idle",
+  },
+  {
+    ...indirectThread,
+    id: "peer:env-indirect:thread-deploy-fresh",
+    title: "New chat",
+    createdAt: minutesAgo(600),
+    updatedAt: minutesAgo(600),
+    lastVisitedAt: minutesAgo(600),
+    uiStatus: "idle",
+  },
+];
+
+const freshThreadIds = new Set(freshThreads.map((thread) => thread.id));
+
+const agentThreads: AgentThread[] = [
+  mainThread,
+  secondThread,
+  docsThread,
+  peerThread,
+  indirectThread,
+  ...freshThreads,
+];
+
+export function agentThreadFor(threadId: string): AgentThread {
+  return agentThreads.find((thread) => thread.id === threadId) ?? mainThread;
+}
 
 export const agentThreadSummaries: AgentThreadSummary[] = agentThreads.map((thread) => ({
   id: thread.id,
   projectId: thread.projectId,
   providerInstanceId: thread.providerInstanceId,
+  sourceId: thread.sourceId,
   title: thread.title,
   model: thread.model,
   uiStatus: thread.uiStatus,
@@ -126,7 +362,7 @@ export const agentThreadSummaries: AgentThreadSummary[] = agentThreads.map((thre
   updatedAt: thread.updatedAt,
   archivedAt: thread.archivedAt,
   lastVisitedAt: thread.lastVisitedAt,
-  hasMessages: true,
+  hasMessages: !freshThreadIds.has(thread.id),
   subagents:
     thread.id === "thread-main"
       ? [
@@ -135,7 +371,7 @@ export const agentThreadSummaries: AgentThreadSummary[] = agentThreads.map((thre
             threadId: thread.id,
             title: "Explore test setup",
             agent: "explore",
-            status: "completed",
+            status: "running",
             lastActivity: "Read vite.config.ts",
             updatedAt: minutesAgo(10),
           },
@@ -198,20 +434,34 @@ const pendingQuestion: AgentQuestion = {
 };
 
 export function threadDetail(threadId: string): AgentThreadDetail {
-  const thread = agentThreads.find((entry) => entry.id === threadId) ?? mainThread;
+  const thread = agentThreadFor(threadId);
   const isMain = thread.id === mainThread.id;
+  const isPeer = Boolean(thread.sourceId);
+  const isFresh = freshThreadIds.has(thread.id);
   return {
     thread,
-    runs: [
-      {
-        id: "run-1",
-        threadId: thread.id,
-        status: isMain ? "waiting" : "completed",
-        startedAt: minutesAgo(12),
-        endedAt: isMain ? undefined : minutesAgo(80),
-      },
-    ],
-    items: isMain ? items : items.slice(0, 3).map((item) => ({ ...item, id: `${thread.id}-${item.id}` })),
+    runs: isFresh
+      ? []
+      : [
+          {
+            id: "run-1",
+            threadId: thread.id,
+            status: isMain ? "waiting" : "completed",
+            startedAt: minutesAgo(12),
+            endedAt: isMain ? undefined : minutesAgo(80),
+          },
+        ],
+    items: isFresh
+      ? []
+      : isMain
+        ? items
+        : items.slice(0, 3).map((item) => ({
+            ...item,
+            id: `${thread.id}-${item.id}`,
+            runId: `${thread.id}-run-1`,
+            threadId: thread.id,
+            sourceId: isPeer ? thread.sourceId : undefined,
+          })),
     approvals: [],
     questions: isMain ? [pendingQuestion] : [],
     subagents: [],

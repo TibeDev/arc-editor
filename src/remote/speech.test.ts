@@ -127,7 +127,10 @@ describe("batch adapter", () => {
     })!;
     await adapter.start((event) => events.push(event));
     mic.feed(MAX_BATCH_SAMPLES + 1);
-    expect(events).toEqual([{ kind: "error", message: "Dictation reached the 4 minute limit." }]);
+    expect(events).toEqual([
+      { kind: "level", level: 1 },
+      { kind: "error", message: "Dictation reached the 4 minute limit." },
+    ]);
     mic.feed(1600);
     await adapter.cancel();
     expect(mic.stopped()).toBe(1);
@@ -171,6 +174,7 @@ describe("live adapter", () => {
     expect(order).toEqual([0, 1, 2]);
     expect(text).toBe("tail");
     expect(events).toEqual([
+      { kind: "level", level: 1 },
       { kind: "partial", text: "hel" },
       { kind: "final", text: "hello there" },
       { kind: "final", text: "hello there" },
@@ -216,7 +220,10 @@ describe("live adapter", () => {
     mic.feed(4000);
     mic.feed(4000);
     await flush();
-    expect(events).toEqual([{ kind: "error", message: "Connection to Arc was lost." }]);
+    expect(events).toEqual([
+      { kind: "level", level: 1 },
+      { kind: "error", message: "Connection to Arc was lost." },
+    ]);
     expect(mic.stopped()).toBe(1);
     expect(await adapter.stop()).toBe("");
     expect(host.calls.map((call) => call.command)).toEqual(["stt_stream_start", "stt_stream_audio"]);

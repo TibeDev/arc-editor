@@ -32,9 +32,9 @@ const FALLBACK_BACKGROUND = "#111315";
 const FALLBACK_ACCENT = "#61afef";
 
 const TEXT_TARGETS: Record<ThemeContrast, { text: number; secondary: number; muted: number }> = {
-  low: { text: 5, secondary: 3.5, muted: 2.5 },
-  balanced: { text: 8, secondary: 5.5, muted: 3.5 },
-  high: { text: 12, secondary: 8, muted: 5 },
+  low: { text: 5, secondary: 4.5, muted: 4.5 },
+  balanced: { text: 8, secondary: 5.5, muted: 4.5 },
+  high: { text: 12, secondary: 8, muted: 5.5 },
 };
 
 const TEXT_START: Record<ThemeContrast, { dark: [number, number, number]; light: [number, number, number] }> = {
@@ -220,17 +220,33 @@ export function generateThemeColors(options: ThemeGenerateOptions): ThemeColors 
   const targets = TEXT_TARGETS[options.contrast] ?? TEXT_TARGETS.balanced;
   const starts = (TEXT_START[options.contrast] ?? TEXT_START.balanced)[isDark ? "dark" : "light"];
 
+  const amounts = SURFACE_AMOUNTS[options.backgroundStyle] ?? SURFACE_AMOUNTS.layered;
+  const worstSurfaceAmount = Math.max(
+    amounts.sidebar,
+    amounts.raised,
+    amounts.input,
+    amounts.hover,
+    amounts.selected,
+  );
   const textSaturation = 0.04 + 0.06 * saturationFactor;
-  const text = ensureContrast(hslHex(backgroundHsl.h, textSaturation, starts[0]), background, targets.text);
-  const secondaryText = ensureContrast(hslHex(backgroundHsl.h, textSaturation, starts[1]), background, targets.secondary);
-  const muted = ensureContrast(hslHex(backgroundHsl.h, textSaturation, starts[2]), background, targets.muted);
+  let text = ensureContrast(hslHex(backgroundHsl.h, textSaturation, starts[0]), background, targets.text);
+  const ensureInterface = (color: string, target: number) => {
+    let next = color;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const worstSurface = mixHex(background, text, worstSurfaceAmount);
+      next = ensureContrast(next, background, target);
+      next = ensureContrast(next, worstSurface, target);
+    }
+    return next;
+  };
+  text = ensureInterface(text, targets.text);
+  const secondaryText = ensureInterface(hslHex(backgroundHsl.h, textSaturation, starts[1]), targets.secondary);
+  const muted = ensureInterface(hslHex(backgroundHsl.h, textSaturation, starts[2]), targets.muted);
   const lineNumber = ensureContrast(
     mixHex(background, muted, 0.82),
     background,
     targets.muted * 0.85,
   );
-
-  const amounts = SURFACE_AMOUNTS[options.backgroundStyle] ?? SURFACE_AMOUNTS.layered;
   const surface = (key: string) => mixHex(background, text, amounts[key] ?? 0);
   const border = surface("border");
 

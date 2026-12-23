@@ -1,10 +1,12 @@
 //#region Import stuff
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,31 +30,52 @@ import {
   stat,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
-import { openPath } from "@tauri-apps/plugin-opener";
 import {
+  Bug,
   CircleDot,
   FolderOpen,
-  Github,
+  GitBranch,
   MessagesSquare,
   MonitorSmartphone,
+  Play,
   Puzzle,
   Settings as SettingsIcon,
   WandSparkles,
   Terminal as TerminalIcon,
 } from "lucide-react";
+import { ToolbarGroupButton } from "./app/ToolbarGroupButton";
+import { ToolbarIconPicker } from "./app/ToolbarIconPicker";
+import type { ToolbarIconPickerAnchor } from "./app/ToolbarIconPicker";
 import { appDataDir, homeDir, join } from "@tauri-apps/api/path";
 import TitleBar from "./components/TitleBar";
-import { IconButton } from "./ui";
+import { Button, IconButton } from "./ui";
 import "./styles/pluginExtensions.css";
 import "./styles/layout-overrides.css";
 import "./styles/app-themes.css";
 import { forgetTerminalOutput } from "./lib/terminalOutput";
-import { getModel, disposeModel } from "./lib/monaco";
+import { getModel, disposeModel, trimModels } from "./lib/monaco";
 import { createResizeSmoother, setResizeCursor } from "./lib/resizeSmoother";
 import type { ResizeSmoother } from "./lib/resizeSmoother";
+import {
+  groupToolbarItem,
+  isToolbarGroupKey,
+  moveToolbarEntry,
+  newToolbarGroupId,
+  parseToolbarLayout,
+  removeToolbarGroup,
+  renameToolbarGroup,
+  setToolbarGroupIcon,
+  TOOLBAR_GROUPS_KEY,
+  TOOLBAR_ORDER_KEY,
+  toolbarGroupForItem,
+  toolbarGroupKey,
+  ungroupToolbarItem,
+} from "./app/toolbarGroups";
+import type { ToolbarGroup, ToolbarLayout } from "./app/toolbarGroups";
 import type {
   PluginStatusItem,
   PluginToolbarAction,
+  PluginToolbarGroup,
 } from "./lib/pluginRuntime";
 import { resolveInterfaceFont } from "./lib/settings";
 import {
@@ -68,16 +91,19 @@ import { AGENT_KIT_FILES, launchPrompt } from "./lib/agent/kit";
 import type { BuilderLaunch } from "./components/BuildWizard";
 import type { IssueChatSeed } from "./lib/agents/types";
 import { store } from "./lib/agents/store";
+import { openFolder } from "./lib/openFolder";
 import { applyingExternalModelEdit, EditorPane } from "./app/EditorPane";
 import { CommandPalette } from "./app/CommandPalette";
 import { EditorArea } from "./app/EditorArea";
 import { ContextMenus } from "./app/ContextMenus";
 import { FileExplorer } from "./app/FileExplorer";
 import { useCommandPalette } from "./app/hooks/useCommandPalette";
+import { useDebugController } from "./app/hooks/useDebugController";
 import { useEditorLayout } from "./app/hooks/useEditorLayout";
 import { useFileClipboard } from "./app/hooks/useFileClipboard";
 import { useFileTreeActions } from "./app/hooks/useFileTreeActions";
 import { useKeyboard } from "./app/hooks/useKeyboard";
+import { useMarketplaceDeepLinks } from "./app/hooks/useMarketplaceDeepLinks";
 import { usePluginHost } from "./app/hooks/usePluginHost";
 import { useSettings } from "./app/hooks/useSettings";
 import { useTerminalsAndPreviews } from "./app/hooks/useTerminalsAndPreviews";
@@ -86,23 +112,29 @@ import { useUpdater } from "./app/hooks/useUpdater";
 import { useWorkspaceFiles } from "./app/hooks/useWorkspaceFiles";
 import { PluginToolbarIcon } from "./app/FileIcon";
 import {
+  EditorSessionGate,
   loadEditorSession,
   restoreEditorSession,
   saveEditorSession,
 } from "./app/editorSession";
+import { isLightTheme } from "./app/brand";
+import { isPanelTabKey } from "./app/tabs";
 import { requestWorkspaceAccess } from "./app/PluginViewHost";
 import { SplitContainer } from "./app/SplitContainer";
 import { UpdateBanner } from "./app/UpdateBanner";
 import { WelcomeScreen } from "./app/WelcomeScreen";
+import DebugToolbar from "./components/DebugToolbar";
 import {
   AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
+  DEBUG_CONSOLE_TAB_KEY,
   GITHUB_TAB_KEY,
   ISSUES_TAB_KEY,
   MIN_VIEWER_WIDTH,
   PLUGIN_TAB_KEY,
   PREVIEW_PREFIX,
   REMOTE_TAB_KEY,
+  RUN_DEBUG_TAB_KEY,
 } from "./app/constants";
 import {
   isRemovedPath,
@@ -111,7 +143,14 @@ import {
   remapSelectionPath,
   touchesRename,
 } from "./app/fsEvents";
-import { askDirtyChoice, editorFlushDelay, isImageName } from "./app/helpers";
+import {
+  askDirtyChoice,
+  editorFlushDelay,
+  HIDDEN_TOOLBAR_ACTIONS_KEY,
+  isImageName,
+  parseHiddenToolbarActions,
+  setHiddenToolbarAction,
+} from "./app/helpers";
 import type {
   EditorGroup,
   FileClipboard,
@@ -133,6 +172,8 @@ const BuildWizard = lazy(() => import("./components/BuildWizard"));
 const AgentsWorkspace = lazy(
   () => import("./components/agents/DesktopAgentsWorkspace"),
 );
+const RunDebugPanel = lazy(() => import("./components/RunDebugPanel"));
+const DebugConsole = lazy(() => import("./components/DebugConsole"));
 
 function App() {
   // #region App state
@@ -145,6 +186,12 @@ function App() {
   } = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeMakerOpen, setThemeMakerOpen] = useState(false);
+  const [revealRequest, setRevealRequest] = useState<{
+    path: string;
+    line: number;
+    nonce: number;
+  } | null>(null);
+  const revealNonceRef = useRef(0);
   const [builderInitialTarget, setBuilderInitialTarget] = useState<
     "plugin" | "theme" | "app-theme" | undefined
   >(undefined);
@@ -165,12 +212,13 @@ function App() {
     (matches?: (path: string) => boolean) => Promise<boolean>
   >(async () => true);
   const groupsRef = useRef<EditorGroup[]>([]);
-  const restoredSessionWorkspaceRef = useRef<string | null>(null);
+  const sessionGate = useRef(new EditorSessionGate());
   const processFsEventsRef = useRef<(events: FsEvent[]) => Promise<void>>(
     async () => undefined,
   );
   const selectionEventAt = useRef(0);
   const lastActiveEditorPath = useRef("");
+  const [lastActiveEditorPathState, setLastActiveEditorPathState] = useState("");
   const pluginEmitRef = useRef<(event: string, payload: unknown) => void>(
     () => undefined,
   );
@@ -179,6 +227,9 @@ function App() {
     null,
   );
   const [viewerOpen, setViewerOpen] = useState(true);
+  const [viewerPreviewWidth, setViewerPreviewWidth] = useState<number | null>(
+    null,
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [message, setMessage] = useState("");
@@ -211,8 +262,10 @@ function App() {
     persistTheme,
     installMarketplaceTheme,
     createTheme,
+    createAppTheme,
     deleteTheme,
     deleteAppTheme,
+    openAppThemesFolder,
     openThemeFolder,
     saveThemeFile,
     reloadAppThemeList,
@@ -242,6 +295,9 @@ function App() {
     groupCounter: groupCounterRef,
     splitCounter: splitCounterRef,
   } = useEditorLayout({ setSettingsOpen, setThemeMakerOpen, setMessage });
+  const layoutRef = useRef(layout);
+  const activeGroupIdRef = useRef(activeGroupId);
+  const workspaceRef = useRef(workspace);
   const {
     terminals,
     setTerminals,
@@ -249,9 +305,13 @@ function App() {
     setPreviews,
     updateTerminalTitle,
     openTerminal,
+    openRunTerminal,
     openProjectTerminal,
     openPreview,
+    addPreviewTab,
     updatePreview,
+    closePreviewTab,
+    activatePreviewTab,
   } = useTerminalsAndPreviews({
     workspace,
     activeGroupId,
@@ -279,24 +339,79 @@ function App() {
     dirtyGuardRef,
     setMessage,
   });
-  const [toolbarOrder, setToolbarOrder] = useState<string[]>(() => {
-    try {
-      const value: unknown = JSON.parse(
-        localStorage.getItem("arc.toolbar-order") ?? "[]",
-      );
-      return Array.isArray(value)
-        ? value.filter((id): id is string => typeof id === "string")
-        : [];
-    } catch {
-      return [];
-    }
-  });
+  const [toolbarLayout, setToolbarLayout] = useState<ToolbarLayout>(() =>
+    parseToolbarLayout(
+      localStorage.getItem(TOOLBAR_GROUPS_KEY),
+      localStorage.getItem(TOOLBAR_ORDER_KEY),
+    ),
+  );
+  useEffect(() => {
+    localStorage.setItem(TOOLBAR_GROUPS_KEY, JSON.stringify(toolbarLayout));
+  }, [toolbarLayout]);
+  const [openToolbarGroup, setOpenToolbarGroup] = useState<string | null>(null);
   const [toolbarDrag, setToolbarDrag] = useState<{
     sourceId: string;
     targetId: string;
     after: boolean;
+    group: boolean;
   } | null>(null);
+  const [hiddenPluginActionIds, setHiddenPluginActionIds] = useState<
+    string[]
+  >(() =>
+    parseHiddenToolbarActions(
+      localStorage.getItem(HIDDEN_TOOLBAR_ACTIONS_KEY),
+    ),
+  );
+  const [pluginToolbarMenu, setPluginToolbarMenu] = useState<{
+    target:
+      | { kind: "action"; actionId: string }
+      | { kind: "group"; groupId: string; plugin: boolean };
+  } | null>(null);
+  const [toolbarIconPicker, setToolbarIconPicker] = useState<{
+    groupId: string;
+    anchor: ToolbarIconPickerAnchor | null;
+  } | null>(null);
+  const pluginToolbarMenuRef = useRef<HTMLDivElement | null>(null);
+  const pluginToolbarMenuTrigger = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!pluginToolbarMenu) return;
+    const menu = pluginToolbarMenuRef.current;
+    const trigger = pluginToolbarMenuTrigger.current;
+    if (!menu || !trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const left = Math.max(
+      8,
+      Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8),
+    );
+    const above = rect.top - height - 8;
+    const top =
+      above >= 8
+        ? above
+        : Math.max(
+            8,
+            Math.min(rect.bottom + 8, window.innerHeight - height - 8),
+          );
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.visibility = "visible";
+  }, [pluginToolbarMenu]);
   const messageHovered = useRef(false);
+  useEffect(() => {
+    if (!pluginToolbarMenu) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPluginToolbarMenu(null);
+        pluginToolbarMenuTrigger.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(".context-menu[aria-label^='Toolbar'] .ui-menu-item")?.focus();
+    });
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [pluginToolbarMenu]);
   useEffect(() => {
     if (
       !message ||
@@ -405,6 +520,7 @@ function App() {
     pendingWidth: number;
     targetWidth: number;
     collapsed: boolean;
+    mounted: boolean;
   } | null>(null);
   const fileExplorerRef = useRef<HTMLElement>(null);
   const applyViewerWidth = (width: number) => {
@@ -414,6 +530,9 @@ function App() {
     element.style.flexBasis = `${width}px`;
     element.style.minWidth = width < MIN_VIEWER_WIDTH ? "0px" : "";
   };
+  useLayoutEffect(() => {
+    if (viewerPreviewWidth !== null) applyViewerWidth(viewerPreviewWidth);
+  }, [viewerPreviewWidth]);
   const viewerSmoother = useRef<ResizeSmoother | null>(null);
   const treeScrollRef = useRef<HTMLDivElement>(null);
   const treeScrollFrame = useRef<number | null>(null);
@@ -532,6 +651,27 @@ function App() {
     }
   };
 
+  const setPluginActionHidden = (id: string, hidden: boolean) => {
+    setHiddenPluginActionIds((current) => {
+      const next = setHiddenToolbarAction(current, id, hidden);
+      localStorage.setItem(HIDDEN_TOOLBAR_ACTIONS_KEY, JSON.stringify(next));
+      return next;
+    });
+    setPluginToolbarMenu(null);
+  };
+
+  const setPluginActionsHidden = (ids: string[], hidden: boolean) => {
+    setHiddenPluginActionIds((current) => {
+      const next = ids.reduce(
+        (result, id) => setHiddenToolbarAction(result, id, hidden),
+        current,
+      );
+      localStorage.setItem(HIDDEN_TOOLBAR_ACTIONS_KEY, JSON.stringify(next));
+      return next;
+    });
+    setPluginToolbarMenu(null);
+  };
+
   useEffect(() => {
     if (isTauri()) {
       void getCurrentWebview()
@@ -568,16 +708,19 @@ function App() {
 
   const beginViewerResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
-    const startWidth = viewerOpen ? settings.sidebarWidth : MIN_VIEWER_WIDTH;
+    // Closed viewer shows a 30px rail; track the pointer from that edge.
+    const startWidth = viewerOpen ? settings.sidebarWidth : 30;
+    const collapsed = startWidth < MIN_VIEWER_WIDTH;
     viewerDrag.current = {
       startX: event.clientX,
       startWidth,
       pointerId: event.pointerId,
       pendingWidth: startWidth,
-      targetWidth: startWidth,
-      collapsed: false,
+      targetWidth: collapsed ? 0 : startWidth,
+      collapsed,
+      mounted: viewerOpen,
     };
-    viewerSmoother.current?.reset(startWidth);
+    viewerSmoother.current?.reset(collapsed ? 0 : startWidth);
     setResizeCursor("col-resize");
   };
 
@@ -595,6 +738,13 @@ function App() {
       drag.collapsed = width < MIN_VIEWER_WIDTH;
       drag.pendingWidth = Math.max(MIN_VIEWER_WIDTH, Math.min(480, width));
       drag.targetWidth = drag.collapsed ? 0 : drag.pendingWidth;
+      if (!drag.mounted) {
+        if (drag.collapsed) return;
+        drag.mounted = true;
+        resizeSmoother.reset(drag.pendingWidth);
+        setViewerPreviewWidth(drag.pendingWidth);
+        return;
+      }
       resizeSmoother.setTarget(drag.targetWidth);
     };
     const finishResize = (event?: Event) => {
@@ -606,6 +756,7 @@ function App() {
       viewerDrag.current = null;
       setResizeCursor(null);
       setViewerOpen(!drag.collapsed);
+      setViewerPreviewWidth(null);
       if (!drag.collapsed) updateSettings({ sidebarWidth: drag.pendingWidth });
     };
     window.addEventListener("pointermove", handlePointerMove);
@@ -789,7 +940,25 @@ function App() {
   useEffect(() => {
     openFilesRef.current = openFiles;
     groupsRef.current = groups;
-  }, [openFiles, groups]);
+    layoutRef.current = layout;
+    activeGroupIdRef.current = activeGroupId;
+    workspaceRef.current = workspace;
+  }, [openFiles, groups, layout, activeGroupId, workspace]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const pinned = new Set<string>();
+      for (const group of groupsRef.current) {
+        if (group.activePath) pinned.add(group.activePath);
+      }
+      for (const file of openFilesRef.current) {
+        if (file.dirty) pinned.add(file.path);
+      }
+      for (const path of pendingEditorContent.current) pinned.add(path);
+      trimModels(pinned);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [groups, openFiles]);
 
   // #endregion
 
@@ -823,6 +992,13 @@ function App() {
   const openBuilderForTheme = () => {
     openBuilderPanel();
     setBuilderInitialTarget("theme");
+    setBuilderIntentKey((value) => value + 1);
+  };
+
+  const openBuilderForAppTheme = () => {
+    setSettingsOpen(false);
+    openBuilderPanel();
+    setBuilderInitialTarget("app-theme");
     setBuilderIntentKey((value) => value + 1);
   };
 
@@ -899,19 +1075,28 @@ function App() {
     })();
   }, [refreshWorkspace, setWorkspace]);
 
-  useEffect(() => {
-    if (!workspace) {
-      restoredSessionWorkspaceRef.current = null;
+  const flushCurrentSession = () => {
+    const currentWorkspace = workspaceRef.current;
+    if (!currentWorkspace || !sessionGate.current.canSave(currentWorkspace))
       return;
-    }
-    restoredSessionWorkspaceRef.current = null;
+    saveEditorSession(currentWorkspace, {
+      version: 1,
+      groups: groupsRef.current,
+      layout: layoutRef.current,
+      activeGroupId: activeGroupIdRef.current,
+    });
+  };
+
+  useEffect(() => {
+    const token = sessionGate.current.begin();
+    if (!workspace) return;
     let cancelled = false;
     void (async () => {
       const session = loadEditorSession(workspace);
       const restored = session
         ? await restoreEditorSession(workspace, session)
         : null;
-      if (cancelled) return;
+      if (cancelled || !sessionGate.current.isCurrent(token)) return;
       if (restored) {
         fileContents.current = restored.contents;
         setOpenFiles(restored.openFiles);
@@ -936,7 +1121,7 @@ function App() {
           0,
         );
       }
-      restoredSessionWorkspaceRef.current = workspace;
+      sessionGate.current.complete(workspace, token);
     })();
     return () => {
       cancelled = true;
@@ -944,7 +1129,7 @@ function App() {
   }, [workspace, setGroups, setLayout, setActiveGroupId]);
 
   useEffect(() => {
-    if (!workspace || restoredSessionWorkspaceRef.current !== workspace) return;
+    if (!workspace || !sessionGate.current.canSave(workspace)) return;
     saveEditorSession(workspace, {
       version: 1,
       groups,
@@ -976,7 +1161,9 @@ function App() {
         return;
       }
       if (!(await saveDirtyRef.current())) return;
+      flushCurrentSession();
       await refreshWorkspace(selected);
+      sessionGate.current.begin();
       localStorage.setItem("arc.lastWorkspace", selected);
       void invoke("workspace_set_current", { root: selected });
       terminals.forEach((terminal) => {
@@ -1030,7 +1217,11 @@ function App() {
 
   const openWorkspace = () => openWorkspaceAtPath();
 
-  const openFile = async (file: DiskFile, targetGroupId?: GroupId) => {
+  const openFile = async (
+    file: DiskFile,
+    targetGroupId?: GroupId,
+    options: { keepSource?: boolean } = {},
+  ) => {
     if (file.kind !== "file" || !workspace) return;
     const groupId = targetGroupId ?? activeGroupId;
     const existing = openFiles.find((entry) => entry.path === file.path);
@@ -1048,6 +1239,7 @@ function App() {
               : [...group.tabs, file.path],
           };
         }
+        if (options.keepSource) return group;
         if (!group.tabs.includes(file.path)) return group;
         const tabs = group.tabs.filter((tab) => tab !== file.path);
         return {
@@ -1451,18 +1643,10 @@ function App() {
     groupId: GroupId,
     path: string,
     placement?: SplitPlacement,
+    selfSoleTab = false,
   ) => {
-    const terminal = terminals.find((entry) => entry.key === path);
-    if (
-      terminal ||
-      path === GITHUB_TAB_KEY ||
-      path === ISSUES_TAB_KEY ||
-      path === AGENTS_TAB_KEY ||
-      path === PLUGIN_TAB_KEY ||
-      path === REMOTE_TAB_KEY ||
-      path === BUILDER_TAB_KEY ||
-      path.startsWith(PREVIEW_PREFIX)
-    ) {
+    if (isPanelTabKey(path)) {
+      const selfSplit = Boolean(placement && selfSoleTab);
       const targetGroup = placement
         ? createSplitGroup(groupId, placement)
         : groupId;
@@ -1479,6 +1663,7 @@ function App() {
                 ? group.tabs
                 : [...group.tabs, path],
             };
+          if (selfSplit && group.id === groupId) return group;
           if (!group.tabs.includes(path)) return group;
           const tabs = group.tabs.filter((tab) => tab !== path);
           return {
@@ -1498,10 +1683,11 @@ function App() {
       (entry) => entry.path === path && entry.kind === "file",
     );
     if (!file) return;
+    const selfSplit = Boolean(placement && selfSoleTab);
     const targetGroup = placement
       ? createSplitGroup(groupId, placement)
       : groupId;
-    void openFile(file, targetGroup);
+    void openFile(file, targetGroup, { keepSource: selfSplit });
   };
 
   // #endregion
@@ -1652,9 +1838,63 @@ function App() {
     lastActiveEditorPath,
   });
 
+  const debug = useDebugController({
+    workspace,
+    activeFile:
+      activeEditorPath() ??
+      (openFiles.some((file) => file.path === lastActiveEditorPathState)
+        ? lastActiveEditorPathState
+        : undefined),
+    settings,
+    debugAdapters: pluginRuntime.debugAdapters,
+    showTab,
+    openTerminal: openRunTerminal,
+    openFile: (file) => openFile(file),
+    revealLine: (relativePath, line) => {
+      revealNonceRef.current += 1;
+      setRevealRequest({
+        path: relativePath,
+        line,
+        nonce: revealNonceRef.current,
+      });
+    },
+    setMessage,
+  });
+
+  const openRunDebugPanel = () => {
+    showTab(RUN_DEBUG_TAB_KEY);
+    void debug.refreshConfigs();
+  };
+
+  const openDebugConsole = () => showTab(DEBUG_CONSOLE_TAB_KEY);
+
+  const toggleBreakpointAtActiveLine = () => {
+    const group = groups.find((entry) => entry.id === activeGroupId);
+    const path = group?.activePath;
+    if (!path || !openFiles.some((file) => file.path === path)) {
+      setMessage("Open a file to toggle a breakpoint.");
+      return;
+    }
+    const views = editorViews.current.get(path);
+    const editor = views?.get(activeGroupId) ?? views?.values().next().value;
+    const line = editor?.getPosition()?.lineNumber ?? 1;
+    debug.toggleBreakpoint(path, line);
+  };
+
+  useMarketplaceDeepLinks({
+    openPluginPanel,
+    installPlugin: pluginRuntime.installFromMarketplace,
+    installTheme: installMarketplaceTheme,
+    notify: setMessage,
+  });
+
   useEffect(() => {
     const path = activeEditorPath();
-    if (path) lastActiveEditorPath.current = path;
+    if (path) {
+      lastActiveEditorPath.current = path;
+      // eslint-disable-next-line react/set-state-in-effect -- Tracks the last editable file while a terminal group is active.
+      setLastActiveEditorPathState(path);
+    }
     const context = getPluginEditorContext();
     pluginRuntime.emitEvent("editor:active", getPluginEditorSnapshot());
     pluginRuntime.emitEvent("editor:active-changed", context);
@@ -1716,6 +1956,13 @@ function App() {
     pluginCommands: pluginRuntime.commands,
     pluginPanels: pluginRuntime.panels,
     setMessage,
+    runActiveFile: debug.runActiveFile,
+    debugActiveFile: debug.debugActiveFile,
+    openRunDebugPanel,
+    openDebugConsole,
+    toggleBreakpoint: toggleBreakpointAtActiveLine,
+    stopDebugging: () => void debug.stop(),
+    restartDebugging: () => void debug.restart(),
   });
 
   // #endregion
@@ -1771,6 +2018,13 @@ function App() {
     openPreview,
     openAgentsPanel,
     createSplitGroup,
+    onDebugStart: debug.startOrContinue,
+    onDebugStop: () => void debug.stop(),
+    onDebugRestart: () => void debug.restart(),
+    onDebugStepOver: debug.stepOver,
+    onDebugStepInto: debug.stepInto,
+    onDebugStepOut: debug.stepOut,
+    onDebugToggleBreakpoint: toggleBreakpointAtActiveLine,
   });
 
   // #region Editor layout rendering
@@ -1784,9 +2038,10 @@ function App() {
           .map((file) => file.path)}
         confirmDirtyFiles={settings.agentConfirmDirtyFiles}
         onOpenProjectInEditor={(path) => void openWorkspaceAtPath(path)}
-        onRevealProject={(path) => void openPath(path)}
+        onRevealProject={(path) => void openFolder(path).catch(() => undefined)}
         onSaveAllDirty={() => saveDirtyRef.current()}
         enabledProviderIds={settings.agentEnabledProviderIds}
+        hiddenModelIds={settings.agentHiddenModelIds}
         sidebarWidth={settings.agentSidebarWidth}
         sidebarHidden={settings.agentSidebarHidden}
         onSidebarWidthChange={(width) =>
@@ -1832,12 +2087,22 @@ function App() {
       onSelect={setActiveTab}
       onTerminalTitleChange={updateTerminalTitle}
       workspace={workspace}
+      groupActive={group.id === activeGroupId}
       diskConflict={diskConflicts.has(group.activePath)}
       onConflictReload={(path) => void reloadFromDisk(path)}
       onConflictKeep={keepBuffer}
       pluginViews={pluginRuntime.panels}
       previews={previews}
       onPreviewChange={updatePreview}
+      onPreviewAddTab={addPreviewTab}
+      onPreviewCloseTab={closePreviewTab}
+      onPreviewActivateTab={activatePreviewTab}
+      previewObscured={
+        commandPaletteOpen ||
+        settingsOpen ||
+        themeMakerOpen ||
+        Boolean(contextMenu)
+      }
       editorViews={editorViews}
       onSelectionChange={(path) => {
         const now = performance.now();
@@ -1847,12 +2112,58 @@ function App() {
         pluginRuntime.emitEvent("editor:selection-changed", context);
         pluginRuntime.emitEvent("editor:context-changed", context);
       }}
+      breakpointLines={debug.breakpointLinesFor(group.activePath)}
+      onToggleBreakpointAt={(path, line) => debug.toggleBreakpoint(path, line)}
+      onDebugStart={debug.startOrContinue}
+      onDebugStop={() => void debug.stop()}
+      onDebugRestart={() => void debug.restart()}
+      onDebugStepOver={debug.stepOver}
+      onDebugStepInto={debug.stepInto}
+      onDebugStepOut={debug.stepOut}
+      revealRequest={revealRequest}
+      runDebugPanel={
+        <Suspense fallback={<div className="editor-empty" />}>
+          <RunDebugPanel
+            configs={debug.configs}
+            launchError={debug.launchError}
+            configsLoading={debug.configsLoading}
+            status={debug.status}
+            frames={debug.frames}
+            selectedFrameId={debug.selectedFrameId}
+            scopes={debug.scopes}
+            variables={debug.variables}
+            expandedVariables={debug.expandedVariables}
+            breakpointRows={debug.breakpointRows}
+            onRunConfig={debug.runConfig}
+            onDebugConfig={debug.debugConfig}
+            onEditLaunchJson={() => void debug.editLaunchConfig()}
+            onRefreshConfigs={() => void debug.refreshConfigs()}
+            onOpenBreakpoint={(source, line) =>
+              void debug.openBreakpoint(source, line)
+            }
+            onRemoveBreakpoint={debug.toggleBreakpointSource}
+            onSelectFrame={debug.selectFrame}
+            onToggleVariable={(reference) => void debug.expandVariable(reference)}
+          />
+        </Suspense>
+      }
+      debugConsolePanel={
+        <Suspense fallback={<div className="editor-empty" />}>
+          <DebugConsole
+            output={debug.output}
+            status={debug.status}
+            onEvaluate={debug.evaluate}
+            onClear={debug.clearOutput}
+          />
+        </Suspense>
+      }
       builderPanel={
         <Suspense fallback={<div className="editor-empty" />}>
           <BuildWizard
             key={builderIntentKey}
             initialTarget={builderInitialTarget}
             onLaunch={launchBuilderAgent}
+            onCreateStarter={async (answers) => { await createAppTheme(answers); }}
           />
         </Suspense>
       }
@@ -1877,6 +2188,12 @@ function App() {
             pluginDirectory={pluginRuntime.pluginDirectory}
             availableBuiltins={pluginRuntime.availableBuiltins}
             panels={pluginRuntime.panels}
+            toolbarActions={[
+              ...pluginRuntime.actions,
+              ...pluginRuntime.toolbarGroups.flatMap((group) => group.items),
+            ]}
+            hiddenToolbarActionIds={hiddenPluginActionIds}
+            onSetToolbarActionHidden={setPluginActionHidden}
             onInstallPlugin={pluginRuntime.importFromArchive}
             onInstallBuiltin={pluginRuntime.installBuiltin}
             onInstallMarketplace={pluginRuntime.installFromMarketplace}
@@ -1954,9 +2271,13 @@ function App() {
     onDragStart: (event: ReactDragEvent<HTMLButtonElement>) => {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", id);
-      setToolbarDrag({ sourceId: id, targetId: "", after: false });
+      window.setTimeout(() => setOpenToolbarGroup(null), 0);
+      setToolbarDrag({ sourceId: id, targetId: "", after: false, group: false });
     },
-    onDragEnd: () => setToolbarDrag(null),
+    onDragEnd: () => {
+      setToolbarDrag(null);
+      setOpenToolbarGroup(null);
+    },
   });
 
   const toolbarButtonClass = (id: string) => {
@@ -1967,28 +2288,132 @@ function App() {
     ) {
       return "settings-launch";
     }
-    return `settings-launch ${toolbarDrag.after ? "toolbar-drop-after" : "toolbar-drop-before"}`;
+    const cue = toolbarDrag.group
+      ? "toolbar-drop-group"
+      : toolbarDrag.after
+        ? "toolbar-drop-after"
+        : "toolbar-drop-before";
+    return `settings-launch ${cue}`;
   };
 
-  const reorderToolbar = (
+  const openToolbarMenu = (
+    event: ReactMouseEvent<HTMLButtonElement>,
+    target:
+      | { kind: "action"; actionId: string }
+      | { kind: "group"; groupId: string; plugin: boolean },
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    pluginToolbarMenuTrigger.current = event.currentTarget;
+    setContextMenu(null);
+    setOpenToolbarGroup(null);
+    setToolbarIconPicker(null);
+    setPluginToolbarMenu({ target });
+  };
+
+  const dropToolbar = (
     sourceId: string,
     targetId: string,
     after: boolean,
+    group: boolean,
   ) => {
-    if (sourceId === targetId) return;
-    const ids = orderedToolbarItems.map((item) => item.id);
-    const from = ids.indexOf(sourceId);
-    if (from < 0) return;
-    const next = [...ids];
-    const [moved] = next.splice(from, 1);
-    const targetIndex = next.indexOf(targetId);
-    if (targetIndex < 0) return;
-    next.splice(targetIndex + (after ? 1 : 0), 0, moved);
-    localStorage.setItem("arc.toolbar-order", JSON.stringify(next));
-    setToolbarOrder(next);
+    setOpenToolbarGroup(null);
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    setToolbarLayout((current) => {
+      const sourceGroup = isToolbarGroupKey(sourceId)
+        ? undefined
+        : toolbarGroupForItem(current, sourceId);
+      const targetGroup = isToolbarGroupKey(targetId)
+        ? current.groups.find(
+            (entry) => toolbarGroupKey(entry.id) === targetId,
+          )
+        : toolbarGroupForItem(current, targetId);
+      const targetKey = targetGroup
+        ? toolbarGroupKey(targetGroup.id)
+        : targetId;
+      if (group) {
+        if (isToolbarGroupKey(sourceId)) return current;
+        if (targetGroup) {
+          return groupToolbarItem(
+            current,
+            sourceId,
+            toolbarGroupKey(targetGroup.id),
+            { groupId: newToolbarGroupId() },
+          );
+        }
+        if (isToolbarGroupKey(targetId)) return current;
+        return groupToolbarItem(current, sourceId, targetId, {
+          groupId: newToolbarGroupId(),
+          label: "Group",
+        });
+      }
+      let next = current;
+      if (sourceGroup) next = ungroupToolbarItem(next, sourceId);
+      if (isToolbarGroupKey(targetKey) && !next.order.includes(targetKey)) {
+        return current;
+      }
+      return moveToolbarEntry(next, sourceId, targetKey, after);
+    });
   };
 
+  const pluginActionButton = (
+    action: PluginToolbarAction,
+    draggable: boolean,
+  ) => (
+    <button
+      type="button"
+      className={toolbarButtonClass(action.id)}
+      data-toolbar-id={action.id}
+      aria-label={action.label}
+      title={action.title ?? action.label}
+      onClick={() => void runPluginAction(action)}
+      onContextMenu={(event) =>
+        openToolbarMenu(event, { kind: "action", actionId: action.id })
+      }
+      {...(draggable ? toolbarDragProps(action.id) : {})}
+    >
+      <PluginToolbarIcon
+        name={action.icon}
+        svg={
+          action.icon
+            ? pluginRuntime.icons[`${action.pluginId}:${action.icon}`]
+            : undefined
+        }
+      />
+    </button>
+  );
+
   const toolbarItems: { id: string; node: ReactNode }[] = [
+    {
+      id: "run",
+      node: (
+        <IconButton
+          className={toolbarButtonClass("run")}
+          data-toolbar-id="run"
+          label="Run"
+          title="Run active file"
+          onClick={() => debug.runActiveFile()}
+          {...toolbarDragProps("run")}
+        >
+          <Play size={15} />
+        </IconButton>
+      ),
+    },
+    {
+      id: "debug",
+      node: (
+        <IconButton
+          className={toolbarButtonClass("debug")}
+          data-toolbar-id="debug"
+          label="Open Run & Debug"
+          title="Open Run & Debug"
+          onClick={openRunDebugPanel}
+          {...toolbarDragProps("debug")}
+        >
+          <Bug size={15} />
+        </IconButton>
+      ),
+    },
     {
       id: "plugins",
       node: (
@@ -2012,12 +2437,12 @@ function App() {
           type="button"
           className={toolbarButtonClass("github")}
           data-toolbar-id="github"
-          aria-label="Open GitHub"
-          title="Open GitHub"
+          aria-label="Open Git"
+          title="Open Git"
           onClick={() => openGithubPanel()}
           {...toolbarDragProps("github")}
         >
-          <Github size={15} />
+          <GitBranch size={15} />
         </button>
       ),
     },
@@ -2100,42 +2525,130 @@ function App() {
         </button>
       ),
     },
-    ...pluginRuntime.actions.map((action) => ({
-      id: action.id,
-      node: (
-        <button
-          type="button"
-          className={toolbarButtonClass(action.id)}
-          data-toolbar-id={action.id}
-          aria-label={action.label}
-          title={action.title ?? action.label}
-          onClick={() => void runPluginAction(action)}
-          {...toolbarDragProps(action.id)}
-        >
-          <PluginToolbarIcon
-            name={action.icon}
-            svg={
-              action.icon
-                ? pluginRuntime.icons[`${action.pluginId}:${action.icon}`]
-                : undefined
-            }
-          />
-        </button>
-      ),
-    })),
+    ...pluginRuntime.actions
+      .filter((action) => !hiddenPluginActionIds.includes(action.id))
+      .map((action) => ({
+        id: action.id,
+        node: pluginActionButton(action, true),
+      })),
   ];
-  const toolbarRanks = new Map(toolbarOrder.map((id, index) => [id, index]));
-  const orderedToolbarItems = toolbarItems
-    .map((item, index) => ({
-      item,
-      rank: toolbarRanks.get(item.id) ?? toolbarOrder.length + index,
-    }))
-    .sort((a, b) => a.rank - b.rank)
-    .map(({ item }) => item);
+
+  const hiddenToolbarIds = new Set(hiddenPluginActionIds);
+  const toolbarItemById = new Map(
+    toolbarItems.map((item) => [item.id, item]),
+  );
+  const toolbarEntryNodes = new Map<string, ReactNode>();
+  for (const item of toolbarItems) toolbarEntryNodes.set(item.id, item.node);
+
+  const resolveUserGroupEntry = (group: ToolbarGroup) => {
+    const key = toolbarGroupKey(group.id);
+    if (toolbarEntryNodes.has(key) || hiddenToolbarIds.has(key)) return;
+    const visible = group.items
+      .map((id) => toolbarItemById.get(id))
+      .filter(
+        (item): item is { id: string; node: ReactNode } => item !== undefined,
+      );
+    if (visible.length === 0) return;
+    if (visible.length === 1) {
+      toolbarEntryNodes.set(key, visible[0].node);
+      return;
+    }
+    toolbarEntryNodes.set(
+      key,
+      <ToolbarGroupButton
+        id={key}
+        label={group.label}
+        icon={group.icon}
+        count={visible.length}
+        open={openToolbarGroup === key}
+        buttonClass={toolbarButtonClass(key)}
+        onOpenChange={(open) =>
+          setOpenToolbarGroup((current) =>
+            open ? key : current === key ? null : current,
+          )
+        }
+        onContextMenu={(event) =>
+          openToolbarMenu(event, {
+            kind: "group",
+            groupId: group.id,
+            plugin: false,
+          })
+        }
+        dragProps={toolbarDragProps(key)}
+        items={visible.map((item) => (
+          <Fragment key={item.id}>{item.node}</Fragment>
+        ))}
+      />,
+    );
+  };
+
+  for (const group of toolbarLayout.groups) resolveUserGroupEntry(group);
+
+  const renderPluginGroup = (group: PluginToolbarGroup) => {
+    const key = toolbarGroupKey(group.id);
+    if (hiddenToolbarIds.has(key)) return;
+    const visible = group.items.filter(
+      (action) => !hiddenToolbarIds.has(action.id),
+    );
+    if (visible.length === 0) return;
+    toolbarEntryNodes.set(
+      key,
+      <ToolbarGroupButton
+        id={key}
+        label={group.label}
+        count={visible.length}
+        open={openToolbarGroup === key}
+        buttonClass={toolbarButtonClass(key)}
+        onOpenChange={(open) =>
+          setOpenToolbarGroup((current) =>
+            open ? key : current === key ? null : current,
+          )
+        }
+        onContextMenu={(event) =>
+          openToolbarMenu(event, {
+            kind: "group",
+            groupId: group.id,
+            plugin: true,
+          })
+        }
+        dragProps={toolbarDragProps(key)}
+        items={visible.map((action) => (
+          <Fragment key={action.id}>
+            {pluginActionButton(action, false)}
+          </Fragment>
+        ))}
+      />,
+    );
+  };
+
+  for (const group of pluginRuntime.toolbarGroups) renderPluginGroup(group);
+
+  const orderedToolbarItems: { key: string; node: ReactNode }[] = [];
+  const seenToolbarKeys = new Set<string>();
+  const addToolbarKey = (key: string) => {
+    if (seenToolbarKeys.has(key) || !toolbarEntryNodes.has(key)) return;
+    seenToolbarKeys.add(key);
+    orderedToolbarItems.push({ key, node: toolbarEntryNodes.get(key) });
+  };
+  for (const key of toolbarLayout.order) addToolbarKey(key);
+  for (const group of toolbarLayout.groups) {
+    addToolbarKey(toolbarGroupKey(group.id));
+  }
+  for (const group of pluginRuntime.toolbarGroups) {
+    addToolbarKey(toolbarGroupKey(group.id));
+  }
+  const groupedToolbarItems = new Set(
+    toolbarLayout.groups.flatMap((group) => group.items),
+  );
+  for (const item of toolbarItems) {
+    if (groupedToolbarItems.has(item.id)) continue;
+    addToolbarKey(item.id);
+  }
 
   // #endregion
 
   // #region Render: shell, sidebar, editor, context menus, dialogs
+  const lightTheme = isLightTheme(activeTheme);
   return (
     <main
       className={`app-shell app-theme-${activeAppTheme.id} ${settings.editorGlassEnabled ? "editor-glass-enabled" : ""} ${editorBackgroundUrl ? "has-editor-background" : ""}       ${settings.titleBarEnabled ? "" : "titlebar-off"}`}
@@ -2149,6 +2662,8 @@ function App() {
       }
       onClick={() => {
         if (contextMenu) setContextMenu(null);
+        if (pluginToolbarMenu) setPluginToolbarMenu(null);
+        if (openToolbarGroup) setOpenToolbarGroup(null);
       }}
     >
       <style>{dynamicThemeCss}</style>
@@ -2162,7 +2677,7 @@ function App() {
         onInstall={() => void installUpdate()}
         onDismiss={setDismissedUpdateVersion}
       />
-      {settings.titleBarEnabled && <TitleBar />}
+      {settings.titleBarEnabled && <TitleBar light={lightTheme} />}
       <div className="app-body">
         {!workspace &&
         terminals.length === 0 &&
@@ -2175,6 +2690,7 @@ function App() {
           <WelcomeScreen
             message={message}
             notificationsEnabled={settings.notificationsEnabled}
+            light={lightTheme}
             onOpenTerminal={() => openTerminal()}
             onOpenPlugins={openPluginPanel}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -2184,7 +2700,8 @@ function App() {
           <>
             <FileExplorer
               workspace={workspace}
-              viewerOpen={viewerOpen}
+              viewerOpen={viewerOpen || viewerPreviewWidth !== null}
+              viewerWidth={viewerPreviewWidth ?? settings.sidebarWidth}
               openWorkspace={openWorkspace}
               settings={settings}
               fileExplorerRef={fileExplorerRef}
@@ -2284,12 +2801,160 @@ function App() {
               toolbarDrag={toolbarDrag}
               setToolbarDrag={setToolbarDrag}
               orderedToolbarItems={orderedToolbarItems}
-              reorderToolbar={reorderToolbar}
+              dropToolbar={dropToolbar}
               message={message}
               notificationsEnabled={settings.notificationsEnabled}
               messageHoveredRef={messageHovered}
               setMessage={setMessage}
+              onUndoDeletion={undoDeletion}
             />
+            {pluginToolbarMenu && (
+              <div
+                ref={pluginToolbarMenuRef}
+                className="context-menu ui-menu toolbar-context-menu"
+                role="menu"
+                aria-label={
+                  pluginToolbarMenu.target.kind === "group"
+                    ? "Toolbar group"
+                    : "Toolbar action"
+                }
+                tabIndex={-1}
+                onMouseLeave={() => setPluginToolbarMenu(null)}
+              >
+                {pluginToolbarMenu.target.kind === "group" &&
+                  !pluginToolbarMenu.target.plugin && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        role="menuitem"
+                        className="ui-menu-item"
+                        onClick={() => {
+                          const target = pluginToolbarMenu.target;
+                          if (target.kind !== "group") return;
+                          const group = toolbarLayout.groups.find(
+                            (entry) => entry.id === target.groupId,
+                          );
+                          setPluginToolbarMenu(null);
+                          if (!group) return;
+                          const label = window.prompt(
+                            "Rename group",
+                            group.label,
+                          );
+                          if (label?.trim()) {
+                            setToolbarLayout((current) =>
+                              renameToolbarGroup(
+                                current,
+                                target.groupId,
+                                label,
+                              ),
+                            );
+                          }
+                        }}
+                      >
+                        Rename group
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        role="menuitem"
+                        className="ui-menu-item"
+                        onClick={() => {
+                          const target = pluginToolbarMenu.target;
+                          if (target.kind !== "group") return;
+                          const rect =
+                            pluginToolbarMenuTrigger.current?.getBoundingClientRect();
+                          const anchor = rect
+                            ? {
+                                left: rect.left,
+                                top: rect.top,
+                                width: rect.width,
+                                height: rect.height,
+                              }
+                            : null;
+                          setPluginToolbarMenu(null);
+                          setToolbarIconPicker({
+                            groupId: target.groupId,
+                            anchor,
+                          });
+                        }}
+                      >
+                        Change icon
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        role="menuitem"
+                        className="ui-menu-item"
+                        onClick={() => {
+                          const target = pluginToolbarMenu.target;
+                          setPluginToolbarMenu(null);
+                          setOpenToolbarGroup(null);
+                          if (target.kind !== "group") return;
+                          setToolbarLayout((current) =>
+                            removeToolbarGroup(current, target.groupId),
+                          );
+                        }}
+                      >
+                        Ungroup
+                      </Button>
+                    </>
+                  )}
+                {pluginToolbarMenu.target.kind === "action" && (
+                  <Button
+                    variant="ghost"
+                    role="menuitem"
+                    className="ui-menu-item"
+                    onClick={() =>
+                      setPluginActionHidden(
+                        pluginToolbarMenu.target.kind === "action"
+                          ? pluginToolbarMenu.target.actionId
+                          : "",
+                        true,
+                      )
+                    }
+                  >
+                    Hide icon
+                  </Button>
+                )}
+                {pluginToolbarMenu.target.kind === "group" &&
+                  pluginToolbarMenu.target.plugin && (
+                    <Button
+                      variant="ghost"
+                      role="menuitem"
+                      className="ui-menu-item"
+                      onClick={() => {
+                        const target = pluginToolbarMenu.target;
+                        if (target.kind !== "group") return;
+                        const group = pluginRuntime.toolbarGroups.find(
+                          (entry) => entry.id === target.groupId,
+                        );
+                        setPluginActionsHidden(
+                          group ? group.items.map((item) => item.id) : [],
+                          true,
+                        );
+                      }}
+                    >
+                      Hide icon
+                    </Button>
+                  )}
+              </div>
+            )}
+            {toolbarIconPicker && (
+              <ToolbarIconPicker
+                anchor={toolbarIconPicker.anchor}
+                selected={
+                  toolbarLayout.groups.find(
+                    (entry) => entry.id === toolbarIconPicker.groupId,
+                  )?.icon
+                }
+                onSelect={(icon) => {
+                  const groupId = toolbarIconPicker.groupId;
+                  setToolbarLayout((current) =>
+                    setToolbarGroupIcon(current, groupId, icon),
+                  );
+                  setToolbarIconPicker(null);
+                }}
+                onClose={() => setToolbarIconPicker(null)}
+              />
+            )}
             {contextMenu && (
               <ContextMenus
                 contextMenu={contextMenu}
@@ -2327,6 +2992,21 @@ function App() {
           onRun={(command) => void runPaletteCommand(command)}
         />
       </div>
+      <DebugToolbar
+        status={debug.status}
+        pausedReason={debug.session.pausedReason}
+        x={settings.debugToolbarX}
+        y={settings.debugToolbarY}
+        onContinueOrPause={debug.continueOrPause}
+        onStepOver={debug.stepOver}
+        onStepInto={debug.stepInto}
+        onStepOut={debug.stepOut}
+        onRestart={() => void debug.restart()}
+        onStop={() => void debug.stop()}
+        onCommitPosition={(x, y) =>
+          updateSettings({ debugToolbarX: x, debugToolbarY: y })
+        }
+      />
       {settingsOpen && (
         <Suspense fallback={null}>
           <SettingsPanel
@@ -2341,12 +3021,11 @@ function App() {
               setSettingsOpen(false);
               setThemeMakerOpen(true);
             }}
+            onOpenAppThemeBuilder={openBuilderForAppTheme}
+            onOpenAppThemesFolder={() => void openAppThemesFolder()}
             onDeleteTheme={(id) => void deleteTheme(id)}
             onDeleteAppTheme={(id) => void deleteAppTheme(id)}
             onRefreshThemes={refreshThemes}
-            pluginConfigurations={pluginRuntime.configurations}
-            getPluginConfigValue={pluginRuntime.getConfiguration}
-            onUpdatePluginConfig={pluginRuntime.updateConfiguration}
             appVersion={appVersion}
             updateAvailable={availableUpdate}
             updateChecking={updateChecking}

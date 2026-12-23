@@ -16,7 +16,7 @@ import type {
   ProviderStatus,
 } from "../agents/types";
 
-export type PluginAgentsCreateOptions = {
+type PluginAgentsCreateOptions = {
   projectId: string;
   providerInstanceId: string;
   model?: AgentModelRef;
@@ -26,7 +26,7 @@ export type PluginAgentsCreateOptions = {
   owned?: boolean;
 };
 
-export type PluginAgentsHandlers = {
+type PluginAgentsHandlers = {
   onItem?: (item: AgentItem) => void;
   onRun?: (run: AgentRun) => void;
   onApproval?: (approval: AgentApproval) => void;
@@ -49,6 +49,7 @@ export type PluginAgentsApi = {
   send: (threadId: string, text: string, model?: AgentModelRef) => Promise<string>;
   interrupt: (threadId: string) => Promise<void>;
   delete: (threadId: string) => Promise<void>;
+  rename: (threadId: string, title: string) => Promise<void>;
   setPermissionMode: (threadId: string, mode: AgentPermissionMode) => Promise<AgentThread>;
   setInstructions: (threadId: string, instructions: string | null) => Promise<AgentThread>;
   setMcpServers: (threadId: string, servers: McpServerConfig[]) => Promise<void>;
@@ -74,6 +75,7 @@ export type PluginAgentsDeps = {
     | "send"
     | "interrupt"
     | "deleteThread"
+    | "renameThread"
     | "setThreadPermissionMode"
     | "setThreadInstructions"
     | "setThreadMcp"
@@ -157,6 +159,10 @@ export function createPluginAgentsApi(pluginId: string, deps: PluginAgentsDeps):
       mcpThreads.delete(threadId);
       reachable.delete(threadId);
       await api.deleteThread(threadId);
+    },
+    rename: async (threadId, title) => {
+      allowed(threadId);
+      return api.renameThread(threadId, title);
     },
     setPermissionMode: (threadId, mode) => {
       allowed(threadId);

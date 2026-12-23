@@ -102,7 +102,7 @@ pub(crate) struct AgentState {
     availability: Option<(Instant, Vec<catalog::Availability>)>,
     model_cache: HashMap<String, ModelCacheEntry>,
     thread_mcp: HashMap<String, Vec<McpServerConfig>>,
-    opencode_mcp_applied: HashMap<String, String>,
+    opencode_mcp_applied: HashMap<String, AppliedMcp>,
 }
 
 pub(super) struct RuntimeCommon {
@@ -396,6 +396,17 @@ impl AgentManager {
 
     pub fn flush_transcripts(&self) {
         self.lock().store.flush_streaming(None);
+    }
+
+    pub(crate) fn providers_snapshot(&self) -> Vec<AgentProviderInstance> {
+        self.lock().providers.clone()
+    }
+
+    pub(crate) fn codex_client(&self) -> Option<CodexClient> {
+        self.lock()
+            .runtime
+            .as_ref()
+            .and_then(ProviderRuntime::codex_client)
     }
 }
 

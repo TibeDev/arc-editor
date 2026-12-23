@@ -1,0 +1,11 @@
+.monaco-editor .arc-breakpoint-glyph {
+  background: radial-gradient(
+    circle,
+    var(--app-error) 0 4px,
+    transparent 4.5px
+  );
+}
+
+.monaco-editor .arc-breakpoint-line {
+  background: color-mix(in srgb, var(--app-error) 10%, transparent);
+}

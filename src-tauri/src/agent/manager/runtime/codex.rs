@@ -743,6 +743,10 @@ fn request_with_mcp(
     }
 }
 
+fn codex_thread_loaded(state: &AgentState, native_session_id: Option<&str>) -> bool {
+    native_session_id.is_some_and(|native| state.codex_loaded_threads.contains(native))
+}
+
 pub(in crate::agent::manager) fn codex_send(
     app: &AppHandle,
     manager: &AgentManager,
@@ -789,13 +793,14 @@ pub(in crate::agent::manager) fn codex_send(
         }
         let opened = open_run(app, &mut state, &thread_id, &text, "user")?;
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
-        let loaded = state.codex_loaded_threads.contains(&opened.thread.id);
+        let native = state.threads[index].native_session_id.clone();
+        let loaded = codex_thread_loaded(&state, native.as_deref());
         (
             opened.run.id,
             opened.thread,
             project,
             client,
-            state.threads[index].native_session_id.clone(),
+            native,
             loaded,
             seed,
             codex_mcp_config(
@@ -854,12 +859,18 @@ pub(in crate::agent::manager) fn codex_send(
                 &run_id,
             ) {
                 Ok(response) => {
-                    let id = response
+                    let id = match response
                         .get("thread")
                         .and_then(|thread| thread.get("id"))
                         .and_then(Value::as_str)
-                        .ok_or_else(|| "Codex did not return a thread id.".to_string())?
-                        .to_string();
+                    {
+                        Some(id) => id.to_string(),
+                        None => {
+                            let error = "Codex did not return a thread id.".to_string();
+                            fail_run(app, &manager.inner, &thread_id, &run_id, &error);
+                            return Err(error);
+                        }
+                    };
                     let mut state = manager.lock();
                     if let Some(index) = thread_index(&state, &thread_id) {
                         state.threads[index].native_session_id = Some(id.clone());
@@ -970,4 +981,25 @@ pub(in crate::agent::manager) fn codex_interrupt(
     set_thread_ui(&mut state, thread_id, UiStatus::Idle);
     let _ = save_threads(&state);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::manager::test_support::terminal_test_state;
+
+    #[test]
+    fn loaded_codex_thread_uses_native_session_id() {
+        let (mut state, root) = terminal_test_state("codex-loaded");
+        state.codex_loaded_threads.insert("thread-1".into());
+        assert!(!codex_thread_loaded(&state, None));
+        assert!(!codex_thread_loaded(&state, Some("native-1")));
+        state.threads[0].native_session_id = Some("native-1".into());
+        state.codex_loaded_threads.insert("native-1".into());
+        assert!(codex_thread_loaded(
+            &state,
+            state.threads[0].native_session_id.as_deref()
+        ));
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

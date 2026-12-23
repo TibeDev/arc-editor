@@ -156,10 +156,11 @@ pub fn request(
 }
 
 fn truncate(value: &str, limit: usize) -> String {
-    if value.len() <= limit {
+    if value.chars().count() <= limit {
         value.to_string()
     } else {
-        format!("{}…", &value[..limit])
+        let prefix: String = value.chars().take(limit).collect();
+        format!("{prefix}…")
     }
 }
 
@@ -195,6 +196,13 @@ pub fn create_session(
             "providerID": model.provider_id,
             "id": model.model_id,
         });
+        if let Some(variant) = model
+            .variant
+            .as_deref()
+            .filter(|variant| !variant.is_empty())
+        {
+            body["variant"] = json!(variant);
+        }
     }
     let path = api.path("/session");
     let response = request(api, "POST", &path, Some(directory), Some(body))?;
@@ -226,16 +234,17 @@ pub fn switch_model(
         return Ok(());
     };
     let path = api.path(&format!("/session/{session_id}/model"));
-    request(
-        api,
-        "POST",
-        &path,
-        Some(directory),
-        Some(json!({
-            "model": { "providerID": model.provider_id, "id": model.model_id },
-        })),
-    )
-    .map(|_| ())
+    let mut body = json!({
+        "model": { "providerID": model.provider_id, "id": model.model_id },
+    });
+    if let Some(variant) = model
+        .variant
+        .as_deref()
+        .filter(|variant| !variant.is_empty())
+    {
+        body["variant"] = json!(variant);
+    }
+    request(api, "POST", &path, Some(directory), Some(body)).map(|_| ())
 }
 
 pub fn send_prompt(
@@ -246,10 +255,14 @@ pub fn send_prompt(
     model: Option<&AgentModelRef>,
 ) -> Result<Option<String>, String> {
     let (path, body) = if api.v2() {
-        (
-            format!("/api/session/{session_id}/prompt"),
-            json!({ "text": text }),
-        )
+        let mut body = json!({ "text": text });
+        if let Some(variant) = model
+            .and_then(|model| model.variant.as_deref())
+            .filter(|variant| !variant.is_empty())
+        {
+            body["variant"] = json!(variant);
+        }
+        (format!("/api/session/{session_id}/prompt"), body)
     } else {
         let mut body = json!({
             "parts": [{ "type": "text", "text": text }],
@@ -259,6 +272,13 @@ pub fn send_prompt(
                 "providerID": model.provider_id,
                 "modelID": model.model_id,
             });
+            if let Some(variant) = model
+                .variant
+                .as_deref()
+                .filter(|variant| !variant.is_empty())
+            {
+                body["variant"] = json!(variant);
+            }
         }
         (format!("/session/{session_id}/prompt_async"), body)
     };
@@ -449,6 +469,33 @@ fn models_until(api: &Api, settle: bool) -> Result<Vec<AgentModel>, String> {
     Ok(extract_models(&value))
 }
 
+fn model_variants(model: &Value) -> Vec<String> {
+    let mut variants = Vec::new();
+    match model.get("variants") {
+        Some(Value::Array(list)) => {
+            for entry in list {
+                if let Some(id) = entry
+                    .as_str()
+                    .or_else(|| entry.get("id").and_then(Value::as_str))
+                {
+                    if !id.is_empty() && !variants.iter().any(|value| value == id) {
+                        variants.push(id.to_string());
+                    }
+                }
+            }
+        }
+        Some(Value::Object(map)) => {
+            for id in map.keys() {
+                if !id.is_empty() && !variants.contains(id) {
+                    variants.push(id.clone());
+                }
+            }
+        }
+        _ => {}
+    }
+    variants
+}
+
 fn extract_models_v2(value: &Value, providers: Option<&Value>) -> Vec<AgentModel> {
     let provider_names: HashMap<String, String> = providers
         .and_then(|providers| providers.get("data").and_then(Value::as_array))
@@ -499,6 +546,7 @@ fn extract_models_v2(value: &Value, providers: Option<&Value>) -> Vec<AgentModel
             provider_id,
             model_id,
             context_window: None,
+            variants: model_variants(model),
         });
     }
     models
@@ -565,6 +613,7 @@ fn extract_models(value: &Value) -> Vec<AgentModel> {
                     .and_then(|limit| limit.get("context"))
                     .and_then(Value::as_u64)
                     .filter(|context| *context > 0),
+                variants: model_variants(model),
             });
         }
     }
@@ -825,6 +874,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn truncates_on_char_boundaries() {
+        assert_eq!(truncate("日本語テキスト", 3), "日本語…");
+        assert_eq!(truncate("ééé", 3), "ééé");
+    }
+
+    #[test]
     fn encodes_directory_query() {
         let target = url(1234, "/session", Some("/home/me/my project"));
         assert_eq!(
@@ -867,7 +922,12 @@ mod tests {
     fn extracts_v2_models_with_provider_names() {
         let value = json!({
             "data": [
-                { "providerID": "opencode-go", "modelID": "flash", "name": "Flash" },
+                {
+                    "providerID": "opencode-go",
+                    "modelID": "flash",
+                    "name": "Flash",
+                    "variants": [{ "id": "low" }, { "id": "high" }]
+                },
                 { "providerID": "opencode-go", "modelID": "flash", "name": "Flash dup" }
             ]
         });
@@ -876,5 +936,26 @@ mod tests {
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].provider_name, "OpenCode Go");
         assert_eq!(models[0].model_id, "flash");
+        assert_eq!(models[0].variants, vec!["low", "high"]);
+    }
+
+    #[test]
+    fn extracts_legacy_model_variants() {
+        let value = json!({
+            "providers": [{
+                "id": "anthropic",
+                "name": "Anthropic",
+                "models": [{
+                    "id": "claude",
+                    "name": "Claude",
+                    "variants": { "thinking": {}, "fast": {} }
+                }]
+            }]
+        });
+        let models = extract_models(&value);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].variants.len(), 2);
+        assert!(models[0].variants.contains(&"thinking".to_string()));
+        assert!(models[0].variants.contains(&"fast".to_string()));
     }
 }

@@ -44,6 +44,7 @@ export default function AgentTerminalPane({
   const [launch, setLaunch] = useState<AgentTerminalLaunch | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const launchingRef = useRef(false);
   const committed = provider.id === thread.providerInstanceId;
 
@@ -119,10 +120,13 @@ export default function AgentTerminalPane({
                 providers={providers}
                 providerId={provider.id}
                 onProviderChange={onProviderChange}
-                models={[]}
                 modelKey=""
-                onModelChange={() => undefined}
+                onModelChange={(selection) => {
+                  if (!committed) onProviderChange(selection.providerId);
+                }}
                 providerRunning={false}
+                open={pickerOpen}
+                onOpenChange={setPickerOpen}
               />
             </>
           )}

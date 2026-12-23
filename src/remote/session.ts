@@ -1,6 +1,6 @@
 import type { RemoteSpeechCapability } from './speech';
 
-export type RemoteRoute = {
+type RemoteRoute = {
   kind: "lan" | "tailscale";
   url: string;
   host: string;

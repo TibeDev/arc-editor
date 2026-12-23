@@ -1,25 +1,24 @@
 {
   "totals": {
-    "rawButtons": 80,
-    "rawInputs": 8,
-    "hex": 22,
+    "rawButtons": 44,
+    "rawInputs": 7,
+    "hex": 20,
     "forbiddenTokens": 0,
     "rawFontSizes": 0,
-    "literalSpacing": 534,
-    "literalRadius": 63,
-    "literalZIndex": 17,
-    "literalDuration": 38,
+    "literalSpacing": 43,
+    "literalRadius": 1,
+    "literalZIndex": 0,
+    "literalDuration": 7,
     "inlineStyleLiterals": 2,
-    "iconOffScale": 38,
+    "iconOffScale": 35,
     "fontFamily": 2,
-    "spaceMdAlias": 44
+    "spaceMdAlias": 0
   },
   "componentsHex": 0,
   "files": {
     "rawButtons": {
       "src/App.tsx": 7,
       "src/app/CommandPalette.tsx": 1,
-      "src/app/ContextMenus.tsx": 16,
       "src/app/EditorArea.tsx": 2,
       "src/app/EditorPane.tsx": 3,
       "src/app/FileExplorer.tsx": 3,
@@ -33,10 +32,7 @@
       "src/components/agents/AgentModePicker.tsx": 1,
       "src/components/agents/AgentSidebar.tsx": 7,
       "src/components/agents/OpenInEditorButton.tsx": 1,
-      "src/components/PluginPanel.tsx": 2,
-      "src/components/RemotePanel.tsx": 10,
-      "src/components/SettingsPanel.tsx": 3,
-      "src/components/WebPreview.tsx": 7,
+      "src/components/SettingsPanel.tsx": 2,
       "src/remote/RemoteApp.tsx": 4
     },
     "rawInputs": {
@@ -44,63 +40,23 @@
       "src/app/FileExplorer.tsx": 2,
       "src/components/agents/AgentSidebar.tsx": 1,
       "src/components/GithubPanel.tsx": 1,
-      "src/components/SettingsPanel.tsx": 2,
-      "src/components/WebPreview.tsx": 1
+      "src/components/SettingsPanel.tsx": 2
     },
     "hex": {
-      "src/styles/pluginExtensions.css": 3,
-      "src/styles/styles.css": 19
+      "src/styles/pluginExtensions.css": 2,
+      "src/styles/styles.css": 18
     },
     "forbiddenTokens": {},
     "rawFontSizes": {},
     "literalSpacing": {
-      "src/components/agents/AgentsWorkspace.css": 212,
-      "src/components/BuildWizard.css": 36,
-      "src/components/GithubPanel.auth.css": 3,
-      "src/components/GithubPanel.css": 32,
-      "src/components/GithubPanel.setup.css": 6,
-      "src/components/GithubPanel.updates.css": 5,
-      "src/components/PluginPanel.css": 32,
-      "src/components/PluginPanel.docs.css": 16,
-      "src/components/RemotePanel.css": 22,
-      "src/components/SettingsPanel.css": 4,
-      "src/components/WebPreview.css": 11,
-      "src/remote/RemoteApp.css": 43,
-      "src/styles/app-themes.css": 17,
-      "src/styles/pluginExtensions.css": 31,
-      "src/styles/styles.css": 56,
-      "src/ui/Input.css": 1,
-      "src/ui/Select.css": 7
+      "src/remote/RemoteApp.css": 43
     },
     "literalRadius": {
-      "src/components/agents/AgentsWorkspace.css": 36,
-      "src/components/BuildWizard.css": 10,
-      "src/components/GithubPanel.css": 2,
-      "src/components/PluginPanel.css": 2,
-      "src/components/RemotePanel.css": 6,
-      "src/remote/RemoteApp.css": 1,
-      "src/styles/app-themes.css": 1,
-      "src/styles/styles.css": 5
+      "src/remote/RemoteApp.css": 1
     },
-    "literalZIndex": {
-      "src/components/agents/AgentsWorkspace.css": 11,
-      "src/components/BuildWizard.css": 1,
-      "src/components/WebPreview.css": 1,
-      "src/styles/styles.css": 3,
-      "src/ui/Dialog.css": 1
-    },
+    "literalZIndex": {},
     "literalDuration": {
-      "src/components/agents/AgentsWorkspace.css": 2,
-      "src/components/BuildWizard.css": 15,
-      "src/components/GithubPanel.css": 1,
-      "src/components/PluginPanel.css": 1,
-      "src/components/RemotePanel.css": 1,
-      "src/components/SettingsPanel.css": 2,
-      "src/remote/RemoteApp.css": 7,
-      "src/styles/app-themes.css": 4,
-      "src/styles/styles.css": 1,
-      "src/ui/Button.css": 1,
-      "src/ui/Select.css": 3
+      "src/remote/RemoteApp.css": 7
     },
     "inlineStyleLiterals": {
       "src/components/ThemeColorPicker.tsx": 2
@@ -115,9 +71,8 @@
       "src/components/agents/AgentsWorkspace.tsx": 2,
       "src/components/agents/AgentTerminalPane.tsx": 1,
       "src/components/BuildWizard.tsx": 1,
-      "src/components/GithubPanel.tsx": 6,
+      "src/components/GithubPanel.tsx": 5,
       "src/components/PluginPanel.tsx": 2,
-      "src/components/RemotePanel.tsx": 2,
       "src/remote/files/FileBrowser.tsx": 9,
       "src/remote/RemoteApp.tsx": 1,
       "src/ui/gallery/UiGallery.tsx": 2,
@@ -127,25 +82,7 @@
       "src/components/PluginPanel.css": 1,
       "src/remote/RemoteApp.css": 1
     },
-    "spaceMdAlias": {
-      "src/components/GithubPanel.auth.css": 1,
-      "src/components/GithubPanel.css": 3,
-      "src/components/GithubPanel.setup.css": 1,
-      "src/components/PluginPanel.css": 6,
-      "src/components/SettingsPanel.css": 9,
-      "src/components/ThemeMaker.css": 2,
-      "src/styles/app-themes.css": 1,
-      "src/styles/pluginExtensions.css": 1,
-      "src/styles/styles.css": 1,
-      "src/ui/Button.css": 1,
-      "src/ui/Card.css": 2,
-      "src/ui/Dialog.css": 3,
-      "src/ui/EmptyState.css": 2,
-      "src/ui/gallery/UiGallery.css": 1,
-      "src/ui/Input.css": 4,
-      "src/ui/Select.css": 4,
-      "src/ui/ui.css": 2
-    }
+    "spaceMdAlias": {}
   },
-  "updated": "2026-12-09"
+  "updated": "2026-12-22"
 }

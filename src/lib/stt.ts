@@ -40,40 +40,45 @@ export type SpeechToTextAdapter = {
   cancel: () => Promise<void>;
 };
 
-export type SpeechPhase = "idle" | "starting" | "recording" | "stopping";
+type SpeechPhase = "idle" | "starting" | "recording" | "stopping";
 
 export type SpeechState = {
   phase: SpeechPhase;
   partial: string;
   error: string;
+  level: number;
 };
 
 export type SpeechAction =
   | { type: "start" }
   | { type: "recording" }
   | { type: "partial"; text: string }
+  | { type: "level"; level: number }
   | { type: "final" }
   | { type: "stopping" }
   | { type: "idle" }
   | { type: "error"; message: string }
   | { type: "dismiss" };
 
-export const IDLE_SPEECH: SpeechState = { phase: "idle", partial: "", error: "" };
+export const IDLE_SPEECH: SpeechState = { phase: "idle", partial: "", error: "", level: 0 };
 
 export function speechReducer(state: SpeechState, action: SpeechAction): SpeechState {
   switch (action.type) {
     case "start":
-      return { phase: "starting", partial: "", error: "" };
+      return { phase: "starting", partial: "", error: "", level: 0 };
     case "recording":
       return state.phase === "starting" ? { ...state, phase: "recording" } : state;
     case "partial":
       return state.phase === "recording" ? { ...state, partial: action.text } : state;
+    case "level":
+      if (state.phase !== "starting" && state.phase !== "recording") return state;
+      return { ...state, level: Math.max(0, Math.min(1, action.level)) };
     case "final":
-      return { ...state, partial: "" };
+      return { ...state, partial: "", level: 0 };
     case "stopping":
-      return { ...state, phase: "stopping" };
+      return { ...state, phase: "stopping", level: 0 };
     case "idle":
-      return { ...state, phase: "idle", partial: "" };
+      return { ...state, phase: "idle", partial: "", level: 0 };
     case "error":
       return {
         ...state,
@@ -137,6 +142,7 @@ export function createSpeechController(
 
   const onEvent = (event: SttEvent) => {
     if (event.kind === "partial") dispatch({ type: "partial", text: event.text });
+    else if (event.kind === "level") dispatch({ type: "level", level: event.level });
     else if (event.kind === "final") {
       if (event.text.trim()) onText(event.text);
       dispatch({ type: "final" });

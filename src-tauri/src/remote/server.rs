@@ -100,6 +100,11 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/api/workspace/file", get(file))
         .route("/api/workspace/meta", get(meta))
         .route("/api/ws", get(ws_upgrade))
+        .route("/api/peer/identity", get(peer_identity))
+        .route("/api/peer/request", post(peer_request))
+        .route("/api/peer/complete", post(peer_complete))
+        .route("/api/peer/join", post(peer_join))
+        .route("/api/peer/ws", get(peer_ws_upgrade))
         .fallback(static_asset)
         .with_state(state)
         .layer(middleware::from_fn(cors))
@@ -199,8 +204,18 @@ fn request_token(headers: &HeaderMap) -> Option<String> {
 
 fn authorize(state: &AppState, headers: &HeaderMap) -> Option<(String, Vec<String>)> {
     let token = request_token(headers)?;
-    let session = state.ctx.auth.lock_or_recover().find(&token)?;
-    Some((token, session.scopes))
+    let session = state.ctx.auth.lock_or_recover().find(&token);
+    if let Some(session) = session {
+        return Some((token, session.scopes));
+    }
+    if bearer_token(headers).is_some() && state.ctx.peer().auth_peer_token(&token).is_ok() {
+        let scopes = auth::ALL_SCOPES
+            .iter()
+            .map(|scope| scope.to_string())
+            .collect();
+        return Some((token, scopes));
+    }
+    None
 }
 
 fn session_cookie(token: &str, headers: &HeaderMap) -> String {
@@ -268,7 +283,7 @@ async fn access(
         .into_response()
 }
 
-fn access_token_valid(config: &RemoteConfig, token: &str, now: u64) -> bool {
+pub(crate) fn access_token_valid(config: &RemoteConfig, token: &str, now: u64) -> bool {
     let expected = config.access_token.as_deref().unwrap_or("");
     !expected.is_empty()
         && auth::constant_time_eq(expected, token)
@@ -435,7 +450,8 @@ async fn ws_upgrade(
     let Some(token) = upgrade_token(&headers, &query) else {
         return unauthorized();
     };
-    let known = state.ctx.auth.lock_or_recover().find(&token).is_some();
+    let known = state.ctx.auth.lock_or_recover().find(&token).is_some()
+        || (bearer_token(&headers).is_some() && state.ctx.peer().auth_peer_token(&token).is_ok());
     if !known {
         return unauthorized();
     }
@@ -444,6 +460,128 @@ async fn ws_upgrade(
         .max_message_size(MAX_WS_MESSAGE_BYTES)
         .max_frame_size(MAX_WS_MESSAGE_BYTES)
         .on_upgrade(move |socket| ws::run(ctx, socket, token))
+}
+
+async fn peer_identity(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(message) = check_peer_host(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    if !state
+        .ctx
+        .auth
+        .lock_or_recover()
+        .rate_limit_ok(&peer.ip().to_string())
+    {
+        return (StatusCode::TOO_MANY_REQUESTS, "Too many requests.").into_response();
+    }
+    Json(state.ctx.peer().identity()).into_response()
+}
+
+fn check_peer_host(ctx: &Ctx, headers: &HeaderMap) -> Result<(), &'static str> {
+    host_allowed(ctx, headers)
+        .map(|_| ())
+        .ok_or("Host is not allowed.")
+}
+
+fn peer_rate_ok(ctx: &Ctx, peer: SocketAddr) -> bool {
+    ctx.auth
+        .lock_or_recover()
+        .rate_limit_ok(&peer.ip().to_string())
+}
+
+async fn peer_request(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<crate::peer::protocol::PeerRequestBody>,
+) -> Response {
+    if let Err(message) = check_peer_host(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    if !peer_rate_ok(&state.ctx, peer) {
+        return (StatusCode::TOO_MANY_REQUESTS, "Too many requests.").into_response();
+    }
+    match state
+        .ctx
+        .peer()
+        .receive_request(body, peer.ip().to_string())
+    {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(error) => bad_request(&error),
+    }
+}
+
+async fn peer_complete(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<crate::peer::protocol::PeerCompleteBody>,
+) -> Response {
+    if let Err(message) = check_peer_host(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    if !peer_rate_ok(&state.ctx, peer) {
+        return (StatusCode::TOO_MANY_REQUESTS, "Too many requests.").into_response();
+    }
+    match state.ctx.peer().receive_complete(body) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(error) => bad_request(&error),
+    }
+}
+
+async fn peer_join(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<crate::peer::protocol::PeerJoinBody>,
+) -> Response {
+    if let Err(message) = check_peer_host(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    if !peer_rate_ok(&state.ctx, peer) {
+        return (StatusCode::TOO_MANY_REQUESTS, "Too many requests.").into_response();
+    }
+    let config = state.ctx.config.lock_or_recover().clone();
+    if !access_token_valid(&config, &body.access_token, crate::agent::ids::now_millis()) {
+        return unauthorized();
+    }
+    match state.ctx.peer().receive_join(body, peer.ip().to_string()) {
+        Ok(response) => Json(response).into_response(),
+        Err(error) => bad_request(&error),
+    }
+}
+
+async fn peer_ws_upgrade(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    if let Err(message) = check_peer_host(&state.ctx, &headers) {
+        return bad_request(message);
+    }
+    let Some(token) = bearer_token(&headers) else {
+        return (StatusCode::UNAUTHORIZED, "Peer token is required.").into_response();
+    };
+    let record = match state.ctx.peer().auth_peer_token(&token) {
+        Ok(record) => record,
+        Err(crate::peer::store::PeerAuthError::Revoked) => {
+            return (StatusCode::FORBIDDEN, "Peer access was revoked.").into_response()
+        }
+        Err(crate::peer::store::PeerAuthError::Invalid) => {
+            return (StatusCode::UNAUTHORIZED, "Invalid peer token.").into_response()
+        }
+    };
+    let runtime = state.ctx.peer();
+    upgrade
+        .max_message_size(MAX_WS_MESSAGE_BYTES)
+        .max_frame_size(MAX_WS_MESSAGE_BYTES)
+        .on_upgrade(move |socket| async move {
+            runtime.run_inbound_socket(socket, record.environment_id);
+        })
 }
 
 fn upgrade_token(headers: &HeaderMap, query: &HashMap<String, String>) -> Option<String> {

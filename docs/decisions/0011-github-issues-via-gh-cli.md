@@ -16,7 +16,7 @@ The Issues tab lists open issues across the authenticated user's repositories an
 
 ## Consequences
 
-- The tab needs `gh` installed and signed in. Errors point to the GitHub panel setup flow.
+- The tab needs `gh` installed and signed in. Errors point to the Git panel setup flow.
 - GitHub search returns at most about 1000 results and is rate limited per minute. Paging stops at the cap and a rate-limit error is shown.
 - Repository-to-project matching is a heuristic based on the folder basename. The fallback dialog offers clone, existing folder, and current workspace paths.
 - The issue list and detail reads are remote RPC methods with `agents:read` scope; they do not touch local project paths. The issue commands stay out of the plugin blocklist, matching the other `gh`-backed GitHub commands.

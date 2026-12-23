@@ -63,16 +63,6 @@ pub(crate) fn preview_server_start(
     start_local_server(&app, &state, "arc-preview", root, entry)
 }
 
-#[tauri::command(async)]
-pub(crate) async fn preview_frame_check(url: String) -> Result<bool, String> {
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err("Only http:// and https:// URLs can be previewed.".to_string());
-    }
-    tauri::async_runtime::spawn_blocking(move || check_frame_headers(&url))
-        .await
-        .map_err(|error| error.to_string())?
-}
-
 pub(crate) fn start_local_server(
     app: &tauri::AppHandle,
     state: &State<'_, LocalHttpServerState>,
@@ -127,65 +117,6 @@ pub(crate) fn stop_local_server(
     let was_running = server.is_some();
     drop(server);
     Ok(was_running)
-}
-
-pub(crate) fn check_frame_headers(url: &str) -> Result<bool, String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(5))
-        .redirects(3)
-        .user_agent("Arc Preview")
-        .build();
-    match agent.get(url).call() {
-        Ok(response) => Ok(response_allows_framing(&response)),
-        Err(ureq::Error::Status(_, response)) => Ok(response_allows_framing(&response)),
-        Err(_) => Ok(true),
-    }
-}
-
-pub(crate) fn response_allows_framing(response: &ureq::Response) -> bool {
-    let x_frame_options = response.header("x-frame-options");
-    let csp = response.all("content-security-policy").join(", ");
-    framing_allowed(
-        x_frame_options,
-        if csp.is_empty() { None } else { Some(&csp) },
-    )
-}
-
-pub(crate) fn framing_allowed(x_frame_options: Option<&str>, csp: Option<&str>) -> bool {
-    if x_frame_options.is_some_and(|value| {
-        value.split(',').any(|option| {
-            matches!(
-                option.trim().to_ascii_lowercase().as_str(),
-                "deny" | "sameorigin"
-            )
-        })
-    }) {
-        return false;
-    }
-    let Some(csp) = csp else {
-        return true;
-    };
-    for policy in csp.split(',') {
-        for directive in policy.split(';') {
-            let mut parts = directive.split_whitespace();
-            if !parts
-                .next()
-                .is_some_and(|name| name.eq_ignore_ascii_case("frame-ancestors"))
-            {
-                continue;
-            }
-            let sources = parts.collect::<Vec<_>>();
-            let allowed = sources.iter().any(|source| {
-                *source == "*"
-                    || source.eq_ignore_ascii_case("tauri://localhost")
-                    || source.eq_ignore_ascii_case("http://tauri.localhost")
-            });
-            if !allowed {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 pub(crate) fn local_server_info(root: &Path, port: u16, entry: &str) -> LocalServerInfo {
@@ -782,20 +713,6 @@ mod tests {
 
         drop(server);
         fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn frame_check_blocks_framing_headers() {
-        assert!(framing_allowed(None, None));
-        assert!(!framing_allowed(Some("DENY"), None));
-        assert!(!framing_allowed(Some("SAMEORIGIN"), None));
-        assert!(!framing_allowed(None, Some("frame-ancestors 'self'")));
-        assert!(framing_allowed(None, Some("frame-ancestors *")));
-        assert!(framing_allowed(
-            None,
-            Some("frame-ancestors tauri://localhost")
-        ));
-        assert!(framing_allowed(None, Some("default-src 'self'")));
     }
 
     #[test]

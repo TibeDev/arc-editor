@@ -9,7 +9,7 @@ import type {
 } from "react";
 import { MessagesSquare, Plus, X } from "lucide-react";
 import { agentsApi } from "../../lib/agents/api";
-import { store } from "../../lib/agents/store";
+import { store, sourceOfId } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { IssueChatSeed, OpenInEditor } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
@@ -152,6 +152,7 @@ export default function AgentsWorkspace({
   onRevealProject,
   onSaveAllDirty,
   enabledProviderIds,
+  hiddenModelIds = [],
   sidebarWidth,
   sidebarHidden,
   onSidebarWidthChange,
@@ -165,6 +166,7 @@ export default function AgentsWorkspace({
   onOpenInEditorChange = () => undefined,
   showSidebarToggle = true,
   host = browserAgentsHost,
+  lightSurface = false,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -173,6 +175,7 @@ export default function AgentsWorkspace({
   onRevealProject?: (path: string) => void;
   onSaveAllDirty: () => Promise<boolean>;
   enabledProviderIds: string[];
+  hiddenModelIds?: string[];
   sidebarWidth: number;
   sidebarHidden: boolean;
   resizeSmoothness?: number;
@@ -186,10 +189,12 @@ export default function AgentsWorkspace({
   onOpenInEditorChange?: (editor: OpenInEditor) => void;
   showSidebarToggle?: boolean;
   host?: AgentsHost;
+  lightSurface?: boolean;
 }) {
   const state = useAgentsStore();
   const pageRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const [freshDrafts, setFreshDrafts] = useState<Record<string, string>>({});
   const liveSidebarWidth = useRef<number | null>(null);
   const sidebarSmoother = useRef<ReturnType<typeof createResizeSmoother> | null>(null);
   useEffect(() => {
@@ -228,10 +233,6 @@ export default function AgentsWorkspace({
   });
   const sidebarOpen =
     narrow && showSidebarToggle ? narrowSidebarOpen : !sidebarHidden;
-  const hideSidebar = () => {
-    if (narrow && showSidebarToggle) setNarrowSidebarOpen(false);
-    else onSidebarHiddenChange(true);
-  };
   const closeNarrowSidebar = () => {
     if (!narrow) return;
     if (showSidebarToggle) setNarrowSidebarOpen(false);
@@ -321,6 +322,43 @@ export default function AgentsWorkspace({
     void store.ensureLoaded();
   }, []);
   useEffect(() => {
+    if (!narrow || !sidebarOpen) return;
+    const body = bodyRef.current;
+    if (!body) return;
+    const others = Array.from(body.children).filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement &&
+        !child.classList.contains("agents-sidebar"),
+    );
+    for (const child of others) {
+      child.inert = true;
+      child.setAttribute("aria-hidden", "true");
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setNarrowSidebarOpen(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    window.requestAnimationFrame(() => {
+      const sidebar = body.querySelector<HTMLElement>(".agents-sidebar");
+      const target = sidebar?.querySelector<HTMLElement>(".agents-sidebar-top button, .agents-sidebar-search input, .agents-project-button")
+        ?? sidebar?.querySelector<HTMLElement>("button, input");
+      target?.focus();
+    });
+    return () => {
+      for (const child of others) {
+        child.inert = false;
+        child.removeAttribute("aria-hidden");
+      }
+      document.removeEventListener("keydown", onKey, true);
+      window.requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>(".agents-chat-sidebar-toggle")?.focus();
+      });
+    };
+  }, [narrow, sidebarOpen]);
+  useEffect(() => {
     if (visible === undefined) return;
     void agentsApi.setActiveThread(visible ? state.activeThreadId : null);
   }, [visible, state.activeThreadId]);
@@ -350,9 +388,18 @@ export default function AgentsWorkspace({
   const installProvider = state.installProviderId
     ? state.providers.find((provider) => provider.id === state.installProviderId)
     : undefined;
-  const enabledProviders = state.providers.filter((provider) =>
-    enabledProviderIds.includes(provider.id),
+  const localEnabled = state.providers.filter(
+    (provider) =>
+      !provider.sourceId &&
+      !sourceOfId(provider.id) &&
+      enabledProviderIds.includes(provider.id),
   );
+  const peerProviders = state.providers.filter(
+    (provider) => Boolean(provider.sourceId ?? sourceOfId(provider.id)),
+  );
+  const baseProviders = enabledProviderIds.length
+    ? [...localEnabled, ...peerProviders]
+    : state.providers;
   const terminalAvailable = Boolean(host.renderTerminalPane);
 
   const activeProject = state.projects.find(
@@ -361,24 +408,44 @@ export default function AgentsWorkspace({
   const activeThread = state.threads.find(
     (thread) => thread.id === state.activeThreadId,
   );
-  const conversationProviderId = state.detail?.thread.providerInstanceId;
-  const baseProviders = enabledProviders.length
-    ? enabledProviders
-    : state.providers;
-  const conversationProviders =
-    conversationProviderId &&
-    !baseProviders.some((provider) => provider.id === conversationProviderId)
-      ? [
-          ...baseProviders,
-          ...state.providers.filter(
-            (provider) => provider.id === conversationProviderId,
-          ),
-        ]
-      : baseProviders;
-  const providersFor = (providerId: string) =>
-    baseProviders.some((provider) => provider.id === providerId)
-      ? baseProviders
-      : [...baseProviders, ...state.providers.filter((provider) => provider.id === providerId)];
+  const sourceForDetail = (
+    detail: (typeof state.detail),
+    project: (typeof state.projects)[number] | undefined,
+  ) =>
+    detail?.sourceId ??
+    detail?.thread.sourceId ??
+    sourceOfId(detail?.thread.id) ??
+    project?.sourceId ??
+    sourceOfId(project?.id);
+  const providersForSource = (source?: string, providerId?: string) => {
+    const scoped = source
+      ? state.providers.filter(
+          (provider) =>
+            provider.sourceId === source ||
+            sourceOfId(provider.id) === source ||
+            provider.id.startsWith(`peer:${source}:`),
+        )
+      : baseProviders.filter(
+          (provider) =>
+            !provider.sourceId &&
+            !sourceOfId(provider.id) &&
+            (enabledProviderIds.length === 0 ||
+              enabledProviderIds.includes(provider.id)),
+        );
+    if (providerId && !scoped.some((provider) => provider.id === providerId)) {
+      const provider = state.providers.find((entry) => entry.id === providerId);
+      if (provider) return [...scoped, provider];
+    }
+    return scoped;
+  };
+  const statusForSource = (source?: string) => {
+    if (!source) return state.status;
+    const localId = state.computers.find((computer) => computer.local)?.id;
+    if (localId && source === localId) {
+      return state.statusBySource[source] ?? state.status;
+    }
+    return state.statusBySource[source] ?? null;
+  };
 
   useEffect(() => {
     const projectId = state.activeProjectId;
@@ -446,7 +513,7 @@ export default function AgentsWorkspace({
       event.clientX,
       event.clientY,
       true,
-      false,
+      paneDrop?.threadId === threadId ? paneDrop.placement : null,
     );
     if (
       paneDrop?.threadId !== threadId ||
@@ -540,14 +607,45 @@ export default function AgentsWorkspace({
         await store.openThreadForProject(projectId, draft.id);
       }
     } else {
-      const providers = current.providers.filter((provider) =>
-        enabledProviderIds.includes(provider.id),
+      const source = project?.sourceId ?? sourceOfId(projectId);
+      if (source && !current.providers.some((provider) => provider.sourceId === source || sourceOfId(provider.id) === source)) {
+        await store.loadSourceProviders(source);
+      }
+      const latest = store.getSnapshot();
+      const scoped = source
+        ? latest.providers.filter(
+            (provider) => provider.sourceId === source || sourceOfId(provider.id) === source,
+          )
+        : latest.providers.filter((provider) => {
+            if (provider.sourceId || sourceOfId(provider.id)) return false;
+            return enabledProviderIds.length === 0 || enabledProviderIds.includes(provider.id);
+          });
+      const providers = scoped.length
+        ? scoped
+        : source
+          ? []
+          : latest.providers;
+      const protocolProviders = providers.filter(
+        (entry) => entry.kind !== "terminal",
       );
+      const previous =
+        current.detail?.thread ??
+        current.threads.find((thread) => thread.id === current.activeThreadId);
+      const previousProvider = previous
+        ? protocolProviders.find(
+            (entry) => entry.id === previous.providerInstanceId,
+          )
+        : undefined;
       const provider =
-        providers.find((entry) => entry.kind !== "terminal") ??
+        previousProvider ??
+        protocolProviders[0] ??
         (terminalAvailable ? providers[0] : undefined);
+      const model =
+        previous && provider && previous.providerInstanceId === provider.id
+          ? previous.model
+          : undefined;
       if (provider) {
-        threadId = await store.createThreadFor(projectId, provider.id);
+        threadId = await store.createThreadFor(projectId, provider.id, model);
       } else {
         store.setError(
           terminalAvailable
@@ -557,6 +655,26 @@ export default function AgentsWorkspace({
       }
     }
     closeNarrowSidebar();
+    return threadId;
+  };
+
+  const openFreshChat = async (projectId: string): Promise<string | null> => {
+    const from = store.getSnapshot().activeProjectId;
+    const moving = Boolean(from && from !== projectId);
+    const draft = moving && from ? freshDrafts[from] : undefined;
+    if (moving && from && draft) {
+      setFreshDrafts((current) => {
+        const { [from]: _moved, ...rest } = current;
+        return { ...rest, [projectId]: draft };
+      });
+    }
+    const threadId = await createThreadFor(projectId);
+    if (!threadId && moving && from && draft) {
+      setFreshDrafts((current) => {
+        const { [projectId]: _moved, ...rest } = current;
+        return { ...rest, [from]: draft };
+      });
+    }
     return threadId;
   };
 
@@ -596,6 +714,11 @@ export default function AgentsWorkspace({
     const candidate = focused ? state.detail : state.paneDetails[threadId];
     const detail = candidate?.thread.id === threadId ? candidate : null;
     const drop = paneDrop?.threadId === threadId ? paneDrop : null;
+    const paneSource =
+      detail && activeProject ? sourceForDetail(detail, activeProject) : undefined;
+    const paneProviders = detail
+      ? providersForSource(paneSource, detail.thread.providerInstanceId)
+      : [];
     return (
       <div
         key={threadId}
@@ -616,6 +739,17 @@ export default function AgentsWorkspace({
             project={activeProject}
             projectName={activeProject.name}
             projectPath={activeProject.path}
+            projects={state.projects}
+            computers={state.computers}
+            onSwitchProject={(projectId) => void openFreshChat(projectId)}
+            initialDraft={freshDrafts[activeProject.id] ?? ""}
+            onDraftChange={(text) =>
+              setFreshDrafts((current) => {
+                if (text) return { ...current, [activeProject.id]: text };
+                const { [activeProject.id]: _removed, ...rest } = current;
+                return rest;
+              })
+            }
             sidebarOpen={sidebarOpen}
             onToggleSidebar={
               showSidebarToggle && first
@@ -634,16 +768,17 @@ export default function AgentsWorkspace({
                 ? ["arc", "vscode", "cursor", "zed"]
                 : ["vscode", "cursor", "zed"]
             }
-            providers={focused ? conversationProviders : providersFor(detail.thread.providerInstanceId)}
-            status={state.status}
+            providers={paneProviders}
+            status={statusForSource(paneSource)}
             modelsByProvider={state.modelsByProvider}
-            commands={state.commands}
-            skills={state.skills}
+            hiddenModelIds={hiddenModelIds}
+            catalogs={state.catalogs}
             editorWorkspace={editorWorkspace}
             dirtyPaths={editorDirtyPaths}
             confirmDirtyFiles={confirmDirtyFiles}
             onSaveAllDirty={onSaveAllDirty}
             visible={visible !== false}
+            lightSurface={lightSurface}
             seed={state.composerSeed}
             onClosePane={paneThreadIds.length > 1 ? () => closePane(threadId) : undefined}
             focused={focused}
@@ -681,15 +816,9 @@ export default function AgentsWorkspace({
         className={`agents-workspace-body ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
         style={{ "--agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
       >
-        {narrow && sidebarOpen && !collapsedDuringDrag ? (
-          <div
-            className="agents-scrim"
-            aria-hidden="true"
-            onClick={hideSidebar}
-          />
-        ) : null}
         {sidebarOpen && !collapsedDuringDrag ? (
           <AgentSidebar
+            computers={state.computers}
             projects={state.projects}
             threads={state.threads}
             providers={state.providers}
@@ -711,7 +840,7 @@ export default function AgentsWorkspace({
             }
             onRevealProject={onRevealProject}
             allowWorktreeOpen={allowWorktreeOpen}
-            onNewThread={(projectId) => void createThreadFor(projectId)}
+            onNewThread={(projectId) => void openFreshChat(projectId)}
             openInEditor={openInEditor}
             onOpenThread={(threadId) => {
               openThreadInPane(threadId);
@@ -724,6 +853,7 @@ export default function AgentsWorkspace({
             onArchiveThread={(threadId, archived) =>
               void store.archiveThread(threadId, archived)
             }
+            onClose={narrow ? closeNarrowSidebar : undefined}
             showHide={false}
           />
         ) : null}
@@ -743,7 +873,7 @@ export default function AgentsWorkspace({
         )}
         {paneLayout && activeThread && activeProject ? (
           <div className="agents-panes">{renderPane(paneLayout, true)}</div>
-        ) : !enabledProviders.length ? (
+        ) : !baseProviders.length ? (
           <section className="agents-empty-conversation">
             <MessagesSquare size={32} />
             <h2>Enable a provider</h2>

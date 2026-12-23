@@ -1,3 +1,4 @@
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
@@ -8,7 +9,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show Arc", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Arc", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+    let icon = Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
+        .icon(icon)
         .tooltip("Arc")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -27,9 +30,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                 show_main_window(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
     builder.build(app)?;
     Ok(())
 }

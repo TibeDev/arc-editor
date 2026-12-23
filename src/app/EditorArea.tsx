@@ -1,7 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import { Fragment } from "react";
 import { X } from "lucide-react";
-import { IconButton } from "../ui";
+import { Button, IconButton } from "../ui";
 import type { PluginStatusItem } from "../lib/pluginRuntime";
 import type { LayoutNode } from "../lib/splitLayout";
 import { toolbarDropTarget } from "./helpers";
@@ -14,11 +14,12 @@ export function EditorArea({
   toolbarDrag,
   setToolbarDrag,
   orderedToolbarItems,
-  reorderToolbar,
+  dropToolbar,
   message,
   notificationsEnabled,
   messageHoveredRef,
   setMessage,
+  onUndoDeletion,
 }: {
   layout: LayoutNode;
   renderLayout: (node: LayoutNode) => ReactNode;
@@ -28,6 +29,7 @@ export function EditorArea({
     sourceId: string;
     targetId: string;
     after: boolean;
+    group: boolean;
   } | null;
   setToolbarDrag: (
     update:
@@ -35,6 +37,7 @@ export function EditorArea({
           sourceId: string;
           targetId: string;
           after: boolean;
+          group: boolean;
         }
       | null
       | ((
@@ -42,23 +45,27 @@ export function EditorArea({
             sourceId: string;
             targetId: string;
             after: boolean;
+            group: boolean;
           } | null,
         ) => {
           sourceId: string;
           targetId: string;
           after: boolean;
+          group: boolean;
         } | null),
   ) => void;
-  orderedToolbarItems: { id: string; node: ReactNode }[];
-  reorderToolbar: (
+  orderedToolbarItems: { key: string; node: ReactNode }[];
+  dropToolbar: (
     sourceId: string,
     targetId: string,
     after: boolean,
+    group: boolean,
   ) => void;
   message: string;
   notificationsEnabled: boolean;
   messageHoveredRef: RefObject<boolean>;
   setMessage: (update: string | ((current: string) => string)) => void;
+  onUndoDeletion?: () => void | Promise<void>;
 }) {
   return (
     <section className="editor-root">
@@ -98,13 +105,17 @@ export function EditorArea({
           if (!toolbarDrag) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "move";
-          const { targetId, after } = toolbarDropTarget(
+          const { targetId, after, group } = toolbarDropTarget(
             event.currentTarget,
             event.clientX,
+            event.clientY,
           );
           setToolbarDrag((current) =>
-            current && (current.targetId !== targetId || current.after !== after)
-              ? { ...current, targetId, after }
+            current &&
+            (current.targetId !== targetId ||
+              current.after !== after ||
+              current.group !== group)
+              ? { ...current, targetId, after, group }
               : current,
           );
         }}
@@ -120,18 +131,19 @@ export function EditorArea({
           event.preventDefault();
           const sourceId =
             event.dataTransfer.getData("text/plain") || toolbarDrag?.sourceId;
-          const { targetId, after } = toolbarDropTarget(
+          const { targetId, after, group } = toolbarDropTarget(
             event.currentTarget,
             event.clientX,
+            event.clientY,
           );
           if (sourceId && targetId) {
-            reorderToolbar(sourceId, targetId, after);
+            dropToolbar(sourceId, targetId, after, group);
           }
           setToolbarDrag(null);
         }}
       >
         {orderedToolbarItems.map((item) => (
-          <Fragment key={item.id}>{item.node}</Fragment>
+          <Fragment key={item.key}>{item.node}</Fragment>
         ))}
       </div>
       {message && notificationsEnabled && (
@@ -160,10 +172,28 @@ export function EditorArea({
         >
           <span className="message-dot" aria-hidden="true" />
           <span className="message-text">{message}</span>
+          {onUndoDeletion && message.startsWith("Deleted ") && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="message-action"
+              onClick={(event) => {
+                event.stopPropagation();
+                messageHoveredRef.current = false;
+                void onUndoDeletion();
+              }}
+            >
+              Undo
+            </Button>
+          )}
           <IconButton
             className="message-dismiss"
             label="Dismiss notification"
             size="sm"
+            onClick={(event) => {
+              event.stopPropagation();
+              setMessage("");
+            }}
           >
             <X size={13} />
           </IconButton>

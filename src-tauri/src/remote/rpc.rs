@@ -379,6 +379,9 @@ rpc!(
     EndpointArgs,
     |ctx, session, app, args| value(app.state::<PushState>().web_unsubscribe(&args.endpoint))
 );
+rpc!(rpc_agent_computers, NoArgs, |ctx, session, app, args| {
+    crate::peer::gateway::default_dispatch(app, "agent_computers", json!({})).await
+});
 rpc!(rpc_agent_project_list, NoArgs, |ctx, session, app, args| {
     Ok(json!(manager::agent_project_list(
         app.state::<AgentManager>()
@@ -839,6 +842,11 @@ const METHODS: &[Rpc] = &[
         call: rpc_push_web_unsubscribe,
     },
     Rpc {
+        name: "agent_computers",
+        scope: READ,
+        call: rpc_agent_computers,
+    },
+    Rpc {
         name: "agent_project_list",
         scope: READ,
         call: rpc_agent_project_list,
@@ -1060,6 +1068,14 @@ const METHODS: &[Rpc] = &[
     },
 ];
 
+pub fn peer_method_allowed(method: &str) -> Result<(), String> {
+    if find_method(method).is_some() {
+        Ok(())
+    } else {
+        Err(format!("Unknown remote method: {method}"))
+    }
+}
+
 fn find_method(name: &str) -> Option<&'static Rpc> {
     METHODS.iter().find(|method| method.name == name)
 }
@@ -1095,6 +1111,9 @@ pub async fn dispatch(
     };
     if !scopes.iter().any(|scope| scope == entry.scope) {
         return Err("This session lacks permission for that action.".to_string());
+    }
+    if method == "agent_computers" || method.starts_with("agent_") {
+        return crate::peer::gateway::default_dispatch(&ctx.app, method, params).await;
     }
     (entry.call)(ctx, session_id, params).await
 }

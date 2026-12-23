@@ -10,6 +10,15 @@ const CACHE_TTL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TailscalePeer {
+    pub dns_name: Option<String>,
+    pub host_name: Option<String>,
+    pub ips: Vec<String>,
+    pub online: bool,
+}
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TailscaleInfo {
     pub installed: bool,
     pub running: bool,
@@ -18,11 +27,13 @@ pub struct TailscaleInfo {
     pub host_name: Option<String>,
     pub ips: Vec<String>,
     pub serve_active: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peers: Vec<TailscalePeer>,
 }
 
-static CACHE: OnceLock<Mutex<Option<(Instant, TailscaleInfo)>>> = OnceLock::new();
+static CACHE: OnceLock<Mutex<Option<(Instant, u16, TailscaleInfo)>>> = OnceLock::new();
 
-fn cache() -> &'static Mutex<Option<(Instant, TailscaleInfo)>> {
+fn cache() -> &'static Mutex<Option<(Instant, u16, TailscaleInfo)>> {
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
@@ -30,19 +41,19 @@ pub fn invalidate() {
     *cache().lock_or_recover() = None;
 }
 
-pub fn info() -> TailscaleInfo {
+pub fn info(port: u16) -> TailscaleInfo {
     let mut guard = cache().lock_or_recover();
-    if let Some((at, value)) = guard.as_ref() {
-        if at.elapsed() < CACHE_TTL {
+    if let Some((at, cached_port, value)) = guard.as_ref() {
+        if *cached_port == port && at.elapsed() < CACHE_TTL {
             return value.clone();
         }
     }
-    let value = detect();
-    *guard = Some((Instant::now(), value.clone()));
+    let value = detect(port);
+    *guard = Some((Instant::now(), port, value.clone()));
     value
 }
 
-fn detect() -> TailscaleInfo {
+fn detect(port: u16) -> TailscaleInfo {
     let Some(body) = run(&["status", "--json"]) else {
         return fallback();
     };
@@ -51,7 +62,7 @@ fn detect() -> TailscaleInfo {
     }
     let mut info = parse_status(&body);
     info.installed = true;
-    info.serve_active = serve_active();
+    info.serve_active = serve_active(port);
     info
 }
 
@@ -107,6 +118,7 @@ pub fn parse_status(body: &str) -> TailscaleInfo {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let running = backend.eq_ignore_ascii_case("Running");
+    let peers = parse_peers_from(&value);
     TailscaleInfo {
         installed: true,
         running,
@@ -115,20 +127,118 @@ pub fn parse_status(body: &str) -> TailscaleInfo {
         host_name,
         ips,
         serve_active: false,
+        peers,
     }
 }
 
-fn serve_active() -> bool {
+#[cfg(test)]
+pub fn parse_peers(body: &str) -> Vec<TailscalePeer> {
+    let value: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    parse_peers_from(&value)
+}
+
+fn parse_peers_from(value: &Value) -> Vec<TailscalePeer> {
+    let Some(peers) = value.get("Peer").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    peers
+        .values()
+        .filter_map(|peer| {
+            let online = peer.get("Online").and_then(Value::as_bool).unwrap_or(false);
+            if !online {
+                return None;
+            }
+            let dns_name = peer
+                .get("DNSName")
+                .and_then(Value::as_str)
+                .map(|name| name.trim_end_matches('.').to_string())
+                .filter(|name| !name.is_empty());
+            let host_name = peer
+                .get("HostName")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string);
+            let ips = peer
+                .get("TailscaleIPs")
+                .and_then(Value::as_array)
+                .map(|ips| {
+                    ips.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .filter(|address| is_tailscale_address(address))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if dns_name.is_none() && ips.is_empty() {
+                return None;
+            }
+            Some(TailscalePeer {
+                dns_name,
+                host_name,
+                ips,
+                online,
+            })
+        })
+        .collect()
+}
+
+fn proxy_targets_port(proxy: &str, port: u16) -> bool {
+    let proxy = proxy.trim().trim_end_matches('/');
+    let rest = proxy
+        .strip_prefix("http://")
+        .or_else(|| proxy.strip_prefix("https://"))
+        .unwrap_or(proxy);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let Some((host, raw_port)) = authority.rsplit_once(':') else {
+        return false;
+    };
+    let host = host.trim_matches(['[', ']']);
+    raw_port.parse::<u16>().ok() == Some(port)
+        && (host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1")
+}
+
+fn root_proxy_for_443(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let web = value.get("Web")?.as_object()?;
+    web.iter().find_map(|(key, entry)| {
+        if !key.ends_with(":443") {
+            return None;
+        }
+        entry
+            .get("Handlers")?
+            .get("/")?
+            .get("Proxy")?
+            .as_str()
+            .map(str::to_string)
+    })
+}
+
+fn serve_targets_port(body: &str, port: u16) -> bool {
+    root_proxy_for_443(body).is_some_and(|proxy| proxy_targets_port(&proxy, port))
+}
+
+fn serve_active(port: u16) -> bool {
     if let Some(body) = run(&["serve", "status", "--json"]) {
-        let body = body.trim();
-        return !body.is_empty() && body != "{}" && body != "null";
+        return serve_targets_port(&body, port);
     }
     run(&["serve", "status"])
-        .map(|body| body.contains("https://"))
+        .map(|body| {
+            body.lines()
+                .any(|line| line.contains(&format!("http://127.0.0.1:{port}")))
+        })
         .unwrap_or(false)
 }
 
 pub fn enable_serve(port: u16) -> Result<(), String> {
+    if let Some(body) = run(&["serve", "status", "--json"]) {
+        if let Some(proxy) = root_proxy_for_443(&body) {
+            if !proxy_targets_port(&proxy, port) {
+                return Err(format!(
+                    "Tailscale HTTPS is already serving another app ({proxy}). Disable it before enabling Arc HTTPS."
+                ));
+            }
+        }
+    }
     let target = format!("http://127.0.0.1:{port}");
     let output = Command::new("tailscale")
         .args(["serve", "--bg", &target])
@@ -245,5 +355,78 @@ mod tests {
         assert!(!is_tailscale_address("100.63.0.1"));
         assert!(!is_tailscale_address("100.128.0.1"));
         assert!(!is_tailscale_address("192.168.1.2"));
+    }
+
+    #[test]
+    fn detects_only_arc_proxy_as_active_serve() {
+        let body = r#"{
+            "TCP": {"443": {"HTTPS": true}},
+            "Web": {
+                "arc-box.tailnet.ts.net:443": {
+                    "Handlers": {"/": {"Proxy": "http://127.0.0.1:4848"}}
+                }
+            }
+        }"#;
+        assert!(!serve_targets_port(body, 4780));
+        assert!(serve_targets_port(body, 4848));
+        assert!(!serve_targets_port("{}", 4780));
+        assert!(!serve_targets_port("not json", 4780));
+    }
+
+    #[test]
+    fn requires_root_handler_on_https_port() {
+        let other_path = r#"{
+            "Web": {
+                "arc-box.tailnet.ts.net:443": {
+                    "Handlers": {"/api": {"Proxy": "http://127.0.0.1:4780"}}
+                }
+            }
+        }"#;
+        assert!(!serve_targets_port(other_path, 4780));
+        let other_port = r#"{
+            "Web": {
+                "arc-box.tailnet.ts.net:8443": {
+                    "Handlers": {"/": {"Proxy": "http://127.0.0.1:4780"}}
+                }
+            }
+        }"#;
+        assert!(!serve_targets_port(other_port, 4780));
+    }
+
+    #[test]
+    fn parses_online_peer_entries_for_discovery() {
+        let peers = parse_peers(
+            r#"{
+                "Self": {"DNSName": "arc-a.tailnet.ts.net."},
+                "Peer": {
+                    "node1": {
+                        "DNSName": "arc-b.tailnet.ts.net.",
+                        "HostName": "arc-b",
+                        "TailscaleIPs": ["100.64.1.3", "fd7a::3"],
+                        "Online": true
+                    },
+                    "node2": {
+                        "DNSName": "arc-off.tailnet.ts.net.",
+                        "TailscaleIPs": ["100.64.1.4"],
+                        "Online": false
+                    }
+                }
+            }"#,
+        );
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].host_name.as_deref(), Some("arc-b"));
+        assert_eq!(peers[0].dns_name.as_deref(), Some("arc-b.tailnet.ts.net"));
+        assert_eq!(peers[0].ips, vec!["100.64.1.3"]);
+        assert!(parse_peers("not json").is_empty());
+    }
+
+    #[test]
+    fn accepts_local_proxy_hosts() {
+        assert!(proxy_targets_port("http://127.0.0.1:4780", 4780));
+        assert!(proxy_targets_port("http://localhost:4780/", 4780));
+        assert!(proxy_targets_port("http://[::1]:4780", 4780));
+        assert!(!proxy_targets_port("http://127.0.0.1:4781", 4780));
+        assert!(!proxy_targets_port("http://192.168.1.2:4780", 4780));
+        assert!(!proxy_targets_port("http://127.0.0.1", 4780));
     }
 }

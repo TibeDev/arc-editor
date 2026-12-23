@@ -4,9 +4,9 @@ Brief for AI coding agents working on Arc. Subsystem detail lives in nested `AGE
 
 ## What this project is
 
-**Arc** is a desktop workspace for web development: file browser, Monaco editor, terminal (rioterm + PTY), web preview, GitHub panel, Agents, a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
+**Arc** is a desktop workspace for web development: file browser, Monaco editor, terminal (rioterm + PTY), browser, GitHub panel, Agents, a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
 
-- Package `arc-ide`, version `0.1.5-beta.1`, identifier `dev.arc.ide`
+- Package `arc-ide`, version `0.1.6-beta.6`, identifier `dev.arc.ide`
 - Tauri 2 (Rust) + React 19 + TypeScript (strict) + Vite 6. Prettier 3 is embedded for formatting
 - Primary platform: Linux (Omarchy/Arch). CI also builds and tests Windows and macOS
 - No router, no state library. Vitest for frontend tests (`src/**/*.test.ts`), `#[cfg(test)]` modules for Rust
@@ -17,7 +17,7 @@ Brief for AI coding agents working on Arc. Subsystem detail lives in nested `AGE
 src/App.tsx              Composition root: state wiring plus a small render tree
 src/app/                 App shell modules: types, constants, helpers, leaf components, render blocks
 src/app/hooks/           App domain hooks (settings, themes, updater, editor layout, terminals and previews)
-src/components/          Panels (Settings, GitHub, Plugins, Build, Remote, WebPreview, ThemeMaker) + colocated CSS
+src/components/          Panels (Settings, GitHub, Plugins, Build, Remote, Browser, ThemeMaker) + colocated CSS
 src/components/agents/   The one Agents UI, shared by desktop and remote
 src/lib/                 Plugin runtime, settings and themes, transport, Monaco, terminal buffers
 src/lib/agents/          Agents client store, IPC wrappers, types, trust
@@ -60,7 +60,7 @@ Run `npm run verify` before saying a change is done. CI runs the same script (`n
 - `src-tauri/capabilities/default.json` scopes are security-relevant. Widen them only deliberately.
 - Plugin-facing class names are public API: `.action-button`, `.icon-button`, `.arc-plugin-*`, `.arc-dialog*`, `.arc-select*`.
 - Versions stay in sync across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`. `@tauri-apps/*` JS packages use `~` ranges to match the Rust crates' minor. Workflow actions are pinned to commit SHAs.
-- New settings bump `APP_SETTINGS_VERSION` in `src/lib/settings.ts` (currently `13`).
+- New settings bump `APP_SETTINGS_VERSION` in `src/lib/settings.ts` (currently `16`).
 - Never put prompts, passwords, tokens, or environment values in logs, JSON files, or docs.
 - Do not edit build output: `dist/`, `src-tauri/remote-dist/`, `src-tauri/target/`, `src-tauri/gen/`.
 - UI uses `src/ui` primitives and `--app-*` tokens only. Interface text uses `--font-ui` (Allo); code surfaces use `--font-code`.

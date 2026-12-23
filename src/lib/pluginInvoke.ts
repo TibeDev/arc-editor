@@ -4,13 +4,23 @@ const BLOCKED_COMMANDS = new Set([
   "updater_check",
   "updater_install",
   "agent_provider_detect",
+  "agent_computers",
   "agent_thread_create_owned",
   "agent_thread_set_instructions",
   "agent_thread_mcp_set",
   "agent_thread_mcp_clear",
+  "usage_overview",
 ]);
 
-const BLOCKED_PREFIXES = ["plugin_secret_", "remote_", "push_", "stt_"];
+const BLOCKED_PREFIXES = [
+  "plugin_secret_",
+  "preview_webview_",
+  "remote_",
+  "peer_",
+  "push_",
+  "stt_",
+  "debug_",
+];
 
 export function isPluginCommandBlocked(command: string): boolean {
   return (

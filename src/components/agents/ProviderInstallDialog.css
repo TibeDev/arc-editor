@@ -1,28 +1,28 @@
 .agents-install-title {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
 }
 
 .agents-install-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-lg);
+  gap:var(--space-lg);
   min-width: 0;
 }
 
 .agents-install-step {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
   min-width: 0;
 }
 
 .agents-install-step h3 {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  margin: 0;
+  gap:var(--space-sm);
+  margin:0;
   font-size: var(--font-md);
   font-weight: 500;
   color: var(--app-secondary);
@@ -32,7 +32,7 @@
 .agents-install-note,
 .agents-install-result,
 .agents-install-error {
-  margin: 0;
+  margin:0;
   font-size: var(--font-md);
   line-height: var(--leading-normal);
   color: var(--app-secondary);
@@ -53,9 +53,9 @@
 .agents-install-command {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
   min-width: 0;
-  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-lg);
+  padding:var(--space-xs) var(--space-xs) var(--space-xs) var(--space-lg);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
   background: var(--app-input);
@@ -75,6 +75,6 @@
 .agents-install-step-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm);
+  gap:var(--space-sm);
 }
 

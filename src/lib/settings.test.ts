@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss } from './settings';
+import { APP_SETTINGS_VERSION, DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss } from './settings';
 import type { ThemeDefinition } from './settings';
 
 const storage = new Map<string, string>();
@@ -24,6 +24,34 @@ const storeSettings = (value: unknown) =>
 describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+    expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
+    expect(APP_SETTINGS_VERSION).toBe(16);
+  });
+
+  it("validates debug settings and defaults", () => {
+    expect(DEFAULT_SETTINGS.debugAutoOpenConsole).toBe(true);
+    expect(DEFAULT_SETTINGS.debugToolbarX).toBe(-1);
+    expect(DEFAULT_SETTINGS.debugToolbarY).toBe(-1);
+    storeSettings({ version: 16, debugAutoOpenConsole: "yes", debugToolbarX: 99999, debugToolbarY: -99999 });
+    const clamped = loadSettings();
+    expect(clamped.debugAutoOpenConsole).toBe(true);
+    expect(clamped.debugToolbarX).toBe(10000);
+    expect(clamped.debugToolbarY).toBe(-10000);
+    storeSettings({ version: 16, debugAutoOpenConsole: false, debugToolbarX: 120, debugToolbarY: 80 });
+    const saved = loadSettings();
+    expect(saved.debugAutoOpenConsole).toBe(false);
+    expect(saved.debugToolbarX).toBe(120);
+    expect(saved.debugToolbarY).toBe(80);
+  });
+
+  it("migrates v14 settings with hover activation on by default", () => {
+    storeSettings({ version: 14, showHiddenFiles: true });
+    const migrated = loadSettings();
+    expect(migrated.activatePaneOnHover).toBe(true);
+    expect(migrated.showHiddenFiles).toBe(true);
+
+    storeSettings({ version: 15, activatePaneOnHover: false });
+    expect(loadSettings().activatePaneOnHover).toBe(false);
   });
 
   it("falls back to defaults for unreadable JSON", () => {
@@ -56,9 +84,16 @@ describe("loadSettings", () => {
     expect(loadSettings().appTheme).toBe("arc-modern");
   });
 
-  it("maps the legacy t3-code color theme", () => {
+  it("maps legacy color theme ids", () => {
     storeSettings({ version: 12, selectedTheme: "t3-code" });
-    expect(loadSettings().selectedTheme).toBe("modern");
+    expect(loadSettings().selectedTheme).toBe("obsidian");
+    storeSettings({ version: 15, selectedTheme: "modern" });
+    expect(loadSettings().selectedTheme).toBe("obsidian");
+  });
+
+  it("moves the retired midnight color theme to dark", () => {
+    storeSettings({ version: 15, selectedTheme: "midnight" });
+    expect(loadSettings().selectedTheme).toBe("dark");
   });
 
   it("forces the modern app theme below version 3", () => {
@@ -122,20 +157,24 @@ describe("loadSettings", () => {
 
   it("coerces wrong types and keeps non-empty provider ids", () => {
     storeSettings({
-      version: 12,
+      version: 15,
+      activatePaneOnHover: "yes",
       fontSize: "14",
       wordWrap: "yes",
       terminalFontFamily: 42,
       agentEnabledProviderIds: ["a", 3, "", "b"],
+      agentHiddenModelIds: ["provider/model", 7, "", "other/model"],
       agentSidebarWidth: "300",
       editorBackgroundImage: null,
       appTheme: "not a valid theme id",
     });
     const settings = loadSettings();
+    expect(settings.activatePaneOnHover).toBe(DEFAULT_SETTINGS.activatePaneOnHover);
     expect(settings.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
     expect(settings.wordWrap).toBe(DEFAULT_SETTINGS.wordWrap);
     expect(settings.terminalFontFamily).toBe(DEFAULT_SETTINGS.terminalFontFamily);
     expect(settings.agentEnabledProviderIds).toEqual(["a", "b"]);
+    expect(settings.agentHiddenModelIds).toEqual(["provider/model", "other/model"]);
     expect(settings.agentSidebarWidth).toBe(DEFAULT_SETTINGS.agentSidebarWidth);
     expect(settings.editorBackgroundImage).toBe("");
     expect(settings.appTheme).toBe(DEFAULT_SETTINGS.appTheme);
@@ -171,7 +210,7 @@ describe("themeCss", () => {
     const css = themeCss(DEFAULT_THEME, DEFAULT_SETTINGS);
     expect(css).toContain(`--app-accent:${DEFAULT_THEME.colors.accent}`);
     expect(css).toContain(`--app-canvas:${DEFAULT_THEME.colors.background}`);
-    expect(css).toContain(`--app-success:${DEFAULT_THEME.colors.string}`);
+    expect(css).toContain(`--app-success:${DEFAULT_THEME.colors.success ?? DEFAULT_THEME.colors.string}`);
     expect(css).toContain("--app-focus-ring:");
     expect(css).toContain("--app-overlay:");
     expect(css).toContain("--app-shadow-sm:");
@@ -188,5 +227,24 @@ describe("themeCss", () => {
       colors: { ...DEFAULT_THEME.colors, success: "#00ff00" },
     };
     expect(themeCss(theme, DEFAULT_SETTINGS)).toContain("--app-success:#00ff00");
+  });
+
+  it("keeps modal overlays visibly dimmed at default glass transparency", () => {
+    const css = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, glassFloatingTransparency: 100 });
+    const match = /--app-overlay:rgba\(0,0,0,([\d.]+)\)/.exec(css);
+    expect(match).not.toBeNull();
+    expect(Number(match?.[1])).toBeGreaterThanOrEqual(0.35);
+    expect(Number(match?.[1])).toBeLessThanOrEqual(0.55);
+  });
+
+  it("disables glass filters when transparency is off", () => {
+    const off = themeCss(DEFAULT_THEME, { ...DEFAULT_SETTINGS, editorGlassEnabled: false });
+    expect(off).toContain("--glass-chrome-filter:none");
+    expect(off).toContain("--glass-surface-filter:none");
+    expect(off).toContain("--glass-settings-filter:none");
+    expect(off).toContain("--glass-overlay-filter:none");
+    const on = themeCss(DEFAULT_THEME, DEFAULT_SETTINGS);
+    expect(on).toContain("--glass-chrome-filter:blur(12px) saturate(1.2)");
+    expect(on).toContain("--glass-surface-filter:blur(18px) saturate(130%)");
   });
 });

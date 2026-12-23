@@ -6,6 +6,8 @@ import { makeTree } from "../../lib/files";
 import type { DiskFile } from "../../lib/files";
 import type { FsEvent } from "../types";
 
+const READ_DIR_BATCH_SIZE = 16;
+
 export function useWorkspaceFiles({
   showHiddenFiles,
   processFsEventsRef,
@@ -52,7 +54,10 @@ export function useWorkspaceFiles({
         pendingIndex < pending.length &&
         collected.length < 5000
       ) {
-        const batch = pending.slice(pendingIndex, pendingIndex + 4);
+        const batch = pending.slice(
+          pendingIndex,
+          pendingIndex + READ_DIR_BATCH_SIZE,
+        );
         pendingIndex += batch.length;
         const contents = await Promise.all(
           batch.map(({ folder }) => readDir(folder)),

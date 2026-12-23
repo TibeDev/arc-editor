@@ -2,11 +2,11 @@
   width: 100%;
   display: grid;
   justify-items: center;
-  gap: var(--space-lg);
+  gap:var(--space-lg);
 }
 .github-auth-flow > p {
-  margin: 0;
-  color: var(--subtle);
+  margin:0;
+  color: var(--app-secondary);
   line-height: 1.6;
 }
 .github-device-code {
@@ -14,11 +14,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-md);
+  gap:var(--space-sm);
 }
 .github-device-code code {
   flex: 1;
-  padding: 8px 12px;
+  padding:var(--space-sm) var(--space-lg);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-sm);
   background: var(--app-canvas);
@@ -32,8 +32,8 @@
   max-width: 360px;
 }
 .github-auth-flow .github-text-button {
-  margin: 0;
-  padding: 4px;
+  margin:0;
+  padding:var(--space-xs);
   color: var(--app-muted);
 }
 .github-auth-flow .github-text-button:hover {

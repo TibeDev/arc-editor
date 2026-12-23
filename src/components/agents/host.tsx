@@ -9,7 +9,7 @@ import type {
   AgentThread,
 } from "../../lib/agents/types";
 
-export type AgentTerminalPaneProps = {
+type AgentTerminalPaneProps = {
   thread: AgentThread;
   project: AgentProject;
   provider: AgentProviderInstance;

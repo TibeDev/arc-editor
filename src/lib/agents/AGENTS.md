@@ -18,3 +18,5 @@ The frontend side of Agents: typed IPC wrappers (`api.ts`), the store (`store.ts
 ## Arc Mobile parity
 
 arc-mobile keeps a copy of this folder in `app/src/lib/agents/`. New store behavior, API wrappers, event handling, or type changes usually need the same change there. Ask the user before ending the turn. Load `.claude/skills/arc-mobile-parity/SKILL.md`.
+
+- Arc peer sharing adds `computers` and optional `sourceId`. Peer ids are qualified `peer:<environmentId>:<localId>`; local ids stay bare. Providers, status, models, and catalogs are scoped per owning computer; hidden/offline sources are removed from the store and open pane details on `agent://computers-changed`. Peer actions route by qualified ids through Rust.

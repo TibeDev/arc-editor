@@ -32,7 +32,18 @@ export const APP_THEMES: AppThemeDefinition[] = [
     interfaceFont: UI_FONT_STACK,
     editorFont: CODE_FONT_STACK,
     terminalFont: CODE_FONT_STACK,
-    defaultColorTheme: "modern",
+    defaultColorTheme: "obsidian",
+    source: "builtin",
+  },
+  {
+    id: "arc-sonoma",
+    name: "Arc Sonoma",
+    description: "Floating panels, continuous corners, and borderless depth.",
+    tags: ["Squircle", "Floating panels", "Borderless"],
+    interfaceFont: UI_FONT_STACK,
+    editorFont: CODE_FONT_STACK,
+    terminalFont: CODE_FONT_STACK,
+    defaultColorTheme: "obsidian",
     source: "builtin",
   },
   {
@@ -43,7 +54,7 @@ export const APP_THEMES: AppThemeDefinition[] = [
     interfaceFont: UI_FONT_STACK,
     editorFont: CODE_FONT_STACK,
     terminalFont: CODE_FONT_STACK,
-    defaultColorTheme: "midnight",
+    defaultColorTheme: "dark",
     source: "builtin",
   },
 ];
@@ -67,6 +78,7 @@ export type AppSettings = {
   showHiddenFiles: boolean;
   sidebarWidth: number;
   resizeSmoothness: number;
+  activatePaneOnHover: boolean;
   notificationsEnabled: boolean;
   notificationAutoDismiss: boolean;
   notificationDuration: number;
@@ -104,6 +116,7 @@ export type AppSettings = {
   autoCheckUpdates: boolean;
   autoInstallUpdates: boolean;
   agentEnabledProviderIds: string[];
+  agentHiddenModelIds: string[];
   agentSidebarWidth: number;
   agentSidebarHidden: boolean;
   agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
@@ -114,13 +127,16 @@ export type AppSettings = {
   agentSpeechToTextActivation: SpeechToTextActivation;
   agentSpeechToTextShortcut: string;
   closeToTray: boolean;
+  debugAutoOpenConsole: boolean;
+  debugToolbarX: number;
+  debugToolbarY: number;
 };
 
-export const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-en", "whisper-small-en", "whisper-medium-en", "whisper-large-v3"] as const;
+const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-en", "whisper-small-en", "whisper-medium-en", "whisper-large-v3"] as const;
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 13;
+export const APP_SETTINGS_VERSION = 16;
 
 const GLASS_BLUR = 18;
 
@@ -180,6 +196,7 @@ export const SETTINGS_LIMITS = {
   sidebarWidth: { min: 140, max: 480 },
   resizeSmoothness: { min: 0, max: 100, step: 5 },
   agentSidebarWidth: { min: 200, max: 520 },
+  debugToolbar: { min: -10000, max: 10000 },
 } as const;
 
 export const TAB_SIZES = [2, 4, 8] as const;
@@ -211,6 +228,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   showHiddenFiles: bool(),
   sidebarWidth: num(SETTINGS_LIMITS.sidebarWidth.min, SETTINGS_LIMITS.sidebarWidth.max),
   resizeSmoothness: num(SETTINGS_LIMITS.resizeSmoothness.min, SETTINGS_LIMITS.resizeSmoothness.max),
+  activatePaneOnHover: bool(),
   notificationsEnabled: bool(),
   notificationAutoDismiss: bool(),
   notificationDuration: num(SETTINGS_LIMITS.notificationDuration.min, SETTINGS_LIMITS.notificationDuration.max),
@@ -248,6 +266,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   autoCheckUpdates: bool(),
   autoInstallUpdates: bool(),
   agentEnabledProviderIds: strArray(),
+  agentHiddenModelIds: strArray(),
   agentSidebarWidth: num(SETTINGS_LIMITS.agentSidebarWidth.min, SETTINGS_LIMITS.agentSidebarWidth.max),
   agentSidebarHidden: bool(),
   agentOpenInEditor: oneOf(["arc", "vscode", "cursor", "zed"]),
@@ -258,6 +277,9 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
   agentSpeechToTextShortcut: str(64),
   closeToTray: bool(),
+  debugAutoOpenConsole: bool(),
+  debugToolbarX: num(SETTINGS_LIMITS.debugToolbar.min, SETTINGS_LIMITS.debugToolbar.max),
+  debugToolbarY: num(SETTINGS_LIMITS.debugToolbar.min, SETTINGS_LIMITS.debugToolbar.max),
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -273,6 +295,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showHiddenFiles: false,
   sidebarWidth: 244,
   resizeSmoothness: 30,
+  activatePaneOnHover: true,
   notificationsEnabled: true,
   notificationAutoDismiss: true,
   notificationDuration: 6,
@@ -289,7 +312,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lineHeight: 1.7,
   tabSize: 2,
   zoomLevel: 1,
-  selectedTheme: "modern",
+  selectedTheme: "dark",
   appTheme: "arc-modern",
   titleBarEnabled: true,
   editorGlassEnabled: true,
@@ -310,6 +333,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoCheckUpdates: true,
   autoInstallUpdates: false,
   agentEnabledProviderIds: ["opencode-default"],
+  agentHiddenModelIds: [],
   agentSidebarWidth: 258,
   agentOpenInEditor: "arc",
   agentSidebarHidden: false,
@@ -320,6 +344,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentSpeechToTextActivation: "push-to-talk",
   agentSpeechToTextShortcut: "",
   closeToTray: true,
+  debugAutoOpenConsole: true,
+  debugToolbarX: -1,
+  debugToolbarY: -1,
 };
 
 export function appThemeDefinition(id: AppTheme): AppThemeDefinition {
@@ -341,53 +368,55 @@ export function resolveTerminalFont(settings: Pick<AppSettings, "terminalFontFam
 }
 
 export const DEFAULT_THEME: ThemeDefinition = {
-  id: "midnight",
-  name: "Midnight",
+  id: "dark",
+  name: "Dark",
   colors: {
-    background: "#111315",
-    sidebar: "#151719",
-    editor: "#111315",
-    raised: "#1b1e21",
-    border: "#2a2d31",
-    text: "#d5d9e0",
-    secondaryText: "#a6abb2",
-    muted: "#858c95",
-    selected: "#292d32",
-    hover: "#202326",
-    lineNumber: "#858e9b",
-    activeLine: "#ffffff06",
-    cursor: "#ffffff",
-    selection: "#3e445180",
-    indentGuide: "#343a43",
-    keyword: "#c678dd",
-    control: "#e06c75",
-    string: "#98c379",
-    number: "#d19a66",
-    function: "#61afef",
-    type: "#e5c07b",
-    property: "#d19a66",
-    tag: "#e06c75",
-    attribute: "#98c379",
-    comment: "#5c6370",
-    operator: "#abb2bf",
-    meta: "#56b6c2",
-    invalid: "#ffffff",
-    invalidBackground: "#e06c75",
-    accent: "#61afef",
-    accentStrong: "#61afef",
+    background: "#0b0d10",
+    sidebar: "#111316",
+    editor: "#0b0d10",
+    raised: "#17191c",
+    border: "#2f3134",
+    text: "#d2d5da",
+    secondaryText: "#b6bbc3",
+    muted: "#949ca8",
+    selected: "#212326",
+    hover: "#17191c",
+    lineNumber: "#7b828d",
+    activeLine: "#d2d5da0d",
+    cursor: "#d2d5da",
+    selection: "#94bfc766",
+    indentGuide: "#2f3134",
+    keyword: "#9690df",
+    control: "#dfbd90",
+    string: "#df90c5",
+    number: "#90abdf",
+    function: "#90d3df",
+    type: "#df9690",
+    tag: "#dfd190",
+    attribute: "#df90d3",
+    meta: "#df909e",
+    property: "#a0c8cf",
+    comment: "#76a8b1",
+    operator: "#d2d5da",
+    invalid: "#111315",
+    invalidBackground: "#e48981",
+    accent: "#94bfc7",
+    accentStrong: "#afcfd5",
     accentText: "#111315",
-    input: "#1b1e21",
-    warning: "#d19a66",
-    error: "#e06c75",
+    highlight: "#d2d5da14",
+    input: "#17191c",
+    warning: "#e4bb81",
+    error: "#e48981",
+    success: "#81e4aa",
   },
 };
 
-const MODERN_THEME: ThemeDefinition = {
-  id: "modern",
-  name: "Modern",
+const OBSIDIAN_THEME: ThemeDefinition = {
+  id: "obsidian",
+  name: "Obsidian",
   colors: {
     background: "#08090a",
-    sidebar: "#08090a",
+    sidebar: "#0e0f11",
     editor: "#08090a",
     raised: "#0f1011",
     border: "#23252a",
@@ -425,9 +454,54 @@ const MODERN_THEME: ThemeDefinition = {
   },
 };
 
+const DAYBREAK_THEME: ThemeDefinition = {
+  id: "daybreak",
+  name: "Daybreak",
+  colors: {
+    background: "#f4f7f8",
+    sidebar: "#eef2f3",
+    editor: "#f7f9fa",
+    raised: "#e7ecee",
+    border: "#cbd4d8",
+    text: "#1a2226",
+    secondaryText: "#3e4a50",
+    muted: "#556169",
+    selected: "#d8e2e5",
+    hover: "#e6ecee",
+    lineNumber: "#68767e",
+    activeLine: "#1a22260d",
+    cursor: "#1a2226",
+    selection: "#94bfc766",
+    indentGuide: "#d2dadd",
+    keyword: "#635db8",
+    control: "#a25a2a",
+    string: "#a83f80",
+    number: "#3b62b8",
+    function: "#1f7585",
+    type: "#a84d44",
+    property: "#26707c",
+    tag: "#806800",
+    attribute: "#a83f90",
+    comment: "#406f79",
+    operator: "#1a2226",
+    meta: "#a83f55",
+    invalid: "#f7f9fa",
+    invalidBackground: "#b83f36",
+    accent: "#2b7784",
+    accentStrong: "#246873",
+    accentText: "#f7f9fa",
+    highlight: "#94bfc722",
+    input: "#e7ecee",
+    warning: "#805300",
+    error: "#b33a32",
+    success: "#1d7549",
+  },
+};
+
 export const BUILTIN_THEMES: ThemeDefinition[] = [
   DEFAULT_THEME,
-  MODERN_THEME,
+  OBSIDIAN_THEME,
+  DAYBREAK_THEME,
 ];
 
 export const THEME_COLOR_GROUPS: { name: string; keys: (keyof ThemeColors)[] }[] = [
@@ -473,7 +547,8 @@ function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
   delete saved.panelZoom;
   if (saved.appTheme === "classic") saved.appTheme = "arc-classic";
   else if (saved.appTheme === "modern" || saved.appTheme === "t3") saved.appTheme = "arc-modern";
-  if (saved.selectedTheme === "t3-code") saved.selectedTheme = "modern";
+  if (saved.selectedTheme === "t3-code" || saved.selectedTheme === "modern") saved.selectedTheme = "obsidian";
+  if (saved.selectedTheme === "midnight") saved.selectedTheme = "dark";
   return saved;
 }
 
@@ -603,21 +678,26 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
   const settingsBackground = c.background;
   const controlsBackground = glass(c.raised, settings.glassControlsTransparency);
   const editorFont = resolveEditorFont(settings);
+  const glassFilters = settings.editorGlassEnabled
+    ? `--glass-chrome-filter:blur(12px) saturate(1.2);--glass-surface-filter:blur(${GLASS_BLUR}px) saturate(130%);--glass-settings-filter:blur(26px) saturate(140%);--glass-overlay-filter:blur(4px);`
+    : "--glass-chrome-filter:none;--glass-surface-filter:none;--glass-settings-filter:none;--glass-overlay-filter:none;";
   const overlayAlpha = settings.editorGlassEnabled
-    ? 0.5 * (1 - transparency(settings.glassFloatingTransparency) / 100)
+    ? 0.35 + 0.2 * (1 - transparency(settings.glassFloatingTransparency) / 100)
     : 0.55;
   return `
-    .app-shell { --bg:${c.background}; --panel:${c.sidebar}; --line:${c.border}; --muted:${c.muted}; --text:${c.text}; --subtle:${c.secondaryText}; --selected:${c.selected}; --hover:${c.hover}; --secondary-text:${c.secondaryText}; --bg-raised:${c.raised}; --fg:${c.text}; --fg-muted:${c.secondaryText}; --accent:${c.accent}; --accent-strong:${c.accentStrong ?? c.accent}; --accent-text:${c.accentText}; --warning:${c.warning}; --error:${c.error}; --string:${c.string}; --ai-danger:${c.error}; --ai-success:${c.success ?? c.string}; --app-accent:${c.accent}; --app-accent-strong:${c.accentStrong ?? c.accent}; --app-accent-text:${c.accentText}; --app-input:${c.input}; --app-warning:${c.warning}; --app-error:${c.error}; --app-success:${c.success ?? c.string}; --app-focus-ring:${c.accent}; --app-overlay:rgba(0,0,0,${overlayAlpha}); --app-shadow-sm:0 1px 2px rgba(0,0,0,0.25); --app-shadow-md:0 12px 32px rgba(0,0,0,0.45); --app-canvas:${c.background}; --app-surface:${c.sidebar}; --app-raised:${c.raised}; --app-border:${c.border}; --app-text:${c.text}; --app-secondary:${c.secondaryText}; --app-muted:${c.muted}; --app-hover:${c.hover}; --app-selected:${c.selected}; --app-highlight:${c.highlight ?? themeColorWithOpacity(c.text, 0.07)}; --app-chrome:${glass(c.background, settings.glassTabsTransparency)}; --editor-background-opacity:${editorBackgroundOpacity}; --editor-background-blur:${editorBackgroundBlur}px; --editor-glass-blur:${GLASS_BLUR}px; --glass-app-transparency:${transparency(settings.glassAppTransparency)}%; --glass-sidebar-transparency:${transparency(settings.glassSidebarTransparency)}%; --glass-tabs-transparency:${transparency(settings.glassTabsTransparency)}%; --glass-terminal-transparency:${transparency(settings.glassTerminalTransparency)}%; --glass-floating-transparency:${transparency(settings.glassFloatingTransparency)}%; --glass-settings-transparency:${transparency(settings.glassSettingsTransparency)}%; --glass-controls-transparency:${transparency(settings.glassControlsTransparency)}%; --glass-overlay-alpha:${overlayAlpha}; background:${appBackground}; color:${c.text}; }
+    html, body, #root { background-color:${c.background}; }
+    :root { ${glassFilters} }
+    .app-shell { --bg:${c.background}; --panel:${c.sidebar}; --line:${c.border}; --muted:${c.muted}; --text:${c.text}; --subtle:${c.secondaryText}; --selected:${c.selected}; --hover:${c.hover}; --secondary-text:${c.secondaryText}; --bg-raised:${c.raised}; --fg:${c.text}; --fg-muted:${c.secondaryText}; --accent:${c.accent}; --accent-strong:${c.accentStrong ?? c.accent}; --accent-text:${c.accentText}; --warning:${c.warning}; --error:${c.error}; --string:${c.string}; --ai-danger:${c.error}; --ai-success:${c.success ?? c.string}; --app-accent:${c.accent}; --app-accent-strong:${c.accentStrong ?? c.accent}; --app-accent-text:${c.accentText}; --app-input:${c.input}; --app-warning:${c.warning}; --app-error:${c.error}; --app-success:${c.success ?? c.string}; --app-focus-ring:${c.accent}; --app-overlay:rgba(0,0,0,${overlayAlpha}); --app-shadow-sm:0 1px 2px rgba(0,0,0,0.25); --app-shadow-md:0 12px 32px rgba(0,0,0,0.45); --app-canvas:${c.background}; --app-surface:${c.sidebar}; --app-raised:${c.raised}; --app-border:${c.border}; --app-border-subtle:color-mix(in srgb, ${c.border} 65%, transparent); --app-text:${c.text}; --app-secondary:${c.secondaryText}; --app-muted:${c.muted}; --app-hover:${c.hover}; --app-selected:${c.selected}; --app-highlight:${c.highlight ?? themeColorWithOpacity(c.text, 0.07)}; --app-chrome:${glass(c.background, settings.glassTabsTransparency)}; --editor-background-opacity:${editorBackgroundOpacity}; --editor-background-blur:${editorBackgroundBlur}px; --editor-glass-blur:${GLASS_BLUR}px; --glass-app-transparency:${transparency(settings.glassAppTransparency)}%; --glass-sidebar-transparency:${transparency(settings.glassSidebarTransparency)}%; --glass-tabs-transparency:${transparency(settings.glassTabsTransparency)}%; --glass-terminal-transparency:${transparency(settings.glassTerminalTransparency)}%; --glass-floating-transparency:${transparency(settings.glassFloatingTransparency)}%; --glass-settings-transparency:${transparency(settings.glassSettingsTransparency)}%; --glass-controls-transparency:${transparency(settings.glassControlsTransparency)}%; --glass-overlay-alpha:${overlayAlpha}; background:${appBackground}; color:${c.text}; }
     .settings-backdrop { background:rgba(0,0,0,${overlayAlpha}); }
     .file-explorer { background:${sidebarBackground}; border-color:${c.border}; }
     .terminal-stack,.terminal-host,.terminal-view { background:${terminalBackground}; }
-    .explorer-heading,.tab-strip,.editor-tab,.tree-create-row,.search-row,.context-menu,.split-divider { border-color:${c.border}; }
+    .explorer-heading,.tab-strip,.editor-tab,.tree-edit-row,.search-row,.context-menu,.split-divider { border-color:${c.border}; }
     .explorer-heading,.empty-hint,.tree-row,.welcome-shortcuts>div { color:${c.secondaryText}; }
     .search-row,.tab-close,.show-file-explorer { color:${c.muted}; }
     .tree-row:hover { background:${glass(c.hover, settings.glassSidebarTransparency)}; }
     .tool-button:hover,.tool-button.selected,.editor-tab:hover,.welcome-open:hover { background:${glass(c.hover, settings.glassControlsTransparency)}; }
     .context-menu button:hover { background:${glass(c.hover, settings.glassFloatingTransparency)}; }
-    .editor-tab .tab-close:hover { background:${glass(c.hover, settings.glassTabsTransparency)}; }
+    .editor-tab .tab-close:hover { background:${c.accent}; color:${c.accentText}; }
     .split-divider:hover,.split-divider:active { background:${glass(c.selected, settings.glassTabsTransparency)}; }
     .tree-row.selected { background:${glass(c.selected, settings.glassSidebarTransparency)}; color:${c.text}; }
     .tool-button.selected { background:${glass(c.selected, settings.glassControlsTransparency)}; color:${c.text}; }
@@ -629,8 +709,8 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .settings-panel,.settings-header { background:${settingsBackground}; border-color:${c.border}; }
     .split-divider { background:${tabsBackground}; }
     .editor-tab { color:${c.secondaryText}; }
-    .editor-tab.active,.tab-name,.welcome-name,.context-menu button,.settings-panel { color:${c.text}; }
-    .settings-section,.settings-header,.tree-create-row,.search-row { border-color:${c.border}; }
+    .editor-tab.active,.tab-name,.context-menu button,.settings-panel { color:${c.text}; }
+    .settings-section,.settings-header,.tree-edit-row,.search-row { border-color:${c.border}; }
     .settings-section h3,.setting-toggle strong,.setting-field>span { color:${c.secondaryText}; }
     .settings-action,.settings-reset,.welcome-open { background-color:${controlsBackground}; border-color:${c.border}; color:${c.text}; }
     .setting-field input[type=range] { accent-color:${c.accent}; background:${glass(c.border, settings.glassControlsTransparency)}; }
@@ -639,7 +719,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .theme-search,.theme-choice,.theme-choice button,.theme-list-empty { border-color:${c.border}; color:${c.secondaryText}; }
     .theme-search { background:${controlsBackground}; }
     .theme-search input { color:${c.text}; }
-    .theme-choice.active,.theme-choice.active>button { background:${glass(c.selected, settings.glassControlsTransparency)}; color:${c.text}; }
+    .theme-choice.active,.theme-choice.active>button { background:${c.selected}; border-color:${c.accent}; color:${c.text}; }
     .theme-choice:hover,.theme-choice button:hover,.theme-remove:hover { background:${glass(c.hover, settings.glassControlsTransparency)}; color:${c.text}; }
     .theme-remove { color:${c.muted}; }
     .context-menu { border:1px solid ${c.border}; }
@@ -649,10 +729,8 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .tree-row.selected,.editor-tab.active { color:${c.text}; }
     .welcome-open { border:1px solid ${c.border}; }
     .welcome-shortcuts kbd { background:${controlsBackground}; border-color:${c.border}; color:${c.secondaryText}; }
-    .rename-row input,.tree-create-row input,.search-row input { color:${c.text}; }
-    .rename-row input { background:${controlsBackground}; border-color:${c.border}; }
-    .tree-create-row { background:${glass(c.raised, settings.glassSidebarTransparency)}; border-color:${c.border}; }
-    .editor-pane.drop-target { outline-color:${c.secondaryText}; background:${editorBackground}; }
+    .tree-inline-input,.search-row .ui-input { color:${c.text}; }
+    .tree-inline-input { background:${controlsBackground}; border-color:${c.border}; }
     .theme-choice-name small { color:${c.muted}; }
     .settings-launch { color:${c.muted}; }
     .settings-launch:hover { color:${c.text}; }

@@ -393,3 +393,48 @@ fn acp_transcript() {
     assert_acp(&snapshot(&state, &sink));
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn opencode_v1_reasoning_delta_stays_out_of_text() {
+    let (inner, root, sink) = seeded("golden-opencode-v1-reasoning");
+    let part = |text: &str| {
+        json!({
+            "type": "message.part.updated",
+            "properties": {
+                "sessionID": "sess-1",
+                "part": {
+                    "id": "part-r",
+                    "messageID": "msg-1",
+                    "type": "reasoning",
+                    "text": text,
+                },
+            },
+        })
+    };
+    apply_event(&sink, &inner, &part(""));
+    let delta = json!({
+        "type": "message.part.delta",
+        "properties": {
+            "sessionID": "sess-1",
+            "messageID": "msg-1",
+            "partID": "part-r",
+            "field": "text",
+            "delta": "Thinking hard",
+        },
+    });
+    let mut pending = std::collections::HashMap::new();
+    if let Some((key, entry)) = delta_parts(&inner, &delta) {
+        pending.insert(key, entry);
+    }
+    flush_pending(&sink, &inner, &mut pending);
+    apply_event(&sink, &inner, &part("Thinking hard"));
+    let state = inner.lock_or_recover();
+    let item = state
+        .items
+        .get("thread-1")
+        .and_then(|items| items.iter().find(|item| item.id == "part-r"))
+        .unwrap();
+    assert_eq!(item.reasoning.as_deref(), Some("Thinking hard"));
+    assert_eq!(item.text, None);
+    let _ = std::fs::remove_dir_all(root);
+}

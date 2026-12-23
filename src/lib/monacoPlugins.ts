@@ -156,7 +156,7 @@ const schemeOfPath = (path: string) => {
   return match ? match[1].toLowerCase() : "file";
 };
 
-export function selectorMatchesPath(
+function selectorMatchesPath(
   selector: PluginLanguageSelector,
   context: { language: string; path: string; languages: LanguageLike[] },
 ): boolean {

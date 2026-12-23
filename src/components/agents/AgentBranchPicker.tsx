@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "../../lib/transport";
 import { errorMessage } from "../../lib/errors";
 import { Check, GitBranch } from "lucide-react";
-import usePopoverMaxHeight from "./usePopoverMaxHeight";
+import usePopoverLayout from "./usePopoverLayout";
+import useMenuKeyboard from "./useMenuKeyboard";
 import { Button } from "../../ui";
 
 type BranchStatus = {
@@ -16,8 +17,9 @@ export default function AgentBranchPicker({ root }: { root: string }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const requestRef = useRef(0);
-  const maxHeight = usePopoverMaxHeight(open, rootRef);
+  const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
 
   const load = async () => {
     const request = ++requestRef.current;
@@ -41,32 +43,25 @@ export default function AgentBranchPicker({ root }: { root: string }) {
     void load();
   }, [root]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  const menu = useMenuKeyboard({
+    open,
+    onClose: () => setOpen(false),
+    rootRef,
+    triggerRef,
+    itemsDependency: status?.branches.length,
+  });
 
   if (!status?.isRepo) return null;
 
   const choose = async (branch: string) => {
     if (branch === status.branch) {
-      setOpen(false);
+      menu.closeAndRestore();
       return;
     }
     try {
       await invoke("github_switch_branch", { root, branch });
       setOpen(false);
+      window.requestAnimationFrame(() => triggerRef.current?.focus());
       await load();
     } catch (switchError) {
       setError(
@@ -78,6 +73,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
   return (
     <div className="agents-branch-picker" ref={rootRef}>
       <Button
+        ref={triggerRef}
         variant="ghost"
         size="sm"
         className="agents-model-trigger agents-branch-trigger"
@@ -88,16 +84,25 @@ export default function AgentBranchPicker({ root }: { root: string }) {
           if (!open) void load();
           setOpen((value) => !value);
         }}
+        onKeyDown={(event) => {
+          if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
       >
         <GitBranch size={15} />
         <span>{status.branch || "No branch"}</span>
       </Button>
       {open ? (
         <div
+          ref={menu.menuRef}
           className="agents-branch-popover"
           role="menu"
           aria-label="Branches"
-          style={maxHeight ? { maxHeight } : undefined}
+          tabIndex={-1}
+          style={{ maxHeight, maxWidth }}
+          onKeyDown={menu.onMenuKeyDown}
         >
           {status.branches.map((branch) => (
             <button

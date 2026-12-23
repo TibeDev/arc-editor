@@ -58,7 +58,6 @@
   --z-resizer: 3;
   --z-tools: 12;
   --z-popover: 20;
-  --z-settings: 40;
   --z-titlebar: 60;
   --z-window-resize: 70;
   --z-overlay: 80;
@@ -71,6 +70,7 @@
   --app-surface: #151719;
   --app-raised: #1b1e21;
   --app-border: #2a2d31;
+  --app-border-subtle: color-mix(in srgb, var(--app-border) 65%, transparent);
   --app-text: #d5d9e0;
   --app-secondary: #a6abb2;
   --app-muted: #858c95;
@@ -88,11 +88,22 @@
   --app-overlay: rgba(0, 0, 0, 0.55);
   --app-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
   --app-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --glass-chrome-filter: blur(12px) saturate(1.2);
   --glass-surface-filter: blur(var(--editor-glass-blur, 18px))
     saturate(var(--editor-glass-saturation, 130%));
   --glass-settings-filter: blur(26px) saturate(140%);
-  --glass-settings-panel-filter: blur(32px) saturate(140%);
   --glass-overlay-filter: blur(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 code,
