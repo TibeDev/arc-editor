@@ -13,6 +13,7 @@ export function EditorArea({
   runPluginStatusItem,
   toolbarDrag,
   setToolbarDrag,
+  profileBar,
   orderedToolbarItems,
   dropToolbar,
   message,
@@ -54,6 +55,7 @@ export function EditorArea({
           group: boolean;
         } | null),
   ) => void;
+  profileBar?: ReactNode;
   orderedToolbarItems: { key: string; node: ReactNode }[];
   dropToolbar: (
     sourceId: string,
@@ -140,6 +142,7 @@ export function EditorArea({
           setToolbarDrag(null);
         }}
       >
+        {profileBar}
         {orderedToolbarItems.map((item) => (
           <Fragment key={item.key}>{item.node}</Fragment>
         ))}

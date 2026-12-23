@@ -126,6 +126,310 @@ pub(crate) fn git_command() -> Command {
 
 pub(crate) const NETWORK_COMMAND_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+const PROFILE_GIST_FILE: &str = "arc-profile.json";
+const PROFILE_GIST_DESCRIPTION: &str = "Arc profile";
+const MAX_PROFILE_CONTENT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_GIST_PAGES: u32 = 30;
+static PROFILE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GithubAccount {
+    pub(crate) login: String,
+    pub(crate) name: Option<String>,
+    pub(crate) avatar_url: String,
+    pub(crate) html_url: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GithubProfileGist {
+    pub(crate) id: String,
+    pub(crate) revision: String,
+    pub(crate) updated_at: String,
+    pub(crate) content: String,
+}
+
+fn require_gh() -> Result<(), String> {
+    if find_executable("gh").is_none() {
+        return Err(
+            "GitHub CLI is not installed. Install gh to sign in and sync your profile.".to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn gh_failure_message(output: &Output) -> String {
+    let message = output_message(output);
+    let lower = message.to_lowercase();
+    if lower.contains("http 401")
+        || lower.contains("requires authentication")
+        || lower.contains("bad credentials")
+        || lower.contains("not logged into any github hosts")
+        || lower.contains("gh auth login")
+    {
+        return "GitHub CLI is not signed in.".to_string();
+    }
+    if lower.contains("http 404") || lower.contains("not found") {
+        return "GitHub resource was not found.".to_string();
+    }
+    if lower.contains("rate limit") {
+        return "GitHub API rate limit reached. Try again later.".to_string();
+    }
+    message
+}
+
+fn gh_output_is_not_found(output: &Output) -> bool {
+    let message = output_message(output).to_lowercase();
+    message.contains("http 404") || message.contains("not found")
+}
+
+fn gh_api_json(path: &str) -> Result<serde_json::Value, String> {
+    require_gh()?;
+    let mut command = gh_command();
+    command.args(["api", path]);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
+    if !output.status.success() {
+        return Err(gh_failure_message(&output));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Could not read GitHub response: {error}"))
+}
+
+fn gh_api_json_optional(path: &str) -> Result<Option<serde_json::Value>, String> {
+    require_gh()?;
+    let mut command = gh_command();
+    command.args(["api", path]);
+    let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
+    if !output.status.success() {
+        if gh_output_is_not_found(&output) {
+            return Ok(None);
+        }
+        return Err(gh_failure_message(&output));
+    }
+    serde_json::from_slice(&output.stdout)
+        .map(Some)
+        .map_err(|error| format!("Could not read GitHub response: {error}"))
+}
+
+fn parse_github_account(value: &serde_json::Value) -> Result<GithubAccount, String> {
+    let required = |key: &str| {
+        value
+            .get(key)
+            .and_then(|field| field.as_str())
+            .map(str::trim)
+            .filter(|field| !field.is_empty())
+            .map(str::to_string)
+            .ok_or_else(|| format!("GitHub account response is missing {key}."))
+    };
+    let name = value
+        .get("name")
+        .and_then(|field| field.as_str())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string);
+    Ok(GithubAccount {
+        login: required("login")?,
+        name,
+        avatar_url: required("avatar_url")?,
+        html_url: required("html_url")?,
+    })
+}
+
+fn is_safe_gist_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 64 && value.chars().all(|ch| ch.is_ascii_alphanumeric())
+}
+
+fn gist_matches_profile(value: &serde_json::Value) -> bool {
+    value.get("description").and_then(|field| field.as_str()) == Some(PROFILE_GIST_DESCRIPTION)
+        && value.get("public").and_then(|field| field.as_bool()) == Some(false)
+}
+
+fn select_profile_gist_id(value: &serde_json::Value) -> Option<String> {
+    let entries = value.as_array()?;
+    let mut selected: Option<(&str, &str)> = None;
+    for entry in entries {
+        if !gist_matches_profile(entry) {
+            continue;
+        }
+        let Some(id) = entry
+            .get("id")
+            .and_then(|field| field.as_str())
+            .filter(|id| is_safe_gist_id(id))
+        else {
+            continue;
+        };
+        let updated = entry
+            .get("updated_at")
+            .and_then(|field| field.as_str())
+            .unwrap_or("");
+        if selected.is_none_or(|(best_updated, _)| updated > best_updated) {
+            selected = Some((updated, id));
+        }
+    }
+    selected.map(|(_, id)| id.to_string())
+}
+
+fn parse_profile_gist(value: &serde_json::Value) -> Result<GithubProfileGist, String> {
+    let id = value
+        .get("id")
+        .and_then(|field| field.as_str())
+        .filter(|id| is_safe_gist_id(id))
+        .ok_or_else(|| "GitHub Gist response is missing its ID.".to_string())?
+        .to_string();
+    let updated_at = value
+        .get("updated_at")
+        .and_then(|field| field.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let revision = value
+        .get("history")
+        .and_then(|history| history.as_array())
+        .and_then(|history| history.first())
+        .and_then(|entry| entry.get("version"))
+        .and_then(|field| field.as_str())
+        .filter(|revision| !revision.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| updated_at.clone());
+    let file = value
+        .get("files")
+        .and_then(|files| files.as_object())
+        .and_then(|files| files.get(PROFILE_GIST_FILE))
+        .and_then(|file| file.as_object())
+        .ok_or_else(|| format!("Profile Gist is missing {PROFILE_GIST_FILE}."))?;
+    if file
+        .get("truncated")
+        .and_then(|field| field.as_bool())
+        .unwrap_or(false)
+    {
+        return Err("Profile Gist content is truncated.".to_string());
+    }
+    let content = file
+        .get("content")
+        .and_then(|field| field.as_str())
+        .ok_or_else(|| format!("Profile Gist is missing {PROFILE_GIST_FILE} content."))?;
+    if content.len() > MAX_PROFILE_CONTENT_BYTES {
+        return Err("Profile Gist is larger than 2 MB.".to_string());
+    }
+    Ok(GithubProfileGist {
+        id,
+        revision,
+        updated_at,
+        content: content.to_string(),
+    })
+}
+
+fn validate_profile_content(content: &str) -> Result<(), String> {
+    if content.len() > MAX_PROFILE_CONTENT_BYTES {
+        return Err("Profile content is larger than 2 MB.".to_string());
+    }
+    if content.trim().is_empty() {
+        return Err("Profile content is empty.".to_string());
+    }
+    serde_json::from_str::<serde_json::Value>(content)
+        .map(|_| ())
+        .map_err(|_| "Profile content is not valid JSON.".to_string())
+}
+
+fn build_profile_gist_payload(content: &str) -> Result<String, String> {
+    validate_profile_content(content)?;
+    let mut files = serde_json::Map::new();
+    files.insert(
+        PROFILE_GIST_FILE.to_string(),
+        serde_json::json!({ "content": content }),
+    );
+    serde_json::to_string(&serde_json::json!({
+        "description": PROFILE_GIST_DESCRIPTION,
+        "public": false,
+        "files": files,
+    }))
+    .map_err(|error| format!("Could not build profile payload: {error}"))
+}
+
+#[tauri::command(async)]
+pub(crate) fn github_account_get() -> Result<GithubAccount, String> {
+    let value = gh_api_json("user")?;
+    parse_github_account(&value)
+}
+
+#[tauri::command(async)]
+pub(crate) fn github_profile_gist_get(
+    gist_id: Option<String>,
+) -> Result<Option<GithubProfileGist>, String> {
+    require_gh()?;
+    if let Some(id) = gist_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && is_safe_gist_id(id))
+    {
+        if let Some(value) = gh_api_json_optional(&format!("gists/{id}"))? {
+            if gist_matches_profile(&value) {
+                return parse_profile_gist(&value).map(Some);
+            }
+        }
+    }
+    for page in 1..=MAX_GIST_PAGES {
+        let value = gh_api_json(&format!("gists?per_page=100&page={page}"))?;
+        let count = value
+            .as_array()
+            .ok_or_else(|| "Could not read GitHub Gists.".to_string())?
+            .len();
+        if let Some(id) = select_profile_gist_id(&value) {
+            let value = gh_api_json(&format!("gists/{id}"))?;
+            return parse_profile_gist(&value).map(Some);
+        }
+        if count < 100 {
+            break;
+        }
+    }
+    Ok(None)
+}
+
+#[tauri::command(async)]
+pub(crate) fn github_profile_gist_save(
+    gist_id: Option<String>,
+    content: String,
+) -> Result<GithubProfileGist, String> {
+    require_gh()?;
+    let gist_id = gist_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    if let Some(id) = gist_id {
+        if !is_safe_gist_id(id) {
+            return Err("Invalid Gist ID.".to_string());
+        }
+    }
+    let payload = build_profile_gist_payload(&content)?;
+    let temp = env::temp_dir().join(format!(
+        "arc-profile-{}-{}-{}.json",
+        std::process::id(),
+        now_millis(),
+        PROFILE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    crate::fsutil::write_private_file(&temp, payload.as_bytes())
+        .map_err(|error| format!("Could not write profile payload: {error}"))?;
+    let result = (|| {
+        let mut command = gh_command();
+        if let Some(id) = gist_id {
+            let path = format!("gists/{id}");
+            command.args(["api", path.as_str(), "--method", "PATCH", "--input"]);
+        } else {
+            command.args(["api", "gists", "--method", "POST", "--input"]);
+        }
+        command.arg(&temp);
+        let output = run_with_timeout(command, NETWORK_COMMAND_TIMEOUT)?;
+        if !output.status.success() {
+            return Err(gh_failure_message(&output));
+        }
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .map_err(|error| format!("Could not read GitHub response: {error}"))?;
+        parse_profile_gist(&value)
+    })();
+    let _ = fs::remove_file(&temp);
+    result
+}
+
 pub(crate) fn git_output(root: &Path, args: &[&str]) -> Result<Output, String> {
     git_command()
         .args(args)
@@ -1195,6 +1499,147 @@ mod tests {
         fs::create_dir_all(root.join("repo")).unwrap();
         assert!(clone_target(&root, "repo").is_err());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn parses_github_accounts() {
+        let account = parse_github_account(&serde_json::json!({
+            "login": "octocat",
+            "name": "  Mono Cat  ",
+            "avatar_url": "https://avatars.githubusercontent.com/u/1",
+            "html_url": "https://github.com/octocat"
+        }))
+        .expect("account parses");
+        assert_eq!(account.login, "octocat");
+        assert_eq!(account.name.as_deref(), Some("Mono Cat"));
+        assert_eq!(
+            account.avatar_url,
+            "https://avatars.githubusercontent.com/u/1"
+        );
+
+        let no_name = parse_github_account(&serde_json::json!({
+            "login": "octocat",
+            "name": null,
+            "avatar_url": "https://avatars.githubusercontent.com/u/1",
+            "html_url": "https://github.com/octocat"
+        }))
+        .expect("account without name parses");
+        assert_eq!(no_name.name, None);
+        assert!(parse_github_account(&serde_json::json!({ "login": "" })).is_err());
+    }
+
+    #[test]
+    fn selects_the_latest_secret_profile_gist() {
+        let gists = serde_json::json!([
+            {
+                "id": "publicprofile",
+                "description": PROFILE_GIST_DESCRIPTION,
+                "public": true,
+                "updated_at": "2026-12-20T10:00:00Z"
+            },
+            {
+                "id": "othergist",
+                "description": "Other",
+                "public": false,
+                "updated_at": "2026-12-22T10:00:00Z"
+            },
+            {
+                "id": "oldprofile",
+                "description": PROFILE_GIST_DESCRIPTION,
+                "public": false,
+                "updated_at": "2026-12-19T10:00:00Z"
+            },
+            {
+                "id": "newprofile",
+                "description": PROFILE_GIST_DESCRIPTION,
+                "public": false,
+                "updated_at": "2026-12-21T10:00:00Z"
+            }
+        ]);
+        assert_eq!(
+            select_profile_gist_id(&gists).as_deref(),
+            Some("newprofile")
+        );
+        assert_eq!(select_profile_gist_id(&serde_json::json!([])), None);
+    }
+
+    #[test]
+    fn parses_profile_gists_and_falls_back_to_updated_at() {
+        let gist = serde_json::json!({
+            "id": "abc123",
+            "updated_at": "2026-12-21T10:00:00Z",
+            "history": [{ "version": "deadbeef" }],
+            "files": {
+                PROFILE_GIST_FILE: {
+                    "content": "{\"schemaVersion\":1}",
+                    "truncated": false
+                }
+            }
+        });
+        let parsed = parse_profile_gist(&gist).expect("gist parses");
+        assert_eq!(parsed.id, "abc123");
+        assert_eq!(parsed.revision, "deadbeef");
+        assert_eq!(parsed.updated_at, "2026-12-21T10:00:00Z");
+        assert_eq!(parsed.content, "{\"schemaVersion\":1}");
+
+        let fallback = serde_json::json!({
+            "id": "abc123",
+            "updated_at": "2026-12-21T10:00:00Z",
+            "files": { PROFILE_GIST_FILE: { "content": "{}" } }
+        });
+        assert_eq!(
+            parse_profile_gist(&fallback).unwrap().revision,
+            "2026-12-21T10:00:00Z"
+        );
+
+        let missing = serde_json::json!({
+            "id": "abc123",
+            "updated_at": "2026-12-21T10:00:00Z",
+            "files": {}
+        });
+        assert!(parse_profile_gist(&missing).is_err());
+
+        let truncated = serde_json::json!({
+            "id": "abc123",
+            "updated_at": "2026-12-21T10:00:00Z",
+            "files": {
+                PROFILE_GIST_FILE: { "content": "{}", "truncated": true }
+            }
+        });
+        assert!(parse_profile_gist(&truncated).is_err());
+    }
+
+    #[test]
+    fn validates_profile_content_and_builds_private_payloads() {
+        let payload = build_profile_gist_payload("{\"schemaVersion\":1}").expect("payload builds");
+        let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(parsed["description"], PROFILE_GIST_DESCRIPTION);
+        assert_eq!(parsed["public"], false);
+        assert_eq!(
+            parsed["files"][PROFILE_GIST_FILE]["content"],
+            "{\"schemaVersion\":1}"
+        );
+        assert!(validate_profile_content("not json").is_err());
+        assert!(validate_profile_content("").is_err());
+        let oversized = "a".repeat(MAX_PROFILE_CONTENT_BYTES + 1);
+        assert!(validate_profile_content(&oversized).is_err());
+        assert!(build_profile_gist_payload(&oversized).is_err());
+    }
+
+    #[test]
+    fn rejects_truncated_and_oversized_profile_gist_content() {
+        let oversized = format!(
+            "{{\"schemaVersion\":1,\"padding\":\"{}\"}}",
+            "a".repeat(MAX_PROFILE_CONTENT_BYTES)
+        );
+        let gist = serde_json::json!({
+            "id": "abc123",
+            "updated_at": "2026-12-21T10:00:00Z",
+            "files": {
+                PROFILE_GIST_FILE: { "content": oversized, "truncated": false }
+            }
+        });
+        assert!(parse_profile_gist(&gist).is_err());
     }
 
     #[test]

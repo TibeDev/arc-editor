@@ -17,6 +17,7 @@ import type {
   PointerEvent as ReactPointerEvent,
   CSSProperties,
   ReactNode,
+  SetStateAction,
 } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
@@ -95,6 +96,7 @@ import { openFolder } from "./lib/openFolder";
 import { applyingExternalModelEdit, EditorPane } from "./app/EditorPane";
 import { CommandPalette } from "./app/CommandPalette";
 import { EditorArea } from "./app/EditorArea";
+import { ProfileBar } from "./app/ProfileBar";
 import { ContextMenus } from "./app/ContextMenus";
 import { FileExplorer } from "./app/FileExplorer";
 import { useCommandPalette } from "./app/hooks/useCommandPalette";
@@ -105,6 +107,7 @@ import { useFileTreeActions } from "./app/hooks/useFileTreeActions";
 import { useKeyboard } from "./app/hooks/useKeyboard";
 import { useMarketplaceDeepLinks } from "./app/hooks/useMarketplaceDeepLinks";
 import { usePluginHost } from "./app/hooks/usePluginHost";
+import { useProfileSync } from "./app/hooks/useProfileSync";
 import { useSettings } from "./app/hooks/useSettings";
 import { useTerminalsAndPreviews } from "./app/hooks/useTerminalsAndPreviews";
 import { useThemes } from "./app/hooks/useThemes";
@@ -206,6 +209,9 @@ function App() {
   const dirtyGuardRef = useRef<
     (matches?: (path: string) => boolean) => Promise<boolean>
   >(async () => true);
+  const flushBeforeCloseRef = useRef<() => Promise<void>>(
+    async () => undefined,
+  );
   const saveDirtyRef = useRef<
     (matches?: (path: string) => boolean) => Promise<boolean>
   >(async () => true);
@@ -253,6 +259,7 @@ function App() {
     activeTheme,
     activeAppTheme,
     customAppThemeCss,
+    themesReady,
     dynamicThemeCss,
     handleThemePreview,
     updateSettings,
@@ -266,6 +273,8 @@ function App() {
     openAppThemesFolder,
     openThemeFolder,
     saveThemeFile,
+    replaceCustomThemes,
+    replaceCustomAppThemes,
     reloadAppThemeList,
     setThemePreview,
   } = useThemes({
@@ -360,6 +369,19 @@ function App() {
     parseHiddenToolbarActions(
       localStorage.getItem(HIDDEN_TOOLBAR_ACTIONS_KEY),
     ),
+  );
+  const setHiddenToolbarActions = useCallback(
+    (update: SetStateAction<string[]>) => {
+      setHiddenPluginActionIds((current) => {
+        const next = typeof update === "function" ? update(current) : update;
+        localStorage.setItem(
+          HIDDEN_TOOLBAR_ACTIONS_KEY,
+          JSON.stringify(next),
+        );
+        return next;
+      });
+    },
+    [],
   );
   const [pluginToolbarMenu, setPluginToolbarMenu] = useState<{
     target:
@@ -1416,6 +1438,12 @@ function App() {
       .onCloseRequested(async (event) => {
         event.preventDefault();
         if (!(await dirtyGuardRef.current())) return;
+        await Promise.race([
+          flushBeforeCloseRef.current().catch(() => undefined),
+          new Promise<void>((resolve) => {
+            window.setTimeout(resolve, 5000);
+          }),
+        ]);
         try {
           await invoke(
             settingsRef.current.closeToTray ? "app_hide_to_tray" : "app_quit",
@@ -1820,6 +1848,27 @@ function App() {
     showTab,
     lastActiveEditorPath,
   });
+
+  const profileSync = useProfileSync({
+    settings,
+    setSettings,
+    themes,
+    appThemes,
+    themesReady,
+    replaceCustomThemes,
+    replaceCustomAppThemes,
+    pluginRuntime,
+    toolbarLayout,
+    setToolbarLayout,
+    hiddenToolbarActions: hiddenPluginActionIds,
+    setHiddenToolbarActions,
+    workspace,
+    openGithubPanel,
+    setMessage,
+  });
+  useLayoutEffect(() => {
+    flushBeforeCloseRef.current = profileSync.flushBeforeClose;
+  }, [profileSync.flushBeforeClose]);
 
   const debug = useDebugController({
     workspace,
@@ -2749,6 +2798,22 @@ function App() {
               runPluginStatusItem={runPluginStatusItem}
               toolbarDrag={toolbarDrag}
               setToolbarDrag={setToolbarDrag}
+              profileBar={
+                <ProfileBar
+                  account={profileSync.account}
+                  accountLoading={profileSync.accountLoading}
+                  ghMissing={profileSync.ghMissing}
+                  status={profileSync.status}
+                  error={profileSync.error}
+                  signInOpen={profileSync.signInOpen}
+                  deviceCode={profileSync.deviceCode}
+                  authError={profileSync.authError}
+                  authStarting={profileSync.authStarting}
+                  onSignIn={profileSync.signIn}
+                  onCancelSignIn={profileSync.cancelSignIn}
+                  onSyncNow={profileSync.syncNow}
+                />
+              }
               orderedToolbarItems={orderedToolbarItems}
               dropToolbar={dropToolbar}
               message={message}

@@ -10,6 +10,9 @@ const BLOCKED_COMMANDS = new Set([
   "agent_thread_mcp_set",
   "agent_thread_mcp_clear",
   "usage_overview",
+  "github_account_get",
+  "github_profile_gist_get",
+  "github_profile_gist_save",
 ]);
 
 const BLOCKED_PREFIXES = [

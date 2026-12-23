@@ -537,21 +537,77 @@ function coerceSetting(rule: SettingRule, value: unknown, fallback: unknown): un
   }
 }
 
+export function normalizeSettings(value: unknown): AppSettings {
+  const settings = { ...DEFAULT_SETTINGS };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return settings;
+  const saved = value as Record<string, unknown>;
+  for (const key of Object.keys(SETTING_RULES) as (keyof AppSettings)[]) {
+    Object.assign(settings, {
+      [key]: coerceSetting(
+        SETTING_RULES[key],
+        saved[key],
+        DEFAULT_SETTINGS[key],
+      ),
+    });
+  }
+  return settings;
+}
+
+function isValidSetting(rule: SettingRule, value: unknown): boolean {
+  switch (rule.kind) {
+    case "bool":
+      return typeof value === "boolean";
+    case "num":
+      return (
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= rule.min &&
+        value <= rule.max
+      );
+    case "oneOf":
+      return rule.values.includes(value as string | number);
+    case "str":
+      return typeof value === "string" && value.length <= rule.max;
+    case "strArray":
+      return (
+        Array.isArray(value) &&
+        value.every((item) => typeof item === "string" && item.length > 0)
+      );
+  }
+}
+
+export function validateSettings(value: unknown): AppSettings {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Profile settings must be an object.");
+  }
+  const stored = value as Record<string, unknown>;
+  for (const key of Object.keys(stored)) {
+    if (!(key in SETTING_RULES)) {
+      throw new Error(`Profile settings contain unsupported field "${key}".`);
+    }
+  }
+  const settings = { ...DEFAULT_SETTINGS };
+  for (const key of Object.keys(SETTING_RULES) as (keyof AppSettings)[]) {
+    if (!(key in stored)) {
+      throw new Error(`Profile settings are missing "${key}".`);
+    }
+    const rule = SETTING_RULES[key];
+    if (!isValidSetting(rule, stored[key])) {
+      throw new Error(`Profile settings field "${key}" is invalid.`);
+    }
+    Object.assign(settings, { [key]: stored[key] });
+  }
+  if (!APP_THEME_ID_PATTERN.test(settings.appTheme)) {
+    throw new Error("Profile settings appTheme is invalid.");
+  }
+  return settings;
+}
+
 export function loadSettings(): AppSettings {
   try {
     const stored = JSON.parse(localStorage.getItem("arc.settings") ?? "null") as StoredSettings | null;
     if (!stored || typeof stored !== "object") return DEFAULT_SETTINGS;
-    const saved = migrateSettings(stored);
-    const settings = { ...DEFAULT_SETTINGS };
-    for (const key of Object.keys(SETTING_RULES) as (keyof AppSettings)[]) {
-      Object.assign(settings, {
-        [key]: coerceSetting(
-          SETTING_RULES[key],
-          saved[key],
-          DEFAULT_SETTINGS[key],
-        ),
-      });
-    }
+    const settings = normalizeSettings(migrateSettings(stored));
     if ((stored.version ?? 0) < 3) {
       settings.appTheme = "arc-modern";
     }
