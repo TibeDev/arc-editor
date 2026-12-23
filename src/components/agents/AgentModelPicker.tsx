@@ -1,24 +1,45 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Check, Download, Search } from "lucide-react";
-import { providerNeedsInstall, store } from "../../lib/agents/store";
+import {
+  providerNeedsInstall,
+  sourceOfId,
+  store,
+} from "../../lib/agents/store";
 import { menuIndex } from "../../lib/a11y";
 import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
-import { Button, Input } from "../../ui";
+import { Button, IconButton, Input } from "../../ui";
 import ProviderIcon from "./ProviderIcon";
 import usePopoverLayout from "./usePopoverLayout";
 import { useAgentsHost } from "./host";
+
+type PickerSelection = {
+  providerId: string;
+  modelKey: string;
+  variant?: string;
+};
+
+type PendingSelection = {
+  providerId: string;
+  modelKey: string;
+  variant: string;
+};
+
+type ModelEntry = {
+  providerInstanceId: string;
+  model: AgentModel;
+};
 
 export default function AgentModelPicker({
   providers,
   providerId,
   onProviderChange,
-  models,
   hiddenModelIds = [],
   modelKey,
   variant: selectedVariant = "",
   onModelChange,
+  sourceId,
   providerRunning,
   open,
   onOpenChange,
@@ -26,46 +47,108 @@ export default function AgentModelPicker({
   providers: AgentProviderInstance[];
   providerId: string;
   onProviderChange: (providerId: string) => void;
-  models: AgentModel[];
   hiddenModelIds?: string[];
   modelKey: string;
   variant?: string;
-  onModelChange: (key: string, variant?: string) => void;
+  onModelChange: (selection: PickerSelection) => void;
+  sourceId?: string;
   providerRunning: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const host = useAgentsHost();
-  const { availability } = useAgentsStore();
+  const { availability, modelsByProvider } = useAgentsStore();
   const [query, setQuery] = useState("");
+  const [scopeProviderId, setScopeProviderId] = useState(providerId);
+  const [pending, setPending] = useState<PendingSelection>({
+    providerId,
+    modelKey,
+    variant: selectedVariant,
+  });
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const requestedModelsRef = useRef(new Set<string>());
   const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
-  const selected = models.find(
-    (model) => `${model.providerID}/${model.modelID}` === modelKey,
-  );
-  const provider = providers.find((entry) => entry.id === providerId);
-  const terminal = provider?.kind === "terminal";
   const protocolProviders = providers.filter(
     (entry) => entry.kind !== "terminal",
   );
   const terminalProviders = host.renderTerminalPane
     ? providers.filter((entry) => entry.kind === "terminal")
     : [];
+
+  useEffect(() => {
+    if (!open) return;
+    // eslint-disable-next-line react/set-state-in-effect -- Resets the picker selection when it opens.
+    setScopeProviderId(providerId);
+    setPending({ providerId, modelKey, variant: selectedVariant });
+    setQuery("");
+    requestedModelsRef.current = new Set();
+  }, [open, providerId, modelKey, selectedVariant]);
+
+  useEffect(() => {
+    if (!open) return;
+    const entry = providers.find((item) => item.id === scopeProviderId);
+    if (!entry || entry.kind === "terminal") return;
+    if (providerNeedsInstall(availability[entry.id])) return;
+    if (modelsByProvider[entry.id]) return;
+    if (requestedModelsRef.current.has(entry.id)) return;
+    requestedModelsRef.current.add(entry.id);
+    void store.loadProviderModels(
+      entry.id,
+      entry.sourceId ?? sourceOfId(entry.id) ?? sourceId,
+    );
+  }, [open, scopeProviderId, providers, availability, modelsByProvider, sourceId]);
+
+  const selected = modelsByProvider[providerId]?.find(
+    (model) => `${model.providerID}/${model.modelID}` === modelKey,
+  );
+  const provider = providers.find((entry) => entry.id === providerId);
+  const terminal = provider?.kind === "terminal";
+  const scopeProvider = providers.find((entry) => entry.id === scopeProviderId);
+  const scopeTerminal = scopeProvider?.kind === "terminal";
+  const scopeMissing = Boolean(
+    scopeProvider && providerNeedsInstall(availability[scopeProvider.id]),
+  );
   const fallbackName = terminal
     ? provider.label
     : modelKey
-      ? modelKey.split("/").pop()
+      ? modelKey.split("/").pop() ?? ""
       : "";
   const hidden = new Set(hiddenModelIds);
-  const filtered = models.filter(
-    (model) =>
-      !hidden.has(`${model.providerID}/${model.modelID}`) &&
-      `${model.name} ${model.providerName}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const lowered = query.trim().toLowerCase();
+  const selectableProtocol = new Set(
+    protocolProviders
+      .filter((entry) => !providerNeedsInstall(availability[entry.id]))
+      .map((entry) => entry.id),
   );
+  const searchEntries: ModelEntry[] = [];
+  if (lowered) {
+    for (const entry of protocolProviders) {
+      if (!selectableProtocol.has(entry.id)) continue;
+      for (const model of modelsByProvider[entry.id] ?? []) {
+        const key = `${model.providerID}/${model.modelID}`;
+        if (hidden.has(key)) continue;
+        if (
+          `${model.name} ${model.providerName} ${model.modelID}`
+            .toLowerCase()
+            .includes(lowered)
+        ) {
+          searchEntries.push({ providerInstanceId: entry.id, model });
+        }
+      }
+    }
+  }
+  const scopedEntries: ModelEntry[] = (modelsByProvider[scopeProviderId] ?? [])
+    .filter((model) => !hidden.has(`${model.providerID}/${model.modelID}`))
+    .map((model) => ({ providerInstanceId: scopeProviderId, model }));
+  const visibleEntries = lowered ? searchEntries : scopedEntries;
+  const pendingModel = pending.modelKey
+    ? (modelsByProvider[pending.providerId] ?? []).find(
+        (model) =>
+          `${model.providerID}/${model.modelID}` === pending.modelKey,
+      )
+    : undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -86,48 +169,76 @@ export default function AgentModelPicker({
     };
   }, [open, onOpenChange]);
 
-  const renderProvider = (entry: AgentProviderInstance) => {
-    const missing = providerNeedsInstall(availability[entry.id]);
-    return (
-      <button
-        type="button"
-        key={entry.id}
-        className={`${entry.id === providerId ? "selected" : ""}${missing ? " missing" : ""}`}
-        title={missing ? `${entry.label} is not installed` : undefined}
-        onClick={() => {
-          setQuery("");
-          if (missing) {
-            onOpenChange(false);
-            store.requestInstall(entry.id);
-            return;
-          }
-          onProviderChange(entry.id);
-        }}
-      >
-        <span>
-          <ProviderIcon driver={entry.driver} size={15} />
-          {entry.label}
-        </span>
-        {missing ? (
-          <small className="agents-provider-install">
-            <Download size={12} />
-            Install
-          </small>
-        ) : entry.id === providerId ? (
-          <Check size={15} />
-        ) : null}
-      </button>
-    );
-  };
-
   const closeAndRestore = () => {
     onOpenChange(false);
     window.requestAnimationFrame(() => triggerRef.current?.focus());
   };
 
-  const choose = (key: string, nextVariant?: string) => {
-    onModelChange(key, nextVariant);
+  const commit = (selection: PickerSelection) => {
+    onModelChange(selection);
     closeAndRestore();
+  };
+
+  const selectModel = (entry: ModelEntry) => {
+    const key = `${entry.model.providerID}/${entry.model.modelID}`;
+    if (entry.model.variants?.length) {
+      setScopeProviderId(entry.providerInstanceId);
+      setPending((current) => ({
+        providerId: entry.providerInstanceId,
+        modelKey: key,
+        variant:
+          current.providerId === entry.providerInstanceId &&
+          current.modelKey === key &&
+          entry.model.variants?.includes(current.variant)
+            ? current.variant
+            : "",
+      }));
+      return;
+    }
+    commit({
+      providerId: entry.providerInstanceId,
+      modelKey: key,
+    });
+  };
+
+  const renderRailButton = (entry: AgentProviderInstance) => {
+    const missing = providerNeedsInstall(availability[entry.id]);
+    return (
+      <IconButton
+        key={entry.id}
+        label={
+          missing
+            ? `Install ${entry.label}`
+            : `Show ${entry.label} models`
+        }
+        title={
+          missing
+            ? `${entry.label} is not installed. Install`
+            : entry.label
+        }
+        className={`agents-model-rail-button${entry.id === scopeProviderId && !missing ? " selected" : ""}${missing ? " missing" : ""}`}
+        active={entry.id === scopeProviderId && !missing}
+        onClick={() => {
+          if (missing) {
+            onOpenChange(false);
+            store.requestInstall(entry.id);
+            return;
+          }
+          if (entry.kind === "terminal") {
+            onProviderChange(entry.id);
+            closeAndRestore();
+            return;
+          }
+          setScopeProviderId(entry.id);
+          setQuery("");
+        }}
+      >
+        <ProviderIcon driver={entry.driver} size={16} />
+        {missing ? (
+          <Download size={14} className="agents-model-rail-install" />
+        ) : null}
+      </IconButton>
+    );
   };
 
   const onPopoverKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -139,11 +250,16 @@ export default function AgentModelPicker({
     }
     const popover = popoverRef.current;
     if (!popover) return;
-    const items = Array.from(popover.querySelectorAll<HTMLElement>(
-      ".agents-model-option, .agents-model-popover-providers > button",
-    )).filter((element) => !(element as HTMLButtonElement).disabled);
+    const items = Array.from(
+      popover.querySelectorAll<HTMLElement>("button:not(:disabled)"),
+    );
     if (!items.length) return;
-    if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
+    if (
+      event.key === "ArrowDown" ||
+      event.key === "ArrowUp" ||
+      event.key === "Home" ||
+      event.key === "End"
+    ) {
       const active = event.target as HTMLElement;
       if (active.tagName === "INPUT") {
         if (event.key === "ArrowDown" || event.key === "Home") {
@@ -166,6 +282,12 @@ export default function AgentModelPicker({
     }
   };
 
+  const triggerLabel = selected?.name || fallbackName || "Select model";
+  const triggerTitle = selectedVariant
+    ? `${triggerLabel} · ${selectedVariant}`
+    : triggerLabel;
+  const variants = pendingModel?.variants ?? [];
+
   return (
     <div className="agents-model-picker" ref={rootRef}>
       <Button
@@ -175,11 +297,7 @@ export default function AgentModelPicker({
         className="agents-model-trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={
-          selected?.name
-            ? `${selected.name}${selectedVariant ? ` · ${selectedVariant}` : ""}`
-            : fallbackName || "Select model"
-        }
+        title={triggerTitle}
         onClick={() => onOpenChange(!open)}
         onKeyDown={(event) => {
           if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -190,10 +308,8 @@ export default function AgentModelPicker({
       >
         <ProviderIcon driver={provider?.driver ?? "opencode"} />
         <span>
-          {selected?.name || fallbackName || "Select model"}
-          {selectedVariant ? (
-            <em className="agents-model-variant-badge">{selectedVariant}</em>
-          ) : null}
+          {triggerLabel}
+          {selectedVariant ? ` · ${selectedVariant}` : ""}
         </span>
       </Button>
       {open ? (
@@ -207,10 +323,27 @@ export default function AgentModelPicker({
           style={{ maxHeight, maxWidth }}
           onKeyDown={onPopoverKeyDown}
         >
+          <div
+            className="agents-model-rail"
+            role="group"
+            aria-label="Providers"
+          >
+            {protocolProviders.map(renderRailButton)}
+            {terminalProviders.length ? (
+              <>
+                <span className="agents-model-rail-divider" aria-hidden="true" />
+                {terminalProviders.map(renderRailButton)}
+              </>
+            ) : null}
+          </div>
           <div className="agents-model-popover-main">
-            {terminal ? (
+            {scopeTerminal ? (
               <p className="agents-model-empty">
-                {provider.label} picks its model in its own terminal.
+                {scopeProvider?.label} picks its model in its own terminal.
+              </p>
+            ) : scopeMissing ? (
+              <p className="agents-model-empty">
+                {scopeProvider?.label} is not installed.
               </p>
             ) : (
               <>
@@ -220,85 +353,105 @@ export default function AgentModelPicker({
                     autoFocus
                     type="text"
                     value={query}
-                    placeholder="Search models..."
+                    placeholder="Search all models..."
                     aria-label="Search models"
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </div>
                 <div className="agents-model-popover-list">
-                  {filtered.map((model) => {
+                  {visibleEntries.map((entry) => {
+                    const { model, providerInstanceId } = entry;
                     const key = `${model.providerID}/${model.modelID}`;
-                    const active = key === modelKey;
+                    const active =
+                      key === pending.modelKey &&
+                      providerInstanceId === pending.providerId;
                     return (
-                      <div className="agents-model-row" key={key}>
-                        <button
-                          type="button"
-                          className={`agents-model-option${active ? " selected" : ""}`}
-                          onClick={() => {
-                            if (model.variants?.length) {
-                              onModelChange(
-                                key,
-                                active && model.variants.includes(selectedVariant)
-                                  ? selectedVariant
-                                  : undefined,
-                              );
-                            } else {
-                              choose(key);
-                            }
-                          }}
-                        >
-                          <span>
-                            {model.name}
-                            <small>{model.providerName}</small>
-                          </span>
-                          {active ? <Check size={15} /> : null}
-                        </button>
-                        {active && model.variants?.length ? (
-                          <div className="agents-model-variants" aria-label="Variant">
-                            <Button
-                              size="sm"
-                              variant={!selectedVariant ? "secondary" : "ghost"}
-                              className={`agents-model-variant${!selectedVariant ? " selected" : ""}`}
-                              onClick={() => choose(key)}
-                            >
-                              Default
-                            </Button>
-                            {model.variants.map((entry) => (
-                              <Button
-                                size="sm"
-                                key={entry}
-                                variant={
-                                  selectedVariant === entry ? "secondary" : "ghost"
-                                }
-                                className={`agents-model-variant${selectedVariant === entry ? " selected" : ""}`}
-                                onClick={() => choose(key, entry)}
-                              >
-                                {entry}
-                              </Button>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
+                      <Button
+                        key={`${providerInstanceId}:${key}`}
+                        variant="ghost"
+                        className={`agents-model-option${active ? " selected" : ""}`}
+                        onClick={() => selectModel(entry)}
+                      >
+                        <span className="agents-model-option-label">
+                          <span>{model.name}</span>
+                          <small>{model.providerName}</small>
+                        </span>
+                        {active ? <Check size={14} /> : null}
+                      </Button>
                     );
                   })}
-                  {filtered.length === 0 ? (
+                  {visibleEntries.length === 0 ? (
                     <p className="agents-model-empty">
-                      {providerRunning ? "No models found." : "Loading models..."}
+                      {!providerRunning
+                        ? "Loading models..."
+                        : query.trim()
+                          ? "No matching models."
+                          : "No models found."}
                     </p>
                   ) : null}
                 </div>
               </>
             )}
           </div>
-          <div className="agents-model-popover-providers">
-            <h4>Provider</h4>
-            {protocolProviders.map(renderProvider)}
-            {terminalProviders.length ? (
+          <div
+            className="agents-model-variant-column"
+            role="group"
+            aria-label="Variant"
+          >
+            <h4>Variant</h4>
+            {pendingModel ? (
               <>
-                <h4>Terminal</h4>
-                {terminalProviders.map(renderProvider)}
+                <p className="agents-model-variant-model">
+                  <strong>{pendingModel.name}</strong>
+                  <small>{pendingModel.providerName}</small>
+                </p>
+                <div className="agents-model-variant-list">
+                  <Button
+                    size="sm"
+                    variant={!pending.variant ? "secondary" : "ghost"}
+                    className={`agents-model-variant${!pending.variant ? " selected" : ""}`}
+                    aria-pressed={!pending.variant}
+                    onClick={() =>
+                      commit({
+                        providerId: pending.providerId,
+                        modelKey: pending.modelKey,
+                      })
+                    }
+                  >
+                    Default
+                  </Button>
+                  {variants.map((entry) => (
+                    <Button
+                      size="sm"
+                      key={entry}
+                      variant={
+                        pending.variant === entry ? "secondary" : "ghost"
+                      }
+                      className={`agents-model-variant${pending.variant === entry ? " selected" : ""}`}
+                      aria-pressed={pending.variant === entry}
+                      onClick={() =>
+                        commit({
+                          providerId: pending.providerId,
+                          modelKey: pending.modelKey,
+                          variant: entry,
+                        })
+                      }
+                    >
+                      {entry}
+                    </Button>
+                  ))}
+                </div>
+                {variants.length === 0 ? (
+                  <p className="agents-model-variant-hint">
+                    This model has no extra variants.
+                  </p>
+                ) : null}
               </>
-            ) : null}
+            ) : (
+              <p className="agents-model-empty">
+                Select a model to choose a variant.
+              </p>
+            )}
           </div>
         </div>
       ) : null}

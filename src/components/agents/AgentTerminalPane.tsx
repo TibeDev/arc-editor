@@ -120,9 +120,10 @@ export default function AgentTerminalPane({
                 providers={providers}
                 providerId={provider.id}
                 onProviderChange={onProviderChange}
-                models={[]}
                 modelKey=""
-                onModelChange={() => undefined}
+                onModelChange={(selection) => {
+                  if (!committed) onProviderChange(selection.providerId);
+                }}
                 providerRunning={false}
                 open={pickerOpen}
                 onOpenChange={setPickerOpen}

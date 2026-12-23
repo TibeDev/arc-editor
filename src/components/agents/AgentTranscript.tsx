@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, Copy, Info, Wrench } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Copy, Info, Wrench } from "lucide-react";
 import { Button } from "../../ui";
 import type {
   AgentItem,
@@ -32,13 +32,27 @@ function ToolItem({ item }: { item: AgentItem }) {
       </header>
       {item.input !== undefined && item.input !== null ? (
         <details>
-          <summary>Input</summary>
+          <summary>
+            <ChevronRight
+              size={14}
+              className="agents-disclosure-chevron"
+              aria-hidden="true"
+            />
+            Input
+          </summary>
           <pre>{formatValue(item.input)}</pre>
         </details>
       ) : null}
       {item.output !== undefined && item.output !== null ? (
         <details>
-          <summary>Output</summary>
+          <summary>
+            <ChevronRight
+              size={14}
+              className="agents-disclosure-chevron"
+              aria-hidden="true"
+            />
+            Output
+          </summary>
           <pre>{formatValue(item.output)}</pre>
         </details>
       ) : null}
@@ -77,7 +91,14 @@ function activityLabel(items: AgentItem[]): string {
 function ActivityGroup({ items }: { items: AgentItem[] }) {
   return (
     <details className="agents-activity-group">
-      <summary>{activityLabel(items)}</summary>
+      <summary>
+        <ChevronRight
+          size={14}
+          className="agents-disclosure-chevron"
+          aria-hidden="true"
+        />
+        {activityLabel(items)}
+      </summary>
       <div className="agents-activity-group-body">
         {items.map((item) =>
           item.kind === "tool" ? (
