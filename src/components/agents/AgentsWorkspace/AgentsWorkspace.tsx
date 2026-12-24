@@ -11,6 +11,7 @@ import { agentsApi } from "../../../lib/agents/api";
 import { store, sourceOfId } from "../../../lib/agents/store";
 import { ensureProjectTrusted } from "../../../lib/agents/trust";
 import type { IssueChatSeed, OpenInEditor } from "../../../lib/agents/types";
+import type { AgentProject, AgentProviderInstance } from "../../../lib/agents/types";
 import { shallowEqual, useAgentsSelector } from "../../../lib/agents/useAgentsStore";
 import type { AgentsState } from "../../../lib/agents/store";
 import { showArcPrompt } from "../../../lib/dialog";
@@ -45,22 +46,135 @@ const selectAgentsWorkspace = (state: AgentsState) => ({
   activeSubagentId: state.activeSubagentId,
   activeThreadId: state.activeThreadId,
   availability: state.availability,
-  catalogs: state.catalogs,
   chatSeed: state.chatSeed,
-  composerSeed: state.composerSeed,
   computers: state.computers,
-  detail: state.detail,
   error: state.error,
   installProviderId: state.installProviderId,
-  modelsByProvider: state.modelsByProvider,
-  paneDetails: state.paneDetails,
   projects: state.projects,
   providers: state.providers,
   status: state.status,
   statusBySource: state.statusBySource,
-  subagentDetail: state.subagentDetail,
   threads: state.threads,
 });
+
+function AgentPane({
+  threadId,
+  focused,
+  activeProject,
+  projects,
+  computers,
+  hiddenModelIds,
+  baseProviders,
+  enabledProviderIds,
+  sidebarOpen,
+  onToggleSidebar,
+  openInEditor,
+  allowWorktreeOpen,
+  allowOpenInEditor,
+  onOpenInEditorChange,
+  openInEditorPath,
+  editorWorkspace,
+  dirtyPaths,
+  confirmDirtyFiles,
+  onSaveAllDirty,
+  visible,
+  lightSurface,
+  freshDraft,
+  onDraftChange,
+  onSwitchProject,
+  onClosePane,
+}: {
+  threadId: string;
+  focused: boolean;
+  activeProject: AgentProject;
+  projects: AgentProject[];
+  computers: AgentsState["computers"];
+  hiddenModelIds: string[];
+  baseProviders: AgentProviderInstance[];
+  enabledProviderIds: string[];
+  sidebarOpen: boolean;
+  onToggleSidebar?: () => void;
+  openInEditor: Parameters<typeof AgentConversation>[0]["openInEditor"];
+  allowWorktreeOpen: boolean;
+  allowOpenInEditor: boolean;
+  onOpenInEditorChange: Parameters<typeof AgentConversation>[0]["onOpenInEditorChange"];
+  openInEditorPath: (path: string, editor: Parameters<typeof AgentConversation>[0]["openInEditor"]) => void;
+  editorWorkspace: string;
+  dirtyPaths: string[];
+  confirmDirtyFiles: boolean;
+  onSaveAllDirty: () => Promise<boolean>;
+  visible: boolean | undefined;
+  lightSurface: boolean;
+  freshDraft: string;
+  onDraftChange: (text: string) => void;
+  onSwitchProject: (projectId: string) => void;
+  onClosePane?: () => void;
+}) {
+  const state = useAgentsSelector((snapshot) => ({
+    detail: focused ? snapshot.detail : snapshot.paneDetails[threadId],
+    subagentDetail: focused ? snapshot.subagentDetail : null,
+    modelsByProvider: snapshot.modelsByProvider,
+    catalogs: snapshot.catalogs,
+    composerSeed: snapshot.composerSeed,
+    providers: snapshot.providers,
+    status: snapshot.status,
+    statusBySource: snapshot.statusBySource,
+  }), shallowEqual);
+  const detail = state.detail?.thread.id === threadId ? state.detail : null;
+  if (!detail) return <div className="agents-pane-loading" />;
+  const source = detail.sourceId ?? detail.thread.sourceId ?? sourceOfId(detail.thread.id) ?? activeProject.sourceId ?? sourceOfId(activeProject.id);
+  const scoped = source
+    ? state.providers.filter((provider) => provider.sourceId === source || sourceOfId(provider.id) === source || provider.id.startsWith(`peer:${source}:`))
+    : baseProviders.filter((provider) => !provider.sourceId && !sourceOfId(provider.id) && (enabledProviderIds.length === 0 || enabledProviderIds.includes(provider.id)));
+  const paneProviders = scoped.some((provider) => provider.id === detail.thread.providerInstanceId)
+    ? scoped
+    : (() => {
+        const provider = state.providers.find((entry) => entry.id === detail.thread.providerInstanceId);
+        return provider ? [...scoped, provider] : scoped;
+      })();
+  const localId = computers.find((computer) => computer.local)?.id;
+  const status = !source
+    ? state.status
+    : localId && source === localId
+      ? (state.statusBySource[source] ?? state.status)
+      : (state.statusBySource[source] ?? null);
+  return (
+    <AgentConversation
+      detail={detail}
+      subagentDetail={focused ? state.subagentDetail : null}
+      onCloseSubagent={() => store.closeSubagent()}
+      project={activeProject}
+      projectName={activeProject.name}
+      projectPath={activeProject.path}
+      projects={projects}
+      computers={computers}
+      onSwitchProject={onSwitchProject}
+      initialDraft={freshDraft}
+      onDraftChange={onDraftChange}
+      sidebarOpen={sidebarOpen}
+      onToggleSidebar={onToggleSidebar}
+      openInEditor={openInEditor}
+      onOpenInEditorChange={onOpenInEditorChange}
+      onOpenInEditor={(editor, path) => openInEditorPath(path, editor)}
+      allowWorktreeOpen={allowWorktreeOpen}
+      editors={allowOpenInEditor ? ["arc", "vscode", "cursor", "zed"] : ["vscode", "cursor", "zed"]}
+      providers={paneProviders}
+      status={status}
+      modelsByProvider={state.modelsByProvider}
+      hiddenModelIds={hiddenModelIds}
+      catalogs={state.catalogs}
+      editorWorkspace={editorWorkspace}
+      dirtyPaths={dirtyPaths}
+      confirmDirtyFiles={confirmDirtyFiles}
+      onSaveAllDirty={onSaveAllDirty}
+      visible={visible !== false}
+      lightSurface={lightSurface}
+      seed={state.composerSeed}
+      onClosePane={onClosePane}
+      focused={focused}
+    />
+  );
+}
 
 export default function AgentsWorkspace({
   editorWorkspace,
@@ -328,45 +442,6 @@ export default function AgentsWorkspace({
   const activeThread = state.threads.find(
     (thread) => thread.id === state.activeThreadId,
   );
-  const sourceForDetail = (
-    detail: (typeof state.detail),
-    project: (typeof state.projects)[number] | undefined,
-  ) =>
-    detail?.sourceId ??
-    detail?.thread.sourceId ??
-    sourceOfId(detail?.thread.id) ??
-    project?.sourceId ??
-    sourceOfId(project?.id);
-  const providersForSource = (source?: string, providerId?: string) => {
-    const scoped = source
-      ? state.providers.filter(
-          (provider) =>
-            provider.sourceId === source ||
-            sourceOfId(provider.id) === source ||
-            provider.id.startsWith(`peer:${source}:`),
-        )
-      : baseProviders.filter(
-          (provider) =>
-            !provider.sourceId &&
-            !sourceOfId(provider.id) &&
-            (enabledProviderIds.length === 0 ||
-              enabledProviderIds.includes(provider.id)),
-        );
-    if (providerId && !scoped.some((provider) => provider.id === providerId)) {
-      const provider = state.providers.find((entry) => entry.id === providerId);
-      if (provider) return [...scoped, provider];
-    }
-    return scoped;
-  };
-  const statusForSource = (source?: string) => {
-    if (!source) return state.status;
-    const localId = state.computers.find((computer) => computer.local)?.id;
-    if (localId && source === localId) {
-      return state.statusBySource[source] ?? state.status;
-    }
-    return state.statusBySource[source] ?? null;
-  };
-
   useEffect(() => {
     const projectId = state.activeProjectId;
     const threadId = state.activeThreadId;
@@ -632,14 +707,7 @@ export default function AgentsWorkspace({
     }
     const threadId = node.groupId;
     const focused = threadId === state.activeThreadId;
-    const candidate = focused ? state.detail : state.paneDetails[threadId];
-    const detail = candidate?.thread.id === threadId ? candidate : null;
     const drop = paneDrop?.threadId === threadId ? paneDrop : null;
-    const paneSource =
-      detail && activeProject ? sourceForDetail(detail, activeProject) : undefined;
-    const paneProviders = detail
-      ? providersForSource(paneSource, detail.thread.providerInstanceId)
-      : [];
     return (
       <div
         key={threadId}
@@ -651,26 +719,16 @@ export default function AgentsWorkspace({
         onDragLeave={paneDragLeave}
         onDrop={(event) => paneDropThread(event, threadId)}
       >
-        {detail && activeProject ? (
-          <AgentConversation
-            key={threadId}
-            detail={detail}
-            subagentDetail={focused ? state.subagentDetail : null}
-            onCloseSubagent={() => store.closeSubagent()}
-            project={activeProject}
-            projectName={activeProject.name}
-            projectPath={activeProject.path}
+        {activeProject ? (
+          <AgentPane
+            threadId={threadId}
+            focused={focused}
+            activeProject={activeProject}
             projects={state.projects}
             computers={state.computers}
-            onSwitchProject={(projectId) => void openFreshChat(projectId)}
-            initialDraft={freshDrafts[activeProject.id] ?? ""}
-            onDraftChange={(text) =>
-              setFreshDrafts((current) => {
-                if (text) return { ...current, [activeProject.id]: text };
-                const { [activeProject.id]: _removed, ...rest } = current;
-                return rest;
-              })
-            }
+            hiddenModelIds={hiddenModelIds}
+            baseProviders={baseProviders}
+            enabledProviderIds={enabledProviderIds}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={
               showSidebarToggle && first
@@ -681,28 +739,28 @@ export default function AgentsWorkspace({
                 : undefined
             }
             openInEditor={openInEditor}
-            onOpenInEditorChange={onOpenInEditorChange}
-            onOpenInEditor={(editor, path) => void openInEditorPath(path, editor)}
             allowWorktreeOpen={allowWorktreeOpen}
-            editors={
-              allowOpenInEditor
-                ? ["arc", "vscode", "cursor", "zed"]
-                : ["vscode", "cursor", "zed"]
-            }
-            providers={paneProviders}
-            status={statusForSource(paneSource)}
-            modelsByProvider={state.modelsByProvider}
-            hiddenModelIds={hiddenModelIds}
-            catalogs={state.catalogs}
+            allowOpenInEditor={allowOpenInEditor}
+            onOpenInEditorChange={onOpenInEditorChange}
+            openInEditorPath={(path, editor) => {
+              void openInEditorPath(path, editor);
+            }}
             editorWorkspace={editorWorkspace}
             dirtyPaths={editorDirtyPaths}
             confirmDirtyFiles={confirmDirtyFiles}
             onSaveAllDirty={onSaveAllDirty}
-            visible={visible !== false}
+            visible={visible}
             lightSurface={lightSurface}
-            seed={state.composerSeed}
+            freshDraft={freshDrafts[activeProject.id] ?? ""}
+            onDraftChange={(text) =>
+              setFreshDrafts((current) => {
+                if (text) return { ...current, [activeProject.id]: text };
+                const { [activeProject.id]: _removed, ...rest } = current;
+                return rest;
+              })
+            }
+            onSwitchProject={(projectId) => void openFreshChat(projectId)}
             onClosePane={paneThreadIds.length > 1 ? () => closePane(threadId) : undefined}
-            focused={focused}
           />
         ) : (
           <div className="agents-pane-loading" />

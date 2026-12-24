@@ -58,6 +58,29 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   workspace_grant_access: () => true,
   workspace_set_current: () => null,
   workspace_pick: () => PREVIEW_WORKSPACE,
+  workspace_scan_files: (args) => {
+    const root = arg(args, "root");
+    const includeHidden = Boolean(args?.includeHidden);
+    const ignored = new Set(["node_modules", ".git", "dist", "build", ".next", "target", "__pycache__", ".venv", "venv", ".cache"]);
+    const files: { name: string; path: string; kind: "directory" | "file" }[] = [];
+    const hiddenGrants: { path: string; directory: boolean }[] = [];
+    const pending = [{ folder: root, prefix: "" }];
+    while (pending.length && files.length < 5000) {
+      const current = pending.pop();
+      if (!current) break;
+      for (const entry of readFixtureDir(current.folder)) {
+        if (ignored.has(entry.name)) continue;
+        if (entry.name.startsWith(".")) {
+          if (!includeHidden) continue;
+          hiddenGrants.push({ path: `${current.folder}/${entry.name}`, directory: entry.isDirectory });
+        }
+        const relative = current.prefix ? `${current.prefix}/${entry.name}` : entry.name;
+        files.push({ name: entry.name, path: relative, kind: entry.isDirectory ? "directory" : "file" });
+        if (entry.isDirectory) pending.push({ folder: `${current.folder}/${entry.name}`, prefix: relative });
+      }
+    }
+    return { files, hiddenGrants, reachedLimit: false };
+  },
   watch_project: () => null,
   unwatch_project: () => null,
   updater_check: () => null,

@@ -50,27 +50,33 @@ pub(super) fn normalize_stored_paths(
     changed
 }
 
-pub(super) fn repair_all(state: &mut AgentState) -> Result<(), String> {
-    if normalize_stored_paths(
+pub(super) fn repair_indexes(state: &mut AgentState) -> Result<(), String> {
+    let projects_changed = normalize_stored_paths(
         &mut state.projects,
         &mut state.threads,
         simplify_stored_path,
-    ) {
+    );
+    if projects_changed {
         save_projects(state)?;
     }
-    let thread_ids: Vec<String> = state
-        .threads
-        .iter()
-        .map(|thread| thread.id.clone())
-        .collect();
-    let mut records: Vec<(String, Vec<AgentRecord>)> = Vec::new();
-    for thread_id in &thread_ids {
-        ensure_thread_loaded(state, thread_id);
+    let mut pins_cleared = false;
+    for thread in &mut state.threads {
+        if thread.pinned_at.take().is_some() {
+            pins_cleared = true;
+        }
     }
+    if projects_changed || pins_cleared {
+        save_threads(state)?;
+    }
+    Ok(())
+}
+
+pub(super) fn repair_loaded_thread(state: &mut AgentState, thread_id: &str) {
     let now = iso_now();
     let stale: Vec<AgentSubagent> = state
         .subagents
         .values()
+        .filter(|subagent| subagent.thread_id == thread_id)
         .filter(|subagent| matches!(subagent.status.as_str(), "starting" | "running" | "waiting"))
         .cloned()
         .collect();
@@ -82,24 +88,34 @@ pub(super) fn repair_all(state: &mut AgentState) -> Result<(), String> {
             ..subagent
         };
         state.subagents.insert(next.id.clone(), next.clone());
-        let thread_id = next.thread_id.clone();
-        state
+        if let Err(error) = state
             .store
-            .append_record(&thread_id, &AgentRecord::Subagent { subagent: next })?;
-    }
-    for thread in &mut state.threads {
-        let thread_records =
-            recovery::repair_thread(thread, &mut state.runs, &mut state.approvals, &iso_now());
-        if !thread_records.is_empty() {
-            records.push((thread.id.clone(), thread_records));
+            .append_record(thread_id, &AgentRecord::Subagent { subagent: next })
+        {
+            eprintln!("[agent] event=transcript_repair_failed error={error}");
         }
     }
-    for (thread_id, thread_records) in records {
-        for record in thread_records {
-            state.store.append_record(&thread_id, &record)?;
+    let Some(index) = thread_index(state, thread_id) else {
+        return;
+    };
+    let previous_status = state.threads[index].ui_status;
+    let records = recovery::repair_thread(
+        &mut state.threads[index],
+        &mut state.runs,
+        &mut state.approvals,
+        &now,
+    );
+    let status_changed = state.threads[index].ui_status != previous_status;
+    if !records.is_empty() || status_changed {
+        for record in records {
+            if let Err(error) = state.store.append_record(thread_id, &record) {
+                eprintln!("[agent] event=transcript_repair_failed error={error}");
+            }
+        }
+        if let Err(error) = save_threads(state) {
+            eprintln!("[agent] event=threads_write_failed error={error}");
         }
     }
-    save_threads(state)
 }
 
 #[cfg(test)]

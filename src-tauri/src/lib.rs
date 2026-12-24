@@ -9,6 +9,7 @@ mod linux_vblank;
 #[cfg(target_os = "linux")]
 mod linux_webview;
 mod peer;
+mod perf;
 mod plugin;
 mod preview;
 mod preview_browser;
@@ -19,6 +20,7 @@ mod stt;
 mod sync;
 mod terminal;
 mod toolpath;
+mod traversal;
 mod tray;
 mod updater;
 mod usage;
@@ -229,6 +231,7 @@ pub fn run() {
             workspace_access_allowed,
             workspace_grant_access,
             workspace_allow_hidden_paths,
+            workspace_scan_files,
             workspace_set_current,
             workspace_import_paths,
             remote::remote_config_set,
@@ -379,8 +382,10 @@ pub fn run() {
             app_quit
         ])
         .setup(|app| {
+            perf::mark("process_setup_start");
             start_tool_path_capture();
             restore_workspace_access(app.handle());
+            perf::mark("workspace_access_restored");
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -393,6 +398,7 @@ pub fn run() {
             let agent = agent::AgentManager::new(app.handle())
                 .map_err(|error| format!("Could not start the Agents workspace: {error}"))?;
             app.manage(agent);
+            perf::mark("agent_manager_ready");
             let app_data = app
                 .path()
                 .app_data_dir()
@@ -406,10 +412,19 @@ pub fn run() {
                 remote.map_err(|error| format!("Could not load remote settings: {error}"))?;
             remote.start_if_auto();
             app.manage(remote);
-            if let Err(error) = tray::setup(app.handle()) {
-                eprintln!("[tray] setup failed error={error}");
-            }
-            agent::notify::request_permission(app.handle());
+            let tray_app = app.handle().clone();
+            perf::mark("remote_ready");
+            std::thread::spawn(move || {
+                if let Err(error) = tray::setup(&tray_app) {
+                    eprintln!("[tray] setup failed error={error}");
+                }
+                perf::mark("tray_ready");
+            });
+            let notify_app = app.handle().clone();
+            std::thread::spawn(move || {
+                agent::notify::request_permission(&notify_app);
+            });
+            perf::mark("process_setup_end");
             Ok(())
         })
         .build(tauri::generate_context!())

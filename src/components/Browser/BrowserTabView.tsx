@@ -16,6 +16,7 @@ import {
 import { Button, EmptyState, IconButton, Input } from "../../ui";
 import type { PreviewBrowserTab } from "./types";
 import { normalizeUrl, previewLabel } from "./browserUrl";
+import { perfMark } from "../../lib/perf";
 type TabViewProps = {
   panelKey: string;
   browserTab: PreviewBrowserTab;
@@ -112,8 +113,15 @@ export default function BrowserTabView({
   const visibleRef = useRef(false);
   const requestedUrl = useRef("");
   const ensurePromise = useRef<Promise<void> | null>(null);
+  const lastBoundsKey = useRef("");
+  const lastVisible = useRef<boolean | null>(null);
   const browserTabRef = useRef(browserTab);
   const onChangeRef = useRef(onChange);
+
+  useEffect(() => {
+    lastBoundsKey.current = "";
+    lastVisible.current = null;
+  }, [label]);
 
   useEffect(() => {
     browserTabRef.current = browserTab;
@@ -146,22 +154,40 @@ export default function BrowserTabView({
     };
   }, [appZoom]);
 
-  const setVisible = useCallback(() => {
-    if (!isTauri()) return;
-    void invoke("preview_webview_set_visible", {
-      label,
-      visible: visibleRef.current && Boolean(measure()),
-    }).catch(() => undefined);
-  }, [label, measure]);
+  const setVisible = useCallback(
+    (knownBounds?: PreviewBounds | null) => {
+      if (!isTauri()) return;
+      const bounds =
+        knownBounds === undefined ? measure() : knownBounds;
+      const visible = visibleRef.current && Boolean(bounds);
+      if (lastVisible.current === visible) return;
+      lastVisible.current = visible;
+      void invoke("preview_webview_set_visible", {
+        label,
+        visible,
+      }).catch(() => {
+        lastVisible.current = null;
+      });
+    },
+    [label, measure],
+  );
 
   const ensure = useCallback(
     (url: string) => {
       if (!isTauri() || !url) return;
       const bounds = measure();
       if (!bounds) return;
+      lastBoundsKey.current = `${bounds.x}|${bounds.y}|${bounds.width}|${bounds.height}`;
+      perfMark("preview_open_start", { label });
       const pending = invoke("preview_webview_ensure", { label, url, bounds })
-        .then(() => setVisible())
-        .catch((error_: unknown) => setError(String(error_)));
+        .then(() => {
+          lastVisible.current = null;
+          setVisible(bounds);
+          perfMark("preview_open_end", { label });
+        })
+        .catch((error_: unknown) => {
+          setError(String(error_));
+        });
       ensurePromise.current = pending;
       void pending;
     },
@@ -229,13 +255,19 @@ export default function BrowserTabView({
       frame = 0;
       const bounds = measure();
       if (!bounds) {
-        setVisible();
+        setVisible(null);
         return;
       }
-      void invoke("preview_webview_set_bounds", { label, bounds }).catch(
-        () => undefined,
-      );
-      setVisible();
+      const key = `${bounds.x}|${bounds.y}|${bounds.width}|${bounds.height}`;
+      if (key !== lastBoundsKey.current) {
+        lastBoundsKey.current = key;
+        void invoke("preview_webview_set_bounds", { label, bounds }).catch(
+          () => {
+            lastBoundsKey.current = "";
+          },
+        );
+      }
+      setVisible(bounds);
     };
     const schedule = () => {
       if (frame) return;

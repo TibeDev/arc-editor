@@ -1,4 +1,6 @@
 import "./lib/tauriTransport";
+import { perfMark } from "./lib/perf";
+perfMark("frontend_boot_start");
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -9,7 +11,12 @@ import "./styles/motion.css";
 import "./styles/styles.css";
 
 migrateStorageNamespace();
+perfMark("storage_namespace_ready");
 void document.fonts.load('400 13px Allo');
+document.fonts.addEventListener("loadingdone", () => perfMark("fonts_ready"), {
+  once: true,
+});
+perfMark("styles_ready");
 
 const disableBrowserBehaviors = () => {
   window.addEventListener("contextmenu", (event) => event.preventDefault());

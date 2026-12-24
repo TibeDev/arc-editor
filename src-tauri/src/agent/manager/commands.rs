@@ -214,15 +214,7 @@ pub(crate) fn local_agent_thread_list(
 ) -> Vec<AgentThreadSummary> {
     let state = manager;
 
-    let mut state = state.lock();
-    let thread_ids: Vec<String> = state
-        .threads
-        .iter()
-        .map(|thread| thread.id.clone())
-        .collect();
-    for thread_id in &thread_ids {
-        ensure_thread_loaded(&mut state, thread_id);
-    }
+    let state = state.lock();
     let mut threads: Vec<AgentThreadSummary> = state
         .threads
         .iter()
@@ -236,7 +228,19 @@ pub(crate) fn local_agent_thread_list(
         .map(|thread| {
             let mut summary = AgentThreadSummary::from(thread);
             summary.has_messages = thread_has_messages(&state, &thread.id);
-            summary.subagents = subagent_summaries(&state, &thread.id);
+            summary.subagents = if state.loaded_threads.contains(&thread.id) {
+                subagent_summaries(&state, &thread.id)
+            } else {
+                let mut subagents: Vec<AgentSubagentSummary> = state
+                    .store
+                    .thread_meta(&thread.id)
+                    .subagents
+                    .iter()
+                    .map(AgentSubagentSummary::from)
+                    .collect();
+                subagents.sort_by(|a, b| a.updated_at.cmp(&b.updated_at));
+                subagents
+            };
             summary
         })
         .collect();
@@ -416,6 +420,7 @@ pub(crate) async fn local_agent_thread_open(
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
         ensure_thread_loaded(&mut state, &thread_id);
+        repair_loaded_thread(&mut state, &thread_id);
         state.threads[index].last_visited_at = Some(iso_now());
         save_threads(&state)?;
         (state.threads[index].clone(), index)
@@ -493,6 +498,7 @@ pub(crate) fn local_agent_subagent_open(
         .cloned()
         .ok_or_else(|| "Subagent not found.".to_string())?;
     ensure_thread_loaded(&mut state, &subagent.thread_id);
+    repair_loaded_thread(&mut state, &subagent.thread_id);
     let items = state
         .items
         .get(&subagent.thread_id)

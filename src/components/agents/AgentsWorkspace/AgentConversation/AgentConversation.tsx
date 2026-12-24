@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useMemo, useState } from "react";
 import {
   PanelLeftClose,
   PanelLeftOpen,
@@ -193,32 +193,6 @@ export default function AgentConversation({
     busy &&
     handoff.baseline !== null &&
     detail.items.length <= handoff.baseline + 1;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!busy) return;
-    const start = window.setTimeout(() => setNow(Date.now()), 0);
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      window.clearTimeout(start);
-      window.clearInterval(timer);
-    };
-  }, [busy, thread.id]);
-  const elapsed = activeRun
-    ? Math.max(
-        0,
-        Math.floor((now - Date.parse(activeRun.startedAt)) / 1000),
-      )
-    : 0;
-  const lastItem = detail.items.at(-1);
-  const activity = handoffActive
-    ? "Handing over context"
-    : lastItem?.kind === "tool" && lastItem.status === "running"
-      ? "Running tool"
-      : elapsed < 6
-        ? "Thinking"
-        : elapsed < 18
-          ? "Planning"
-          : "Building";
   const lastCompletedRun = [...detail.runs]
     .reverse()
     .find((run) => run.status === "completed" && run.endedAt);
@@ -236,22 +210,33 @@ export default function AgentConversation({
     subagentDetail && subagentDetail.subagent.threadId === thread.id
       ? subagentDetail
       : null;
-  const pending = [
-    ...detail.approvals
-      .filter((approval) => !approval.decision)
-      .map((approval) => ({
-        kind: "approval" as const,
-        createdAt: approval.createdAt,
-        approval,
-      })),
-    ...detail.questions
-      .filter((question) => question.status === "pending")
-      .map((question) => ({
-        kind: "question" as const,
-        createdAt: question.createdAt,
-        question,
-      })),
-  ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const pending = useMemo(
+    () =>
+      [
+        ...detail.approvals
+          .filter((approval) => !approval.decision)
+          .map((approval) => ({
+            kind: "approval" as const,
+            createdAt: approval.createdAt,
+            approval,
+          })),
+        ...detail.questions
+          .filter((question) => question.status === "pending")
+          .map((question) => ({
+            kind: "question" as const,
+            createdAt: question.createdAt,
+            question,
+          })),
+      ].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    [detail.approvals, detail.questions],
+  );
+  const composerHistory = useMemo(
+    () =>
+      detail.items
+        .filter((item) => item.kind === "user" && item.text)
+        .map((item) => item.text ?? ""),
+    [detail.items],
+  );
 
   const selectedModel: AgentModelRef | undefined = (() => {
     const model = models.find(
@@ -371,9 +356,7 @@ export default function AgentConversation({
       busy={busy}
       commands={catalogs[providerId]?.commands ?? []}
       skills={catalogs[providerId]?.skills ?? []}
-      history={detail.items
-        .filter((item) => item.kind === "user" && item.text)
-        .map((item) => item.text ?? "")}
+      history={composerHistory}
       providers={composerProviders}
       providerId={providerId}
       projectPath={projectPath}
@@ -521,7 +504,15 @@ export default function AgentConversation({
             questions={detail.questions}
             activity={
               busy
-                ? { status: thread.uiStatus, elapsed, label: activity }
+                ? {
+                    status: thread.uiStatus,
+                    startedAt: activeRun?.startedAt ?? thread.updatedAt,
+                    handoffActive,
+                    runningTool:
+                      !handoffActive &&
+                      detail.items.at(-1)?.kind === "tool" &&
+                      detail.items.at(-1)?.status === "running",
+                  }
                 : undefined
             }
             workedFor={busy ? "" : workedFor}

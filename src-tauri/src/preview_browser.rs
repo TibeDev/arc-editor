@@ -632,6 +632,36 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "perf benchmark"]
+    fn perf_preview_bounds_and_history() {
+        let bounds = PreviewBounds {
+            x: 10.0,
+            y: 20.0,
+            width: 640.0,
+            height: 480.0,
+        };
+        let mut samples = crate::perf::PerfSamples::new();
+        for _ in 0..9 {
+            samples.time(|| {
+                let mut history = PreviewHistory::default();
+                for index in 0..2000 {
+                    let rect = bounds.rect().unwrap();
+                    std::hint::black_box(rect);
+                    history.record(&format!("http://127.0.0.1/{index}"));
+                }
+                std::hint::black_box(history.flags());
+            });
+        }
+        samples.report(
+            "preview",
+            "bounds validation + history record x2000",
+            "src-tauri/src/preview_browser.rs PreviewBounds::rect + PreviewHistory::record",
+            2,
+            7,
+        );
+    }
+
+    #[test]
     fn sanitizes_preview_labels() {
         assert_eq!(
             sanitize_preview_label("internal:preview:1760000000000-1"),

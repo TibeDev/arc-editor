@@ -48,6 +48,21 @@ pub struct ThreadsIndex {
 }
 
 pub const MODEL_CACHE_FILE: &str = "models.json";
+pub const THREAD_SUMMARIES_FILE: &str = "summaries.json";
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadMeta {
+    pub has_items: bool,
+    pub has_user: bool,
+    pub subagents: Vec<AgentSubagent>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ThreadSummariesIndex {
+    pub version: u32,
+    pub threads: HashMap<String, ThreadMeta>,
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -118,6 +133,8 @@ pub struct AgentStore {
     threads_dir: PathBuf,
     streaming: Mutex<HashMap<StreamKey, StreamingItem>>,
     ephemeral: Mutex<HashSet<String>>,
+    summaries: Mutex<HashMap<String, ThreadMeta>>,
+    summaries_dirty: Mutex<bool>,
 }
 
 impl AgentStore {
@@ -131,11 +148,19 @@ impl AgentStore {
             let _ = fs::set_permissions(&root, fs::Permissions::from_mode(0o700));
             let _ = fs::set_permissions(&threads_dir, fs::Permissions::from_mode(0o700));
         }
+        let summaries = fs::read_to_string(root.join(THREAD_SUMMARIES_FILE))
+            .ok()
+            .and_then(|text| serde_json::from_str::<ThreadSummariesIndex>(&text).ok())
+            .filter(|index| index.version <= INDEX_VERSION)
+            .map(|index| index.threads)
+            .unwrap_or_default();
         Ok(Self {
             root,
             threads_dir,
             streaming: Mutex::new(HashMap::new()),
             ephemeral: Mutex::new(HashSet::new()),
+            summaries: Mutex::new(summaries),
+            summaries_dirty: Mutex::new(false),
         })
     }
 
@@ -241,6 +266,11 @@ impl AgentStore {
             let sync = synced.insert(thread_id.clone());
             let _ = self.write_record(&thread_id, &AgentRecord::Item { item }, sync);
         }
+        self.save_summaries();
+    }
+
+    pub fn flush_summaries(&self) {
+        self.save_summaries();
     }
 
     pub fn set_ephemeral(&self, thread_id: &str, ephemeral: bool) {
@@ -336,7 +366,117 @@ impl AgentStore {
             .and_then(|_| file.write_all(b"\n"))
             .and_then(|_| if sync { file.sync_data() } else { Ok(()) })
             .map_err(|error| format!("Could not append transcript: {error}"))?;
+        self.record_summary(thread_id, record);
+        if sync {
+            self.save_summaries();
+        }
         Ok(())
+    }
+
+    fn record_summary(&self, thread_id: &str, record: &AgentRecord) {
+        {
+            let mut summaries = self.summaries.lock_or_recover();
+            let meta = summaries.entry(thread_id.to_string()).or_default();
+            match record {
+                AgentRecord::Item { item } => {
+                    meta.has_items = true;
+                    if item.kind == "user" {
+                        meta.has_user = true;
+                    }
+                }
+                AgentRecord::Subagent { subagent } => {
+                    if let Some(existing) = meta
+                        .subagents
+                        .iter_mut()
+                        .find(|entry| entry.id == subagent.id)
+                    {
+                        *existing = subagent.clone();
+                    } else {
+                        meta.subagents.push(subagent.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        *self.summaries_dirty.lock_or_recover() = true;
+    }
+
+    fn save_summaries(&self) {
+        let (dirty, threads) = {
+            let summaries = self.summaries.lock_or_recover();
+            let mut flag = self.summaries_dirty.lock_or_recover();
+            let dirty = *flag;
+            *flag = false;
+            (dirty, summaries.clone())
+        };
+        if !dirty {
+            return;
+        }
+        let index = ThreadSummariesIndex {
+            version: INDEX_VERSION,
+            threads,
+        };
+        if let Err(error) = write_private_file(
+            &self.root.join(THREAD_SUMMARIES_FILE),
+            &serde_json::to_vec_pretty(&index).unwrap_or_default(),
+        ) {
+            eprintln!("[agent] event=thread_summaries_write_failed error={error}");
+            *self.summaries_dirty.lock_or_recover() = true;
+        }
+    }
+
+    pub fn thread_meta(&self, thread_id: &str) -> ThreadMeta {
+        if let Some(meta) = self.summaries.lock_or_recover().get(thread_id).cloned() {
+            return meta;
+        }
+        let meta = self.scan_thread_meta(thread_id);
+        self.summaries
+            .lock_or_recover()
+            .insert(thread_id.to_string(), meta.clone());
+        *self.summaries_dirty.lock_or_recover() = true;
+        self.save_summaries();
+        meta
+    }
+
+    fn scan_thread_meta(&self, thread_id: &str) -> ThreadMeta {
+        let mut meta = ThreadMeta::default();
+        let Ok(path) = self.thread_path(thread_id) else {
+            return meta;
+        };
+        let Ok(file) = fs::File::open(&path) else {
+            return meta;
+        };
+        for line in BufReader::new(file).lines() {
+            let Ok(line) = line else { continue };
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<AgentRecord>(line) {
+                Ok(AgentRecord::Item { item }) => {
+                    meta.has_items = true;
+                    if item.kind == "user" {
+                        meta.has_user = true;
+                    }
+                }
+                Ok(AgentRecord::Subagent { subagent }) => {
+                    if let Some(existing) = meta
+                        .subagents
+                        .iter_mut()
+                        .find(|entry| entry.id == subagent.id)
+                    {
+                        *existing = subagent;
+                    } else {
+                        meta.subagents.push(subagent);
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    eprintln!("[agent] event=corrupt_transcript_line error={error}");
+                }
+            }
+        }
+        meta
     }
 
     pub fn read_records(&self, thread_id: &str) -> Result<Vec<AgentRecord>, String> {
@@ -386,6 +526,10 @@ impl AgentStore {
     pub fn delete_thread_file(&self, thread_id: &str) -> Result<(), String> {
         self.streaming()
             .retain(|(entry_thread, _), _| entry_thread != thread_id);
+        if self.summaries.lock_or_recover().remove(thread_id).is_some() {
+            *self.summaries_dirty.lock_or_recover() = true;
+            self.save_summaries();
+        }
         let path = self.thread_path(thread_id)?;
         if path.exists() {
             fs::remove_file(&path)
@@ -846,6 +990,56 @@ mod tests {
         let store = AgentStore::new(root.clone()).unwrap();
         assert!(store.root().starts_with(std::env::temp_dir()));
         assert_eq!(store.root(), root.as_path());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn thread_summaries_track_messages_and_subagents_across_reload() {
+        let root = temp_root("summaries");
+        let store = AgentStore::new(root.clone()).unwrap();
+        let assistant_only = assistant("reply");
+        assert!(!store.thread_meta("thread-1").has_user);
+        store
+            .append_record(
+                "thread-1",
+                &AgentRecord::Item {
+                    item: assistant_only,
+                },
+            )
+            .unwrap();
+        assert!(store.thread_meta("thread-1").has_items);
+        assert!(!store.thread_meta("thread-1").has_user);
+        let mut user = assistant("question");
+        user.id = "user-1".into();
+        user.kind = "user".into();
+        store
+            .append_record("thread-1", &AgentRecord::Item { item: user })
+            .unwrap();
+        let subagent = AgentSubagent {
+            id: "child-1".into(),
+            thread_id: "thread-1".into(),
+            parent_subagent_id: None,
+            title: "Explore".into(),
+            agent: Some("explore".into()),
+            status: "running".into(),
+            last_activity: Some("Reading".into()),
+            started_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:01.000Z".into(),
+        };
+        store
+            .append_record(
+                "thread-1",
+                &AgentRecord::Subagent {
+                    subagent: subagent.clone(),
+                },
+            )
+            .unwrap();
+        store.flush_summaries();
+        let reloaded = AgentStore::new(root.clone()).unwrap();
+        let meta = reloaded.thread_meta("thread-1");
+        assert!(meta.has_items && meta.has_user);
+        assert_eq!(meta.subagents.len(), 1);
+        assert_eq!(meta.subagents[0].status, "running");
         fs::remove_dir_all(root).unwrap();
     }
 }

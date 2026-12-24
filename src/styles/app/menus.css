@@ -70,7 +70,6 @@
   place-items: start center;
   padding:12vh var(--space-2xl) var(--space-2xl);
   background: #000a;
-  backdrop-filter: var(--glass-overlay-filter);
 }
 .command-palette-dialog {
   width: min(640px, 94vw);

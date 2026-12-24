@@ -1,6 +1,7 @@
 const BLOCKED_COMMANDS = new Set([
   "workspace_grant_access",
   "workspace_allow_hidden_paths",
+  "workspace_scan_files",
   "updater_check",
   "updater_install",
   "agent_provider_detect",
