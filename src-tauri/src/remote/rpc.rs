@@ -1,5 +1,5 @@
 use crate::agent::manager;
-use crate::agent::types::AgentModelRef;
+use crate::agent::types::{AgentModelRef, AgentSidebarEntry};
 use crate::agent::AgentManager;
 use crate::process::ProcessManager;
 use crate::push::PushState;
@@ -210,6 +210,35 @@ struct ThreadCreateArgs {
     provider_instance_id: String,
     #[serde(default)]
     model: Option<AgentModelRef>,
+    #[serde(default)]
+    folder_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderCreateArgs {
+    project_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderArgs {
+    folder_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderRenameArgs {
+    folder_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SidebarOrderArgs {
+    project_id: String,
+    entries: Vec<AgentSidebarEntry>,
 }
 
 #[derive(Deserialize)]
@@ -495,9 +524,67 @@ rpc!(
                 args.project_id,
                 args.provider_instance_id,
                 args.model,
+                args.folder_id,
             )
             .await,
         )
+    }
+);
+rpc!(
+    rpc_agent_folder_list,
+    ThreadListArgs,
+    |ctx, session, app, args| {
+        Ok(json!(manager::agent_folder_list(
+            app.state::<AgentManager>(),
+            args.project_id,
+        )))
+    }
+);
+rpc!(
+    rpc_agent_folder_create,
+    FolderCreateArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_folder_create(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.project_id,
+            args.name,
+        ))
+    }
+);
+rpc!(
+    rpc_agent_folder_rename,
+    FolderRenameArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_folder_rename(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.folder_id,
+            args.name,
+        ))
+    }
+);
+rpc!(
+    rpc_agent_folder_delete,
+    FolderArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_folder_delete(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.folder_id,
+        ))
+    }
+);
+rpc!(
+    rpc_agent_sidebar_order,
+    SidebarOrderArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_sidebar_order(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.project_id,
+            args.entries,
+        ))
     }
 );
 rpc!(
@@ -867,6 +954,31 @@ const METHODS: &[Rpc] = &[
         call: rpc_agent_project_set_trust,
     },
     Rpc {
+        name: "agent_folder_list",
+        scope: READ,
+        call: rpc_agent_folder_list,
+    },
+    Rpc {
+        name: "agent_folder_create",
+        scope: OPERATE,
+        call: rpc_agent_folder_create,
+    },
+    Rpc {
+        name: "agent_folder_rename",
+        scope: OPERATE,
+        call: rpc_agent_folder_rename,
+    },
+    Rpc {
+        name: "agent_folder_delete",
+        scope: OPERATE,
+        call: rpc_agent_folder_delete,
+    },
+    Rpc {
+        name: "agent_sidebar_order",
+        scope: OPERATE,
+        call: rpc_agent_sidebar_order,
+    },
+    Rpc {
         name: "agent_provider_list",
         scope: READ,
         call: rpc_agent_provider_list,
@@ -1166,6 +1278,26 @@ mod tests {
         }))
         .is_ok());
         assert!(decode::<NoArgs>(Value::Null).is_ok());
+    }
+
+    #[test]
+    fn folder_methods_are_scoped() {
+        assert_eq!(find_method("agent_folder_list").unwrap().scope, READ);
+        for name in [
+            "agent_folder_create",
+            "agent_folder_rename",
+            "agent_folder_delete",
+            "agent_sidebar_order",
+        ] {
+            assert_eq!(find_method(name).unwrap().scope, OPERATE, "{name}");
+        }
+        let args: ThreadCreateArgs = decode(json!({
+            "projectId": "project-1",
+            "providerInstanceId": "opencode-default",
+            "folderId": "folder-1"
+        }))
+        .unwrap();
+        assert_eq!(args.folder_id.as_deref(), Some("folder-1"));
     }
 
     #[test]

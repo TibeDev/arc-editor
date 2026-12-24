@@ -36,6 +36,42 @@
   line-height: var(--leading-tight);
 }
 
+.agents-chat-topbar-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  line-height: var(--leading-tight);
+}
+
+.agents-chat-topbar-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-chat-topbar-project {
+  flex: 0 1 auto;
+}
+
+.agents-chat-topbar-model {
+  flex: 0 0 auto;
+}
+
+.agents-chat-topbar-branch {
+  flex: 0 0 auto;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-pill);
+}
+
+.agents-chat-topbar-branch.is-worktree {
+  border-style: dashed;
+}
+
 .agents-open-in {
   display: inline-flex;
   position: relative;

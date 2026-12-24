@@ -107,6 +107,16 @@
   justify-content: flex-end;
   gap:var(--space-sm);
 }
+.arc-dialog-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--app-secondary, var(--text));
+  cursor: pointer;
+}
+.arc-dialog-checkbox input {
+  accent-color: var(--app-accent, var(--accent));
+}
 .arc-plugin-overlay.arc-dialog-overlay {
   z-index: var(--z-dialog);
   background: var(--app-overlay);

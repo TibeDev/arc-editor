@@ -4,18 +4,14 @@ import { errorMessage } from "../../../../../lib/errors";
 import { Check, GitBranch } from "lucide-react";
 import usePopoverLayout from "../../../common/usePopoverLayout";
 import useMenuKeyboard from "../../../common/useMenuKeyboard";
+import { invalidateGitBranch } from "../../../common/useGitBranch";
+import type { GitBranchInfo } from "../../../common/useGitBranch";
 import { Button, useAnchoredPopover } from "../../../../../ui";
-
-type BranchStatus = {
-  isRepo: boolean;
-  branch?: string | null;
-  branches: string[];
-};
 
 export default function AgentBranchPicker({ root }: { root: string }) {
   const [view, setView] = useState<{
     root: string;
-    status: BranchStatus | null;
+    status: GitBranchInfo | null;
     open: boolean;
     error: string;
   }>(() => ({ root, status: null, open: false, error: "" }));
@@ -34,7 +30,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
   const load = async () => {
     const request = ++requestRef.current;
     try {
-      const next = await invoke<BranchStatus>("github_status", { root });
+      const next = await invoke<GitBranchInfo>("github_status", { root });
       if (request !== requestRef.current) return;
       updateView({ status: next, error: "" });
     } catch (loadError) {
@@ -72,6 +68,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
     }
     try {
       await invoke("github_switch_branch", { root, branch });
+      invalidateGitBranch(root);
       updateView({ open: false });
       window.requestAnimationFrame(() => triggerRef.current?.focus());
       await load();

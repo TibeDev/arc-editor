@@ -1,5 +1,6 @@
 import {
   agentComputers,
+  agentFolders,
   agentModelCache,
   agentModels,
   agentModelsForProvider,
@@ -130,6 +131,28 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
     };
   },
   agent_project_list: () => agentProjects,
+  agent_folder_list: (args) => {
+    const projectId = arg(args, "projectId");
+    return projectId
+      ? agentFolders.filter((folder) => folder.projectId === projectId)
+      : agentFolders;
+  },
+  agent_folder_create: (args) => ({
+    id: "folder-preview-new",
+    projectId: arg(args, "projectId"),
+    name: arg(args, "name") || "New folder",
+    sortOrder: -1024,
+    createdAt: "",
+    updatedAt: "",
+  }),
+  agent_folder_rename: (args) => {
+    const folder =
+      agentFolders.find((entry) => entry.id === arg(args, "folderId")) ??
+      agentFolders[0];
+    return { ...folder, name: arg(args, "name") || folder.name };
+  },
+  agent_folder_delete: () => null,
+  agent_sidebar_order: () => null,
   agent_provider_list: (args) =>
     arg(args, "source") === "env-peer"
       ? peerAgentProviders.filter((provider) => provider.sourceId === "env-peer")
