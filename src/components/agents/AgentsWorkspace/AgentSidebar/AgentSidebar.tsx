@@ -32,7 +32,6 @@ import type {
 } from "../../../../lib/agents/types";
 import { sourceOfId } from "../../../../lib/agents/store";
 import { rememberFolder } from "../../../../lib/agents/folders";
-import { formatRelativeTime } from "../../../../lib/relativeTime";
 import { Button, IconButton, Input, useAnchoredPopover } from "../../../../ui";
 import { menuIndex, typeaheadIndex } from "../../../../lib/a11y";
 import { startThreadDrag } from "../agentPanes";
@@ -56,11 +55,17 @@ const AGENT_FOLDER_DRAG_TYPE = "application/x-arc-agent-folder";
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
 const STATUS_TEXT: Partial<Record<AgentThreadSummary["uiStatus"], string>> = {
-  working: "Working",
   "needs-input": "Needs input",
   done: "Done",
   error: "Error",
 };
+
+function formatElapsedShort(iso: string): string {
+  const seconds = Math.max(1, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  return `${Math.floor(seconds / 3600)}h`;
+}
 
 type Dragging =
   | { kind: "thread"; threadId: string }
@@ -82,7 +87,7 @@ function ThreadBranch({
       title={branch.title}
     >
       {branch.worktree ? <GitFork size={14} /> : <GitBranch size={14} />}
-      {branch.label}
+      <span className="agents-thread-branch-name">{branch.label}</span>
     </span>
   );
 }
@@ -687,7 +692,10 @@ export default function AgentSidebar({
     const rootLevel = options.rootLevel ?? false;
     const hint =
       dropHint?.key === `thread:${thread.id}` ? dropHint.position : null;
-    const statusText = STATUS_TEXT[thread.uiStatus];
+    const statusText =
+      thread.uiStatus === "working"
+        ? `Working for ${formatElapsedShort(thread.updatedAt)}`
+        : STATUS_TEXT[thread.uiStatus];
     return (
       <li
         key={thread.id}
@@ -770,7 +778,7 @@ export default function AgentSidebar({
           )}
           <button
             type="button"
-            className="agents-thread-button"
+            className={`agents-thread-button${statusText ? " has-status" : ""}`}
             draggable={!inSection && !search && !thread.archivedAt}
             onDragStart={(event) => {
               startThreadDrag(event, thread.id, thread.projectId);
@@ -780,28 +788,22 @@ export default function AgentSidebar({
             onClick={() => openThread(thread)}
             aria-current={thread.id === activeThreadId ? "true" : undefined}
           >
-            <span className="agents-thread-main">
-              <AgentStatusDot status={thread.uiStatus} />
+            <AgentStatusDot status={thread.uiStatus} />
+            <span className="agents-thread-content">
               <span className="agents-thread-title">{thread.title}</span>
+              {statusText ? (
+                <span className={`agents-thread-status agents-thread-status-${thread.uiStatus}`}>
+                  {statusText}
+                </span>
+              ) : null}
+            </span>
+            <span className="agents-thread-provider-stack">
               <span className="agents-thread-provider">
                 <ProviderIcon
                   driver={provider?.driver ?? "opencode"}
                   size={15}
                 />
               </span>
-            </span>
-            <span className="agents-thread-meta">
-              {inSection && project ? (
-                <span className="agents-thread-project">{project.name}</span>
-              ) : null}
-              {statusText ? (
-                <span className={`agents-thread-status agents-thread-status-${thread.uiStatus}`}>
-                  {statusText}
-                </span>
-              ) : null}
-              <time dateTime={thread.updatedAt}>
-                {formatRelativeTime(thread.updatedAt)}
-              </time>
               {project ? (
                 <ThreadBranch
                   root={thread.worktreePath ?? project.path}
