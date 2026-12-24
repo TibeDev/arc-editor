@@ -10,7 +10,7 @@ const MODIFIER_KEYS = new Set(['control', 'meta', 'shift', 'alt', 'altgraph']);
 const parsedShortcuts = new Map<string, ParsedShortcut>();
 
 /** Lowercase key name as shortcuts store it. The space key is stored as `space` because `+` splitting trims it. */
-export function shortcutKey(event: KeyboardEvent): string {
+function shortcutKey(event: KeyboardEvent): string {
   const key = event.key.toLowerCase();
   return key === ' ' ? 'space' : key;
 }

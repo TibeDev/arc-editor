@@ -7,22 +7,23 @@ import "../styles/app-themes.css";
 import "./preview.css";
 import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, resolveInterfaceFont, themeCss } from "../lib/settings";
 import { installTauriMock } from "./tauriMock";
+import { AppProviders } from "../app/state/AppProviders";
 import { PREVIEW_THEMES, previewSettings, previewThemes } from './fixtures/settings';
 import type { PreviewThemeId } from './fixtures/settings';
 import { PREVIEW_WORKSPACE } from "./fixtures/workspace";
-import RunDebugPanel from "../components/RunDebugPanel";
-import DebugConsole from "../components/DebugConsole";
-import DebugToolbar from "../components/DebugToolbar";
+import type { SettingsCategoryId } from "../lib/settingsIndex";
+import RunDebugPanel from "../components/RunDebugPanel/RunDebugPanel";
+import DebugConsole from "../components/DebugConsole/DebugConsole";
+import DebugToolbar from "../components/DebugToolbar/DebugToolbar";
 
-const SettingsPanel = lazy(() => import("../components/SettingsPanel"));
-const GithubPanel = lazy(() => import("../components/GithubPanel"));
-const IssuesPanel = lazy(() => import("../components/IssuesPanel"));
-const PluginPanel = lazy(() => import("../components/PluginPanel"));
-const BuildWizard = lazy(() => import("../components/BuildWizard"));
-const RemotePanel = lazy(() => import("../components/RemotePanel"));
-const DesktopAgentsWorkspace = lazy(() => import("../components/agents/DesktopAgentsWorkspace"));
+const SettingsPanel = lazy(() => import("../components/settings/SettingsPanel"));
+const GithubPanel = lazy(() => import("../components/GithubPanel/GithubPanel"));
+const IssuesPanel = lazy(() => import("../components/IssuesPanel/IssuesPanel"));
+const PluginPanel = lazy(() => import("../components/PluginPanel/PluginPanel"));
+const BuildWizard = lazy(() => import("../components/BuildWizard/BuildWizard"));
+const DesktopAgentsWorkspace = lazy(() => import("../components/agents/DesktopAgentsWorkspace/DesktopAgentsWorkspace"));
 
-const PREVIEW_SURFACES = ["settings", "github", "issues", "plugins", "agents", "build", "remote-panel", "run-debug", "debug-console", "debug-toolbar", "app"] as const;
+const PREVIEW_SURFACES = ["settings", "github", "issues", "plugins", "agents", "build", "run-debug", "debug-console", "debug-toolbar", "app"] as const;
 type Surface = (typeof PREVIEW_SURFACES)[number];
 
 const noop = () => undefined;
@@ -33,7 +34,7 @@ function isSurface(value: string): value is Surface {
   return (PREVIEW_SURFACES as readonly string[]).includes(value);
 }
 
-function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId): ReactNode {
+function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, initialCategory?: SettingsCategoryId): ReactNode {
   const settings = previewSettings(themeId);
   const { theme } = PREVIEW_THEMES[themeId];
   const themes = previewThemes();
@@ -41,29 +42,12 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
   switch (surface) {
     case "settings":
       return (
-        <SettingsPanel
-          settings={settings}
-          themes={themes}
-          appThemes={APP_THEMES}
-          onChange={noop}
-          onClose={noop}
-          onOpenThemeMaker={noop}
-          onOpenAppThemeBuilder={noop}
-          onOpenAppThemesFolder={noop}
-          customThemeIds={customThemeIds}
-          customAppThemeIds={new Set()}
-          onDeleteTheme={noop}
-          onDeleteAppTheme={noop}
-          onRefreshThemes={async () => undefined}
-          appVersion="0.0.0-preview"
-          updateAvailable={null}
-          updateChecking={false}
-          updateInstalling={false}
-          updateProgress={{ downloaded: 0, total: null }}
-          updateError=""
-          onCheckForUpdates={noop}
-          onInstallUpdate={noop}
-        />
+        <AppProviders>
+          <SettingsPanel
+            onClose={noop}
+            initialCategory={initialCategory}
+          />
+        </AppProviders>
       );
     case "github":
       return (
@@ -162,12 +146,6 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
           <div className="builder-host active">
             <BuildWizard onLaunch={noop} onCreateStarter={noop} />
           </div>
-        </section>
-      );
-    case "remote-panel":
-      return (
-        <section className="editor-pane">
-          <RemotePanel />
         </section>
       );
     case "run-debug":
@@ -285,7 +263,6 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId):
           <section className="editor-pane" />
           <DebugToolbar
             status="paused"
-            pausedReason="breakpoint"
             x={-1}
             y={-1}
             onContinueOrPause={noop}
@@ -318,11 +295,12 @@ export async function renderPreview(root: Root, params: URLSearchParams): Promis
   const surface: Surface = isSurface(requested) ? requested : "app";
   const themeParam = params.get("theme") ?? "modern";
   const themeId: PreviewThemeId = themeParam in PREVIEW_THEMES ? (themeParam as PreviewThemeId) : "modern";
+  const initialCategory: SettingsCategoryId | undefined = params.get("category") === "remote" ? "remote" : undefined;
   const width = Number(params.get("width"));
   if (Number.isFinite(width) && width > 0) document.documentElement.style.setProperty("--preview-width", `${width}px`);
 
+  seedAppStorage(themeId);
   if (surface === "app") {
-    seedAppStorage(themeId);
     const { default: App } = await import("../App");
     root.render(
       <StrictMode>
@@ -343,7 +321,7 @@ export async function renderPreview(root: Root, params: URLSearchParams): Promis
         data-preview-surface={surface}
         style={{ fontFamily: resolveInterfaceFont(settings) }}
       >
-        <Suspense fallback={null}>{surfaceNode(surface, themeId)}</Suspense>
+        <Suspense fallback={null}>{surfaceNode(surface, themeId, initialCategory)}</Suspense>
       </main>
     </StrictMode>,
   );

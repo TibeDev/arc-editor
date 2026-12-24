@@ -14,20 +14,20 @@ export type RemoteSpeechCapability = {
 
 export type RemoteSpeechMode = "live" | "after-stop";
 
-export const SPEECH_MODE_KEY = "arc.remote.speechMode";
-export const TARGET_RATE = 16_000;
+const SPEECH_MODE_KEY = "arc.remote.speechMode";
+const TARGET_RATE = 16_000;
 export const MAX_BATCH_SAMPLES = (8 * 1024 * 1024) / 2;
 const LIVE_CHUNK_SAMPLES = TARGET_RATE / 4;
 const LEVEL_INTERVAL_MS = 50;
 
-export function speechAmplitude(samples: Float32Array): number {
+function speechAmplitude(samples: Float32Array): number {
   if (samples.length === 0) return 0;
   let sum = 0;
   for (const sample of samples) sum += sample * sample;
   return Math.max(0, Math.min(1, Math.sqrt(sum / samples.length) * 4));
 }
 
-export type MicCapture = { sampleRate: number; stop: () => void };
+type MicCapture = { sampleRate: number; stop: () => void };
 
 export type OpenMic = (
   onSamples: (samples: Float32Array) => void,
@@ -79,7 +79,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function concatSamples(chunks: Float32Array[]): Float32Array {
+function concatSamples(chunks: Float32Array[]): Float32Array {
   const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const merged = new Float32Array(total);
   let offset = 0;
@@ -120,7 +120,7 @@ export class Resampler {
   }
 }
 
-export const openBrowserMic: OpenMic = async (onSamples, onError) => {
+const openBrowserMic: OpenMic = async (onSamples, onError) => {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("Dictation needs a secure connection. Open Arc through Tailscale (HTTPS).");
   }
@@ -167,7 +167,7 @@ type AdapterOptions = {
   openMic?: OpenMic;
 };
 
-export function createBatchAdapter({
+function createBatchAdapter({
   activation,
   invoke = transportInvoke,
   openMic = openBrowserMic,
@@ -232,7 +232,7 @@ export function createBatchAdapter({
   };
 }
 
-export function createLiveAdapter({
+function createLiveAdapter({
   activation,
   invoke = transportInvoke,
   openMic = openBrowserMic,

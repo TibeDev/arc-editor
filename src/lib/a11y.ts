@@ -62,7 +62,7 @@ export function typeaheadIndex(
   return null;
 }
 
-export const FOCUSABLE_SELECTOR = [
+const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button:not(:disabled)",
   "input:not(:disabled)",
@@ -71,7 +71,7 @@ export const FOCUSABLE_SELECTOR = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-export function focusableElements(root: HTMLElement): HTMLElement[] {
+function focusableElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
     .filter((element) => !element.hasAttribute("hidden") && element.getAttribute("aria-hidden") !== "true");
 }

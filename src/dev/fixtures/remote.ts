@@ -46,3 +46,70 @@ export const remoteStatus: RemoteStatus = {
     },
   ],
 };
+
+export const peerOverview = {
+  localEnvironmentId: "local-preview",
+  localName: "Studio desktop",
+  direct: [
+    {
+      environmentId: "env-peer",
+      name: "Travel laptop",
+      routes: ["http://100.64.0.21:4780"],
+      port: 4780,
+      connected: true,
+      lastSeenAt: Date.parse(minutesAgo(1)),
+    },
+    {
+      environmentId: "env-offline",
+      name: "Old tower",
+      routes: ["http://192.168.1.44:4780"],
+      port: 4780,
+      connected: false,
+      lastSeenAt: Date.parse(minutesAgo(600)),
+    },
+  ],
+  indirect: [
+    {
+      environmentId: "env-indirect",
+      name: "Build server",
+      hidden: false,
+      hops: 2,
+    },
+    {
+      environmentId: "env-hidden",
+      name: "Hidden lab",
+      hidden: true,
+      hops: 2,
+    },
+  ],
+  candidates: [
+    {
+      environmentId: "env-nearby",
+      name: "Design desktop",
+      address: "192.168.1.30",
+      port: 4780,
+      url: "http://192.168.1.30:4780",
+      source: "lan",
+      lastSeenAt: Date.parse(minutesAgo(0.1)),
+    },
+    {
+      environmentId: "env-tailnet",
+      name: "Office mini",
+      address: "office-mini.tailnet.ts.net",
+      port: 4780,
+      url: "https://office-mini.tailnet.ts.net",
+      source: "tailscale",
+      lastSeenAt: Date.parse(minutesAgo(0.2)),
+    },
+  ],
+  pending: [
+    {
+      environmentId: "env-new",
+      name: "Studio laptop",
+      address: "192.168.1.55",
+      port: 4780,
+      routes: ["http://192.168.1.55:4780"],
+      createdAt: Date.parse(minutesAgo(0.5)),
+    },
+  ],
+};

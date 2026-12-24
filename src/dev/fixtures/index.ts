@@ -1,16 +1,23 @@
 import {
+  agentComputers,
+  agentFolders,
+  agentModelCache,
   agentModels,
+  agentModelsForProvider,
   agentProjects,
   agentProviders,
+  agentThreadFor,
   agentThreadSummaries,
+  peerAgentProviders,
+  peerProviderStatus,
   githubCliStatus,
   providerAvailability,
   providerStatus,
   threadDetail,
 } from "./agents";
-import { githubRepos, githubStatus } from "./github";
+import { githubAccount, githubProfileGist, githubRepos, githubStatus } from "./github";
 import { githubIssueDetail, githubIssuePage } from "./githubIssues";
-import { remoteStatus } from "./remote";
+import { peerOverview, remoteStatus } from "./remote";
 import { sttModels, sttStatus } from "./stt";
 import { usageOverview } from "./usage";
 import { FIXTURE_MARKER } from "./time";
@@ -52,19 +59,65 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   workspace_grant_access: () => true,
   workspace_set_current: () => null,
   workspace_pick: () => PREVIEW_WORKSPACE,
+  workspace_scan_files: (args) => {
+    const root = arg(args, "root");
+    const includeHidden = Boolean(args?.includeHidden);
+    const ignored = new Set(["node_modules", ".git", "dist", "build", ".next", "target", "__pycache__", ".venv", "venv", ".cache"]);
+    const files: { name: string; path: string; kind: "directory" | "file" }[] = [];
+    const hiddenGrants: { path: string; directory: boolean }[] = [];
+    const pending = [{ folder: root, prefix: "" }];
+    while (pending.length && files.length < 5000) {
+      const current = pending.pop();
+      if (!current) break;
+      for (const entry of readFixtureDir(current.folder)) {
+        if (ignored.has(entry.name)) continue;
+        if (entry.name.startsWith(".")) {
+          if (!includeHidden) continue;
+          hiddenGrants.push({ path: `${current.folder}/${entry.name}`, directory: entry.isDirectory });
+        }
+        const relative = current.prefix ? `${current.prefix}/${entry.name}` : entry.name;
+        files.push({ name: entry.name, path: relative, kind: entry.isDirectory ? "directory" : "file" });
+        if (entry.isDirectory) pending.push({ folder: `${current.folder}/${entry.name}`, prefix: relative });
+      }
+    }
+    return { files, hiddenGrants, reachedLimit: false };
+  },
   watch_project: () => null,
   unwatch_project: () => null,
-  set_native_background_blur: () => null,
   updater_check: () => null,
   github_status: () => githubStatus,
   github_auth_status: () => true,
   github_cli_status: () => githubCliStatus,
+  github_account_get: () => githubAccount,
+  github_oauth_start: () => ({
+    attemptId: 1,
+    userCode: "ABCD-1234",
+    verificationUri: "https://github.com/login/device",
+    expiresIn: 900,
+    intervalSeconds: 5,
+  }),
+  github_oauth_poll: () => ({ status: "pending", intervalSeconds: 5, account: null }),
+  github_oauth_cancel: () => null,
+  github_oauth_logout: () => null,
+  github_profile_gist_get: () => null,
+  github_profile_gist_save: (args) => ({
+    ...githubProfileGist,
+    content: typeof args?.content === "string" ? args.content : "",
+  }),
   github_list_repos: () => githubRepos,
   github_list_issues: (args) =>
     githubIssuePage(Number(args?.page ?? 1) || 1, Number(args?.perPage ?? 30) || 30),
   github_issue_detail: () => githubIssueDetail,
   github_fetch: () => null,
   remote_status: () => remoteStatus,
+  peer_overview: () => peerOverview,
+  peer_request: () => null,
+  peer_approve: () => null,
+  peer_reject: () => null,
+  peer_join: () => null,
+  peer_disconnect: () => null,
+  peer_hide: () => null,
+  agent_computers: () => agentComputers,
   push_status: () => ({ webSubscriptions: 1 }),
   stt_models: () => sttModels,
   stt_status: () => sttStatus,
@@ -78,8 +131,40 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
     };
   },
   agent_project_list: () => agentProjects,
-  agent_provider_list: () => agentProviders,
-  agent_provider_status: () => providerStatus,
+  agent_folder_list: (args) => {
+    const projectId = arg(args, "projectId");
+    return projectId
+      ? agentFolders.filter((folder) => folder.projectId === projectId)
+      : agentFolders;
+  },
+  agent_folder_create: (args) => ({
+    id: "folder-preview-new",
+    projectId: arg(args, "projectId"),
+    name: arg(args, "name") || "New folder",
+    sortOrder: -1024,
+    createdAt: "",
+    updatedAt: "",
+  }),
+  agent_folder_rename: (args) => {
+    const folder =
+      agentFolders.find((entry) => entry.id === arg(args, "folderId")) ??
+      agentFolders[0];
+    return { ...folder, name: arg(args, "name") || folder.name };
+  },
+  agent_folder_delete: () => null,
+  agent_sidebar_order: () => null,
+  agent_provider_list: (args) =>
+    arg(args, "source") === "env-peer"
+      ? peerAgentProviders.filter((provider) => provider.sourceId === "env-peer")
+      : arg(args, "source") === "env-indirect"
+        ? peerAgentProviders.filter((provider) => provider.sourceId === "env-indirect")
+        : agentProviders,
+  agent_provider_status: (args) =>
+    arg(args, "source") === "env-peer"
+      ? peerProviderStatus
+      : arg(args, "source") === "env-indirect"
+        ? { ...peerProviderStatus, instanceId: "peer:env-indirect:opencode-default", sourceId: "env-indirect" }
+        : providerStatus,
   agent_provider_start: () => providerStatus,
   agent_provider_detect: () => providerAvailability,
   agent_thread_list: (args) => {
@@ -87,8 +172,33 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
     return projectId ? agentThreadSummaries.filter((thread) => thread.projectId === projectId) : agentThreadSummaries;
   },
   agent_thread_open: (args) => threadDetail(arg(args, "threadId")),
-  agent_model_list: () => agentModels,
-  agent_model_cache: () => Object.fromEntries(agentProviders.map((provider) => [provider.id, agentModels])),
+  agent_thread_set_model: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    model:
+      args?.model && typeof args.model === "object"
+        ? (args.model as {
+            providerID: string;
+            modelID: string;
+            variant?: string;
+          })
+        : undefined,
+  }),
+  agent_thread_set_permission_mode: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    permissionMode: arg(args, "mode") || "supervised",
+  }),
+  agent_thread_set_provider: (args) => ({
+    ...agentThreadFor(arg(args, "threadId")),
+    providerInstanceId: arg(args, "providerInstanceId"),
+  }),
+  agent_model_list: (args) =>
+    agentModelsForProvider(arg(args, "providerInstanceId")),
+  agent_model_cache: (args) =>
+    arg(args, "source") === "env-peer"
+      ? { "peer:env-peer:opencode-default": agentModels }
+      : arg(args, "source") === "env-indirect"
+        ? { "peer:env-indirect:opencode-default": agentModels }
+        : agentModelCache(),
   agent_agent_list: () => [{ id: "build", name: "build" }, { id: "plan", name: "plan" }],
   agent_command_list: () => [{ name: "init", description: "Create an AGENTS.md" }],
   agent_skill_list: () => [],

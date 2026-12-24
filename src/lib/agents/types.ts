@@ -5,9 +5,26 @@ export type AgentProject = {
   trusted: boolean;
   createdAt: string;
   updatedAt: string;
+  sourceId?: string;
 };
 
-export type AgentProviderKind = "protocol" | "terminal";
+export type AgentFolder = {
+  id: string;
+  projectId: string;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  sourceId?: string;
+};
+
+export type AgentSidebarEntry = {
+  kind: "folder" | "thread";
+  id: string;
+  folderId?: string;
+};
+
+type AgentProviderKind = "protocol" | "terminal";
 
 export type AgentProviderInstance = {
   id: string;
@@ -17,6 +34,7 @@ export type AgentProviderInstance = {
   binaryPath?: string;
   configDir?: string;
   createdAt: string;
+  sourceId?: string;
 };
 
 export type AgentModelRef = {
@@ -49,11 +67,14 @@ export type AgentThread = {
   updatedAt: string;
   lastVisitedAt?: string;
   archivedAt?: string;
+  folderId?: string;
+  sortOrder: number;
   contextUsage?: AgentContextUsage;
   /** Plugin id when a plugin created the chat. */
   owner?: string;
   /** Role text sent to the provider ahead of each message, never shown in the transcript. */
   instructions?: string;
+  sourceId?: string;
 };
 
 /** Per-chat MCP server. Desktop memory only; never persisted. */
@@ -76,7 +97,15 @@ export type AgentThreadSummary = Pick<
   | "updatedAt"
   | "archivedAt"
   | "lastVisitedAt"
-> & { hasMessages: boolean; subagents: AgentSubagentSummary[] };
+  | "folderId"
+  | "sortOrder"
+> & {
+  hasMessages: boolean;
+  subagents: AgentSubagentSummary[];
+  pendingApprovals: AgentApproval[];
+  pendingQuestions: AgentQuestion[];
+  sourceId?: string;
+};
 
 export type AgentSubagent = {
   id: string;
@@ -88,6 +117,7 @@ export type AgentSubagent = {
   lastActivity?: string;
   startedAt: string;
   updatedAt: string;
+  sourceId?: string;
 };
 
 export type AgentSubagentSummary = Omit<AgentSubagent, "startedAt">;
@@ -119,6 +149,7 @@ export type AgentRun = {
   startedAt: string;
   endedAt?: string;
   error?: string;
+  sourceId?: string;
 };
 
 export type AgentItem = {
@@ -135,6 +166,7 @@ export type AgentItem = {
   subagentId?: string;
   createdAt: string;
   threadId?: string;
+  sourceId?: string;
 };
 
 export type AgentApproval = {
@@ -152,15 +184,16 @@ export type AgentApproval = {
   sourceTitle?: string;
   createdAt: string;
   resolvedAt?: string;
+  sourceId?: string;
 };
 
-export type AgentQuestionOption = {
+type AgentQuestionOption = {
   label: string;
   description?: string;
   value?: string;
 };
 
-export type AgentQuestionKind =
+type AgentQuestionKind =
   | "text"
   | "number"
   | "boolean"
@@ -194,9 +227,11 @@ export type AgentQuestion = {
   sourceTitle?: string;
   driver?: string;
   createdAt: string;
+  sourceId?: string;
 };
 
 export type AgentThreadDetail = {
+  sourceId?: string;
   thread: AgentThread;
   runs: AgentRun[];
   items: AgentItem[];
@@ -239,6 +274,7 @@ export type ProviderStatus = {
   error?: string;
   activeRuns: number;
   startedAt?: string;
+  sourceId?: string;
 };
 
 export type PushStatus = {
@@ -251,7 +287,7 @@ export type ProviderInstallStep = {
   needsNpm: boolean;
 };
 
-export type ProviderAvailabilityStatus =
+type ProviderAvailabilityStatus =
   | "installed"
   | "npx"
   | "missing"
@@ -289,4 +325,56 @@ export type AgentTerminalLaunch = {
   cwd: string;
   command: string;
   resumed: boolean;
+};
+
+export type AgentComputer = {
+  id: string;
+  name: string;
+  direct: boolean;
+  hidden: boolean;
+  local: boolean;
+};
+
+export type DiscoveryCandidate = {
+  environmentId: string;
+  name: string;
+  address: string;
+  port: number;
+  url: string;
+  source: "lan" | "tailscale" | string;
+  lastSeenAt: number;
+};
+
+export type PeerDirectView = {
+  environmentId: string;
+  name: string;
+  routes: string[];
+  port: number;
+  connected: boolean;
+  lastSeenAt: number;
+};
+
+export type PeerIndirectView = {
+  environmentId: string;
+  name: string;
+  hidden: boolean;
+  hops: number;
+};
+
+export type PeerPendingView = {
+  environmentId: string;
+  name: string;
+  address: string;
+  port: number;
+  routes: string[];
+  createdAt: number;
+};
+
+export type PeerOverview = {
+  localEnvironmentId: string;
+  localName: string;
+  direct: PeerDirectView[];
+  indirect: PeerIndirectView[];
+  candidates: DiscoveryCandidate[];
+  pending: PeerPendingView[];
 };

@@ -1,8 +1,9 @@
 import { createRoot } from "react-dom/client";
-import RemoteApp from "./RemoteApp";
+import RemoteApp from "./RemoteApp/RemoteApp";
 import "../styles/fonts.css";
 import "../styles/tokens.css";
-import "./RemoteApp.css";
+import "../styles/motion.css";
+import "./RemoteApp/RemoteApp.css";
 import "../styles/pluginExtensions.css";
 
 void document.fonts.load('400 13px Allo');

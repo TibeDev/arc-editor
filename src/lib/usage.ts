@@ -1,6 +1,6 @@
 import { invoke } from "./transport";
 
-export type UsageStatus =
+type UsageStatus =
   | "ok"
   | "not_reported"
   | "signed_out"
@@ -17,7 +17,7 @@ export type UsageWindow = {
   periodEnd?: string;
 };
 
-export type UsageHistoryPoint = {
+type UsageHistoryPoint = {
   at: string;
   percent?: number;
   estimated: boolean;

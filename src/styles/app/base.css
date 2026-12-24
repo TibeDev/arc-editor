@@ -1,0 +1,150 @@
+* {
+  box-sizing: border-box;
+}
+.app-shell svg.lucide {
+  stroke-width: 1.5;
+}
+body {
+  margin:0;
+  min-width: 0;
+  min-height: 420px;
+  overflow: hidden;
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 1px;
+}
+.app-shell {
+  --collapsed-file-explorer-width: 30px;
+  height: 100vh;
+  min-height: 420px;
+  display: flex;
+  flex-direction: column;
+  padding-top:var(--titlebar-height);
+  background: var(--app-canvas);
+}
+.app-shell.titlebar-off {
+  --titlebar-height: 0px;
+}
+.app-body {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  background: transparent;
+}
+.titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--titlebar-height);
+  display: flex;
+  align-items: stretch;
+  background: transparent;
+  user-select: none;
+  z-index: var(--z-titlebar);
+}
+.titlebar-brand {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding:0 var(--space-sm) 0 var(--space-lg);
+  pointer-events: none;
+}
+.titlebar-brand img {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.titlebar-drag {
+  flex: 1;
+  min-width: 0;
+}
+.titlebar-controls {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+}
+.titlebar-button {
+  width: 34px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--app-muted);
+  border: 0;
+}
+.titlebar-button:hover {
+  color: var(--app-text);
+}
+.titlebar-button.titlebar-close:hover {
+  color: var(--app-error);
+}
+.window-resize-handle {
+  position: fixed;
+  z-index: var(--z-window-resize);
+  background: transparent;
+}
+.window-resize-handle.north {
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 4px;
+  cursor: ns-resize;
+}
+.window-resize-handle.south {
+  bottom: 0;
+  left: 8px;
+  right: 8px;
+  height: 4px;
+  cursor: ns-resize;
+}
+.window-resize-handle.east {
+  top: 8px;
+  right: 0;
+  bottom: 8px;
+  width: 4px;
+  cursor: ew-resize;
+}
+.window-resize-handle.west {
+  top: 8px;
+  left: 0;
+  bottom: 8px;
+  width: 4px;
+  cursor: ew-resize;
+}
+.window-resize-handle.north-east {
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nesw-resize;
+}
+.window-resize-handle.north-west {
+  top: 0;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nwse-resize;
+}
+.window-resize-handle.south-east {
+  bottom: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nwse-resize;
+}
+.window-resize-handle.south-west {
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  cursor: nesw-resize;
+}

@@ -7,7 +7,6 @@ import {
   PLUGIN_VIEW_PREFIX,
   PREVIEW_PREFIX,
   DEBUG_CONSOLE_TAB_KEY,
-  REMOTE_TAB_KEY,
   RUN_DEBUG_TAB_KEY,
   TERMINAL_PREFIX,
 } from "./constants";
@@ -24,12 +23,11 @@ export type TabIconName =
   | "issues"
   | "agents"
   | "plugins"
-  | "remote"
   | "builder"
   | "run-debug"
   | "debug-console";
 
-export type TabDefinition = {
+type TabDefinition = {
   key: string;
   kind: "internal";
   label: string;
@@ -37,12 +35,11 @@ export type TabDefinition = {
   restorable: boolean;
 };
 
-export const TAB_DEFINITIONS: readonly TabDefinition[] = [
+const TAB_DEFINITIONS: readonly TabDefinition[] = [
   { key: GITHUB_TAB_KEY, kind: "internal", label: "Git", icon: "git", restorable: true },
   { key: ISSUES_TAB_KEY, kind: "internal", label: "Issues", icon: "issues", restorable: true },
   { key: AGENTS_TAB_KEY, kind: "internal", label: "Agents", icon: "agents", restorable: true },
   { key: PLUGIN_TAB_KEY, kind: "internal", label: "Plugins", icon: "plugins", restorable: true },
-  { key: REMOTE_TAB_KEY, kind: "internal", label: "Remote", icon: "remote", restorable: true },
   { key: BUILDER_TAB_KEY, kind: "internal", label: "Build", icon: "builder", restorable: true },
   { key: RUN_DEBUG_TAB_KEY, kind: "internal", label: "Run & Debug", icon: "run-debug", restorable: false },
   { key: DEBUG_CONSOLE_TAB_KEY, kind: "internal", label: "Debug Console", icon: "debug-console", restorable: false },

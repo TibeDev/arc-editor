@@ -1,4 +1,4 @@
-import type { GithubStatus } from "../../components/GithubPanel";
+import type { GithubStatus } from "../../components/GithubPanel/GithubPanel";
 
 export const githubStatus: GithubStatus = {
   platform: "linux",
@@ -20,6 +20,20 @@ export const githubStatus: GithubStatus = {
   ],
   userName: "Preview User",
   userEmail: "preview@example.com",
+};
+
+export const githubAccount = {
+  login: "octocat",
+  name: "The Octocat",
+  avatarUrl: "https://github.com/octocat.png",
+  htmlUrl: "https://github.com/octocat",
+};
+
+export const githubProfileGist = {
+  id: "preview-profile-gist",
+  revision: "preview-revision-1",
+  updatedAt: "2026-12-23T00:00:00.000Z",
+  content: "",
 };
 
 export const githubRepos = [

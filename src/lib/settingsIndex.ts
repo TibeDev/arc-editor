@@ -12,6 +12,38 @@ export type SettingsCategoryId =
   | "notifications"
   | "updates";
 
+export const SETTINGS_CATEGORY_STORAGE_KEY = "arc.settings.category";
+const SETTINGS_CATEGORY_IDS = new Set<SettingsCategoryId>([
+  "appearance",
+  "effects",
+  "editor",
+  "terminal",
+  "ai",
+  "speech",
+  "general",
+  "remote",
+  "notifications",
+  "updates",
+]);
+
+export function rememberSettingsCategory(category: SettingsCategoryId) {
+  try {
+    localStorage.setItem(SETTINGS_CATEGORY_STORAGE_KEY, category);
+  } catch {
+    // localStorage can be unavailable in restricted webviews.
+  }
+}
+
+export function readRememberedSettingsCategory(): SettingsCategoryId | null {
+  try {
+    const saved = localStorage.getItem(SETTINGS_CATEGORY_STORAGE_KEY);
+    const migrated = saved === "typography" ? "appearance" : saved === "files" ? "general" : saved;
+    return SETTINGS_CATEGORY_IDS.has(migrated as SettingsCategoryId) ? migrated as SettingsCategoryId : null;
+  } catch {
+    return null;
+  }
+}
+
 export type SettingsIndexEntry = {
   id: string;
   label: string;
@@ -25,24 +57,13 @@ export type SettingsIndexEntry = {
 export const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "appTheme", label: "App theme", description: "App style is independent of the editor color theme. App themes never change colors.", category: "appearance", section: "Theme", keywords: ["theme", "style", "dark mode", "light mode"] },
   { id: "selectedTheme", label: "Color theme", description: "Editor syntax colors.", category: "appearance", section: "Theme", keywords: ["theme", "colors", "dark mode", "light", "syntax"] },
-  { id: "themeTransitionEnabled", label: "Theme switch animation", description: "Play a reveal animation when you change the theme.", category: "appearance", section: "Theme", keywords: ["theme", "animation", "transition", "motion", "reveal"] },
   { id: "interfaceFontFamily", label: "Interface font", description: "Font used across the app interface. Custom names must be installed on your system. App theme default follows the selected app theme.", category: "appearance", section: "Interface", keywords: ["font", "typeface", "ui"] },
   { id: "zoomLevel", label: "App zoom", description: "Scale the whole interface.", category: "appearance", section: "Interface", keywords: ["zoom", "scale", "size"] },
   { id: "titleBarEnabled", label: "Custom title bar", description: "Use Arc's title bar. Turn off to use the system window frame.", category: "appearance", section: "Interface", keywords: ["title bar", "window", "frame"] },
   { id: "resizeSmoothness", label: "Resize smoothing", description: "How far panel edges trail the pointer while you drag. Zero follows the pointer immediately.", category: "appearance", section: "Interface", keywords: ["resize", "drag", "smooth", "smoothing", "lag", "ease", "panel"] },
-  { id: "editorGlassEnabled", label: "Transparency", description: "Apply transparency across app surfaces.", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "blur"] },
-  { id: "nativeBackgroundBlurEnabled", label: "Blur desktop background", description: "Use native OS blur when supported. Linux X11 is unsupported; system controls strength.", category: "effects", section: "Transparency", keywords: ["glass", "blur", "background"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassAppTransparency", label: "Window background", category: "effects", section: "Transparency", keywords: ["glass", "transparency"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassSidebarTransparency", label: "File viewer", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "sidebar"], when: (settings) => settings.editorGlassEnabled },
-  { id: "editorGlassTransparency", label: "Editor", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "editor"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassTabsTransparency", label: "Tabs and toolbars", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "tabs"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassTerminalTransparency", label: "Terminal", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "terminal"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassFloatingTransparency", label: "Menus and popovers", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "menus"], when: (settings) => settings.editorGlassEnabled },
-  { id: "glassControlsTransparency", label: "Inputs and controls", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "controls"], when: (settings) => settings.editorGlassEnabled },
-  { id: "resetTransparency", label: "Reset transparency", description: "Restore the default transparency for every surface.", category: "effects", section: "Transparency", keywords: ["glass", "transparency", "reset", "default"], when: (settings) => settings.editorGlassEnabled },
   { id: "editorBackgroundImage", label: "App background", description: "Show an image behind the whole app.", category: "effects", section: "Background", keywords: ["wallpaper", "background image", "image"] },
-  { id: "editorBackgroundTransparency", label: "Background transparency", category: "effects", section: "Background", keywords: ["transparency", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
-  { id: "editorBackgroundBlur", label: "Background blur", category: "effects", section: "Background", keywords: ["blur", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) && !settings.editorGlassEnabled },
+  { id: "editorBackgroundTransparency", label: "Background transparency", category: "effects", section: "Background", keywords: ["transparency", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) },
+  { id: "editorBackgroundBlur", label: "Background blur", category: "effects", section: "Background", keywords: ["blur", "background"], when: (settings) => Boolean(settings.editorBackgroundImage) },
   { id: "fontFamily", label: "Editor font", description: "Font used in the code editor. Custom names must be installed on your system. App theme default follows the selected app theme.", category: "editor", section: "Typography", keywords: ["font", "typeface", "code", "monospace"] },
   { id: "fontSize", label: "Font size", category: "editor", section: "Typography", keywords: ["font", "size", "text"] },
   { id: "lineHeight", label: "Line height", category: "editor", section: "Typography", keywords: ["line", "spacing", "text"] },

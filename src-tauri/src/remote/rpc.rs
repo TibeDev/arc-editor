@@ -1,5 +1,5 @@
 use crate::agent::manager;
-use crate::agent::types::AgentModelRef;
+use crate::agent::types::{AgentModelRef, AgentSidebarEntry};
 use crate::agent::AgentManager;
 use crate::process::ProcessManager;
 use crate::push::PushState;
@@ -210,6 +210,35 @@ struct ThreadCreateArgs {
     provider_instance_id: String,
     #[serde(default)]
     model: Option<AgentModelRef>,
+    #[serde(default)]
+    folder_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderCreateArgs {
+    project_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderArgs {
+    folder_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderRenameArgs {
+    folder_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SidebarOrderArgs {
+    project_id: String,
+    entries: Vec<AgentSidebarEntry>,
 }
 
 #[derive(Deserialize)]
@@ -379,6 +408,9 @@ rpc!(
     EndpointArgs,
     |ctx, session, app, args| value(app.state::<PushState>().web_unsubscribe(&args.endpoint))
 );
+rpc!(rpc_agent_computers, NoArgs, |ctx, session, app, args| {
+    crate::peer::gateway::default_dispatch(app, "agent_computers", json!({})).await
+});
 rpc!(rpc_agent_project_list, NoArgs, |ctx, session, app, args| {
     Ok(json!(manager::agent_project_list(
         app.state::<AgentManager>()
@@ -492,9 +524,67 @@ rpc!(
                 args.project_id,
                 args.provider_instance_id,
                 args.model,
+                args.folder_id,
             )
             .await,
         )
+    }
+);
+rpc!(
+    rpc_agent_folder_list,
+    ThreadListArgs,
+    |ctx, session, app, args| {
+        Ok(json!(manager::agent_folder_list(
+            app.state::<AgentManager>(),
+            args.project_id,
+        )))
+    }
+);
+rpc!(
+    rpc_agent_folder_create,
+    FolderCreateArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_folder_create(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.project_id,
+            args.name,
+        ))
+    }
+);
+rpc!(
+    rpc_agent_folder_rename,
+    FolderRenameArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_folder_rename(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.folder_id,
+            args.name,
+        ))
+    }
+);
+rpc!(
+    rpc_agent_folder_delete,
+    FolderArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_folder_delete(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.folder_id,
+        ))
+    }
+);
+rpc!(
+    rpc_agent_sidebar_order,
+    SidebarOrderArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_sidebar_order(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.project_id,
+            args.entries,
+        ))
     }
 );
 rpc!(
@@ -839,6 +929,11 @@ const METHODS: &[Rpc] = &[
         call: rpc_push_web_unsubscribe,
     },
     Rpc {
+        name: "agent_computers",
+        scope: READ,
+        call: rpc_agent_computers,
+    },
+    Rpc {
         name: "agent_project_list",
         scope: READ,
         call: rpc_agent_project_list,
@@ -857,6 +952,31 @@ const METHODS: &[Rpc] = &[
         name: "agent_project_set_trust",
         scope: ADMIN,
         call: rpc_agent_project_set_trust,
+    },
+    Rpc {
+        name: "agent_folder_list",
+        scope: READ,
+        call: rpc_agent_folder_list,
+    },
+    Rpc {
+        name: "agent_folder_create",
+        scope: OPERATE,
+        call: rpc_agent_folder_create,
+    },
+    Rpc {
+        name: "agent_folder_rename",
+        scope: OPERATE,
+        call: rpc_agent_folder_rename,
+    },
+    Rpc {
+        name: "agent_folder_delete",
+        scope: OPERATE,
+        call: rpc_agent_folder_delete,
+    },
+    Rpc {
+        name: "agent_sidebar_order",
+        scope: OPERATE,
+        call: rpc_agent_sidebar_order,
     },
     Rpc {
         name: "agent_provider_list",
@@ -1060,6 +1180,14 @@ const METHODS: &[Rpc] = &[
     },
 ];
 
+pub fn peer_method_allowed(method: &str) -> Result<(), String> {
+    if find_method(method).is_some() {
+        Ok(())
+    } else {
+        Err(format!("Unknown remote method: {method}"))
+    }
+}
+
 fn find_method(name: &str) -> Option<&'static Rpc> {
     METHODS.iter().find(|method| method.name == name)
 }
@@ -1095,6 +1223,9 @@ pub async fn dispatch(
     };
     if !scopes.iter().any(|scope| scope == entry.scope) {
         return Err("This session lacks permission for that action.".to_string());
+    }
+    if method == "agent_computers" || method.starts_with("agent_") {
+        return crate::peer::gateway::default_dispatch(&ctx.app, method, params).await;
     }
     (entry.call)(ctx, session_id, params).await
 }
@@ -1147,6 +1278,26 @@ mod tests {
         }))
         .is_ok());
         assert!(decode::<NoArgs>(Value::Null).is_ok());
+    }
+
+    #[test]
+    fn folder_methods_are_scoped() {
+        assert_eq!(find_method("agent_folder_list").unwrap().scope, READ);
+        for name in [
+            "agent_folder_create",
+            "agent_folder_rename",
+            "agent_folder_delete",
+            "agent_sidebar_order",
+        ] {
+            assert_eq!(find_method(name).unwrap().scope, OPERATE, "{name}");
+        }
+        let args: ThreadCreateArgs = decode(json!({
+            "projectId": "project-1",
+            "providerInstanceId": "opencode-default",
+            "folderId": "folder-1"
+        }))
+        .unwrap();
+        assert_eq!(args.folder_id.as_deref(), Some("folder-1"));
     }
 
     #[test]

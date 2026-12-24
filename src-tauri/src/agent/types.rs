@@ -177,6 +177,27 @@ pub struct AgentProject {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct AgentFolder {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub sort_order: f64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSidebarEntry {
+    pub kind: String,
+    pub id: String,
+    #[serde(default)]
+    pub folder_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentProviderInstance {
     pub id: String,
     pub driver: Driver,
@@ -235,6 +256,10 @@ pub struct AgentThread {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    #[serde(default)]
+    pub sort_order: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_usage: Option<AgentContextUsage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
@@ -242,7 +267,7 @@ pub struct AgentThread {
     pub instructions: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentThreadSummary {
     pub id: String,
@@ -258,9 +283,17 @@ pub struct AgentThreadSummary {
     pub last_visited_at: Option<String>,
     pub archived_at: Option<String>,
     pub pinned_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    #[serde(default)]
+    pub sort_order: f64,
     pub has_messages: bool,
     #[serde(default)]
     pub subagents: Vec<AgentSubagentSummary>,
+    #[serde(default)]
+    pub pending_approvals: Vec<AgentApproval>,
+    #[serde(default)]
+    pub pending_questions: Vec<AgentQuestion>,
 }
 
 impl From<&AgentThread> for AgentThreadSummary {
@@ -277,8 +310,12 @@ impl From<&AgentThread> for AgentThreadSummary {
             last_visited_at: thread.last_visited_at.clone(),
             archived_at: thread.archived_at.clone(),
             pinned_at: thread.pinned_at.clone(),
+            folder_id: thread.folder_id.clone(),
+            sort_order: thread.sort_order,
             has_messages: false,
             subagents: Vec::new(),
+            pending_approvals: Vec::new(),
+            pending_questions: Vec::new(),
         }
     }
 }
@@ -453,7 +490,7 @@ pub struct AgentQuestion {
     pub created_at: String,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentThreadDetail {
     pub thread: AgentThread,
@@ -465,7 +502,7 @@ pub struct AgentThreadDetail {
     pub subagents: Vec<AgentSubagent>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSubagentDetail {
     pub subagent: AgentSubagent,
@@ -487,7 +524,7 @@ pub struct AgentModel {
     pub variants: Vec<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentOption {
     pub id: String,
@@ -496,7 +533,7 @@ pub struct AgentOption {
     pub description: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderCommand {
     pub name: String,
@@ -504,7 +541,7 @@ pub struct ProviderCommand {
     pub description: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderSkill {
     pub name: String,
@@ -512,7 +549,7 @@ pub struct ProviderSkill {
     pub description: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStatus {
     pub instance_id: String,

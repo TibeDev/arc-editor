@@ -14,7 +14,7 @@ How Arc should look and feel lives in `docs/design/`: `look-and-feel.md`, `surfa
 
 ## Token contract
 
-Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css`; custom app themes live in a folder with `app-theme.json` and `app-theme.css` and may use only `--app-*` color tokens, never literals.
+Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css` (ordered imports of `src/styles/app-themes/modern.css` and `src/styles/app-themes/sonoma.css`); custom app themes live in a folder with `app-theme.json` and `app-theme.css` and may use only `--app-*` color tokens, never literals.
 
 No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--theme-*` palette. `npm run check:ui` fails on those prefixes.
 
@@ -45,7 +45,7 @@ No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--t
 | `--app-shadow-sm` | Small elevation | fixed scale |
 | `--app-shadow-md` | Menus and dialogs | fixed scale |
 
-Legacy variables such as `--bg`, `--panel`, `--line`, `--text`, `--muted`, `--selected`, `--hover`, `--secondary-text`, `--accent`, `--warning`, `--error`, and `--string` remain in `themeCss()` output for editor and plugin CSS. Do not use them in new app chrome.
+Legacy variables such as `--bg`, `--panel`, `--line`, `--text`, `--muted`, `--selected`, `--hover`, `--secondary-text`, `--accent`, `--warning`, `--error`, and `--string` remain in `themeCss()` output for editor and plugin CSS. Do not use them in new app chrome. App-owned chrome uses `--app-*` only; plugin/editor fallback chains stay in `src/styles/pluginExtensions.css` and feature fallback sites such as BuildWizard's `--ai-danger`/`--ai-success`.
 
 ### Type family
 
@@ -105,9 +105,26 @@ Spacing follows a 4px rhythm. Use `xs` (4), `sm` (8), `lg` (12), `xl` (16), `2xl
 | `--control-height-lg` | 36px | Settings fields |
 | `--titlebar-height` | 32px | Window chrome |
 | `--tab-strip-height` | 36px | Editor tabs |
-| `--motion-fast` | 120ms | Hover and focus |
-| `--motion-base` | 180ms | Larger transitions |
-| `--ease-standard` | cubic-bezier(0.2, 0.8, 0.2, 1) | Standard easing |
+| `--motion-instant` | 80ms | Exits and value swaps |
+| `--motion-fast` | 120ms | Hover, focus, press, menus, fields |
+| `--motion-base` | 180ms | Dialogs, drawers, toasts, progress |
+| `--motion-hold` | 1400ms | Success confirmation hold |
+| `--motion-stagger` | 20ms | List stagger, max 6 items |
+| `--motion-distance-xs` | 4px | Micro rise/slide |
+| `--motion-distance-sm` | 8px | Dialog, drawer, floating panel |
+| `--motion-scale-press` | 0.98 | Button press |
+| `--motion-scale-press-compact` | 0.92 | Compact control press |
+| `--motion-scale-surface` | 0.98 | Overlay surface enter |
+| `--motion-scale-pop-in` | 0.85 | Icon, check, spinner enter |
+| `--motion-scale-emphasis` | 1.08 | Active accent pop |
+| `--motion-scale-drag` | 1.02 | Drag preview |
+| `--motion-drag-opacity` | 0.55 | Drag source dim |
+| `--motion-spin` | calc(var(--motion-base) * 5) | Shared spinner loop (900ms) |
+| `--motion-sweep` | calc(var(--motion-base) * 8) | Indeterminate and skeleton sweep (1440ms) |
+| `--motion-pulse` | calc(var(--motion-base) * 8) | Active live pulse (1440ms) |
+| `--motion-flash` | calc(var(--motion-fast) * 5) | Accent wash (600ms) |
+| `--ease-standard` | cubic-bezier(0.2, 0.8, 0.2, 1) | Enter and state changes |
+| `--ease-exit` | cubic-bezier(0.4, 0, 1, 1) | Exits |
 | `--z-content` | 1 | Content |
 | `--z-popover` | 20 | Popovers |
 | `--z-overlay` | 80 | Backdrops |
@@ -117,6 +134,8 @@ Spacing follows a 4px rhythm. Use `xs` (4), `sm` (8), `lg` (12), `xl` (16), `2xl
 | `--z-dialog` | 500 | Dialogs and Arc confirmations |
 
 Do not write literal `z-index` values in feature CSS or inline styles.
+
+Shared recipes and grouped selectors live in `src/styles/motion.css`. UI primitives own base state, press, field, success, spinner, and skeleton motion; features compose shared recipe classes and `data-motion-state="closing"` instead of adding local keyframes or durations.
 
 ### Icons
 
@@ -371,7 +390,7 @@ Structural allowlist for raw controls: file tree rows, editor tabs, split divide
 2. Replace raw controls with primitives. Keep handlers, labels, validation, and permissions.
 3. Delete the replaced CSS. Do not layer overrides.
 4. Replace literals with tokens. Round spacing only when the visual delta is under 2px.
-5. Check the default theme, Arc Modern, a light theme if present, glass on and off, and a narrow width.
+5. Check the default theme, Arc Modern, a light theme if present, and a narrow width.
 6. Check keyboard order, Escape, focus return, disabled, loading, invalid, empty, error, and selected states.
 7. Lower the ratchet baseline in the same change.
 
@@ -394,8 +413,17 @@ Plugin-facing classes are public API. Never rename `.action-button`, `.icon-butt
 ## Deferred items
 
 - Native `<dialog>` was verified in Chromium during development. Verify WebKitGTK in the packaged Linux build. The public props stay the same if the internals need a portal fallback.
-- The remaining brand and icon hex values in `src/styles/styles.css` are intentional. They are file-type colors and gradient stops.
+- The remaining intentional hex values are ratcheted in `scripts/ui-baseline.json`: file-type colors live in `src/styles/app/file-icons.css`, and backdrop, shadow, and drop-target values live in `src/styles/app/feedback.css`, `src/styles/app/menus.css`, and `src/styles/app/toolbar.css`.
 - `GithubPanel.controls.css` still holds GitHub-specific control layout. The primitive CSS is authoritative for new code.
+
+## CSS file ownership
+
+- `src/styles/styles.css` is an ordered manifest for `src/styles/app/` partials (base, explorer, editor, feedback, file icons, welcome, explorer edit, menus, editor layout, toolbar, terminal, drop, shell).
+- `src/styles/app-themes.css` is an ordered manifest for `src/styles/app-themes/modern.css` and `sonoma.css`, with the global focus suppression last.
+- Feature CSS lives beside its component. `src/components/settings/common/settings.css` stays the shared settings row contract loaded by `src/lib/plugin/controls.tsx`; `AgentsSettings.css` and `RemoteSettings.css` load after it beside their panels.
+- `src/components/agents/AgentsWorkspace/AgentsWorkspace.css` is an ordered manifest for workspace, sidebar, conversation, composer, terminal, and dialog partials.
+- `src/components/common/RenderedMarkdown.css` holds shared plugin-docs and marketplace-readme markdown rules; view-specific markdown rules stay in `PluginPanel.docs.css` and `MarketplaceDetail.css`.
+- Shared motion recipes live in `src/styles/motion.css`; the one global reduced-motion baseline lives in `src/styles/tokens.css`.
 
 ## Checklist
 

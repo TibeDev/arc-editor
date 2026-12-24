@@ -37,7 +37,6 @@ export const APP_THEME_TRAITS = [
   "Quiet transitions",
   "Expressive transitions",
   "Custom scrollbars",
-  "Glass chrome",
   "Minimal chrome",
 ];
 

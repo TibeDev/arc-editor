@@ -1,0 +1,65 @@
+.welcome-screen {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  background: var(--app-canvas);
+}
+.welcome-content {
+  width: min(300px, calc(100% - 36px));
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+}
+.welcome-logo {
+  display: block;
+  width: min(180px, 70vw);
+  height: auto;
+  margin-bottom:var(--space-2xl);
+}
+.welcome-open {
+  min-width: 152px;
+  padding:var(--space-sm) var(--space-xl);
+  border: 1px solid var(--app-border);
+  background: var(--app-raised);
+  color: var(--app-text);
+  font-size: var(--font-md);
+}
+.welcome-open:hover {
+  background: var(--app-hover);
+}
+.welcome-shortcuts {
+  width: 100%;
+  display: grid;
+  gap:var(--space-lg);
+  margin-top:var(--space-2xl);
+}
+.welcome-shortcuts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--app-secondary);
+  font-size: var(--font-sm);
+}
+.welcome-shortcuts > div > span:first-child {
+  display: flex;
+  gap:var(--space-xs);
+}
+.welcome-shortcuts kbd {
+  min-width: 23px;
+  padding:var(--space-xs);
+  border: 1px solid var(--app-border);
+  background: var(--app-raised);
+  color: var(--app-secondary);
+  text-align: center;
+  font-family: var(--font-code);
+  font-size: var(--font-xs);
+}
+.welcome-message {
+  margin-top:calc(var(--space-xl) + 2px);
+  color: var(--app-secondary);
+  font-size: var(--font-sm);
+}
+.welcome-message.error {
+  color: var(--app-error);
+}

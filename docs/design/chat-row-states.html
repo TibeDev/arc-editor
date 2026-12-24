@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chat row states</title>
+    <!--
+      Static design playground for the Agents chat row.
+      Row styles are adapted from src/components/agents/AgentsWorkspace/AgentsWorkspace.sidebar.css.
+      Tokens are copied values from src/styles/tokens.css so the page opens without the app.
+      Edit the tokens at the top, the row styles below them, or the markup in the gallery.
+    -->
+    <style>
+      :root {
+        --app-surface: #151719;
+        --app-raised: #1b1e21;
+        --app-border: #2a2d31;
+        --app-text: #d5d9e0;
+        --app-secondary: #a6abb2;
+        --app-muted: #858c95;
+        --app-hover: #202326;
+        --app-accent: #61afef;
+        --app-input: #1b1e21;
+        --app-warning: #d19a66;
+        --app-error: #e06c75;
+        --radius-sm: 4px;
+        --radius-md: 5px;
+        --radius-lg: 6px;
+        --radius-pill: 999px;
+        --space-xs: 4px;
+        --space-sm: 8px;
+        --space-md: 8px;
+        --space-lg: 12px;
+        --space-xl: 16px;
+        --font-xs: 10px;
+        --font-sm: 11px;
+        --font-md: 12px;
+        --font-lg: 13px;
+        --control-height-md: 32px;
+        --control-height-lg: 36px;
+        --motion-fast: 120ms;
+        --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 32px 24px 64px;
+        background: var(--app-surface);
+        color: var(--app-text);
+        font-family: system-ui, sans-serif;
+        font-size: var(--font-md);
+      }
+
+      .page {
+        max-width: 880px;
+        margin: 0 auto;
+      }
+
+      h1 {
+        margin: 0 0 var(--space-xs);
+        font-size: 18px;
+        font-weight: 600;
+      }
+
+      .lede {
+        margin: 0 0 28px;
+        color: var(--app-muted);
+        font-size: var(--font-md);
+        line-height: 1.5;
+      }
+
+      .gallery {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 28px 32px;
+        align-items: flex-start;
+      }
+
+      figure {
+        margin: 0;
+      }
+
+      figcaption {
+        margin-bottom: var(--space-xs);
+        color: var(--app-muted);
+        font-size: var(--font-sm);
+      }
+
+      .stage {
+        width: 340px;
+        padding: var(--space-sm);
+        border: 1px solid var(--app-border);
+        border-radius: var(--radius-lg);
+        background: var(--app-surface);
+      }
+
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-lg);
+      }
+
+      /* ---- Tokens and base pieces ------------------------------------- */
+
+      .agents-thread-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-xs);
+      }
+
+      .agents-thread-list li {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        border-radius: var(--radius-lg);
+      }
+
+      .icon-button {
+        display: inline-grid;
+        place-items: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--app-muted);
+        cursor: pointer;
+      }
+
+      .icon-button:hover {
+        background: var(--app-hover);
+        color: var(--app-text);
+      }
+
+      /* ---- Chat row (from AgentsWorkspace.sidebar.css) ---------------- */
+
+      .agents-thread-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        width: 100%;
+        min-width: 0;
+        border-radius: var(--radius-lg);
+        transition: background var(--motion-fast) var(--ease-standard);
+      }
+
+      .agents-thread-row:hover {
+        background: var(--app-hover);
+      }
+
+      .agents-thread-item.active > .agents-thread-row {
+        background: transparent;
+      }
+
+      .agents-thread-item.active > .agents-thread-row:hover {
+        background: var(--app-hover);
+      }
+
+      .agents-thread-button {
+        flex: 1;
+        min-width: 0;
+        min-height: var(--control-height-lg);
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        align-items: center;
+        column-gap: var(--space-sm);
+        row-gap: 6px;
+        padding: var(--space-xs) var(--space-sm);
+        border: 0;
+        border-radius: var(--radius-lg);
+        background: transparent;
+        color: var(--app-secondary);
+        text-align: left;
+        font: inherit;
+        font-size: var(--font-md);
+        font-weight: 400;
+        cursor: pointer;
+      }
+
+      .agents-thread-button:hover {
+        background: transparent;
+        color: var(--app-text);
+      }
+
+      .agents-thread-item.active > .agents-thread-row .agents-thread-button {
+        color: var(--app-text);
+        font-weight: 500;
+      }
+
+      .agents-thread-main {
+        grid-column: 2;
+        grid-row: 1;
+        display: flex;
+        align-items: center;
+        gap: var(--space-sm);
+        min-width: 0;
+      }
+
+      .agents-thread-main .agents-thread-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .agents-thread-meta {
+        grid-column: 2;
+        grid-row: 2;
+        display: flex;
+        align-items: center;
+        gap: var(--space-xs);
+        min-width: 0;
+        color: var(--app-muted);
+        font-size: var(--font-sm);
+        line-height: 1.2;
+      }
+
+      .agents-thread-meta > * {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .agents-thread-status {
+        flex: 0 0 auto;
+      }
+
+      .agents-thread-status-working {
+        color: var(--app-accent);
+      }
+
+      .agents-thread-status-needs-input {
+        color: var(--app-warning, var(--app-accent));
+      }
+
+      .agents-thread-status-error {
+        color: var(--app-error);
+      }
+
+      .agents-thread-provider {
+        flex: 0 0 var(--space-xl);
+        width: var(--space-xl);
+        height: var(--space-xl);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--app-muted);
+        transition: opacity var(--motion-fast) var(--ease-standard);
+      }
+
+      /* Branch sits on the second line, under the provider icon, right aligned. */
+      .agents-thread-branch {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        order: 2;
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 45%;
+        margin-left: auto;
+        font-size: var(--font-xs);
+        line-height: 1.1;
+      }
+
+      .agents-thread-branch svg {
+        flex: 0 0 auto;
+      }
+
+      .agents-thread-branch-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .agents-thread-branch.is-worktree {
+        color: var(--app-muted);
+        font-style: italic;
+      }
+
+      .agents-thread-button .agents-status-icon {
+        grid-column: 1;
+        grid-row: 1 / 3;
+        align-self: center;
+        flex: 0 0 var(--space-lg);
+        width: var(--space-lg);
+        display: inline-grid;
+        place-items: center;
+      }
+
+      .agents-thread-menu-button {
+        position: absolute;
+        top: 50%;
+        right: 0;
+        transform: translateY(-50%);
+        flex: 0 0 auto;
+        opacity: 0;
+        transition: opacity var(--motion-fast) var(--ease-standard);
+      }
+
+      .agents-thread-row:hover .agents-thread-menu-button,
+      .agents-thread-row:focus-within .agents-thread-menu-button,
+      .agents-thread-menu-button[aria-expanded="true"] {
+        opacity: 1;
+      }
+
+      .agents-thread-row:hover .agents-thread-provider,
+      .agents-thread-row:focus-within .agents-thread-provider,
+      .agents-thread-row.menu-open .agents-thread-provider {
+        opacity: 0;
+      }
+
+      .agents-thread-chevron {
+        flex: 0 0 var(--control-height-md);
+        width: var(--control-height-md);
+        height: var(--control-height-md);
+      }
+
+      .agents-thread-chevron-spacer {
+        flex: 0 0 var(--control-height-md);
+        width: var(--control-height-md);
+      }
+
+      .agents-thread-item-has-subagents .agents-thread-chevron,
+      .agents-thread-item-has-subagents .agents-thread-chevron-spacer {
+        width: var(--control-height-md);
+        height: var(--control-height-md);
+        flex: 0 0 var(--control-height-md);
+      }
+
+      /* ---- Nested folder list ---------------------------------------- */
+
+      .agents-thread-sublist {
+        position: relative;
+        margin: 0 0 var(--space-xs);
+        padding-left: calc(var(--space-xl) + var(--space-xs));
+      }
+
+      .agents-thread-sublist::before {
+        content: "";
+        position: absolute;
+        top: var(--space-xs);
+        bottom: var(--space-sm);
+        left: var(--space-sm);
+        width: 1px;
+        background: var(--app-border);
+      }
+
+      .agents-thread-sublist > .agents-thread-item > .agents-thread-row::before {
+        content: "";
+        position: absolute;
+        top: calc(50% - var(--space-sm));
+        left: calc(var(--space-lg) * -1);
+        width: var(--space-sm);
+        height: var(--space-sm);
+        border-left: 1px solid var(--app-border);
+        border-bottom: 1px solid var(--app-border);
+        border-bottom-left-radius: var(--radius-sm);
+        pointer-events: none;
+      }
+
+      .agents-thread-sublist .agents-thread-button {
+        min-height: var(--control-height-lg);
+        padding: var(--space-xs) var(--space-sm);
+        font-size: var(--font-md);
+        font-weight: 400;
+      }
+
+      /* ---- Pinned active sections ------------------------------------ */
+
+      .agents-active-section {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-xs);
+        min-height: 0;
+      }
+
+      .agents-active-header {
+        display: flex;
+        align-items: center;
+        gap: var(--space-xs);
+        width: 100%;
+        min-height: var(--control-height-md);
+        padding: 0 var(--space-sm);
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--app-muted);
+        font: inherit;
+        font-size: var(--font-md);
+        font-weight: 500;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .agents-active-header:hover {
+        background: var(--app-hover);
+        color: var(--app-text);
+      }
+
+      .agents-active-count {
+        flex: 0 0 auto;
+        margin-left: auto;
+        padding: 0 var(--space-xs);
+        border-radius: var(--radius-pill);
+        background: var(--app-hover);
+        color: var(--app-muted);
+        font-size: var(--font-xs);
+      }
+
+      /* ---- Extra states shown on this page --------------------------- */
+
+      .agents-thread-rename-input {
+        flex: 1;
+        min-width: 0;
+        height: var(--control-height-lg);
+        margin: 1px 0;
+        padding: var(--space-xs) var(--space-sm);
+        border: 1px solid var(--app-accent);
+        border-radius: var(--radius-lg);
+        outline: 0;
+        background: var(--app-input);
+        color: var(--app-text);
+        font: inherit;
+        font-size: var(--font-md);
+      }
+
+      .agents-drop-before {
+        box-shadow: inset 0 2px 0 var(--app-accent);
+      }
+
+      .agents-drop-after {
+        box-shadow: inset 0 -2px 0 var(--app-accent);
+      }
+
+      .drop-into {
+        background: var(--app-hover);
+        outline: 1px dashed var(--app-accent);
+        outline-offset: -1px;
+      }
+
+      .agents-folder-row {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        width: 100%;
+        min-height: var(--control-height-lg);
+        border-radius: var(--radius-lg);
+      }
+
+      .agents-folder-row:hover {
+        background: var(--app-hover);
+      }
+
+      .agents-folder-button {
+        display: flex;
+        align-items: center;
+        gap: var(--space-sm);
+        flex: 1;
+        min-width: 0;
+        padding: var(--space-xs) var(--space-sm);
+        border: 0;
+        background: transparent;
+        color: var(--app-secondary);
+        font: inherit;
+        font-size: var(--font-md);
+        text-align: left;
+        cursor: pointer;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+
+      .agents-folder-icon {
+        flex: 0 0 auto;
+        color: var(--app-muted);
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .spin {
+        animation: spin 1s linear infinite;
+        transform-origin: center;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+        </symbol>
+        <symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+          <path d="M12 17h.01" />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 6 9 17l-5-5" />
+        </symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+        </symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M5 12h14" />
+        </symbol>
+        <symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="6" y1="3" x2="6" y2="15" />
+          <circle cx="18" cy="6" r="3" />
+          <circle cx="6" cy="18" r="3" />
+          <path d="M18 9a9 9 0 0 1-9 9" />
+        </symbol>
+        <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m9 18 6-6-6-6" />
+        </symbol>
+        <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m6 9 6 6 6-6" />
+        </symbol>
+        <symbol id="i-ellipsis" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="5" cy="12" r="2" />
+          <circle cx="12" cy="12" r="2" />
+          <circle cx="19" cy="12" r="2" />
+        </symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        </symbol>
+        <symbol id="i-provider" viewBox="0 0 16 16" fill="currentColor">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M13 14H3V2H13V14ZM10.5 4.4H5.5V11.6H10.5V4.4Z" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <main class="page">
+      <h1>Chat row states</h1>
+      <p class="lede">
+        Static mock of the Agents sidebar chat row. Hover a row to see the menu button.
+        Provider icon is the default fallback shape. Branch or worktree sits under it.
+        Edit the tokens or row styles at the top of this file.
+      </p>
+
+      <div class="gallery">
+        <figure>
+          <figcaption>Status states</figcaption>
+          <div class="stage">
+            <ul class="agents-thread-list">
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Idle"><svg width="12" height="12"><use href="#i-minus" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Idle chat</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span></span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Working"><svg class="spin" width="12" height="12"><use href="#i-spinner" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Add a greeting test</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">feature/greeting</span></span>
+                      <span class="agents-thread-status agents-thread-status-working">Working for 2m</span>
+                    </span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Needs input"><svg width="12" height="12"><use href="#i-help" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Which test runner?</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span>
+                      <span class="agents-thread-status agents-thread-status-needs-input">Needs input</span>
+                    </span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Done"><svg width="12" height="12"><use href="#i-check" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Tidy the stylesheet</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">chore/styles</span></span>
+                      <span class="agents-thread-status">Done</span>
+                    </span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Error"><svg width="12" height="12"><use href="#i-alert" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Deploy failed</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span>
+                      <span class="agents-thread-status agents-thread-status-error">Error</span>
+                    </span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </figure>
+
+        <figure>
+          <figcaption>Row variants</figcaption>
+          <div class="stage">
+            <ul class="agents-thread-list">
+              <li class="agents-thread-item active">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button" aria-current="true">
+                    <span class="agents-status-icon" role="img" aria-label="Needs input"><svg width="12" height="12"><use href="#i-help" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Active chat</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span>
+                      <span class="agents-thread-status agents-thread-status-needs-input">Needs input</span>
+                    </span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item agents-thread-item-has-subagents">
+                <div class="agents-thread-row">
+                  <button class="icon-button agents-thread-chevron" aria-label="Show subagents" aria-expanded="false"><svg width="14" height="14"><use href="#i-chevron-right" /></svg></button>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Working"><svg class="spin" width="12" height="12"><use href="#i-spinner" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Chat with subagents</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span>
+                      <span class="agents-thread-status agents-thread-status-working">Working for 45s</span>
+                    </span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row menu-open">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Idle"><svg width="12" height="12"><use href="#i-minus" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Menu open (provider hidden)</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span></span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="true"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Working"><svg class="spin" width="12" height="12"><use href="#i-spinner" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">A very long chat title that should truncate instead of pushing the provider icon out of the row</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">feature/a-very-long-branch-name</span></span>
+                      <span class="agents-thread-status agents-thread-status-working">Working for 3h</span>
+                    </span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <input class="agents-thread-rename-input" value="Renaming this chat" aria-label="Chat title" />
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row agents-drop-before">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Idle"><svg width="12" height="12"><use href="#i-minus" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Drop before</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span></span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </figure>
+
+        <figure>
+          <figcaption>Branch and worktree</figcaption>
+          <div class="stage">
+            <ul class="agents-thread-list">
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Done"><svg width="12" height="12"><use href="#i-check" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Normal branch</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span></span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Working"><svg class="spin" width="12" height="12"><use href="#i-spinner" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">Worktree chat</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch is-worktree" title="/home/me/.local/share/dev.arc.ide/agent/worktrees/thread-styles"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">worktree</span></span>
+                      <span class="agents-thread-status agents-thread-status-working">Working for 2m</span>
+                    </span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+
+              <li class="agents-thread-item">
+                <div class="agents-thread-row">
+                  <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                  <button class="agents-thread-button" type="button">
+                    <span class="agents-status-icon" role="img" aria-label="Idle"><svg width="12" height="12"><use href="#i-minus" /></svg></span> <span class="agents-thread-main">
+                      <span class="agents-thread-title">No branch known</span>
+                      <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                    </span>
+                    <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">no branch</span></span></span>
+                  </button>
+                  <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </figure>
+
+        <figure>
+          <figcaption>Inside a folder</figcaption>
+          <div class="stage">
+            <div class="stack">
+              <div class="agents-folder-row">
+                <button class="icon-button agents-thread-chevron" aria-label="Collapse folder" aria-expanded="true"><svg width="14" height="14"><use href="#i-chevron-down" /></svg></button>
+                <button class="agents-folder-button" type="button">
+                  <svg class="agents-folder-icon" width="14" height="14"><use href="#i-folder" /></svg>
+                  Tests
+                </button>
+                <button class="icon-button" aria-label="Folder actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+              </div>
+              <ul class="agents-thread-list agents-thread-sublist">
+                <li class="agents-thread-item">
+                  <div class="agents-thread-row">
+                    <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                    <button class="agents-thread-button" type="button">
+                      <span class="agents-status-icon" role="img" aria-label="Done"><svg width="12" height="12"><use href="#i-check" /></svg></span> <span class="agents-thread-main">
+                        <span class="agents-thread-title">Unit tests for greet</span>
+                        <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                      </span>
+                      <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span></span>
+                    </button>
+                    <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                  </div>
+                </li>
+                <li class="agents-thread-item">
+                  <div class="agents-thread-row drop-into">
+                    <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                    <button class="agents-thread-button" type="button">
+                      <span class="agents-status-icon" role="img" aria-label="Idle"><svg width="12" height="12"><use href="#i-minus" /></svg></span> <span class="agents-thread-main">
+                        <span class="agents-thread-title">Drop into folder</span>
+                        <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                      </span>
+                      <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span></span>
+                    </button>
+                    <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </figure>
+
+        <figure>
+          <figcaption>Pinned sections (project name shown)</figcaption>
+          <div class="stage">
+            <div class="stack">
+              <section class="agents-active-section" aria-label="Working chats">
+                <button class="agents-active-header" aria-expanded="true">
+                  <svg width="14" height="14"><use href="#i-chevron-down" /></svg>
+                  Working
+                  <span class="agents-active-count">2</span>
+                </button>
+                <ul class="agents-thread-list">
+                  <li class="agents-thread-item">
+                    <div class="agents-thread-row">
+                      <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                      <button class="agents-thread-button" type="button">
+                        <span class="agents-status-icon" role="img" aria-label="Working"><svg class="spin" width="12" height="12"><use href="#i-spinner" /></svg></span> <span class="agents-thread-main">
+                          <span class="agents-thread-title">Add a greeting test</span>
+                          <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                        </span>
+                        <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span>
+                          <span class="agents-thread-status agents-thread-status-working">Working for 12s</span>
+                        </span>
+                      </button>
+                      <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                    </div>
+                  </li>
+                  <li class="agents-thread-item">
+                    <div class="agents-thread-row">
+                      <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                      <button class="agents-thread-button" type="button">
+                        <span class="agents-status-icon" role="img" aria-label="Working"><svg class="spin" width="12" height="12"><use href="#i-spinner" /></svg></span> <span class="agents-thread-main">
+                          <span class="agents-thread-title">Refactor the store</span>
+                          <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                        </span>
+                        <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">feature/store</span></span>
+                          <span class="agents-thread-status agents-thread-status-working">Working for 5m</span>
+                        </span>
+                      </button>
+                      <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+
+              <section class="agents-active-section" aria-label="Waiting for you">
+                <button class="agents-active-header" aria-expanded="true">
+                  <svg width="14" height="14"><use href="#i-chevron-down" /></svg>
+                  Waiting
+                  <span class="agents-active-count">1</span>
+                </button>
+                <ul class="agents-thread-list">
+                  <li class="agents-thread-item">
+                    <div class="agents-thread-row">
+                      <span class="agents-thread-chevron-spacer" aria-hidden="true"></span>
+                      <button class="agents-thread-button" type="button">
+                        <span class="agents-status-icon" role="img" aria-label="Needs input"><svg width="12" height="12"><use href="#i-help" /></svg></span> <span class="agents-thread-main">
+                          <span class="agents-thread-title">Which test runner?</span>
+                          <span class="agents-thread-provider"><svg width="15" height="15"><use href="#i-provider" /></svg></span>
+                        </span>
+                        <span class="agents-thread-meta"><span class="agents-thread-branch"><svg width="9" height="9"><use href="#i-branch" /></svg><span class="agents-thread-branch-name">main</span></span>
+                          <span class="agents-thread-status agents-thread-status-needs-input">Needs input</span>
+                        </span>
+                      </button>
+                      <button class="icon-button agents-thread-menu-button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16"><use href="#i-ellipsis" /></svg></button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+          </div>
+        </figure>
+      </div>
+    </main>
+  </body>
+</html>

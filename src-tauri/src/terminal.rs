@@ -411,4 +411,36 @@ mod tests {
         assert_eq!(decode_utf8_chunk(&mut pending), "🚀");
         assert!(pending.is_empty());
     }
+
+    #[test]
+    #[ignore = "perf benchmark"]
+    fn perf_terminal_coalescing() {
+        let chunks: Vec<Vec<u8>> = (0..2048)
+            .map(|index| {
+                format!("{index:08} {} \r\n", "terminal-output-line ".repeat(40)).into_bytes()
+            })
+            .collect();
+        let mut samples = crate::perf::PerfSamples::new();
+        for _ in 0..9 {
+            samples.time(|| {
+                let mut pending = Vec::with_capacity(64 * 1024);
+                let mut emitted = 0usize;
+                for chunk in &chunks {
+                    pending.extend_from_slice(chunk);
+                    if pending.len() >= 32 * 1024 {
+                        emitted += decode_utf8_chunk(&mut pending).len();
+                    }
+                }
+                emitted += decode_utf8_chunk(&mut pending).len();
+                std::hint::black_box(emitted);
+            });
+        }
+        samples.report(
+            "terminal",
+            "coalesce 2048 chunks (~2 MB)",
+            "src-tauri/src/terminal.rs read_terminal_output + decode_utf8_chunk",
+            2,
+            7,
+        );
+    }
 }

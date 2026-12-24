@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 const themes = ["classic", "modern", "light"] as const;
-const surfaces = ["settings", "github", "issues", "plugins", "agents", "build", "remote-panel", "app"] as const;
+const surfaces = ["settings", "github", "issues", "plugins", "agents", "build", "app"] as const;
 const widths = [1280, 760, 640, 480] as const;
 
 async function settle(page: Page) {
@@ -223,16 +223,26 @@ test("forms expose labels, connected errors and clear stale validation", async (
 
   await page.goto("/?preview=agents&theme=modern");
   await settle(page);
-  await expect(page.locator(".agents-question [role='alert']")).toHaveCount(0);
-  expect(await page.evaluate(() => document.activeElement?.classList.contains("agents-question-option"))).toBe(true);
-  await page.getByRole("button", { name: "Answer" }).click();
-  const error = page.locator(".agents-question-error");
+  await page
+    .getByRole("button", { name: "Show pending prompts for Add a greeting test" })
+    .click();
+  const prompt = page.locator(".agents-inline-prompt");
+  await expect(prompt.locator(".agents-question [role='alert']")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        Boolean(document.activeElement?.closest(".agents-inline-prompt")) &&
+        Boolean(document.activeElement?.classList.contains("agents-question-option")),
+    ),
+  ).toBe(true);
+  await prompt.getByRole("button", { name: "Answer" }).click();
+  const error = prompt.locator(".agents-question-error");
   await expect(error).toHaveCount(1);
-  const other = page.getByLabel("Other answer for Test runner");
+  const other = prompt.getByLabel("Other answer for Test runner");
   expect(await other.getAttribute("aria-describedby")).toBe(await error.getAttribute("id"));
   expect(await other.getAttribute("aria-invalid")).toBe("true");
-  await page.getByRole("button", { name: /^Vitest/ }).click();
-  await expect(page.locator(".agents-question-error")).toHaveCount(0);
+  await prompt.getByRole("button", { name: /^Vitest/ }).click();
+  await expect(prompt.locator(".agents-question-error")).toHaveCount(0);
 
   await page.goto("/?preview=github&theme=modern");
   await settle(page);
@@ -248,7 +258,7 @@ test("pointer targets meet minimum size for sliders and remote revocation", asyn
   const slider = page.locator('.settings-row input[type="range"]').first();
   const sliderBox = await slider.boundingBox();
   expect(sliderBox?.height ?? 0).toBeGreaterThanOrEqual(24);
-  await page.goto("/?preview=remote-panel&theme=modern");
+  await page.goto("/?preview=settings&category=remote&theme=modern");
   await settle(page);
   const revokeBox = await page.getByRole("button", { name: "Revoke all" }).boundingBox();
   expect(revokeBox?.height ?? 0).toBeGreaterThanOrEqual(24);

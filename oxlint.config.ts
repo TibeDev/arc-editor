@@ -74,7 +74,7 @@ export default defineConfig({
     },
     {
       files: ["src/components/agents/**/*.{ts,tsx}"],
-      excludeFiles: ["src/components/agents/DesktopAgentsWorkspace.tsx", "src/components/agents/host.tsx"],
+      excludeFiles: ["src/components/agents/DesktopAgentsWorkspace/DesktopAgentsWorkspace.tsx", "src/components/agents/host.tsx"],
       rules: {
         "no-restricted-imports": [
           "error",

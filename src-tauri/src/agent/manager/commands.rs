@@ -1,8 +1,13 @@
 use super::*;
 
-#[tauri::command]
-pub fn agent_project_list(state: State<'_, AgentManager>) -> Vec<AgentProject> {
+pub(crate) fn local_agent_project_list(manager: &AgentManager) -> Vec<AgentProject> {
+    let state = manager;
+
     state.lock().projects.clone()
+}
+
+pub fn agent_project_list(state: State<'_, AgentManager>) -> Vec<AgentProject> {
+    local_agent_project_list(&state)
 }
 
 #[tauri::command]
@@ -38,12 +43,14 @@ pub async fn agent_project_pick(app: AppHandle) -> Result<Option<String>, String
         .transpose()
 }
 
-#[tauri::command(async)]
-pub async fn agent_project_add(
-    app: AppHandle,
-    state: State<'_, AgentManager>,
+pub(crate) async fn local_agent_project_add(
+    app: &AppHandle,
+    manager: &AgentManager,
     path: String,
 ) -> Result<AgentProject, String> {
+    let app = app.clone();
+    let state = manager;
+
     let trimmed = path.trim();
     if trimmed.is_empty() {
         return Err("A project path is required.".to_string());
@@ -92,12 +99,22 @@ pub async fn agent_project_add(
     Ok(project)
 }
 
-#[tauri::command(async)]
-pub async fn agent_project_remove(
+pub async fn agent_project_add(
     app: AppHandle,
     state: State<'_, AgentManager>,
+    path: String,
+) -> Result<AgentProject, String> {
+    local_agent_project_add(&app, &state, path).await
+}
+
+pub(crate) async fn local_agent_project_remove(
+    app: &AppHandle,
+    manager: &AgentManager,
     project_id: String,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let project_path_value = project_path(&state, &project_id);
     let thread_ids: Vec<String> = state
@@ -120,6 +137,9 @@ pub async fn agent_project_remove(
         return Err("Stop the running agent before removing this project.".to_string());
     }
     state.projects.retain(|project| project.id != project_id);
+    state
+        .folders
+        .retain(|folder| folder.project_id != project_id);
     for thread_id in &thread_ids {
         purge_thread(&mut state, thread_id);
     }
@@ -130,6 +150,7 @@ pub async fn agent_project_remove(
         }
     }
     save_projects(&state)?;
+    save_folders(&state)?;
     save_threads(&state)?;
     for thread_id in &thread_ids {
         let _ = state.store.delete_thread_file(thread_id);
@@ -151,13 +172,23 @@ pub async fn agent_project_remove(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_project_set_trust(
+pub async fn agent_project_remove(
     app: AppHandle,
     state: State<'_, AgentManager>,
     project_id: String,
+) -> Result<(), String> {
+    local_agent_project_remove(&app, &state, project_id).await
+}
+
+pub(crate) async fn local_agent_project_set_trust(
+    app: &AppHandle,
+    manager: &AgentManager,
+    project_id: String,
     trusted: bool,
 ) -> Result<AgentProject, String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let project = state
         .projects
@@ -172,20 +203,22 @@ pub async fn agent_project_set_trust(
     Ok(result)
 }
 
-#[tauri::command]
-pub fn agent_thread_list(
+pub async fn agent_project_set_trust(
+    app: AppHandle,
     state: State<'_, AgentManager>,
+    project_id: String,
+    trusted: bool,
+) -> Result<AgentProject, String> {
+    local_agent_project_set_trust(&app, &state, project_id, trusted).await
+}
+
+pub(crate) fn local_agent_thread_list(
+    manager: &AgentManager,
     project_id: Option<String>,
 ) -> Vec<AgentThreadSummary> {
-    let mut state = state.lock();
-    let thread_ids: Vec<String> = state
-        .threads
-        .iter()
-        .map(|thread| thread.id.clone())
-        .collect();
-    for thread_id in &thread_ids {
-        ensure_thread_loaded(&mut state, thread_id);
-    }
+    let state = manager;
+
+    let state = state.lock();
     let mut threads: Vec<AgentThreadSummary> = state
         .threads
         .iter()
@@ -199,23 +232,100 @@ pub fn agent_thread_list(
         .map(|thread| {
             let mut summary = AgentThreadSummary::from(thread);
             summary.has_messages = thread_has_messages(&state, &thread.id);
-            summary.subagents = subagent_summaries(&state, &thread.id);
+            summary.subagents = if state.loaded_threads.contains(&thread.id) {
+                subagent_summaries(&state, &thread.id)
+            } else {
+                let mut subagents: Vec<AgentSubagentSummary> = state
+                    .store
+                    .thread_meta(&thread.id)
+                    .subagents
+                    .iter()
+                    .map(AgentSubagentSummary::from)
+                    .collect();
+                subagents.sort_by(|a, b| a.updated_at.cmp(&b.updated_at));
+                subagents
+            };
+            let mut pending_approvals: Vec<AgentApproval> = state
+                .approvals
+                .values()
+                .filter(|approval| approval.thread_id == thread.id && approval.decision.is_none())
+                .cloned()
+                .collect();
+            pending_approvals.sort_by(|a, b| {
+                a.created_at
+                    .cmp(&b.created_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            summary.pending_approvals = pending_approvals;
+            let mut pending_questions: Vec<AgentQuestion> = state
+                .questions
+                .values()
+                .filter(|question| question.thread_id == thread.id && question.status == "pending")
+                .cloned()
+                .collect();
+            pending_questions.sort_by(|a, b| {
+                a.created_at
+                    .cmp(&b.created_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            summary.pending_questions = pending_questions;
             summary
         })
         .collect();
-    threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    threads.sort_by(|a, b| {
+        a.sort_order
+            .total_cmp(&b.sort_order)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
     threads
 }
 
-#[tauri::command(async)]
+pub fn agent_thread_list(
+    state: State<'_, AgentManager>,
+    project_id: Option<String>,
+) -> Vec<AgentThreadSummary> {
+    local_agent_thread_list(&state, project_id)
+}
+
+pub(crate) async fn local_agent_thread_create(
+    app: &AppHandle,
+    manager: &AgentManager,
+    project_id: String,
+    provider_instance_id: String,
+    model: Option<AgentModelRef>,
+    folder_id: Option<String>,
+) -> Result<AgentThread, String> {
+    let app = app.clone();
+    let state = manager;
+
+    create_thread(
+        &app,
+        state,
+        project_id,
+        provider_instance_id,
+        model,
+        folder_id,
+        None,
+    )
+}
+
 pub async fn agent_thread_create(
     app: AppHandle,
     state: State<'_, AgentManager>,
     project_id: String,
     provider_instance_id: String,
     model: Option<AgentModelRef>,
+    folder_id: Option<String>,
 ) -> Result<AgentThread, String> {
-    create_thread(&app, &state, project_id, provider_instance_id, model, None)
+    local_agent_thread_create(
+        &app,
+        &state,
+        project_id,
+        provider_instance_id,
+        model,
+        folder_id,
+    )
+    .await
 }
 
 pub(super) struct ThreadOwner {
@@ -229,11 +339,21 @@ pub(super) fn create_thread(
     project_id: String,
     provider_instance_id: String,
     model: Option<AgentModelRef>,
+    folder_id: Option<String>,
     owner: Option<ThreadOwner>,
 ) -> Result<AgentThread, String> {
     let mut state = manager.lock();
     if !project_trusted(&state, &project_id) {
         return Err("Grant trust to this project before creating a chat.".to_string());
+    }
+    if let Some(folder_id) = folder_id.as_deref() {
+        if !state
+            .folders
+            .iter()
+            .any(|folder| folder.id == folder_id && folder.project_id == project_id)
+        {
+            return Err("Folder not found.".to_string());
+        }
     }
     if !state
         .providers
@@ -273,6 +393,7 @@ pub(super) fn create_thread(
         .count();
     let project = project_path(&state, &project_id);
     let worktree_root = state.store.root().join("worktrees");
+    let sort_order = next_sort_order(&state, &project_id, folder_id.as_deref());
     let thread = AgentThread {
         id: thread_id,
         project_id,
@@ -289,6 +410,8 @@ pub(super) fn create_thread(
         last_visited_at: None,
         archived_at: None,
         pinned_at: None,
+        folder_id,
+        sort_order,
         context_usage: None,
         owner: owner.as_ref().map(|owner| owner.plugin_id.clone()),
         instructions: owner.and_then(|owner| owner.instructions),
@@ -347,17 +470,20 @@ pub(super) fn create_thread(
     Ok(result)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_open(
-    app: AppHandle,
-    state: State<'_, AgentManager>,
+pub(crate) async fn local_agent_thread_open(
+    app: &AppHandle,
+    manager: &AgentManager,
     thread_id: String,
 ) -> Result<AgentThreadDetail, String> {
+    let app = app.clone();
+    let state = manager;
+
     let (thread, index) = {
         let mut state = state.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
         ensure_thread_loaded(&mut state, &thread_id);
+        repair_loaded_thread(&mut state, &thread_id);
         state.threads[index].last_visited_at = Some(iso_now());
         save_threads(&state)?;
         (state.threads[index].clone(), index)
@@ -388,14 +514,22 @@ pub async fn agent_thread_open(
         .filter(|approval| approval.thread_id == thread_id)
         .cloned()
         .collect();
-    approvals.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    approvals.sort_by(|a, b| {
+        a.created_at
+            .cmp(&b.created_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     let mut questions: Vec<AgentQuestion> = state
         .questions
         .values()
         .filter(|question| question.thread_id == thread_id)
         .cloned()
         .collect();
-    questions.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    questions.sort_by(|a, b| {
+        a.created_at
+            .cmp(&b.created_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     let mut subagents: Vec<AgentSubagent> = state
         .subagents
         .values()
@@ -414,11 +548,20 @@ pub async fn agent_thread_open(
     })
 }
 
-#[tauri::command]
-pub fn agent_subagent_open(
+pub async fn agent_thread_open(
+    app: AppHandle,
     state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<AgentThreadDetail, String> {
+    local_agent_thread_open(&app, &state, thread_id).await
+}
+
+pub(crate) fn local_agent_subagent_open(
+    manager: &AgentManager,
     subagent_id: String,
 ) -> Result<AgentSubagentDetail, String> {
+    let state = manager;
+
     let mut state = state.lock();
     let subagent = state
         .subagents
@@ -426,6 +569,7 @@ pub fn agent_subagent_open(
         .cloned()
         .ok_or_else(|| "Subagent not found.".to_string())?;
     ensure_thread_loaded(&mut state, &subagent.thread_id);
+    repair_loaded_thread(&mut state, &subagent.thread_id);
     let items = state
         .items
         .get(&subagent.thread_id)
@@ -440,13 +584,22 @@ pub fn agent_subagent_open(
     Ok(AgentSubagentDetail { subagent, items })
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_rename(
-    app: AppHandle,
+pub fn agent_subagent_open(
     state: State<'_, AgentManager>,
+    subagent_id: String,
+) -> Result<AgentSubagentDetail, String> {
+    local_agent_subagent_open(&state, subagent_id)
+}
+
+pub(crate) async fn local_agent_thread_rename(
+    app: &AppHandle,
+    manager: &AgentManager,
     thread_id: String,
     title: String,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let title = title.trim();
     if title.is_empty() {
         return Err("A chat title is required.".to_string());
@@ -461,55 +614,88 @@ pub async fn agent_thread_rename(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_set_provider(
+pub async fn agent_thread_rename(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
-    provider_instance_id: String,
+    title: String,
+) -> Result<(), String> {
+    local_agent_thread_rename(&app, &state, thread_id, title).await
+}
+
+fn switch_thread_provider(
+    state: &mut AgentState,
+    thread_id: &str,
+    provider_instance_id: &str,
 ) -> Result<AgentThread, String> {
-    let mut state = state.lock();
     let target = state
         .providers
         .iter()
         .find(|provider| provider.id == provider_instance_id)
         .cloned()
         .ok_or_else(|| "Provider instance not found.".to_string())?;
-    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    let index = thread_index(state, thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     if state.threads[index].provider_instance_id == provider_instance_id {
         return Ok(state.threads[index].clone());
     }
-    if active_run_id(&state, &thread_id).is_some() {
+    if active_run_id(state, thread_id).is_some() {
         return Err("Stop the running agent before switching providers.".to_string());
     }
-    ensure_thread_loaded(&mut state, &thread_id);
-    let has_items = thread_has_messages(&state, &thread_id);
-    let current = provider_for_thread(&state, &state.threads[index]).cloned();
+    ensure_thread_loaded(state, thread_id);
+    let has_items = thread_has_messages(state, thread_id);
+    let current = provider_for_thread(state, &state.threads[index]).cloned();
     if let Some(error) = terminal_switch_error(has_items, current.as_ref(), &target) {
         return Err(error);
     }
-    state.threads[index].provider_instance_id = provider_instance_id.clone();
-    state.threads[index].native_session_id = None;
+    let native = state.threads[index].native_session_id.take();
+    state.threads[index].provider_instance_id = provider_instance_id.to_string();
     state.threads[index].model = None;
     state.threads[index].handoff_pending = true;
     state.threads[index].ui_status = UiStatus::Idle;
     state.threads[index].context_usage = None;
     state.threads[index].updated_at = iso_now();
-    state.codex_loaded_threads.remove(&thread_id);
-    state.acp_sessions.remove(&thread_id);
+    if let Some(native) = native {
+        state.codex_loaded_threads.remove(&native);
+    }
+    state.acp_sessions.remove(thread_id);
     let thread = state.threads[index].clone();
-    save_threads(&state)?;
+    save_threads(state)?;
+    Ok(thread)
+}
+
+pub(crate) async fn local_agent_thread_set_provider(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
+    provider_instance_id: String,
+) -> Result<AgentThread, String> {
+    let app = app.clone();
+    let state = manager;
+
+    let mut state = state.lock();
+    let thread = switch_thread_provider(&mut state, &thread_id, &provider_instance_id)?;
     events::emit(&app, events::THREAD_UPDATED, &thread);
     Ok(thread)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_set_model(
+pub async fn agent_thread_set_provider(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    provider_instance_id: String,
+) -> Result<AgentThread, String> {
+    local_agent_thread_set_provider(&app, &state, thread_id, provider_instance_id).await
+}
+
+pub(crate) async fn local_agent_thread_set_model(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
     model: Option<AgentModelRef>,
 ) -> Result<AgentThread, String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     state.threads[index].model = model;
@@ -520,13 +706,24 @@ pub async fn agent_thread_set_model(
     Ok(thread)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_set_permission_mode(
+pub async fn agent_thread_set_model(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    model: Option<AgentModelRef>,
+) -> Result<AgentThread, String> {
+    local_agent_thread_set_model(&app, &state, thread_id, model).await
+}
+
+pub(crate) async fn local_agent_thread_set_permission_mode(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
     mode: String,
 ) -> Result<AgentThread, String> {
+    let app = app.clone();
+    let state = manager;
+
     let mode = permissions::validate_mode(&mode)?.to_string();
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -538,13 +735,24 @@ pub async fn agent_thread_set_permission_mode(
     Ok(thread)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_archive(
+pub async fn agent_thread_set_permission_mode(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    mode: String,
+) -> Result<AgentThread, String> {
+    local_agent_thread_set_permission_mode(&app, &state, thread_id, mode).await
+}
+
+pub(crate) async fn local_agent_thread_archive(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
     archived: bool,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     state.threads[index].archived_at = archived.then(iso_now);
@@ -555,12 +763,23 @@ pub async fn agent_thread_archive(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_delete(
+pub async fn agent_thread_archive(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    archived: bool,
 ) -> Result<(), String> {
+    local_agent_thread_archive(&app, &state, thread_id, archived).await
+}
+
+pub(crate) async fn local_agent_thread_delete(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
+) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     if state
@@ -606,14 +825,24 @@ pub async fn agent_thread_delete(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_send(
+pub async fn agent_thread_delete(
     app: AppHandle,
     state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<(), String> {
+    local_agent_thread_delete(&app, &state, thread_id).await
+}
+
+pub(crate) async fn local_agent_thread_send(
+    app: &AppHandle,
+    manager: &AgentManager,
     thread_id: String,
     text: String,
     model: Option<AgentModelRef>,
 ) -> Result<String, String> {
+    let app = app.clone();
+    let state = manager;
+
     if text.trim().is_empty() {
         return Err("A message is required.".to_string());
     }
@@ -654,10 +883,10 @@ pub async fn agent_thread_send(
             .ok_or_else(|| "Chat not found.".to_string())?
     };
     if driver == Driver::Codex {
-        return codex_send(&app, &state, thread_id, text, model);
+        return codex_send(&app, state, thread_id, text, model);
     }
     if driver.is_acp() {
-        return acp_send(&app, &state, thread_id, text, model);
+        return acp_send(&app, state, thread_id, text, model);
     }
     let (run_id, thread, project, api, seed) = {
         let mut state = state.lock();
@@ -722,7 +951,7 @@ pub async fn agent_thread_send(
         }
     }
     let native = native.unwrap_or_default();
-    if sync_opencode_mcp(&state, &api, &project, &thread_id).is_err() {
+    if sync_opencode_mcp(state, &api, &project, &thread_id).is_err() {
         let mut locked = state.lock();
         append_item(
             &app,
@@ -763,12 +992,24 @@ pub async fn agent_thread_send(
     Ok(run_id)
 }
 
-#[tauri::command(async)]
-pub async fn agent_thread_interrupt(
+pub async fn agent_thread_send(
     app: AppHandle,
     state: State<'_, AgentManager>,
     thread_id: String,
+    text: String,
+    model: Option<AgentModelRef>,
+) -> Result<String, String> {
+    local_agent_thread_send(&app, &state, thread_id, text, model).await
+}
+
+pub(crate) async fn local_agent_thread_interrupt(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     {
         let manager = state.lock();
         let driver = manager
@@ -784,10 +1025,10 @@ pub async fn agent_thread_interrupt(
             .map(|provider| provider.driver);
         drop(manager);
         if driver == Some(Driver::Codex) {
-            return codex_interrupt(&app, &state, &thread_id);
+            return codex_interrupt(&app, state, &thread_id);
         }
         if driver.is_some_and(Driver::is_acp) {
-            return acp_interrupt(&state, &thread_id);
+            return acp_interrupt(state, &thread_id);
         }
     }
     let (thread, project, has_run, api) = {
@@ -822,14 +1063,24 @@ pub async fn agent_thread_interrupt(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_approval_respond(
+pub async fn agent_thread_interrupt(
     app: AppHandle,
     state: State<'_, AgentManager>,
+    thread_id: String,
+) -> Result<(), String> {
+    local_agent_thread_interrupt(&app, &state, thread_id).await
+}
+
+pub(crate) async fn local_agent_approval_respond(
+    app: &AppHandle,
+    manager: &AgentManager,
     approval_id: String,
     decision: String,
     feedback: Option<String>,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let decision_value = permissions::validate_decision(&decision)?;
     let codex_reply = {
         let state = state.lock();
@@ -898,7 +1149,7 @@ pub async fn agent_approval_respond(
             None => json!({ "outcome": { "outcome": "cancelled" } }),
         };
         client.reply(&raw_id, outcome)?;
-        mark_approval_resolved(&app, &state, &approval_id, decision_value)?;
+        mark_approval_resolved(&app, state, &approval_id, decision_value)?;
         return Ok(());
     }
     let (approval, project, session, api) = {
@@ -940,13 +1191,25 @@ pub async fn agent_approval_respond(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_question_respond(
+pub async fn agent_approval_respond(
     app: AppHandle,
     state: State<'_, AgentManager>,
+    approval_id: String,
+    decision: String,
+    feedback: Option<String>,
+) -> Result<(), String> {
+    local_agent_approval_respond(&app, &state, approval_id, decision, feedback).await
+}
+
+pub(crate) async fn local_agent_question_respond(
+    app: &AppHandle,
+    manager: &AgentManager,
     question_id: String,
     answers: Value,
 ) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let (question, codex, acp, api, session, directory) = {
         let state = state.lock();
         let question = state
@@ -1056,12 +1319,23 @@ pub async fn agent_question_respond(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_question_reject(
+pub async fn agent_question_respond(
     app: AppHandle,
     state: State<'_, AgentManager>,
     question_id: String,
+    answers: Value,
 ) -> Result<(), String> {
+    local_agent_question_respond(&app, &state, question_id, answers).await
+}
+
+pub(crate) async fn local_agent_question_reject(
+    app: &AppHandle,
+    manager: &AgentManager,
+    question_id: String,
+) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let (codex, acp, api, session, request_id, directory) = {
         let state = state.lock();
         let question = state
@@ -1142,11 +1416,192 @@ pub async fn agent_question_reject(
     Ok(())
 }
 
-#[tauri::command(async)]
-pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> Result<(), String> {
+pub async fn agent_question_reject(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    question_id: String,
+) -> Result<(), String> {
+    local_agent_question_reject(&app, &state, question_id).await
+}
+
+pub(crate) async fn local_agent_reconcile(
+    app: &AppHandle,
+    manager: &AgentManager,
+) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
     let threads = state.lock().threads.clone();
     for thread in threads {
         events::emit(&app, events::THREAD_UPDATED, &thread);
     }
     Ok(())
+}
+
+pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> Result<(), String> {
+    local_agent_reconcile(&app, &state).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::manager::test_support::terminal_test_state;
+
+    fn approval(
+        id: &str,
+        thread_id: &str,
+        created_at: &str,
+        decision: Option<&str>,
+    ) -> AgentApproval {
+        AgentApproval {
+            id: id.into(),
+            thread_id: thread_id.into(),
+            run_id: "run-1".into(),
+            provider_request_id: format!("request-{id}"),
+            title: "Approve".into(),
+            detail: String::new(),
+            action: None,
+            resources: None,
+            decision: decision.map(str::to_string),
+            subagent_id: None,
+            provider_session_id: None,
+            source_title: None,
+            created_at: created_at.into(),
+            resolved_at: decision.map(|_| "later".into()),
+        }
+    }
+
+    fn question(id: &str, thread_id: &str, created_at: &str, status: &str) -> AgentQuestion {
+        AgentQuestion {
+            id: id.into(),
+            thread_id: thread_id.into(),
+            run_id: "run-1".into(),
+            provider_request_id: format!("request-{id}"),
+            questions: Vec::new(),
+            answers: None,
+            status: status.into(),
+            source_subagent_id: None,
+            source_title: None,
+            driver: None,
+            created_at: created_at.into(),
+        }
+    }
+
+    fn manager_with_state(state: AgentState) -> AgentManager {
+        AgentManager {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(state)),
+            provider_lock: std::sync::Mutex::new(()),
+            model_probes: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    #[test]
+    fn thread_list_includes_only_pending_prompts_for_each_chat() {
+        let (mut state, root) = terminal_test_state("thread-list-prompts");
+        let mut other = state.threads[0].clone();
+        other.id = "thread-2".into();
+        state.threads.push(other);
+        state.approvals.insert(
+            "approval-late".into(),
+            approval("approval-late", "thread-1", "2", None),
+        );
+        state.approvals.insert(
+            "approval-early".into(),
+            approval("approval-early", "thread-1", "1", None),
+        );
+        state.approvals.insert(
+            "approval-resolved".into(),
+            approval("approval-resolved", "thread-1", "3", Some("once")),
+        );
+        state.approvals.insert(
+            "approval-other".into(),
+            approval("approval-other", "thread-2", "1", None),
+        );
+        state.questions.insert(
+            "question-late".into(),
+            question("question-late", "thread-1", "2", "pending"),
+        );
+        state.questions.insert(
+            "question-early".into(),
+            question("question-early", "thread-1", "1", "pending"),
+        );
+        state.questions.insert(
+            "question-answered".into(),
+            question("question-answered", "thread-1", "3", "answered"),
+        );
+        state.questions.insert(
+            "question-rejected".into(),
+            question("question-rejected", "thread-1", "4", "rejected"),
+        );
+        state.questions.insert(
+            "question-expired".into(),
+            question("question-expired", "thread-1", "5", "expired"),
+        );
+        state.questions.insert(
+            "question-other".into(),
+            question("question-other", "thread-2", "1", "pending"),
+        );
+        let manager = manager_with_state(state);
+
+        let threads = local_agent_thread_list(&manager, None);
+        let first = threads
+            .iter()
+            .find(|thread| thread.id == "thread-1")
+            .unwrap();
+        assert_eq!(
+            first
+                .pending_approvals
+                .iter()
+                .map(|approval| approval.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["approval-early", "approval-late"]
+        );
+        assert_eq!(
+            first
+                .pending_questions
+                .iter()
+                .map(|question| question.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["question-early", "question-late"]
+        );
+        let second = threads
+            .iter()
+            .find(|thread| thread.id == "thread-2")
+            .unwrap();
+        assert_eq!(
+            second
+                .pending_approvals
+                .iter()
+                .map(|approval| approval.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["approval-other"]
+        );
+        assert_eq!(
+            second
+                .pending_questions
+                .iter()
+                .map(|question| question.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["question-other"]
+        );
+        assert!(local_agent_thread_list(&manager, Some("missing".into())).is_empty());
+
+        drop(manager);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn switching_provider_drops_old_codex_native_session() {
+        let (mut state, root) = terminal_test_state("switch-provider");
+        state.threads[0].provider_instance_id = "opencode-default".into();
+        state.threads[0].native_session_id = Some("native-1".into());
+        state.codex_loaded_threads.insert("native-1".into());
+        state.codex_loaded_threads.insert("thread-1".into());
+        let thread = switch_thread_provider(&mut state, "thread-1", "codex-default").unwrap();
+        assert_eq!(thread.provider_instance_id, "codex-default");
+        assert!(thread.native_session_id.is_none());
+        assert!(!state.codex_loaded_threads.contains("native-1"));
+        assert!(state.codex_loaded_threads.contains("thread-1"));
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

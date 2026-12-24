@@ -52,3 +52,12 @@ Arc Mobile talks to this server. New or changed RPC methods, events, scopes, aut
 ## Verify
 
 `cd src-tauri && cargo test` (the RPC path tests live in `rpc.rs`), or `npm run verify`.
+
+## Arc peer chat sharing (`src-tauri/src/peer/`)
+
+- With Remote on, Arc computers pair directly over the existing server. `peers.json` (mode `0600`) stores direct peers with hashed inbound tokens, outbound tokens, last-known routes, and a local hidden list. Peer tokens are separate from `remote-sessions.json`; `remote_link_reset` must not revoke peers.
+- Peer routes on the server: `GET /api/peer/identity` (minimal unauthenticated, host-checked, rate-limited), `POST /api/peer/request`, `POST /api/peer/complete`, `POST /api/peer/join` (validated access token), and `GET /api/peer/ws` (peer bearer only; 403 revoked vs 401 invalid). `POST /api/peer/request` stays pending until Allow completes the callback; rejected or revoked peers are not cached.
+- `PeerRuntime` owns discovery (LAN UDP beacons and Tailscale Peer probing), direct WebSocket links, path-vector routing, in-memory source catalogs, event dedup/flood, and RPC forwarding. Starting/stopping the server starts/cancels all peer tasks through the Remote generation.
+- `src-tauri/src/remote/events.rs` forwards local `agent://` events to peers with qualified ids and `sourceId`; received peer events emit the same Tauri event without calling desktop notifications or Web Push. Only the owner emits completion notifications.
+- Qualified ids are `peer:<environmentId>:<localId>`. Local payloads stay bare; owner RPCs strip their own prefix. Remote RPC allowlist and scopes still apply; forwarded peer calls use `remote/rpc.rs::peer_method_allowed`.
+- `src-tauri/src/peer/gateway.rs` routes desktop and remote RPC calls by source. Catalog commands accept an optional `source`; `agent_computers` returns visible sources and filters hidden peers for local clients. Remote Panel uses `peer_overview` and pairing commands.

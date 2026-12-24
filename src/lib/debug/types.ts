@@ -1,6 +1,6 @@
-export type DebugProtocolName = "dap" | "node-inspector";
+type DebugProtocolName = "dap" | "node-inspector";
 
-export type DebugAdapterSpec = {
+type DebugAdapterSpec = {
   protocol: DebugProtocolName;
   command?: string;
   args?: string[];

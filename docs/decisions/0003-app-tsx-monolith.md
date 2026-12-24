@@ -1,6 +1,6 @@
 # 0003 `App.tsx` stays a monolith
 
-Status: accepted
+Status: superseded by [0015-react-state-ownership.md](0015-react-state-ownership.md)
 
 ## Context
 
@@ -14,3 +14,5 @@ Keep `App.tsx` as one file. Navigate it with the `// #region` markers (`grep -n 
 
 - Do not split `App.tsx` or extract its state into a library unless the owner asks.
 - Keep regions accurate when adding a large block.
+
+Superseded by ADR 0015 after the owner approved moving state into app-local stores.

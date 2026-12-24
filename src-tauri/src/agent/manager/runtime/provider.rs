@@ -581,7 +581,8 @@ pub(in crate::agent::manager) fn reduce(
                         .as_ref()
                         .and_then(|runtime| runtime.opencode_api());
                     if let (Some(project), Some(api)) = (project, api) {
-                        if crate::agent::opencode::reply_permission(
+                        drop(state);
+                        let approved = crate::agent::opencode::reply_permission(
                             &api,
                             &project,
                             &session,
@@ -589,8 +590,9 @@ pub(in crate::agent::manager) fn reduce(
                             "once",
                             None,
                         )
-                        .is_ok()
-                        {
+                        .is_ok();
+                        state = inner.lock_or_recover();
+                        if approved {
                             set_thread_ui(&mut state, &thread_id, UiStatus::Working);
                             return;
                         }
@@ -869,6 +871,7 @@ pub(in crate::agent::manager) fn reduce(
                     )
                 });
                 apply_tool_update(&mut item, &tool);
+                item.id = tool.id.clone();
                 item.run_id = run_id;
                 let status = item.status.clone().unwrap_or_else(|| "running".to_string());
                 append_subagent_item(sink, &mut state, &sub, item);
@@ -954,8 +957,10 @@ pub(in crate::agent::manager) fn reduce(
                 created_at: iso_now(),
                 resolved_at: None,
             };
-            state.codex_requests.insert(approval.id.clone(), raw_id);
-            request_approval(sink, &mut state, approval, false);
+            let approval_id = approval.id.clone();
+            if request_approval(sink, &mut state, approval, false) {
+                state.codex_requests.insert(approval_id, raw_id);
+            }
         }
         ProviderEvent::AcpApproval {
             session,
@@ -988,10 +993,12 @@ pub(in crate::agent::manager) fn reduce(
                 created_at: iso_now(),
                 resolved_at: None,
             };
-            state
-                .acp_requests
-                .insert(approval.id.clone(), AcpApprovalRequest { raw_id, options });
-            request_approval(sink, &mut state, approval, true);
+            let approval_id = approval.id.clone();
+            if request_approval(sink, &mut state, approval, true) {
+                state
+                    .acp_requests
+                    .insert(approval_id, AcpApprovalRequest { raw_id, options });
+            }
         }
         ProviderEvent::CodexQuestion {
             session,
@@ -1016,8 +1023,10 @@ pub(in crate::agent::manager) fn reduce(
                 driver: Some("codex".to_string()),
                 created_at: iso_now(),
             };
-            state.codex_questions.insert(question.id.clone(), raw_id);
-            request_question(sink, &mut state, question, false);
+            let question_id = question.id.clone();
+            if request_question(sink, &mut state, question, false) {
+                state.codex_questions.insert(question_id, raw_id);
+            }
         }
         ProviderEvent::AcpQuestion {
             session,
@@ -1050,8 +1059,10 @@ pub(in crate::agent::manager) fn reduce(
             } else {
                 raw_id
             };
-            state.acp_questions.insert(question.id.clone(), stored);
-            request_question(sink, &mut state, question, false);
+            let question_id = question.id.clone();
+            if request_question(sink, &mut state, question, false) {
+                state.acp_questions.insert(question_id, stored);
+            }
         }
     }
 }
@@ -1210,4 +1221,69 @@ fn tool_output(content: &Value) -> Option<String> {
             .collect::<Vec<_>>()
             .join("")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::manager::test_support::{terminal_test_state, RecordingSink};
+
+    #[test]
+    fn subagent_tool_update_reuses_initial_item() {
+        let (mut state, root) = terminal_test_state("subagent-tool-update");
+        state.subagents.insert(
+            "child-session".into(),
+            AgentSubagent {
+                id: "child-1".into(),
+                thread_id: "thread-1".into(),
+                parent_subagent_id: None,
+                title: "Child".into(),
+                agent: None,
+                status: "running".into(),
+                last_activity: None,
+                started_at: "now".into(),
+                updated_at: "now".into(),
+            },
+        );
+        let inner = Arc::new(Mutex::new(state));
+        let sink = RecordingSink::new();
+        reduce(
+            &sink,
+            &inner,
+            ProviderEvent::ToolItem {
+                session: "child-session".into(),
+                item: Box::new(tool_item(
+                    "tool-1".into(),
+                    Some("Read".into()),
+                    "running".into(),
+                    None,
+                    None,
+                )),
+            },
+        );
+        reduce(
+            &sink,
+            &inner,
+            ProviderEvent::ToolUpdate {
+                session: "child-session".into(),
+                tool: ToolUpdate {
+                    id: "tool-1".into(),
+                    title: None,
+                    name: Some("Read".into()),
+                    status: Some("completed".into()),
+                    input: None,
+                    output: None,
+                    text: Some("done".into()),
+                },
+            },
+        );
+        let state = inner.lock_or_recover();
+        let items = state.items.get("thread-1").unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "child-1:tool-1");
+        assert_eq!(items[0].status.as_deref(), Some("success"));
+        assert_eq!(items[0].output, Some(Value::String("done".into())));
+        drop(state);
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

@@ -5,7 +5,7 @@ import type {
 } from "../../lib/githubIssues";
 import { minutesAgo } from "./time";
 
-export const githubIssues: GithubIssue[] = [
+const githubIssues: GithubIssue[] = [
   {
     id: 1,
     number: 42,

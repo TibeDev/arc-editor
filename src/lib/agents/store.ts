@@ -1,7 +1,17 @@
 import { agentsApi, subscribeAgents } from "./api";
+import {
+  advanceThreadTerminals,
+  clearLiveModels,
+  closeThreadTerminals,
+  hasLiveModel,
+  markLiveModel,
+} from "./actions";
 import { errorMessage } from "../errors";
+import { lastFolderFor } from "./folders";
 import type {
   AgentApproval,
+  AgentComputer,
+  AgentFolder,
   AgentItem,
   AgentModel,
   AgentModelRef,
@@ -11,6 +21,7 @@ import type {
   AgentProviderInstance,
   AgentQuestion,
   AgentRun,
+  AgentSidebarEntry,
   AgentSubagent,
   AgentSubagentDetail,
   AgentSubagentSummary,
@@ -36,7 +47,9 @@ export type AgentsState = {
   loaded: boolean;
   loading: boolean;
   error: string;
+  computers: AgentComputer[];
   projects: AgentProject[];
+  folders: AgentFolder[];
   providers: AgentProviderInstance[];
   threads: AgentThreadSummary[];
   activeProjectId: string | null;
@@ -46,6 +59,7 @@ export type AgentsState = {
   paneDetails: Record<string, AgentThreadDetail>;
   subagentDetail: AgentSubagentDetail | null;
   status: ProviderStatus | null;
+  statusBySource: Record<string, ProviderStatus | null>;
   models: AgentModel[];
   modelsByProvider: Record<string, AgentModel[]>;
   agentOptions: AgentOption[];
@@ -62,7 +76,9 @@ const initialState: AgentsState = {
   loaded: false,
   loading: false,
   error: "",
+  computers: [],
   projects: [],
+  folders: [],
   providers: [],
   threads: [],
   activeProjectId: null,
@@ -72,6 +88,7 @@ const initialState: AgentsState = {
   paneDetails: {},
   subagentDetail: null,
   status: null,
+  statusBySource: {},
   models: [],
   modelsByProvider: {},
   agentOptions: [],
@@ -86,6 +103,33 @@ const initialState: AgentsState = {
 
 let state: AgentsState = initialState;
 
+export function sourceOfId(id?: string | null): string | undefined {
+  if (!id?.startsWith("peer:")) return undefined;
+  const rest = id.slice("peer:".length);
+  const split = rest.indexOf(":");
+  return split > 0 ? rest.slice(0, split) : undefined;
+}
+
+function localComputerId(): string | undefined {
+  return state.computers.find((computer) => computer.local)?.id;
+}
+
+function isLocalSource(source?: string): boolean {
+  if (!source) return true;
+  return source === localComputerId();
+}
+
+function projectSource(projectId?: string | null): string | undefined {
+  if (!projectId) return undefined;
+  const project = state.projects.find((entry) => entry.id === projectId);
+  return project?.sourceId ?? sourceOfId(projectId) ?? sourceOfId(project?.id);
+}
+
+function threadSource(thread?: Pick<AgentThread, "id" | "projectId" | "sourceId"> | null): string | undefined {
+  if (!thread) return undefined;
+  return thread.sourceId ?? sourceOfId(thread.id) ?? sourceOfId(thread.projectId);
+}
+
 function isTerminalProvider(providerId: string | undefined): boolean {
   return (
     state.providers.find((provider) => provider.id === providerId)?.kind ===
@@ -99,37 +143,17 @@ function threadHasMessages(providerId: string, items: AgentItem[]): boolean {
     : items.some((item) => item.kind === "user");
 }
 
-function terminalThreadIds(threadIds: string[]): string[] {
-  return threadIds.filter((threadId) => {
-    const thread = state.threads.find((entry) => entry.id === threadId);
-    return !thread || isTerminalProvider(thread.providerInstanceId);
-  });
-}
-
-async function closeTerminals(threadIds: string[]) {
-  await Promise.all(
-    terminalThreadIds(threadIds).map((threadId) =>
-      agentsApi
-        .terminalSession(threadId)
-        .then((sessionId) => agentsApi.terminalClose(sessionId))
-        .catch(() => undefined),
-    ),
-  );
-}
-
-async function advanceTerminals(threadIds: string[]) {
-  await Promise.all(
-    terminalThreadIds(threadIds).map((threadId) =>
-      agentsApi.terminalSession(threadId, true).catch(() => ""),
-    ),
-  );
-}
-
-const liveModels = new Set<string>();
 let composerSeedId = 0;
 
 const subscribers = new Set<() => void>();
 let listenersStarted: Promise<void> | null = null;
+let listenerCleanup: (() => void) | null = null;
+let ensureLoadedRequest: Promise<void> | null = null;
+let refreshThreadsRequest: Promise<void> | null = null;
+let refreshProjectsRequest: Promise<void> | null = null;
+let detectProvidersRequest: Promise<ProviderAvailability[]> | null = null;
+const threadOpenRequests = new Map<string, Promise<AgentThreadDetail>>();
+const catalogRequests = new Map<string, Promise<void>>();
 
 function setState(patch: Partial<AgentsState>) {
   state = { ...state, ...patch };
@@ -191,6 +215,7 @@ function fail(error: unknown) {
 
 function upsertThread(thread: AgentThread) {
   const existing = state.threads.find((entry) => entry.id === thread.id);
+  const sourceId = thread.sourceId ?? sourceOfId(thread.id) ?? sourceOfId(thread.projectId);
   const summary: AgentThreadSummary = {
     id: thread.id,
     projectId: thread.projectId,
@@ -202,6 +227,9 @@ function upsertThread(thread: AgentThread) {
     updatedAt: thread.updatedAt,
     archivedAt: thread.archivedAt,
     lastVisitedAt: thread.lastVisitedAt,
+    folderId: thread.folderId,
+    sortOrder: thread.sortOrder,
+    sourceId,
     hasMessages:
       existing?.hasMessages ||
       (state.detail?.thread.id === thread.id &&
@@ -209,6 +237,8 @@ function upsertThread(thread: AgentThread) {
       (thread.id in state.paneDetails &&
         threadHasMessages(thread.providerInstanceId, state.paneDetails[thread.id].items)),
     subagents: existing?.subagents ?? [],
+    pendingApprovals: existing?.pendingApprovals ?? [],
+    pendingQuestions: existing?.pendingQuestions ?? [],
   };
   const exists = state.threads.some((entry) => entry.id === thread.id);
   const threads = exists
@@ -234,9 +264,7 @@ function upsertItem(item: AgentItem) {
   const threadId = item.threadId ?? state.detail?.thread.id;
   if (!threadId) return;
   if (item.subagentId) {
-    if (
-      state.subagentDetail?.subagent.id !== item.subagentId
-    ) {
+    if (state.subagentDetail?.subagent.id !== item.subagentId) {
       return;
     }
     setState({
@@ -273,6 +301,7 @@ function upsertSubagent(subagent: AgentSubagent) {
     status: subagent.status,
     lastActivity: subagent.lastActivity,
     updatedAt: subagent.updatedAt,
+    sourceId: subagent.sourceId ?? sourceOfId(subagent.id),
   };
   const merge = (list: AgentSubagentSummary[]) => upsertById(list, summary);
   setState({
@@ -290,19 +319,44 @@ function upsertSubagent(subagent: AgentSubagent) {
 }
 
 function upsertApproval(approval: AgentApproval) {
-  if (!hasDetail(approval.threadId)) return;
-  setState(patchDetails(approval.threadId, (detail) => ({
-    ...detail,
-    approvals: upsertById(detail.approvals, approval),
-  })));
+  const threads = state.threads.map((thread) =>
+    thread.id === approval.threadId
+      ? {
+          ...thread,
+          pendingApprovals: approval.decision
+            ? thread.pendingApprovals.filter((entry) => entry.id !== approval.id)
+            : upsertById(thread.pendingApprovals, approval),
+        }
+      : thread,
+  );
+  setState({
+    threads,
+    ...patchDetails(approval.threadId, (detail) => ({
+      ...detail,
+      approvals: upsertById(detail.approvals, approval),
+    })),
+  });
 }
 
 function upsertQuestion(question: AgentQuestion) {
-  if (!hasDetail(question.threadId)) return;
-  setState(patchDetails(question.threadId, (detail) => ({
-    ...detail,
-    questions: upsertById(detail.questions, question),
-  })));
+  const threads = state.threads.map((thread) =>
+    thread.id === question.threadId
+      ? {
+          ...thread,
+          pendingQuestions:
+            question.status === "pending"
+              ? upsertById(thread.pendingQuestions, question)
+              : thread.pendingQuestions.filter((entry) => entry.id !== question.id),
+        }
+      : thread,
+  );
+  setState({
+    threads,
+    ...patchDetails(question.threadId, (detail) => ({
+      ...detail,
+      questions: upsertById(detail.questions, question),
+    })),
+  });
 }
 
 const DELETED_ELSEWHERE = "This chat was deleted on another device.";
@@ -348,65 +402,178 @@ function removeThread({ threadId }: { threadId: string }) {
   }
 }
 
-async function startListeners() {
-  if (listenersStarted) return listenersStarted;
-  listenersStarted = (async () => {
-    const unsubscribe = await subscribeAgents({
-      onThread: upsertThread,
-      onThreadDeleted: removeThread,
-      onRun: upsertRun,
-      onItem: upsertItem,
-      onApprovalRequested: upsertApproval,
-      onApprovalResolved: upsertApproval,
-      onQuestionRequested: upsertQuestion,
-      onQuestionResolved: upsertQuestion,
-      onSubagent: upsertSubagent,
-      onProviderStatus: (status) => setState({ status }),
-      onNotice: () => {
-        void store.refreshProjects();
-        void store.refreshThreads();
-      },
-      onModelsUpdated: ({ providerInstanceId, models }) => {
-        const modelsByProvider = {
-          ...state.modelsByProvider,
-          [providerInstanceId]: models,
-        };
-        if (state.status?.instanceId === providerInstanceId) {
-          setState({ modelsByProvider, models });
-        } else {
-          setState({ modelsByProvider });
-        }
-      },
-    });
-    void unsubscribe;
-  })();
-  return listenersStarted;
+function mergeProviders(
+  current: AgentProviderInstance[],
+  incoming: AgentProviderInstance[],
+  source?: string,
+): AgentProviderInstance[] {
+  const stamped = incoming.map((provider) => ({
+    ...provider,
+    sourceId: provider.sourceId ?? source ?? sourceOfId(provider.id),
+  }));
+  if (!source) {
+    const incomingIds = new Set(stamped.map((provider) => provider.id));
+    return [...current.filter((provider) => !incomingIds.has(provider.id)), ...stamped];
+  }
+  const prefix = `peer:${source}:`;
+  const remaining = current.filter(
+    (provider) => provider.sourceId !== source && !provider.id.startsWith(prefix),
+  );
+  return [...remaining, ...stamped];
 }
 
-async function loadCatalog(providerId?: string) {
+function providersForSource(source?: string): AgentProviderInstance[] {
+  if (isLocalSource(source)) {
+    return state.providers.filter((provider) => !provider.sourceId && !sourceOfId(provider.id));
+  }
+  return state.providers.filter(
+    (provider) =>
+      provider.sourceId === source ||
+      sourceOfId(provider.id) === source ||
+      provider.id.startsWith(`peer:${source}:`),
+  );
+}
+
+function statusForSource(source?: string): ProviderStatus | null {
+  if (isLocalSource(source)) {
+    const localId = localComputerId();
+    return (localId ? state.statusBySource[localId] : null) ?? state.status;
+  }
+  return source ? (state.statusBySource[source] ?? null) : null;
+}
+
+function removeSourceData(source: string) {
+  const prefix = `peer:${source}:`;
+  const belongs = (entry: { sourceId?: string; id: string }) =>
+    entry.sourceId === source || entry.id.startsWith(prefix);
+  const projects = state.projects.filter((project) => !belongs(project));
+  const removedProjectIds = new Set(
+    state.projects.filter(belongs).map((project) => project.id),
+  );
+  const threads = state.threads.filter((thread) => {
+    if (thread.sourceId === source || thread.id.startsWith(prefix)) return false;
+    return !removedProjectIds.has(thread.projectId);
+  });
+  const removedThreadIds = new Set(
+    state.threads
+      .filter(
+        (thread) =>
+          thread.sourceId === source ||
+          thread.id.startsWith(prefix) ||
+          removedProjectIds.has(thread.projectId),
+      )
+      .map((thread) => thread.id),
+  );
+  const paneDetails = Object.fromEntries(
+    Object.entries(state.paneDetails).filter(([id]) => !removedThreadIds.has(id)),
+  );
+  const providers = state.providers.filter(
+    (provider) => provider.sourceId !== source && !provider.id.startsWith(prefix),
+  );
+  const folders = state.folders.filter((folder) => !belongs(folder));
+  const modelsByProvider = Object.fromEntries(
+    Object.entries(state.modelsByProvider).filter(([id]) => !id.startsWith(prefix)),
+  );
+  const catalogs = Object.fromEntries(
+    Object.entries(state.catalogs).filter(([id]) => !id.startsWith(prefix)),
+  );
+  const availability = Object.fromEntries(
+    Object.entries(state.availability).filter(([id]) => !id.startsWith(prefix)),
+  );
+  const statusBySource = { ...state.statusBySource };
+  delete statusBySource[source];
+  const activeProjectGone = state.activeProjectId ? removedProjectIds.has(state.activeProjectId) : false;
+  const activeThreadGone = state.activeThreadId ? removedThreadIds.has(state.activeThreadId) : false;
+  const detailGone = state.detail ? removedThreadIds.has(state.detail.thread.id) : false;
+  let activeProjectId = activeProjectGone ? null : state.activeProjectId;
+  if (!activeProjectId) {
+    activeProjectId =
+      projects.find((project) => project.sourceId === undefined && !sourceOfId(project.id))?.id ??
+      projects[0]?.id ??
+      null;
+  }
+  let activeThreadId = activeThreadGone || activeProjectGone ? null : state.activeThreadId;
+  if (!activeThreadId) {
+    activeThreadId = latestThreadIn(threads, activeProjectId)?.id ?? null;
+  }
+  const activeDetail = detailGone || activeThreadGone ? null : state.detail;
+  const subagentDetail =
+    state.subagentDetail &&
+    (removedThreadIds.has(state.subagentDetail.subagent.threadId) ||
+      state.subagentDetail.subagent.id.startsWith(prefix))
+      ? null
+      : state.subagentDetail;
+  const activeSubagentId =
+    state.activeSubagentId && subagentDetail === null ? null : state.activeSubagentId;
+  setState({
+    projects,
+    threads,
+    folders,
+    paneDetails,
+    providers,
+    modelsByProvider,
+    catalogs,
+    availability,
+    statusBySource,
+    activeProjectId,
+    activeThreadId,
+    activeSubagentId,
+    detail: activeDetail,
+    subagentDetail,
+  });
+  if ((activeThreadGone || activeProjectGone || detailGone) && activeThreadId) {
+    void store.openThread(activeThreadId);
+  }
+}
+
+async function loadCatalog(providerId?: string, requestedSource?: string) {
   const provider = providerId
     ? state.providers.find((entry) => entry.id === providerId)
-    : (state.providers.find((entry) => entry.id === state.status?.instanceId) ??
-      state.providers[0]);
-  if (!provider || !state.status?.running) return;
-  if (state.status.instanceId !== provider.id) return;
+    : providersForSource(requestedSource).find(
+        (entry) => entry.id === statusForSource(requestedSource)?.instanceId,
+      ) ?? providersForSource(requestedSource)[0];
+  if (!provider) return;
+  const source = requestedSource ?? provider.sourceId ?? sourceOfId(provider.id);
+  const status = statusForSource(source);
+  if (!status?.running || status.instanceId !== provider.id) return;
+  const key = `${provider.id}\u0000${source ?? ""}`;
+  const pending = catalogRequests.get(key);
+  if (pending) return pending;
+  const request = (async () => {
+    const modelsCall = source && !isLocalSource(source)
+      ? agentsApi.models(provider.id, source)
+      : agentsApi.models(provider.id);
   const cached = state.modelsByProvider[provider.id];
-  if (cached?.length) setState({ models: cached });
-  const models = agentsApi.models(provider.id).then(
+  if (cached?.length) {
+    if (isLocalSource(source)) setState({ models: cached });
+  }
+  const models = modelsCall.then(
     (loaded) => {
-      liveModels.add(provider.id);
+      markLiveModel(provider.id);
       const keep = loaded.length === 0 && cached?.length ? cached : loaded;
-      setState({
-        models: keep,
-        modelsByProvider: { ...state.modelsByProvider, [provider.id]: keep },
-      });
+      if (isLocalSource(source)) {
+        setState({
+          models: keep,
+          modelsByProvider: { ...state.modelsByProvider, [provider.id]: keep },
+        });
+      } else {
+        setState({
+          modelsByProvider: { ...state.modelsByProvider, [provider.id]: keep },
+        });
+      }
     },
     (error: unknown) => {
       if (!cached?.length) {
-        setState({
-          models: [],
-          modelsByProvider: { ...state.modelsByProvider, [provider.id]: [] },
-        });
+        if (isLocalSource(source)) {
+          setState({
+            models: [],
+            modelsByProvider: { ...state.modelsByProvider, [provider.id]: [] },
+          });
+        } else {
+          setState({
+            modelsByProvider: { ...state.modelsByProvider, [provider.id]: [] },
+          });
+        }
       }
       fail(error);
     },
@@ -423,25 +590,44 @@ async function loadCatalog(providerId?: string) {
     load.then(
       (value) => {
         catalog[key] = value;
-        setState({
-          [key]: value,
+        const patch: Partial<AgentsState> = {
           catalogs: { ...state.catalogs, [provider.id]: { ...catalog } },
-        });
+        };
+        if (isLocalSource(source)) Object.assign(patch, { [key]: value });
+        setState(patch);
       },
       () => {
         catalog[key] = [] as AgentCatalog[K];
-        setState({
-          [key]: [],
+        const patch: Partial<AgentsState> = {
           catalogs: { ...state.catalogs, [provider.id]: { ...catalog } },
-        });
+        };
+        if (isLocalSource(source)) Object.assign(patch, { [key]: [] });
+        setState(patch);
       },
     );
+  const peerSource = source && !isLocalSource(source) ? source : undefined;
   await Promise.all([
     models,
-    optional(agentsApi.agents(provider.id), "agentOptions"),
-    optional(agentsApi.commands(provider.id), "commands"),
-    optional(agentsApi.skills(provider.id), "skills"),
+    optional(
+      peerSource ? agentsApi.agents(provider.id, peerSource) : agentsApi.agents(provider.id),
+      "agentOptions",
+    ),
+    optional(
+      peerSource ? agentsApi.commands(provider.id, peerSource) : agentsApi.commands(provider.id),
+      "commands",
+    ),
+    optional(
+      peerSource ? agentsApi.skills(provider.id, peerSource) : agentsApi.skills(provider.id),
+      "skills",
+    ),
   ]);
+  })();
+  catalogRequests.set(key, request);
+  try {
+    await request;
+  } finally {
+    catalogRequests.delete(key);
+  }
 }
 
 async function loadModelCache() {
@@ -453,19 +639,160 @@ async function loadModelCache() {
   }
 }
 
+async function loadSourceProviders(source: string) {
+  if (isLocalSource(source)) return;
+  try {
+    const [providers, status, cache] = await Promise.all([
+      agentsApi.listProviders(source),
+      agentsApi.providerStatus(source).catch(() => null),
+      agentsApi.modelCache(source).catch(() => ({})),
+    ]);
+    setState({
+      providers: mergeProviders(state.providers, providers, source),
+      statusBySource: !isLocalSource(source)
+        ? { ...state.statusBySource, [source]: status }
+        : state.statusBySource,
+      modelsByProvider: { ...cache, ...state.modelsByProvider },
+    });
+  } catch {
+    // A peer source can disappear while its catalog is loading.
+  }
+}
+
 async function loadProjectsAndProviders() {
-  const [projects, providers] = await Promise.all([
+  const computersCall =
+    typeof agentsApi.computers === "function"
+      ? agentsApi.computers().catch(() => [] as AgentComputer[])
+      : Promise.resolve([] as AgentComputer[]);
+  const [projects, localProviders, computers] = await Promise.all([
     agentsApi.listProjects(),
     agentsApi.listProviders(),
+    computersCall,
   ]);
+  let providers = mergeProviders([], localProviders);
+  let modelsByProvider = state.modelsByProvider;
+  const statusBySource = { ...state.statusBySource };
+  await Promise.all(
+    computers
+      .filter((computer) => !computer.local)
+      .map(async (computer) => {
+        try {
+          const [peerProviders, peerStatus, cache] = await Promise.all([
+            agentsApi.listProviders(computer.id),
+            agentsApi.providerStatus(computer.id).catch(() => null),
+            agentsApi.modelCache(computer.id).catch(() => ({})),
+          ]);
+          providers = mergeProviders(providers, peerProviders, computer.id);
+          statusBySource[computer.id] = peerStatus;
+          modelsByProvider = { ...cache, ...modelsByProvider };
+        } catch {
+          // Ignore a source that went offline during load.
+        }
+      }),
+  );
   setState({
+    computers,
     projects,
     providers,
+    statusBySource,
+    modelsByProvider,
     activeProjectId:
       state.activeProjectId && projects.some((p) => p.id === state.activeProjectId)
         ? state.activeProjectId
         : (projects[0]?.id ?? null),
   });
+}
+
+async function startListeners() {
+  if (listenersStarted) return listenersStarted;
+  listenersStarted = (async () => {
+    const unsubscribe = await subscribeAgents({
+      onThread: upsertThread,
+      onThreadDeleted: removeThread,
+      onRun: upsertRun,
+      onItem: upsertItem,
+      onApprovalRequested: upsertApproval,
+      onApprovalResolved: upsertApproval,
+      onQuestionRequested: upsertQuestion,
+      onQuestionResolved: upsertQuestion,
+      onSubagent: upsertSubagent,
+      onProviderStatus: (status) => {
+        const source = status.sourceId ?? sourceOfId(status.instanceId);
+        if (source && !isLocalSource(source)) {
+          setState({ statusBySource: { ...state.statusBySource, [source]: status } });
+        } else {
+          const localId = localComputerId();
+          setState({
+            status,
+            statusBySource: localId
+              ? { ...state.statusBySource, [localId]: status }
+              : state.statusBySource,
+          });
+        }
+      },
+      onNotice: () => {
+        void store.refreshProjects();
+        void store.refreshThreads();
+      },
+      onModelsUpdated: ({ providerInstanceId, models }) => {
+        const modelsByProvider = {
+          ...state.modelsByProvider,
+          [providerInstanceId]: models,
+        };
+        const source = sourceOfId(providerInstanceId);
+        if (!source || isLocalSource(source)) {
+          if (state.status?.instanceId === providerInstanceId) {
+            setState({ modelsByProvider, models });
+          } else {
+            setState({ modelsByProvider });
+          }
+        } else {
+          setState({ modelsByProvider });
+        }
+      },
+      onComputers: (update) => {
+        if (update.computers) {
+          void applyComputers(update.computers);
+        } else {
+          void store.refreshComputers();
+        }
+      },
+      onSidebarChanged: ({ projectId }) => {
+        void store.refreshThreads();
+        void store.refreshFolders(projectId);
+      },
+    });
+    listenerCleanup = unsubscribe;
+  })();
+  return listenersStarted;
+}
+
+async function applyComputers(next: AgentComputer[]) {
+  const previousPeerIds = state.computers
+    .filter((computer) => !computer.local)
+    .map((computer) => computer.id);
+  const nextIds = new Set(next.map((computer) => computer.id));
+  const previousIds = new Set(state.computers.map((computer) => computer.id));
+  for (const removed of previousPeerIds.filter((id) => !nextIds.has(id))) {
+    removeSourceData(removed);
+  }
+  setState({ computers: next });
+  const added = next.filter(
+    (computer) => !computer.local && !previousIds.has(computer.id),
+  );
+  for (const computer of added) {
+    await loadSourceProviders(computer.id);
+  }
+  try {
+    const [projects, threads] = await Promise.all([
+      agentsApi.listProjects(),
+      agentsApi.listThreads(),
+    ]);
+    setState({ projects, threads });
+    await store.refreshFolders();
+  } catch (error) {
+    fail(error);
+  }
 }
 
 export const store = {
@@ -476,39 +803,82 @@ export const store = {
   getSnapshot() {
     return state;
   },
-  async ensureLoaded() {
-    if (state.loaded || state.loading) return;
-    setState({ loading: true, error: "" });
+  reset() {
+    listenerCleanup?.();
+    listenerCleanup = null;
+    listenersStarted = null;
+    ensureLoadedRequest = null;
+    refreshThreadsRequest = null;
+    refreshProjectsRequest = null;
+    detectProvidersRequest = null;
+    threadOpenRequests.clear();
+    catalogRequests.clear();
+    clearLiveModels();
+    pendingDeletes.clear();
+    state = initialState;
+    for (const subscriber of subscribers) subscriber();
+  },
+  async refreshComputers() {
+    if (typeof agentsApi.computers !== "function") return;
     try {
-      await startListeners();
-      await Promise.all([
-        loadProjectsAndProviders(),
-        loadModelCache(),
-        store.refreshStatus(),
-      ]);
-      void store.detectProviders();
-      if (state.activeProjectId) {
-        await store.refreshThreads();
-        if (state.activeThreadId) await store.openThread(state.activeThreadId);
+      const computers = await agentsApi.computers();
+      await applyComputers(computers);
+    } catch (error) {
+      fail(error);
+    }
+  },
+  async loadSourceProviders(source: string) {
+    await loadSourceProviders(source);
+  },
+  ensureLoaded() {
+    if (state.loaded) return Promise.resolve();
+    if (ensureLoadedRequest) return ensureLoadedRequest;
+    ensureLoadedRequest = (async () => {
+      setState({ loading: true, error: "" });
+      try {
+        await startListeners();
+        await Promise.all([
+          loadProjectsAndProviders(),
+          loadModelCache(),
+          store.refreshStatus(),
+        ]);
+        await store.refreshFolders();
+        void store.detectProviders();
+        if (state.activeProjectId) {
+          await store.refreshThreads();
+          if (state.activeThreadId) await store.openThread(state.activeThreadId);
+        }
+        setState({ loaded: true, loading: false });
+        const local = statusForSource(undefined);
+        if (local?.running) void loadCatalog(local.instanceId);
+      } catch (error) {
+        setState({ loading: false, loaded: true });
+        fail(error);
+      } finally {
+        ensureLoadedRequest = null;
       }
-      setState({ loaded: true, loading: false });
-      if (state.status?.running) void loadCatalog(state.status.instanceId);
-    } catch (error) {
-      setState({ loading: false, loaded: true });
-      fail(error);
-    }
+    })();
+    return ensureLoadedRequest;
   },
-  async refreshProjects() {
-    try {
-      await loadProjectsAndProviders();
-      if (state.activeProjectId) await store.refreshThreads();
-    } catch (error) {
-      fail(error);
-    }
+  refreshProjects() {
+    if (refreshProjectsRequest) return refreshProjectsRequest;
+    refreshProjectsRequest = (async () => {
+      try {
+        await loadProjectsAndProviders();
+        if (state.activeProjectId) await store.refreshThreads();
+      } catch (error) {
+        fail(error);
+      } finally {
+        refreshProjectsRequest = null;
+      }
+    })();
+    return refreshProjectsRequest;
   },
-  async refreshThreads() {
-    try {
-      const threads = await agentsApi.listThreads();
+  refreshThreads() {
+    if (refreshThreadsRequest) return refreshThreadsRequest;
+    refreshThreadsRequest = (async () => {
+      try {
+        const threads = await agentsApi.listThreads();
       const activeThreadId = state.activeThreadId;
       const latest = latestThreadIn(threads, state.activeProjectId);
       const activeMissing =
@@ -533,10 +903,116 @@ export const store = {
       const activeProject = state.projects.find(
         (project) => project.id === state.activeProjectId,
       );
-      if (!state.activeThreadId && activeProject?.trusted) {
+      if (!state.activeThreadId && activeProject && isLocalSource(projectSource(activeProject.id)) && activeProject.trusted) {
         await store.createThreadFor(activeProject.id);
       }
+      } catch (error) {
+        fail(error);
+      } finally {
+        refreshThreadsRequest = null;
+      }
+    })();
+    return refreshThreadsRequest;
+  },
+  async refreshFolders(projectId?: string) {
+    const projectIds = projectId
+      ? [projectId]
+      : state.projects.map((project) => project.id);
+    if (!projectIds.length) {
+      if (!projectId) setState({ folders: [] });
+      return;
+    }
+    const results = await Promise.allSettled(
+      projectIds.map((id) => agentsApi.listFolders(id)),
+    );
+    const replacements = new Map<string, AgentFolder[]>();
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        replacements.set(projectIds[index], result.value);
+      }
+    });
+    if (!replacements.size) return;
+    setState({
+      folders: [
+        ...state.folders.filter((folder) => !replacements.has(folder.projectId)),
+        ...[...replacements.values()].flat(),
+      ],
+    });
+  },
+  async createFolder(projectId: string, name = "New folder") {
+    try {
+      const folder = await agentsApi.createFolder(projectId, name);
+      setState({ folders: upsertById(state.folders, folder), error: "" });
+      return folder;
     } catch (error) {
+      fail(error);
+      return null;
+    }
+  },
+  async renameFolder(folderId: string, name: string) {
+    try {
+      const folder = await agentsApi.renameFolder(folderId, name);
+      setState({ folders: upsertById(state.folders, folder), error: "" });
+    } catch (error) {
+      fail(error);
+    }
+  },
+  async deleteFolder(folderId: string) {
+    try {
+      await agentsApi.deleteFolder(folderId);
+      setState({
+        folders: state.folders.filter((folder) => folder.id !== folderId),
+        threads: state.threads.map((thread) =>
+          thread.folderId === folderId
+            ? { ...thread, folderId: undefined }
+            : thread,
+        ),
+        error: "",
+      });
+    } catch (error) {
+      fail(error);
+    }
+  },
+  async applySidebarOrder(projectId: string, entries: AgentSidebarEntry[]) {
+    const previousThreads = state.threads;
+    const previousFolders = state.folders;
+    const threadOrders = new Map<
+      string,
+      { folderId?: string; sortOrder: number }
+    >();
+    const folderOrders = new Map<string, number>();
+    let root = 0;
+    const folderCounters = new Map<string, number>();
+    for (const entry of entries) {
+      if (entry.kind === "folder") {
+        folderOrders.set(entry.id, root * 1024);
+        root += 1;
+      } else if (entry.folderId) {
+        const count = folderCounters.get(entry.folderId) ?? 0;
+        threadOrders.set(entry.id, {
+          folderId: entry.folderId,
+          sortOrder: count * 1024,
+        });
+        folderCounters.set(entry.folderId, count + 1);
+      } else {
+        threadOrders.set(entry.id, { folderId: undefined, sortOrder: root * 1024 });
+        root += 1;
+      }
+    }
+    setState({
+      threads: state.threads.map((thread) => {
+        const order = threadOrders.get(thread.id);
+        return order ? { ...thread, ...order } : thread;
+      }),
+      folders: state.folders.map((folder) => {
+        const order = folderOrders.get(folder.id);
+        return order === undefined ? folder : { ...folder, sortOrder: order };
+      }),
+    });
+    try {
+      await agentsApi.applySidebarOrder(projectId, entries);
+    } catch (error) {
+      setState({ threads: previousThreads, folders: previousFolders });
       fail(error);
     }
   },
@@ -549,8 +1025,10 @@ export const store = {
       detail: null,
       subagentDetail: null,
     });
-    await store.refreshThreads();
-    if (state.activeThreadId) await store.openThread(state.activeThreadId);
+    const source = projectSource(projectId);
+    if (source && !isLocalSource(source) && !providersForSource(source).length) {
+      await loadSourceProviders(source);
+    }
   },
   async addProject(path?: string): Promise<AgentProject | null> {
     try {
@@ -571,11 +1049,11 @@ export const store = {
       const threadIds = state.threads
         .filter((thread) => thread.projectId === projectId)
         .map((thread) => thread.id);
-      await closeTerminals(threadIds);
+      await closeThreadTerminals(state, threadIds);
       try {
         await agentsApi.removeProject(projectId);
       } catch (error) {
-        await advanceTerminals(threadIds);
+        await advanceThreadTerminals(state, threadIds);
         throw error;
       }
       await store.refreshProjects();
@@ -598,7 +1076,7 @@ export const store = {
       const project = await agentsApi.setProjectTrust(projectId, trusted);
       setState({
         projects: state.projects.map((entry) =>
-          entry.id === project.id ? project : entry,
+          entry.id === project.id ? { ...project, sourceId: entry.sourceId ?? project.sourceId } : entry,
         ),
         error: "",
       });
@@ -613,13 +1091,29 @@ export const store = {
     providerId?: string,
     model?: AgentModelRef,
   ): Promise<string | null> {
+    const source = projectSource(projectId);
+    if (providerId && source && !isLocalSource(source) && !providersForSource(source).some((p) => p.id === providerId)) {
+      await loadSourceProviders(source);
+    }
+    const candidates = providersForSource(source);
     const provider = providerId
       ? state.providers.find((entry) => entry.id === providerId)
-      : (state.providers.find((entry) => entry.id === state.status?.instanceId) ??
-        state.providers[0]);
+      : (candidates.find((entry) => entry.id === statusForSource(source)?.instanceId) ??
+        candidates[0]);
     if (!projectId || !provider) return null;
     try {
-      const thread = await agentsApi.createThread(projectId, provider.id, model);
+      const remembered = lastFolderFor(projectId);
+      const folder = remembered
+        ? state.folders.find(
+            (entry) => entry.id === remembered && entry.projectId === projectId,
+          )
+        : undefined;
+      const thread = await agentsApi.createThread(
+        projectId,
+        provider.id,
+        model,
+        folder?.id,
+      );
       upsertThread(thread);
       setState({ activeProjectId: projectId, activeThreadId: thread.id });
       await store.openThread(thread.id);
@@ -651,7 +1145,17 @@ export const store = {
       subagentDetail: null,
     });
     try {
-      const detail = await agentsApi.openThread(threadId);
+      let request = threadOpenRequests.get(threadId);
+      if (!request) {
+        request = agentsApi.openThread(threadId);
+        threadOpenRequests.set(threadId, request);
+        void request.finally(() => {
+          if (threadOpenRequests.get(threadId) === request) {
+            threadOpenRequests.delete(threadId);
+          }
+        }).catch(() => undefined);
+      }
+      const detail = await request;
       if (state.activeThreadId !== threadId) return;
       setState({
         activeProjectId: detail.thread.projectId,
@@ -665,11 +1169,18 @@ export const store = {
                   detail.thread.providerInstanceId,
                   detail.items,
                 ),
+                pendingApprovals: detail.approvals.filter(
+                  (approval) => !approval.decision,
+                ),
+                pendingQuestions: detail.questions.filter(
+                  (question) => question.status === "pending",
+                ),
               }
             : thread,
         ),
       });
-      void store.ensureModels(detail.thread.providerInstanceId);
+      const source = threadSource(detail.thread);
+      void store.ensureModels(detail.thread.providerInstanceId, source);
     } catch (error) {
       if (state.activeThreadId === threadId) fail(error);
     }
@@ -755,34 +1266,50 @@ export const store = {
     try {
       const thread = await agentsApi.setThreadProvider(threadId, providerId);
       upsertThread(thread);
-      setState({ models: state.modelsByProvider[providerId] ?? [] });
+      const source = sourceOfId(providerId) ?? threadSource(thread);
+      if (isLocalSource(source)) {
+        setState({ models: state.modelsByProvider[providerId] ?? [] });
+      }
     } catch (error) {
       fail(error);
       throw error;
     }
   },
-  async ensureModels(providerId: string) {
+  async ensureModels(providerId: string, source?: string) {
     if (!providerId) return;
     if (isTerminalProvider(providerId)) return;
-    if (liveModels.has(providerId) && state.catalogs[providerId]) return;
-    if (!state.status?.running || state.status.instanceId !== providerId) {
-      await store.startProvider(providerId, false);
+    const resolvedSource = source ?? sourceOfId(providerId) ?? state.providers.find((p) => p.id === providerId)?.sourceId;
+    const peer = resolvedSource && !isLocalSource(resolvedSource) ? resolvedSource : undefined;
+    if (hasLiveModel(providerId) && state.catalogs[providerId]) return;
+    const status = statusForSource(peer);
+    if (!status?.running || status.instanceId !== providerId) {
+      await store.startProvider(providerId, peer, false);
       return;
     }
-    await loadCatalog(providerId);
+    await loadCatalog(providerId, peer);
   },
-  async detectProviders(refresh = false): Promise<ProviderAvailability[]> {
-    try {
-      const list = await agentsApi.detectProviders(refresh);
-      setState({
-        availability: Object.fromEntries(
-          list.map((entry) => [entry.providerId, entry]),
-        ),
-      });
-      return list;
-    } catch {
-      return [];
-    }
+  async detectProviders(refresh = false, source?: string): Promise<ProviderAvailability[]> {
+    if (detectProvidersRequest) return detectProvidersRequest;
+    detectProvidersRequest = (async () => {
+      try {
+        const peer = source && !isLocalSource(source) ? source : undefined;
+        const list = peer
+          ? await agentsApi.detectProviders(refresh, peer)
+          : await agentsApi.detectProviders(refresh);
+        setState({
+          availability: {
+            ...state.availability,
+            ...Object.fromEntries(list.map((entry) => [entry.providerId, entry])),
+          },
+        });
+        return list;
+      } catch {
+        return [];
+      } finally {
+        detectProvidersRequest = null;
+      }
+    })();
+    return detectProvidersRequest;
   },
   requestInstall(providerId: string) {
     setState({ installProviderId: providerId });
@@ -790,12 +1317,15 @@ export const store = {
   closeInstall() {
     setState({ installProviderId: null });
   },
-  async loadProviderModels(providerId: string) {
+  async loadProviderModels(providerId: string, source?: string) {
     if (!providerId || state.modelsByProvider[providerId]) return;
     if (isTerminalProvider(providerId)) return;
+    const peer = source && !isLocalSource(source) ? source : sourceOfId(providerId);
     try {
-      const models = await agentsApi.models(providerId);
-      liveModels.add(providerId);
+      const models = peer
+        ? await agentsApi.models(providerId, peer)
+        : await agentsApi.models(providerId);
+      markLiveModel(providerId);
       setState({
         modelsByProvider: { ...state.modelsByProvider, [providerId]: models },
       });
@@ -815,8 +1345,8 @@ export const store = {
     try {
       await agentsApi.archiveThread(threadId, archived);
       if (archived) {
-        await closeTerminals([threadId]);
-        await advanceTerminals([threadId]);
+        await closeThreadTerminals(state, [threadId]);
+        await advanceThreadTerminals(state, [threadId]);
       }
       await store.refreshThreads();
       if (archived && state.activeThreadId === threadId) {
@@ -834,11 +1364,11 @@ export const store = {
   async deleteThread(threadId: string) {
     pendingDeletes.add(threadId);
     try {
-      await closeTerminals([threadId]);
+      await closeThreadTerminals(state, [threadId]);
       try {
         await agentsApi.deleteThread(threadId);
       } catch (error) {
-        await advanceTerminals([threadId]);
+        await advanceThreadTerminals(state, [threadId]);
         throw error;
       }
       removeThread({ threadId });
@@ -849,31 +1379,67 @@ export const store = {
       pendingDeletes.delete(threadId);
     }
   },
-  async startProvider(providerId?: string, promptInstall = true): Promise<boolean> {
+  async startProvider(providerId?: string, source?: string, promptInstall = true): Promise<boolean> {
+    const peer = source && !isLocalSource(source) ? source : undefined;
     try {
-      const status = await agentsApi.providerStart(providerId);
-      setState({ status, error: "" });
-      await loadCatalog(status.instanceId);
+      const status = peer
+        ? await agentsApi.providerStart(providerId, peer)
+        : providerId
+          ? await agentsApi.providerStart(providerId)
+          : await agentsApi.providerStart();
+      const statusSource = sourceOfId(status.instanceId) ?? peer;
+      if (statusSource && !isLocalSource(statusSource)) {
+        setState({
+          statusBySource: { ...state.statusBySource, [statusSource]: status },
+          error: "",
+        });
+      } else {
+        const localId = localComputerId();
+        const patch: Partial<AgentsState> = { status, error: "" };
+        if (localId) {
+          patch.statusBySource = { ...state.statusBySource, [localId]: status };
+        }
+        setState(patch);
+      }
+      await loadCatalog(status.instanceId, peer ?? statusSource);
       return true;
     } catch (error) {
-      const target = providerId ?? state.status?.instanceId;
+      const target = providerId ?? statusForSource(peer)?.instanceId;
       if (target && isMissingProviderError(error)) {
-        void store.detectProviders();
+        void store.detectProviders(false, peer);
         if (promptInstall) setState({ installProviderId: target });
       } else {
         fail(error);
       }
       try {
-        setState({ status: await agentsApi.providerStatus() });
+        const status = peer
+          ? await agentsApi.providerStatus(peer)
+          : await agentsApi.providerStatus();
+        if (peer) {
+          setState({ statusBySource: { ...state.statusBySource, [peer]: status } });
+        } else {
+          setState({ status });
+        }
       } catch {
         // Keep the previous status.
       }
       return false;
     }
   },
-  async stopProvider() {
+  async stopProvider(source?: string) {
+    const peer = source && !isLocalSource(source) ? source : undefined;
     try {
-      setState({ status: await agentsApi.providerStop(), error: "" });
+      const status = peer
+        ? await agentsApi.providerStop(peer)
+        : await agentsApi.providerStop();
+      if (peer) {
+        setState({
+          statusBySource: { ...state.statusBySource, [peer]: status },
+          error: "",
+        });
+      } else {
+        setState({ status, error: "" });
+      }
     } catch (error) {
       fail(error);
     }
@@ -886,22 +1452,49 @@ export const store = {
       fail(error);
       return;
     }
+    await store.refreshComputers();
     await store.refreshStatus();
     await store.refreshThreads();
     if (state.activeThreadId) await store.openThread(state.activeThreadId);
   },
-  async refreshStatus() {
+  async refreshStatus(source?: string) {
+    const peer = source && !isLocalSource(source) ? source : undefined;
     try {
-      setState({ status: await agentsApi.providerStatus() });
+      const status = peer
+        ? await agentsApi.providerStatus(peer)
+        : await agentsApi.providerStatus();
+      if (peer) {
+        setState({ statusBySource: { ...state.statusBySource, [peer]: status } });
+      } else {
+        const localId = localComputerId();
+        const patch: Partial<AgentsState> = { status };
+        if (localId) {
+          patch.statusBySource = { ...state.statusBySource, [localId]: status };
+        }
+        setState(patch);
+      }
     } catch {
       // Keep the previous status.
     }
   },
-  async restartProvider(providerId?: string) {
+  async restartProvider(providerId?: string, source?: string) {
+    const peer = source && !isLocalSource(source) ? source : undefined;
     try {
-      const status = await agentsApi.providerRestart(providerId);
-      setState({ status, error: "" });
-      await loadCatalog(status.instanceId);
+      const status = peer
+        ? await agentsApi.providerRestart(providerId, peer)
+        : providerId
+          ? await agentsApi.providerRestart(providerId)
+          : await agentsApi.providerRestart();
+      const statusSource = sourceOfId(status.instanceId) ?? peer;
+      if (statusSource && !isLocalSource(statusSource)) {
+        setState({
+          statusBySource: { ...state.statusBySource, [statusSource]: status },
+          error: "",
+        });
+      } else {
+        setState({ status, error: "" });
+      }
+      await loadCatalog(status.instanceId, peer ?? statusSource);
     } catch (error) {
       fail(error);
     }
@@ -930,27 +1523,39 @@ export const store = {
     return store.launchTerminal(threadId, true);
   },
   async send(threadId: string, text: string, model?: AgentModelRef) {
-    if (isTerminalProvider(
-      state.threads.find((thread) => thread.id === threadId)?.providerInstanceId,
-    )) {
+    const thread = state.threads.find((entry) => entry.id === threadId);
+    if (isTerminalProvider(thread?.providerInstanceId)) {
       return;
     }
     setState({
-      threads: state.threads.map((thread) =>
-        thread.id === threadId ? { ...thread, uiStatus: "working" } : thread,
+      threads: state.threads.map((entry) =>
+        entry.id === threadId ? { ...entry, uiStatus: "working" } : entry,
       ),
       ...patchDetails(threadId, (detail) => ({
         ...detail,
         thread: { ...detail.thread, uiStatus: "working" },
       })),
     });
-    const providerId = state.threads.find((thread) => thread.id === threadId)
-      ?.providerInstanceId;
-    if (!state.status?.running || state.status.instanceId !== providerId) {
-      const started = await store.startProvider(providerId);
-      if (!started && providerId && state.installProviderId === providerId) {
-        setIdle(threadId);
-        return;
+    const providerId = thread?.providerInstanceId;
+    const source = thread?.sourceId ?? sourceOfId(threadId) ?? sourceOfId(thread?.projectId);
+    const peer = source && !isLocalSource(source) ? source : undefined;
+    if (!peer) {
+      const status = state.status;
+      if (!status?.running || status.instanceId !== providerId) {
+        const started = await store.startProvider(providerId);
+        if (!started && providerId && state.installProviderId === providerId) {
+          setIdle(threadId);
+          return;
+        }
+      }
+    } else {
+      const status = statusForSource(peer);
+      if (!status?.running || status.instanceId !== providerId) {
+        const started = await store.startProvider(providerId, peer);
+        if (!started && providerId && state.installProviderId === providerId) {
+          setIdle(threadId);
+          return;
+        }
       }
     }
     try {
@@ -968,9 +1573,19 @@ export const store = {
         throw error;
       }
       try {
-        const status = await agentsApi.providerRestart(providerId);
-        setState({ status });
-        await loadCatalog(status.instanceId);
+        const status = peer
+          ? await agentsApi.providerRestart(providerId, peer)
+          : providerId
+            ? await agentsApi.providerRestart(providerId)
+            : await agentsApi.providerRestart();
+        if (peer) {
+          setState({
+            statusBySource: { ...state.statusBySource, [peer]: status },
+          });
+        } else {
+          setState({ status });
+        }
+        await loadCatalog(status.instanceId, peer);
         await agentsApi.send(threadId, text, model);
         setState({ error: "" });
       } catch (retryError) {

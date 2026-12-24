@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "./transport";
+import type { PeerOverview } from "./agents/types";
 
-export type RemoteSession = {
+type RemoteSession = {
   id: string;
   label: string;
   createdAt: number;
@@ -17,7 +18,7 @@ export type RemoteRoute = {
   label: string;
 };
 
-export type TailscaleInfo = {
+type TailscaleInfo = {
   installed: boolean;
   running: boolean;
   online: boolean;
@@ -82,6 +83,21 @@ export const remoteApi = {
     invoke<string>("remote_firewall_allow", { port }),
   revoke: (id: string) => invoke<boolean>("remote_session_revoke", { id }),
   revokeAll: () => invoke<void>("remote_session_revoke_all"),
+};
+
+export const peerApi = {
+  overview: () => invoke<PeerOverview>("peer_overview"),
+  request: (environmentId: string) =>
+    invoke<void>("peer_request", { environmentId }),
+  approve: (environmentId: string) =>
+    invoke<void>("peer_approve", { environmentId }),
+  reject: (environmentId: string) =>
+    invoke<void>("peer_reject", { environmentId }),
+  join: (link: string) => invoke<void>("peer_join", { link }),
+  disconnect: (environmentId: string) =>
+    invoke<void>("peer_disconnect", { environmentId }),
+  hide: (environmentId: string, hidden: boolean) =>
+    invoke<void>("peer_hide", { environmentId, hidden }),
 };
 
 export function useRemoteStatus() {

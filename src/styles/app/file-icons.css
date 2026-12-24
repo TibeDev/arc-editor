@@ -1,0 +1,58 @@
+.file-icon {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  color: #8b929b;
+}
+.plugin-file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.plugin-file-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.icon-html {
+  color: #e34f26;
+}
+.icon-css {
+  color: #1572b6;
+}
+.icon-scss {
+  color: #cc6699;
+}
+.icon-react {
+  color: #61dafb;
+}
+.icon-js {
+  color: #f7df1e;
+}
+.icon-ts {
+  color: #3178c6;
+}
+.icon-json {
+  color: #a6cc48;
+}
+.icon-md {
+  color: #519aba;
+}
+.icon-svg {
+  color: #ffb13b;
+}
+.icon-image {
+  color: #4ec9b0;
+}
+.icon-yaml {
+  color: #cb171e;
+}
+.icon-xml {
+  color: var(--app-accent);
+}
+.editor-pane.drop-target .editor-empty {
+  color: var(--app-text);
+}
+
+.icon-php {
+  color: #777bb4;
+}

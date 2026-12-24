@@ -1,4 +1,5 @@
 import { restoreFocus, trapTabKey } from "./a11y";
+import { runMotionExit } from "./motion";
 import "../ui/ui.css";
 
 type DialogButton = {
@@ -69,10 +70,10 @@ function createArcDialogShell(options: {
     if (closed) return;
     closed = true;
     document.removeEventListener("keydown", onKey);
-    overlay.remove();
     for (const target of inertTargets) target.inert = false;
     restoreFocus(trigger);
     resolve(value);
+    void runMotionExit(overlay).then(() => overlay.remove());
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -90,6 +91,22 @@ function createArcDialogShell(options: {
   return { panel, actions, close, promise };
 }
 
+function addDialogButtons(
+  actions: HTMLDivElement,
+  buttons: DialogButton[],
+  close: (value: string | null) => void,
+) {
+  for (const button of buttons) {
+    const element = document.createElement("button");
+    element.type = "button";
+    const variant = button.danger ? "danger" : button.primary ? "primary" : "secondary";
+    element.className = `action-button action-button--${variant}${button.danger ? " arc-dialog-danger" : ""}`;
+    element.textContent = button.label;
+    element.addEventListener("click", () => close(button.value));
+    actions.append(element);
+  }
+}
+
 export function showArcDialog(options: {
   title: string;
   message: string;
@@ -99,17 +116,34 @@ export function showArcDialog(options: {
     title: options.title,
     description: options.message,
   });
-  for (const button of options.buttons) {
-    const element = document.createElement("button");
-    element.type = "button";
-    const variant = button.danger ? "danger" : button.primary ? "primary" : "secondary";
-    element.className = `action-button action-button--${variant}${button.danger ? " arc-dialog-danger" : ""}`;
-    element.textContent = button.label;
-    element.addEventListener("click", () => close(button.value));
-    actions.append(element);
-  }
+  addDialogButtons(actions, options.buttons, close);
   actions.querySelector("button")?.focus();
   return promise;
+}
+
+export function showArcDialogWithCheckbox(options: {
+  title: string;
+  message: string;
+  checkboxLabel: string;
+  buttons: DialogButton[];
+}): Promise<{ value: string; checked: boolean } | null> {
+  const { panel, actions, close, promise } = createArcDialogShell({
+    title: options.title,
+    description: options.message,
+  });
+  const label = document.createElement("label");
+  label.className = "arc-dialog-checkbox";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  const text = document.createElement("span");
+  text.textContent = options.checkboxLabel;
+  label.append(input, text);
+  panel.insertBefore(label, actions);
+  addDialogButtons(actions, options.buttons, close);
+  actions.querySelector("button")?.focus();
+  return promise.then((value) =>
+    value === null ? null : { value, checked: input.checked },
+  );
 }
 
 export function showArcPrompt(options: {

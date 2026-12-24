@@ -196,7 +196,7 @@ const phpCompletions = [
   { label: '$_ENV', type: 'variable', detail: 'Environment values' },
 ];
 
-export type ArcCompletionKind = 'keyword' | 'function' | 'class' | 'variable';
+type ArcCompletionKind = 'keyword' | 'function' | 'class' | 'variable';
 
 export type ArcCompletionItem = {
   label: string;

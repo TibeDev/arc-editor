@@ -1,17 +1,6 @@
+pub(crate) use crate::traversal::{list_catch_up_events, watch_directory_tree};
 use crate::*;
 
-pub(crate) const WATCH_IGNORED_NAMES: &[&str] = &[
-    "node_modules",
-    ".git",
-    "dist",
-    "build",
-    ".next",
-    "target",
-    "__pycache__",
-    ".venv",
-    "venv",
-    ".cache",
-];
 pub(crate) const WATCH_MAX_DIRS: usize = 3000;
 pub(crate) const WATCH_MAX_ENTRIES: usize = 5000;
 pub(crate) const WATCH_MAX_FAILURES: usize = 32;
@@ -43,9 +32,6 @@ pub(crate) struct WatcherState {
 
 pub(crate) fn build_watch_filter(root: &Path) -> ignore::gitignore::Gitignore {
     let mut builder = ignore::gitignore::GitignoreBuilder::new(root);
-    for name in WATCH_IGNORED_NAMES {
-        let _ = builder.add_line(None, name);
-    }
     if let Ok(body) = fs::read_to_string(root.join(".arcwatchignore")) {
         for raw in body.lines() {
             let line = raw.trim();
@@ -69,15 +55,18 @@ pub(crate) fn is_watch_ignored(
     let Ok(relative) = path.strip_prefix(root) else {
         return true;
     };
+    if crate::traversal::has_ignored_component(relative) {
+        return true;
+    }
+    if filter.is_empty() {
+        return false;
+    }
     let mut stack = PathBuf::new();
     let depth = relative.components().count();
     for (index, component) in relative.components().enumerate() {
         let Component::Normal(name) = component else {
             return true;
         };
-        if WATCH_IGNORED_NAMES.contains(&name.to_string_lossy().as_ref()) {
-            return true;
-        }
         let Some(name) = name.to_str() else {
             return true;
         };
@@ -166,91 +155,6 @@ pub(crate) fn map_fs_event(
         paths: paths_out,
         is_dir,
     })
-}
-
-pub(crate) fn watch_directory_tree(
-    debouncer: &mut Debouncer<RecommendedWatcher, RecommendedCache>,
-    watched: &mut HashSet<PathBuf>,
-    filter: &ignore::gitignore::Gitignore,
-    root: &Path,
-    dir: &Path,
-    failures: &mut usize,
-) -> bool {
-    let mut stack = vec![dir.to_path_buf()];
-    let mut stalled = false;
-    while let Some(current) = stack.pop() {
-        if watched.len() >= WATCH_MAX_DIRS || *failures >= WATCH_MAX_FAILURES {
-            stalled = true;
-            break;
-        }
-        if !watched.insert(current.clone()) {
-            continue;
-        }
-        if let Err(_error) = debouncer.watch(
-            &current,
-            notify_debouncer_full::notify::RecursiveMode::NonRecursive,
-        ) {
-            *failures += 1;
-            watched.remove(&current);
-            stalled = true;
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
-                continue;
-            }
-            let child = entry.path();
-            if is_watch_ignored(filter, root, &child, true) {
-                continue;
-            }
-            stack.push(child);
-        }
-    }
-    stalled
-}
-
-pub(crate) fn list_catch_up_events(
-    filter: &ignore::gitignore::Gitignore,
-    root: &Path,
-    dir: &Path,
-) -> Vec<FsEvent> {
-    let root_string = root.to_string_lossy().replace('\\', "/");
-    let mut out = Vec::new();
-    let mut pending = vec![dir.to_path_buf()];
-    while let Some(current) = pending.pop() {
-        if out.len() >= WATCH_MAX_ENTRIES {
-            break;
-        }
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            if out.len() >= WATCH_MAX_ENTRIES {
-                break;
-            }
-            let path = entry.path();
-            let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
-            if is_watch_ignored(filter, root, &path, is_dir) {
-                continue;
-            }
-            if relative_watch_path(root, &path).is_empty() {
-                continue;
-            }
-            out.push(FsEvent {
-                root: root_string.clone(),
-                kind: "created".to_string(),
-                paths: vec![path.to_string_lossy().replace('\\', "/")],
-                is_dir: Some(is_dir),
-            });
-            if is_dir {
-                pending.push(path);
-            }
-        }
-    }
-    out
 }
 
 pub(crate) fn relative_watch_path(root: &Path, path: &Path) -> String {
@@ -390,10 +294,10 @@ pub(crate) fn watch_project(
                                 &path,
                                 &mut inner.failures,
                             );
+                            inner.watcher = Some(debouncer);
                             if inner.root.as_deref() != Some(thread_root.as_path()) {
                                 continue;
                             }
-                            inner.watcher = Some(debouncer);
                             if inner.failures == WATCH_MAX_FAILURES && !inner.reported_limit {
                                 inner.reported_limit = true;
                                 let _ = app_handle.emit(
@@ -557,5 +461,40 @@ mod tests {
         assert_eq!(relative_watch_path(&root, Path::new("/etc")), "");
 
         drop(fs::remove_dir_all(root));
+    }
+
+    #[test]
+    #[ignore = "perf benchmark"]
+    fn perf_watcher_setup() {
+        let root = std::path::PathBuf::from(
+            std::env::var("ARC_PERF_WORKSPACE").expect("ARC_PERF_WORKSPACE must point to fixture"),
+        );
+        let root = dunce::canonicalize(&root).unwrap();
+        let mut samples = crate::perf::PerfSamples::new();
+        for _ in 0..9 {
+            samples.time(|| {
+                let filter = build_watch_filter(&root);
+                let (send, _receive) = channel::<notify_debouncer_full::DebounceEventResult>();
+                let mut debouncer = new_debouncer(WATCH_DEBOUNCE, None, send).unwrap();
+                let mut watched = HashSet::new();
+                let mut failures = 0;
+                watch_directory_tree(
+                    &mut debouncer,
+                    &mut watched,
+                    &filter,
+                    &root,
+                    &root,
+                    &mut failures,
+                );
+                std::hint::black_box((watched.len(), failures));
+            });
+        }
+        samples.report(
+            "workspace",
+            "watcher setup walk",
+            "src-tauri/src/watcher.rs watch_directory_tree",
+            2,
+            7,
+        );
     }
 }

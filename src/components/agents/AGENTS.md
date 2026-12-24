@@ -6,7 +6,7 @@ One agents UI, used by the desktop app and the remote SPA. Read this before chan
 
 - Desktop-only behavior (terminal panes, file attachments, drag and drop, GitHub device sign-in, folder-picked clones, external links through Rust, speech to text) comes from the `AgentsHost` adapter in `host.tsx`.
 - Speech to text: the composer shows a mic only when `host.speechToText` is set (desktop, setting on). Partial text stays in the dictation strip; final text is inserted at the caret and never auto-sent. Escape cancels. `host.speechToText.shortcut` (setting `agentSpeechToTextShortcut`) starts dictation from the keyboard while the composer is on screen and follows the same hold or toggle activation.
-- `DesktopAgentsWorkspace.tsx` builds the desktop host and is the only module here that imports `@tauri-apps/*`. Oxlint fails on a Tauri import in any other file in this folder.
+- `DesktopAgentsWorkspace/DesktopAgentsWorkspace.tsx` builds the desktop host and is the only module here that imports `@tauri-apps/*`. Oxlint fails on a Tauri import in any other file in this folder.
 - The remote SPA uses `browserAgentsHost` from `host.tsx`. Never import the plugin runtime, terminal WASM, or updater from here except through the host.
 - `App.tsx` opens Agents as an editor tab (`internal:agents`) from the footer toolbar, the command palette, or Ctrl+Shift+A.
 
@@ -14,7 +14,7 @@ One agents UI, used by the desktop app and the remote SPA. Read this before chan
 
 - Questions and approvals dock above the composer, not inside the transcript. Questions are `AgentQuestion` cards with typed prompts (`text`, `number`, `boolean`, `select`, `multiselect`), optional `Other`, required validation, and source labels for subagents.
 - Secret prompts accept answers but history shows "Answer hidden". Answered and rejected questions stay in transcript history by `createdAt`.
-- The sidebar shows every project with its chats nested beneath it and subagent rows nested under chats. Selecting a project opens its most recent unarchived chat (`lastVisitedAt`, then `updatedAt`). Each project has its own new-chat action.
+- The sidebar shows every project with its chats nested beneath it and subagent rows nested under chats. Clicking a project only expands or collapses it; selecting a project (from the project dropdown) lands on that project's start screen. Each project has its own new-chat action, and chats group into one level of folders with a hand-ordered mixed list per project. Working chats leave the project tree for a pinned Working section at the bottom; chats waiting on input stay in their project with an amber dot. A chat with pending approvals or questions can expand a compact inline prompt card under its sidebar row without opening the chat; the same prompt stays in the conversation dock and both views call the store response methods. The project dropdown stays open after a pick until Escape, an outside click, or its trigger.
 - Unstarted chats stay out of the list; the first message titles the chat and adds it.
 - The sidebar shows a non-blocking `Untrusted` pill. Trust is confirmed through `ensureProjectTrusted` (see `src/lib/agents/AGENTS.md`).
 - Open in: the conversation top bar opens `thread.worktreePath ?? project.path` in the editor stored in `agentOpenInEditor` (Arc on desktop; VS Code, Cursor, or Zed on remote). Project and chat menus reuse the same helper.
@@ -32,3 +32,5 @@ arc-mobile keeps a copy of this folder in `app/src/components/agents/`. After a 
 ## Verify
 
 `npm run verify:fast`, then screenshots through the preview harness (`?preview=agents`, see `docs/design/README.md`).
+
+- The sidebar groups projects under one collapsible named section per visible computer (local and peers) with persisted collapse state. Composer models and catalogs come from the selected project's owning computer. Comments/hidden peers are managed in Remote settings' Computers section; Agents links to it.

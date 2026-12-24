@@ -1,0 +1,43 @@
+.plugin-docs-markdown h1,
+.plugin-docs-markdown h2,
+.plugin-docs-markdown h3,
+.plugin-docs-markdown h4,
+.marketplace-detail-readme h1,
+.marketplace-detail-readme h2,
+.marketplace-detail-readme h3,
+.marketplace-detail-readme h4,
+.marketplace-detail-readme h5,
+.marketplace-detail-readme h6 {
+  color: var(--app-text);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+}
+.plugin-docs-markdown a,
+.marketplace-detail-readme a {
+  color: var(--app-accent);
+  text-underline-offset: 3px;
+}
+.plugin-docs-markdown table,
+.marketplace-detail-readme table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.plugin-docs-markdown th,
+.plugin-docs-markdown td,
+.marketplace-detail-readme th,
+.marketplace-detail-readme td {
+  border: 1px solid var(--app-border);
+  text-align: left;
+  vertical-align: top;
+}
+.plugin-docs-markdown th,
+.marketplace-detail-readme th {
+  color: var(--app-text);
+  font-weight: 500;
+}
+.plugin-docs-markdown td,
+.marketplace-detail-readme td {
+  color: var(--app-secondary);
+}

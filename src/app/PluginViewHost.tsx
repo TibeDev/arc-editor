@@ -11,8 +11,8 @@ export function PluginViewHost({ panel }: { panel: PluginPanelContribution }) {
       const cleanup = panel.mount(container.current);
       return () => cleanup?.();
     } catch (error_) {
-      // eslint-disable-next-line react/set-state-in-effect -- Shows the plugin host error when mounting fails.
-      setError(String(error_));
+      const message = String(error_);
+      queueMicrotask(() => setError(message));
     }
   }, [panel]);
   return (

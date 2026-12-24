@@ -13,21 +13,27 @@ pub(super) fn trim_items(items: &mut Vec<AgentItem>) {
 
 pub(super) fn fold_records(state: &mut AgentState, thread_id: &str, records: Vec<AgentRecord>) {
     let mut items = state.items.remove(thread_id).unwrap_or_default();
+    let mut item_index: HashMap<String, usize> = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| (item.id.clone(), index))
+        .collect();
     for record in records {
         match record {
             AgentRecord::Run { run } => {
                 state.runs.insert(run.id.clone(), run);
             }
             AgentRecord::Item { item } => {
-                if let Some(existing) = items.iter_mut().find(|entry| entry.id == item.id) {
-                    *existing = item;
+                if let Some(&index) = item_index.get(&item.id) {
+                    items[index] = item;
                 } else {
+                    item_index.insert(item.id.clone(), items.len());
                     items.push(item);
                 }
             }
             AgentRecord::ItemPatch { id, patch } => {
-                if let Some(item) = items.iter_mut().find(|entry| entry.id == id) {
-                    apply_item_patch(item, &patch);
+                if let Some(&index) = item_index.get(&id) {
+                    apply_item_patch(&mut items[index], &patch);
                 }
             }
             AgentRecord::Approval { approval } => {
@@ -67,11 +73,26 @@ pub(super) fn fold_records(state: &mut AgentState, thread_id: &str, records: Vec
 }
 
 pub(super) fn thread_has_messages(state: &AgentState, thread_id: &str) -> bool {
-    state
-        .items
-        .get(thread_id)
-        .map(|items| !items.is_empty())
-        .unwrap_or(false)
+    if state.loaded_threads.contains(thread_id) {
+        return state
+            .items
+            .get(thread_id)
+            .map(|items| !items.is_empty())
+            .unwrap_or(false);
+    }
+    let terminal = state
+        .threads
+        .iter()
+        .find(|thread| thread.id == thread_id)
+        .and_then(|thread| provider_for_thread(state, thread))
+        .map(|provider| provider.driver.is_terminal())
+        .unwrap_or(false);
+    let meta = state.store.thread_meta(thread_id);
+    if terminal {
+        meta.has_items
+    } else {
+        meta.has_user
+    }
 }
 
 pub(super) fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) {
@@ -83,7 +104,7 @@ pub(super) fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) {
             if let Err(error) = state.store.compact_thread(thread_id, &records) {
                 eprintln!("[agent] event=transcript_compaction_failed error={error}");
             }
-            fold_records(state, thread_id, records)
+            fold_records(state, thread_id, records);
         }
         Err(error) => {
             state.warnings.push(error);
@@ -127,11 +148,17 @@ pub(super) fn purge_thread(state: &mut AgentState, thread_id: &str) -> Purged {
     state
         .subagent_parent
         .retain(|_, parent| parent != thread_id);
+    let native_session = thread
+        .as_ref()
+        .and_then(|thread| thread.native_session_id.clone());
+    if let Some(native) = native_session.as_deref() {
+        state.codex_loaded_threads.remove(native);
+    }
     Purged {
         worktree: thread
             .as_ref()
             .and_then(|thread| thread.worktree_path.clone()),
-        native_session: thread.and_then(|thread| thread.native_session_id),
+        native_session,
     }
 }
 
@@ -145,7 +172,10 @@ pub(super) fn save_projects(state: &AgentState) -> Result<(), String> {
     )
 }
 
-pub(super) fn save_providers(state: &AgentState) -> Result<(), String> {
+pub(super) fn save_providers(state: &AgentState, changed: bool) -> Result<(), String> {
+    if !changed {
+        return Ok(());
+    }
     state.store.write_index(
         "providers.json",
         &ProvidersIndex {
@@ -170,6 +200,47 @@ pub(super) fn save_threads(state: &AgentState) -> Result<(), String> {
     )
 }
 
+pub(super) fn save_folders(state: &AgentState) -> Result<(), String> {
+    state.store.write_index(
+        "folders.json",
+        &FoldersIndex {
+            version: INDEX_VERSION,
+            folders: state.folders.clone(),
+        },
+    )
+}
+
+pub(super) fn next_sort_order(
+    state: &AgentState,
+    project_id: &str,
+    folder_id: Option<&str>,
+) -> f64 {
+    let thread_orders = state
+        .threads
+        .iter()
+        .filter(|thread| {
+            thread.owner.is_none()
+                && thread.project_id == project_id
+                && thread.folder_id.as_deref() == folder_id
+        })
+        .map(|thread| thread.sort_order);
+    let folder_orders = if folder_id.is_none() {
+        state
+            .folders
+            .iter()
+            .filter(|folder| folder.project_id == project_id)
+            .map(|folder| folder.sort_order)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    thread_orders
+        .chain(folder_orders)
+        .reduce(f64::min)
+        .unwrap_or(0.0)
+        - 1024.0
+}
+
 pub(super) fn save_model_cache(state: &AgentState) {
     let index = ModelCacheIndex {
         version: INDEX_VERSION,
@@ -180,7 +251,8 @@ pub(super) fn save_model_cache(state: &AgentState) {
     }
 }
 
-pub(super) fn seed_providers(providers: &mut Vec<AgentProviderInstance>) {
+pub(super) fn seed_providers(providers: &mut Vec<AgentProviderInstance>) -> bool {
+    let mut changed = false;
     for (driver, id, label) in [
         (Driver::OpenCode, "opencode-default", "OpenCode"),
         (Driver::Codex, "codex-default", "Codex"),
@@ -203,11 +275,17 @@ pub(super) fn seed_providers(providers: &mut Vec<AgentProviderInstance>) {
                 config_dir: None,
                 created_at: iso_now(),
             });
+            changed = true;
         }
     }
     for provider in providers.iter_mut() {
-        provider.kind = provider.driver.kind().to_string();
+        let kind = provider.driver.kind();
+        if provider.kind != kind {
+            provider.kind = kind.to_string();
+            changed = true;
+        }
     }
+    changed
 }
 
 pub(super) fn provider_for_thread<'a>(
@@ -317,6 +395,8 @@ mod tests {
         state
             .codex_requests
             .insert("approval-1".into(), json!("codex-1"));
+        state.codex_loaded_threads.insert("native-1".into());
+        state.codex_loaded_threads.insert("native-2".into());
         state
             .subagent_parent
             .insert("child-1".into(), "thread-1".into());
@@ -329,6 +409,8 @@ mod tests {
             vec!["approval-2"]
         );
         assert!(state.codex_requests.is_empty());
+        assert!(!state.codex_loaded_threads.contains("native-1"));
+        assert!(state.codex_loaded_threads.contains("native-2"));
         assert!(state.subagent_parent.is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
@@ -351,6 +433,8 @@ mod tests {
             last_visited_at: None,
             archived_at: None,
             pinned_at: None,
+            folder_id: None,
+            sort_order: 0.0,
             context_usage: None,
             owner: None,
             instructions: None,

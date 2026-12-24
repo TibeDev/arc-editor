@@ -107,6 +107,16 @@
   justify-content: flex-end;
   gap:var(--space-sm);
 }
+.arc-dialog-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--app-secondary, var(--text));
+  cursor: pointer;
+}
+.arc-dialog-checkbox input {
+  accent-color: var(--app-accent, var(--accent));
+}
 .arc-plugin-overlay.arc-dialog-overlay {
   z-index: var(--z-dialog);
   background: var(--app-overlay);
@@ -155,12 +165,9 @@
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--app-raised) 94%, transparent);
   box-shadow: var(--app-shadow-md);
-  -webkit-backdrop-filter: var(--glass-surface-filter);
-  backdrop-filter: var(--glass-surface-filter);
   color: var(--app-text);
   font-size: var(--font-md);
   line-height: var(--leading-normal);
-  animation: message-in var(--motion-base) var(--ease-standard);
 }
 .arc-plugin-toast.warning {
   border-color: color-mix(in srgb, var(--app-warning) 55%, var(--app-border));
@@ -190,11 +197,6 @@
 .arc-plugin-toast button:last-child:hover {
   background: var(--app-hover);
   color: var(--app-text);
-}
-@media (prefers-reduced-motion: reduce) {
-  .arc-plugin-toast {
-    animation: none;
-  }
 }
 .arc-plugin-diff {
   width: min(1100px, 96vw);

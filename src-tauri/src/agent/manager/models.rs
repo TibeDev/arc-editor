@@ -233,8 +233,9 @@ pub(super) fn acp_models_for_provider(
     result.map_err(|error| stderr.append_to(error))
 }
 
-#[tauri::command]
-pub fn agent_model_cache(state: State<'_, AgentManager>) -> HashMap<String, Vec<AgentModel>> {
+pub(crate) fn local_agent_model_cache(manager: &AgentManager) -> HashMap<String, Vec<AgentModel>> {
+    let state = manager;
+
     state
         .lock()
         .model_cache
@@ -244,12 +245,25 @@ pub fn agent_model_cache(state: State<'_, AgentManager>) -> HashMap<String, Vec<
         .collect()
 }
 
-#[tauri::command(async)]
+pub fn agent_model_cache(state: State<'_, AgentManager>) -> HashMap<String, Vec<AgentModel>> {
+    local_agent_model_cache(&state)
+}
+
+pub(crate) async fn local_agent_model_list(
+    _manager: &AgentManager,
+    app: &AppHandle,
+    provider_instance_id: String,
+) -> Result<Vec<AgentModel>, String> {
+    let app = app.clone();
+
+    blocking(move || model_list(&app, &provider_instance_id)).await
+}
+
 pub async fn agent_model_list(
     app: AppHandle,
     provider_instance_id: String,
 ) -> Result<Vec<AgentModel>, String> {
-    blocking(move || model_list(&app, &provider_instance_id)).await
+    local_agent_model_list(&app.state::<AgentManager>(), &app, provider_instance_id).await
 }
 
 pub(super) fn model_list(
@@ -435,11 +449,13 @@ pub(super) fn catalog_unavailable(manager: &AgentManager, provider_instance_id: 
         })
 }
 
-#[tauri::command(async)]
-pub async fn agent_agent_list(
-    app: AppHandle,
+pub(crate) async fn local_agent_agent_list(
+    _manager: &AgentManager,
+    app: &AppHandle,
     provider_instance_id: String,
 ) -> Result<Vec<AgentOption>, String> {
+    let app = app.clone();
+
     blocking(move || {
         let manager = app.state::<AgentManager>();
         if catalog_unavailable(&manager, &provider_instance_id) {
@@ -450,11 +466,20 @@ pub async fn agent_agent_list(
     .await
 }
 
-#[tauri::command(async)]
-pub async fn agent_command_list(
+pub async fn agent_agent_list(
     app: AppHandle,
     provider_instance_id: String,
+) -> Result<Vec<AgentOption>, String> {
+    local_agent_agent_list(&app.state::<AgentManager>(), &app, provider_instance_id).await
+}
+
+pub(crate) async fn local_agent_command_list(
+    _manager: &AgentManager,
+    app: &AppHandle,
+    provider_instance_id: String,
 ) -> Result<Vec<ProviderCommand>, String> {
+    let app = app.clone();
+
     blocking(move || {
         let manager = app.state::<AgentManager>();
         if catalog_unavailable(&manager, &provider_instance_id) {
@@ -465,11 +490,20 @@ pub async fn agent_command_list(
     .await
 }
 
-#[tauri::command(async)]
-pub async fn agent_skill_list(
+pub async fn agent_command_list(
     app: AppHandle,
     provider_instance_id: String,
+) -> Result<Vec<ProviderCommand>, String> {
+    local_agent_command_list(&app.state::<AgentManager>(), &app, provider_instance_id).await
+}
+
+pub(crate) async fn local_agent_skill_list(
+    _manager: &AgentManager,
+    app: &AppHandle,
+    provider_instance_id: String,
 ) -> Result<Vec<ProviderSkill>, String> {
+    let app = app.clone();
+
     blocking(move || {
         let manager = app.state::<AgentManager>();
         if catalog_unavailable(&manager, &provider_instance_id) {
@@ -478,6 +512,13 @@ pub async fn agent_skill_list(
         opencode::skills(&opencode_api(&manager)?)
     })
     .await
+}
+
+pub async fn agent_skill_list(
+    app: AppHandle,
+    provider_instance_id: String,
+) -> Result<Vec<ProviderSkill>, String> {
+    local_agent_skill_list(&app.state::<AgentManager>(), &app, provider_instance_id).await
 }
 
 pub(super) fn opencode_api(state: &AgentManager) -> Result<opencode::Api, String> {

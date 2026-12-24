@@ -2,7 +2,7 @@ import { errorMessage } from "../errors";
 import type { SpeechToTextActivation, SpeechToTextModelId } from "../settings";
 import type { SttEvent, SttStatus } from "../stt";
 
-export type PluginSpeechStatus = {
+type PluginSpeechStatus = {
   enabled: boolean;
   model: SpeechToTextModelId;
   installed: boolean;
@@ -12,7 +12,7 @@ export type PluginSpeechStatus = {
   reason: string | null;
 };
 
-export type PluginSpeechHandlers = {
+type PluginSpeechHandlers = {
   onPartial?: (text: string) => void;
   /** Called for each finished segment; segments add up to the transcript. */
   onFinal?: (text: string) => void;
@@ -22,7 +22,7 @@ export type PluginSpeechHandlers = {
   onEnd?: () => void;
 };
 
-export type PluginSpeechSession = {
+type PluginSpeechSession = {
   stop: () => Promise<void>;
   cancel: () => Promise<void>;
 };

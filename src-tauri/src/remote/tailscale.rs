@@ -10,6 +10,15 @@ const CACHE_TTL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TailscalePeer {
+    pub dns_name: Option<String>,
+    pub host_name: Option<String>,
+    pub ips: Vec<String>,
+    pub online: bool,
+}
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TailscaleInfo {
     pub installed: bool,
     pub running: bool,
@@ -18,6 +27,8 @@ pub struct TailscaleInfo {
     pub host_name: Option<String>,
     pub ips: Vec<String>,
     pub serve_active: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peers: Vec<TailscalePeer>,
 }
 
 static CACHE: OnceLock<Mutex<Option<(Instant, u16, TailscaleInfo)>>> = OnceLock::new();
@@ -107,6 +118,7 @@ pub fn parse_status(body: &str) -> TailscaleInfo {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let running = backend.eq_ignore_ascii_case("Running");
+    let peers = parse_peers_from(&value);
     TailscaleInfo {
         installed: true,
         running,
@@ -115,7 +127,59 @@ pub fn parse_status(body: &str) -> TailscaleInfo {
         host_name,
         ips,
         serve_active: false,
+        peers,
     }
+}
+
+#[cfg(test)]
+pub fn parse_peers(body: &str) -> Vec<TailscalePeer> {
+    let value: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    parse_peers_from(&value)
+}
+
+fn parse_peers_from(value: &Value) -> Vec<TailscalePeer> {
+    let Some(peers) = value.get("Peer").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    peers
+        .values()
+        .filter_map(|peer| {
+            let online = peer.get("Online").and_then(Value::as_bool).unwrap_or(false);
+            if !online {
+                return None;
+            }
+            let dns_name = peer
+                .get("DNSName")
+                .and_then(Value::as_str)
+                .map(|name| name.trim_end_matches('.').to_string())
+                .filter(|name| !name.is_empty());
+            let host_name = peer
+                .get("HostName")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .map(str::to_string);
+            let ips = peer
+                .get("TailscaleIPs")
+                .and_then(Value::as_array)
+                .map(|ips| {
+                    ips.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .filter(|address| is_tailscale_address(address))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if dns_name.is_none() && ips.is_empty() {
+                return None;
+            }
+            Some(TailscalePeer {
+                dns_name,
+                host_name,
+                ips,
+                online,
+            })
+        })
+        .collect()
 }
 
 fn proxy_targets_port(proxy: &str, port: u16) -> bool {
@@ -327,6 +391,33 @@ mod tests {
             }
         }"#;
         assert!(!serve_targets_port(other_port, 4780));
+    }
+
+    #[test]
+    fn parses_online_peer_entries_for_discovery() {
+        let peers = parse_peers(
+            r#"{
+                "Self": {"DNSName": "arc-a.tailnet.ts.net."},
+                "Peer": {
+                    "node1": {
+                        "DNSName": "arc-b.tailnet.ts.net.",
+                        "HostName": "arc-b",
+                        "TailscaleIPs": ["100.64.1.3", "fd7a::3"],
+                        "Online": true
+                    },
+                    "node2": {
+                        "DNSName": "arc-off.tailnet.ts.net.",
+                        "TailscaleIPs": ["100.64.1.4"],
+                        "Online": false
+                    }
+                }
+            }"#,
+        );
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].host_name.as_deref(), Some("arc-b"));
+        assert_eq!(peers[0].dns_name.as_deref(), Some("arc-b.tailnet.ts.net"));
+        assert_eq!(peers[0].ips, vec!["100.64.1.3"]);
+        assert!(parse_peers("not json").is_empty());
     }
 
     #[test]

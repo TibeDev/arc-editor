@@ -131,6 +131,12 @@ fn opencode_remote_config(server: &McpServerConfig) -> Value {
     json!({ "type": "remote", "url": server.url, "headers": server.headers })
 }
 
+#[derive(Clone)]
+pub(crate) struct AppliedMcp {
+    fingerprint: String,
+    names: Vec<String>,
+}
+
 fn opencode_fingerprint(servers: &[McpServerConfig]) -> String {
     servers
         .iter()
@@ -202,22 +208,37 @@ pub(super) fn sync_opencode_mcp(
     directory: &str,
     thread_id: &str,
 ) -> Result<(), String> {
-    let servers = {
+    let (servers, fingerprint, previous) = {
         let state = manager.lock();
         let servers = state.thread_mcp.get(thread_id).cloned().unwrap_or_default();
         let fingerprint = opencode_fingerprint(&servers);
-        if servers.is_empty() || state.opencode_mcp_applied.get(directory) == Some(&fingerprint) {
+        let previous = state.opencode_mcp_applied.get(directory).cloned();
+        if previous
+            .as_ref()
+            .is_some_and(|applied| applied.fingerprint == fingerprint)
+        {
             return Ok(());
         }
-        servers
+        (servers, fingerprint, previous)
     };
+    if let Some(applied) = previous {
+        let desired: HashSet<&str> = servers.iter().map(|server| server.name.as_str()).collect();
+        for name in applied.names {
+            if !desired.contains(name.as_str()) {
+                opencode_remove(api, directory, &name);
+            }
+        }
+    }
     for server in &servers {
         opencode_put(api, directory, server)?;
     }
-    manager
-        .lock()
-        .opencode_mcp_applied
-        .insert(directory.to_string(), opencode_fingerprint(&servers));
+    manager.lock().opencode_mcp_applied.insert(
+        directory.to_string(),
+        AppliedMcp {
+            fingerprint,
+            names: servers.iter().map(|server| server.name.clone()).collect(),
+        },
+    );
     Ok(())
 }
 
@@ -258,6 +279,7 @@ pub async fn agent_thread_create_owned(
         project_id,
         provider_instance_id,
         model,
+        None,
         Some(ThreadOwner {
             plugin_id: owner.to_string(),
             instructions: normalize_instructions(instructions),
@@ -318,9 +340,9 @@ pub async fn agent_thread_mcp_clear(
 ) -> Result<(), String> {
     let target = {
         let mut state = state.lock();
-        let Some(servers) = state.thread_mcp.remove(&thread_id) else {
+        if state.thread_mcp.remove(&thread_id).is_none() {
             return Ok(());
-        };
+        }
         let thread = state
             .threads
             .iter()
@@ -332,17 +354,16 @@ pub async fn agent_thread_mcp_clear(
             .and_then(|runtime| runtime.opencode_api());
         let directory = thread.and_then(|thread| thread_working_path(&state, &thread));
         match (api, directory) {
-            (Some(api), Some(directory))
-                if state.opencode_mcp_applied.remove(&directory).is_some() =>
-            {
-                Some((api, directory, servers))
-            }
+            (Some(api), Some(directory)) => state
+                .opencode_mcp_applied
+                .remove(&directory)
+                .map(|applied| (api, directory, applied.names)),
             _ => None,
         }
     };
-    if let Some((api, directory, servers)) = target {
-        for server in servers {
-            opencode_remove(&api, &directory, &server.name);
+    if let Some((api, directory, names)) = target {
+        for name in names {
+            opencode_remove(&api, &directory, &name);
         }
     }
     Ok(())
@@ -476,6 +497,159 @@ mod tests {
                 events::RUN_UPDATED.to_string()
             ]
         );
+    }
+
+    struct MockOpencode {
+        port: u16,
+        requests: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
+        handle: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl MockOpencode {
+        fn start(expected: usize) -> Self {
+            use std::io::{Read, Write};
+            use std::net::{TcpListener, TcpStream};
+            use std::sync::{Arc, Mutex};
+            use std::time::Duration;
+
+            fn read_request(stream: &mut TcpStream) -> (String, String) {
+                let mut buffer = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                let header_end = loop {
+                    let read = stream.read(&mut chunk).unwrap();
+                    if read == 0 {
+                        break buffer.len();
+                    }
+                    buffer.extend_from_slice(&chunk[..read]);
+                    if let Some(index) = buffer.windows(4).position(|window| window == b"\r\n\r\n")
+                    {
+                        break index + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&buffer[..header_end]).to_string();
+                let content_length = head
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        if name.eq_ignore_ascii_case("content-length") {
+                            value.trim().parse::<usize>().ok()
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or(0);
+                while buffer.len() < header_end + content_length {
+                    let read = stream.read(&mut chunk).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    buffer.extend_from_slice(&chunk[..read]);
+                }
+                let mut parts = head.lines().next().unwrap_or("").split_whitespace();
+                (
+                    parts.next().unwrap_or("").to_string(),
+                    parts.next().unwrap_or("").to_string(),
+                )
+            }
+
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let recorded = requests.clone();
+            let handle = std::thread::spawn(move || {
+                for _ in 0..expected {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    let request = read_request(&mut stream);
+                    recorded.lock().unwrap().push(request);
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                        )
+                        .unwrap();
+                    stream.flush().unwrap();
+                }
+            });
+            Self {
+                port,
+                requests,
+                handle: Some(handle),
+            }
+        }
+
+        fn finish(mut self) -> Vec<(String, String)> {
+            self.handle.take().unwrap().join().unwrap();
+            self.requests.lock().unwrap().clone()
+        }
+    }
+
+    fn manager_with_servers(servers: Vec<McpServerConfig>) -> (AgentManager, std::path::PathBuf) {
+        let (mut state, root) = super::super::test_support::terminal_test_state("mcp-sync");
+        state.thread_mcp.insert("thread-1".to_string(), servers);
+        let manager = AgentManager {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(state)),
+            provider_lock: std::sync::Mutex::new(()),
+            model_probes: std::sync::Mutex::new(HashMap::new()),
+        };
+        (manager, root)
+    }
+
+    #[test]
+    fn removed_opencode_servers_are_disconnected() {
+        let (manager, root) = manager_with_servers(vec![server("alpha"), server("beta")]);
+        let mock = MockOpencode::start(4);
+        let api = opencode::Api::new(mock.port, "secret", "1.20.0");
+        let directory = "/tmp/arc-mcp-remove";
+        sync_opencode_mcp(&manager, &api, directory, "thread-1").unwrap();
+        manager
+            .lock()
+            .thread_mcp
+            .insert("thread-1".to_string(), vec![server("alpha")]);
+        sync_opencode_mcp(&manager, &api, directory, "thread-1").unwrap();
+        let requests = mock.finish();
+        let put = format!("/mcp?directory={directory}");
+        let remove = format!("/mcp/beta/disconnect?directory={directory}");
+        assert_eq!(
+            requests,
+            vec![
+                ("POST".to_string(), put.clone()),
+                ("POST".to_string(), put.clone()),
+                ("POST".to_string(), remove),
+                ("POST".to_string(), put),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clearing_opencode_servers_removes_all() {
+        let (manager, root) = manager_with_servers(vec![server("alpha")]);
+        let mock = MockOpencode::start(2);
+        let api = opencode::Api::new(mock.port, "secret", "1.20.0");
+        let directory = "/tmp/arc-mcp-clear";
+        sync_opencode_mcp(&manager, &api, directory, "thread-1").unwrap();
+        manager.lock().thread_mcp.remove("thread-1");
+        sync_opencode_mcp(&manager, &api, directory, "thread-1").unwrap();
+        sync_opencode_mcp(&manager, &api, directory, "thread-1").unwrap();
+        let requests = mock.finish();
+        assert_eq!(
+            requests,
+            vec![
+                ("POST".to_string(), format!("/mcp?directory={directory}")),
+                (
+                    "POST".to_string(),
+                    format!("/mcp/alpha/disconnect?directory={directory}")
+                ),
+            ]
+        );
+        let state = manager.lock();
+        let applied = state.opencode_mcp_applied.get(directory).unwrap();
+        assert_eq!(applied.fingerprint, "");
+        assert!(applied.names.is_empty());
+        drop(state);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn walk(root: &std::path::Path) -> Vec<std::path::PathBuf> {

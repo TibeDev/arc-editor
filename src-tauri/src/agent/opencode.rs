@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,7 @@ use super::types::{AgentModel, AgentModelRef, AgentOption, ProviderCommand, Prov
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(60);
 const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const V2_CATALOG_SETTLE: Duration = Duration::from_millis(700);
 
 fn request_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
@@ -156,10 +157,11 @@ pub fn request(
 }
 
 fn truncate(value: &str, limit: usize) -> String {
-    if value.len() <= limit {
+    if value.chars().count() <= limit {
         value.to_string()
     } else {
-        format!("{}…", &value[..limit])
+        let prefix: String = value.chars().take(limit).collect();
+        format!("{prefix}…")
     }
 }
 
@@ -619,8 +621,49 @@ fn extract_models(value: &Value) -> Vec<AgentModel> {
     models
 }
 
+fn primed_locations() -> &'static Mutex<HashSet<(u16, String)>> {
+    static PRIMED: OnceLock<Mutex<HashSet<(u16, String)>>> = OnceLock::new();
+    PRIMED.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn fetch_catalog(api: &Api, path: &str) -> Result<Value, String> {
+    fetch_catalog_settled(
+        api,
+        path,
+        |target| request(api, "GET", target, None, None),
+        V2_CATALOG_SETTLE,
+    )
+}
+
+fn fetch_catalog_settled(
+    api: &Api,
+    path: &str,
+    mut get: impl FnMut(&str) -> Result<Value, String>,
+    settle: Duration,
+) -> Result<Value, String> {
+    let first = get(path)?;
+    if !api.v2() {
+        return Ok(first);
+    }
+    let key = (api.port, api.password.clone());
+    let primed = primed_locations()
+        .lock()
+        .map(|set| set.contains(&key))
+        .unwrap_or(false);
+    if primed {
+        return Ok(first);
+    }
+    // OpenCode 2.x loads location commands, agents and skills asynchronously after the first request.
+    thread::sleep(settle);
+    let next = get(path)?;
+    if let Ok(mut set) = primed_locations().lock() {
+        set.insert(key);
+    }
+    Ok(next)
+}
+
 pub fn agents(api: &Api) -> Result<Vec<AgentOption>, String> {
-    let value = request(api, "GET", &api.path("/agent"), None, None)?;
+    let value = fetch_catalog(api, &api.path("/agent"))?;
     let list = value
         .get("data")
         .and_then(Value::as_array)
@@ -656,7 +699,7 @@ pub fn agents(api: &Api) -> Result<Vec<AgentOption>, String> {
 }
 
 pub fn commands(api: &Api) -> Result<Vec<ProviderCommand>, String> {
-    let value = request(api, "GET", &api.path("/command"), None, None)?;
+    let value = fetch_catalog(api, &api.path("/command"))?;
     let list = value
         .get("data")
         .and_then(Value::as_array)
@@ -684,7 +727,7 @@ pub fn commands(api: &Api) -> Result<Vec<ProviderCommand>, String> {
 }
 
 pub fn skills(api: &Api) -> Result<Vec<ProviderSkill>, String> {
-    let value = request(api, "GET", &api.path("/skill"), None, None)?;
+    let value = fetch_catalog(api, &api.path("/skill"))?;
     let list = value
         .get("data")
         .and_then(Value::as_array)
@@ -873,6 +916,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn truncates_on_char_boundaries() {
+        assert_eq!(truncate("日本語テキスト", 3), "日本語…");
+        assert_eq!(truncate("ééé", 3), "ééé");
+    }
+
+    #[test]
     fn encodes_directory_query() {
         let target = url(1234, "/session", Some("/home/me/my project"));
         assert_eq!(
@@ -892,6 +941,28 @@ mod tests {
         assert_eq!(Api::new(1, "p", "1.19.6").path("/agent"), "/agent");
         assert!(Api::new(1, "p", "v2.4.3").v2());
         assert_eq!(Api::new(1, "p", "v2.4.3").path("/agent"), "/api/agent");
+    }
+
+    #[test]
+    fn waits_for_v2_catalog_to_settle_once() {
+        use std::cell::Cell;
+        let api = Api::new(65001, "settle-test", "2.4.3");
+        let first = Cell::new(true);
+        let calls = Cell::new(0);
+        let mut get = |_path: &str| {
+            calls.set(calls.get() + 1);
+            if first.replace(false) {
+                return Ok(json!({ "data": [] }));
+            }
+            Ok(json!({ "data": [{ "name": "review" }] }))
+        };
+        let value = fetch_catalog_settled(&api, "/api/command", &mut get, Duration::from_millis(1))
+            .unwrap();
+        assert_eq!(value["data"][0]["name"], "review");
+        assert_eq!(calls.get(), 2);
+        calls.set(0);
+        fetch_catalog_settled(&api, "/api/command", &mut get, Duration::from_millis(1)).unwrap();
+        assert_eq!(calls.get(), 1);
     }
 
     #[test]
