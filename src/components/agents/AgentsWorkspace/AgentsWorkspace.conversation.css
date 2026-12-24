@@ -572,10 +572,13 @@
 }
 
 .agents-question-field {
+  min-width: 0;
+  width: 100%;
   margin:0 0 calc(var(--space-sm) + 2px);
   padding:0;
   border: 0;
   font-size: var(--font-md);
+  overflow-wrap: anywhere;
 }
 
 .agents-question-field legend {
@@ -609,6 +612,7 @@
 
 .agents-question-other .ui-input {
   flex: 1;
+  min-width: 0;
 }
 
 .agents-question-history {
@@ -629,18 +633,54 @@
 }
 
 .agents-question-option.action-button {
+  display: flex;
   flex: initial;
-  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: flex-start;
+  gap:2px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding:var(--space-sm);
+  border: 1px solid var(--app-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--app-raised);
+  box-shadow: none;
+  color: var(--app-text);
+  font-size: var(--font-md);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
   white-space: normal;
+}
+
+.agents-question-option.action-button:hover:not(:disabled) {
+  border-color: var(--app-border);
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+
+.agents-question-option.action-button:active:not(:disabled) {
+  transform: none;
+}
+
+.agents-question-option.action-button.selected,
+.agents-question-option.action-button.selected:hover:not(:disabled),
+.agents-question-option.action-button.selected:active:not(:disabled) {
+  border-color: var(--app-accent);
+  background: color-mix(in srgb, var(--app-accent) 16%, transparent);
+  color: var(--app-text);
 }
 
 .agents-question-option .ui-button-content {
   width: 100%;
+  min-width: 0;
   flex-direction: column;
   align-items: flex-start;
   gap:2px;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .agents-question-option small {

@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import AgentSidebar from "./AgentSidebar";
 import type {
+  AgentApproval,
   AgentFolder,
   AgentProject,
   AgentProviderInstance,
+  AgentQuestion,
   AgentThreadSummary,
 } from "../../../../lib/agents/types";
 
@@ -34,6 +36,8 @@ const thread: AgentThreadSummary = {
   sortOrder: 0,
   hasMessages: true,
   subagents: [],
+  pendingApprovals: [],
+  pendingQuestions: [],
 };
 const folder: AgentFolder = {
   id: "folder-1",
@@ -43,6 +47,18 @@ const folder: AgentFolder = {
   createdAt: "now",
   updatedAt: "now",
 };
+
+function approval(id: string, threadId: string, title: string): AgentApproval {
+  return {
+    id,
+    threadId,
+    runId: "run-1",
+    providerRequestId: `request-${id}`,
+    title,
+    detail: "npm test",
+    createdAt: "1",
+  };
+}
 
 function renderSidebar(
   overrides: {
@@ -76,6 +92,9 @@ function renderSidebar(
     onRenameFolder: vi.fn(),
     onDeleteFolder: vi.fn(),
     onApplyOrder: vi.fn(),
+    onRespondApproval: vi.fn(),
+    onRespondQuestion: vi.fn(),
+    onRejectQuestion: vi.fn(),
     onClose: vi.fn(),
   };
   const view = render(<AgentSidebar {...props} />);
@@ -122,6 +141,12 @@ describe("AgentSidebar", () => {
     expect(screen.getByText("Docs")).toBeTruthy();
   });
 
+  it("left-aligns chats outside folders", () => {
+    const { view } = renderSidebar();
+    expect(view.container.querySelector(".agents-thread-item .agents-thread-chevron-spacer")).toBeNull();
+    expect(view.container.querySelector(".agents-thread-button-root")).toBeTruthy();
+  });
+
   it("renames a folder from its actions menu", async () => {
     const user = userEvent.setup();
     const { props } = renderSidebar({
@@ -153,7 +178,7 @@ describe("AgentSidebar", () => {
     ]);
   });
 
-  it("pins working and waiting chats in their own sections", () => {
+  it("keeps waiting chats in their project and pins only working chats", () => {
     renderSidebar({
       threads: [
         thread,
@@ -164,9 +189,125 @@ describe("AgentSidebar", () => {
     const working = screen.getByRole("region", { name: "Working chats" });
     expect(within(working).getByText("Busy chat")).toBeTruthy();
     expect(within(working).queryByText("First chat")).toBeNull();
-    const waiting = screen.getByRole("region", { name: "Waiting chats" });
-    expect(within(waiting).getByText("Waiting chat")).toBeTruthy();
-    expect(screen.getAllByText("Busy chat")).toHaveLength(1);
+    expect(within(working).queryByText("Waiting chat")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Waiting chats" })).toBeNull();
     expect(screen.getAllByText("Waiting chat")).toHaveLength(1);
+    expect(screen.getAllByText("Busy chat")).toHaveLength(1);
+  });
+
+  it("auto-expands the active pending approval and responds once", async () => {
+    const user = userEvent.setup();
+    const approval: AgentApproval = {
+      id: "approval-1",
+      threadId: thread.id,
+      runId: "run-1",
+      providerRequestId: "request-1",
+      title: "Run command?",
+      detail: "npm test -- src/components/agents",
+      createdAt: "1",
+    };
+    const { props } = renderSidebar({
+      activeThreadId: thread.id,
+      threads: [{ ...thread, pendingApprovals: [approval] }],
+    });
+    expect(screen.getByRole("article", { name: "Approval request" })).toBeTruthy();
+    expect(screen.getByText("Run command?")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(props.onRespondApproval).toHaveBeenCalledWith("approval-1", "once");
+  });
+
+  it("answers and rejects a pending question inline", async () => {
+    const user = userEvent.setup();
+    const question: AgentQuestion = {
+      id: "question-1",
+      threadId: thread.id,
+      runId: "run-1",
+      providerRequestId: "request-2",
+      status: "pending",
+      createdAt: "2",
+      questions: [
+        {
+          id: "environment",
+          header: "Environment",
+          question: "Which environment?",
+          kind: "select",
+          required: true,
+          options: [{ label: "Staging" }, { label: "Production" }],
+        },
+      ],
+    };
+    const { props } = renderSidebar({
+      activeThreadId: thread.id,
+      threads: [{ ...thread, pendingQuestions: [question] }],
+    });
+    await user.click(screen.getByRole("button", { name: /Staging/ }));
+    await user.click(screen.getByRole("button", { name: "Answer" }));
+    expect(props.onRespondQuestion).toHaveBeenCalledWith("question-1", {
+      environment: "Staging",
+    });
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    expect(props.onRejectQuestion).toHaveBeenCalledWith("question-1");
+  });
+
+  it("auto-expands pending prompts when the active chat changes", () => {
+    const threads: AgentThreadSummary[] = [
+      {
+        ...thread,
+        pendingApprovals: [approval("approval-1", thread.id, "Approve First")],
+      },
+      {
+        ...thread,
+        id: "thread-2",
+        title: "Second chat",
+        pendingApprovals: [approval("approval-2", "thread-2", "Approve Second")],
+      },
+    ];
+    const { view, props } = renderSidebar({
+      activeThreadId: "thread-2",
+      threads,
+    });
+    expect(screen.getByText("Approve Second")).toBeTruthy();
+    expect(screen.queryByText("Approve First")).toBeNull();
+    view.rerender(
+      <AgentSidebar {...props} activeThreadId={thread.id} threads={threads} />,
+    );
+    expect(screen.getByText("Approve First")).toBeTruthy();
+    expect(screen.queryByText("Approve Second")).toBeNull();
+  });
+
+  it("toggles one inline prompt at a time for inactive pending rows", async () => {
+    const user = userEvent.setup();
+    const { props } = renderSidebar({
+      threads: [
+        thread,
+        {
+          ...thread,
+          id: "thread-2",
+          title: "Second chat",
+          pendingApprovals: [approval("approval-2", "thread-2", "Approve Second")],
+        },
+        {
+          ...thread,
+          id: "thread-3",
+          title: "Third chat",
+          pendingApprovals: [approval("approval-3", "thread-3", "Approve Third")],
+        },
+      ],
+    });
+    expect(screen.queryByRole("article", { name: "Approval request" })).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Show pending prompts for Second chat" }),
+    );
+    expect(screen.getByText("Approve Second")).toBeTruthy();
+    expect(props.onOpenThread).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: "Show pending prompts for Third chat" }),
+    );
+    expect(screen.getByText("Approve Third")).toBeTruthy();
+    expect(screen.queryByText("Approve Second")).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Hide pending prompts for Third chat" }),
+    );
+    expect(screen.queryByRole("article", { name: "Approval request" })).toBeNull();
   });
 });

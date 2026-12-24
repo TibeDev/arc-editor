@@ -190,14 +190,14 @@
 .app-theme-arc-modern .tree-inline-input {
   font-size: var(--font-xl);
 }
-.app-theme-arc-modern .action-button--secondary {
+.app-theme-arc-modern .action-button--secondary:not(.agents-question-option) {
   border-color: transparent;
   background: var(--app-input);
   background-image: none;
   color: var(--app-text);
   box-shadow: none;
 }
-.app-theme-arc-modern .action-button--secondary:hover:not(:disabled) {
+.app-theme-arc-modern .action-button--secondary:not(.agents-question-option):hover:not(:disabled) {
   background: var(--app-selected);
   color: var(--app-text);
 }
@@ -238,7 +238,7 @@
 .app-shell.app-theme-arc-modern .theme-picker-hex input,
 .app-shell.app-theme-arc-modern .ui-input:not([aria-invalid="true"]):hover:not(:disabled),
 .app-shell.app-theme-arc-modern .arc-select-trigger:hover:not(:disabled),
-.app-shell.app-theme-arc-modern .action-button,
+.app-shell.app-theme-arc-modern .action-button:not(.agents-question-option),
 .app-shell.app-theme-arc-modern .icon-button,
 .app-shell.app-theme-arc-modern .tool-button,
 .app-shell.app-theme-arc-modern .bw-btn,

@@ -10,6 +10,7 @@ import {
   FolderPlus,
   GitBranch,
   GitFork,
+  MessageSquareWarning,
   PanelLeftClose,
   Pencil,
   Plus,
@@ -41,18 +42,23 @@ import ProviderIcon from "../../../common/ProviderIcon";
 import useMenuKeyboard from "../../common/useMenuKeyboard";
 import { useGitBranch, describeGitBranch } from "../../common/useGitBranch";
 import {
+  activeWorkingThreads,
   buildProjectTree,
   filterProjectTree,
   flattenOrder,
   moveFolder,
   moveThread,
-  splitActiveThreads,
 } from "./agentSidebarTree";
 import type { ThreadDropTarget } from "./agentSidebarTree";
+import AgentApprovalCard from "../AgentConversation/AgentApprovalCard";
+import AgentQuestionCard from "../AgentConversation/AgentQuestionCard";
 
 const AGENT_FOLDER_DRAG_TYPE = "application/x-arc-agent-folder";
 
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
+
+const pendingPromptCount = (thread: AgentThreadSummary) =>
+  thread.pendingApprovals.length + thread.pendingQuestions.length;
 
 const STATUS_TEXT: Partial<Record<AgentThreadSummary["uiStatus"], string>> = {
   "needs-input": "Needs input",
@@ -319,6 +325,9 @@ export default function AgentSidebar({
   onRenameFolder,
   onDeleteFolder,
   onApplyOrder,
+  onRespondApproval,
+  onRespondQuestion,
+  onRejectQuestion,
   onHide,
   showHide = true,
   openInEditor = "arc",
@@ -348,6 +357,12 @@ export default function AgentSidebar({
   onRenameFolder: (folderId: string, name: string) => void;
   onDeleteFolder: (folderId: string) => void;
   onApplyOrder: (projectId: string, entries: AgentSidebarEntry[]) => void;
+  onRespondApproval: (
+    approvalId: string,
+    decision: "once" | "always" | "reject",
+  ) => void;
+  onRespondQuestion: (questionId: string, answers: unknown) => void;
+  onRejectQuestion: (questionId: string) => void;
   onHide?: () => void;
   showHide?: boolean;
   openInEditor?: OpenInEditor;
@@ -355,6 +370,28 @@ export default function AgentSidebar({
   closing?: boolean;
   onClose?: () => void;
 }) {
+  const activePromptThreadId =
+    threads.find(
+      (thread) =>
+        thread.id === activeThreadId && pendingPromptCount(thread) > 0,
+    )?.id ?? null;
+  const [promptState, setPromptState] = useState<{
+    activePromptThreadId: string | null;
+    openPromptThreadId: string | null;
+  }>(() => ({
+    activePromptThreadId,
+    openPromptThreadId: activePromptThreadId,
+  }));
+  if (promptState.activePromptThreadId !== activePromptThreadId) {
+    setPromptState({
+      activePromptThreadId,
+      openPromptThreadId: activePromptThreadId,
+    });
+  }
+  const openPromptThreadId =
+    promptState.activePromptThreadId === activePromptThreadId
+      ? promptState.openPromptThreadId
+      : activePromptThreadId;
   const [expansion, setExpansion] = useState<{
     activeProjectId: string | null;
     expanded: Set<string>;
@@ -378,7 +415,7 @@ export default function AgentSidebar({
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(
     new Set(),
   );
-  const [activeOpen, setActiveOpen] = useState({ working: true, waiting: true });
+  const [workingOpen, setWorkingOpen] = useState(true);
   const [expandedSubagentThreads, setExpandedSubagentThreads] = useState<Set<string>>(
     new Set(),
   );
@@ -499,7 +536,10 @@ export default function AgentSidebar({
     return map;
   }, [threads]);
 
-  const activeSections = useMemo(() => splitActiveThreads(threads), [threads]);
+  const activeWorking = useMemo(
+    () => activeWorkingThreads(threads),
+    [threads],
+  );
 
   const projectForThread = (thread: AgentThreadSummary) =>
     projects.find((project) => project.id === thread.projectId);
@@ -657,6 +697,18 @@ export default function AgentSidebar({
     onOpenThread(thread.id);
   };
 
+  const togglePrompt = (thread: AgentThreadSummary) => {
+    setPromptState({
+      activePromptThreadId,
+      openPromptThreadId:
+        openPromptThreadId === thread.id
+          ? activePromptThreadId && activePromptThreadId !== thread.id
+            ? activePromptThreadId
+            : null
+          : thread.id,
+    });
+  };
+
   const renderThread = (
     thread: AgentThreadSummary,
     options: { inSection?: boolean; rootLevel?: boolean } = {},
@@ -705,10 +757,26 @@ export default function AgentSidebar({
       thread.uiStatus === "working"
         ? `Working for ${formatElapsedShort(thread.updatedAt)}`
         : STATUS_TEXT[thread.uiStatus];
+    const promptCount = pendingPromptCount(thread);
+    const promptOpen = openPromptThreadId === thread.id && promptCount > 0;
+    const pendingPrompts = promptOpen
+      ? [
+          ...thread.pendingApprovals.map((approval) => ({
+            kind: "approval" as const,
+            createdAt: approval.createdAt,
+            approval,
+          })),
+          ...thread.pendingQuestions.map((question) => ({
+            kind: "question" as const,
+            createdAt: question.createdAt,
+            question,
+          })),
+        ].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      : [];
     return (
       <li
         key={thread.id}
-        className={`agents-thread-item${thread.id === activeThreadId ? " active" : ""}${subagents.length ? " agents-thread-item-has-subagents" : ""}`}
+        className={`agents-thread-item${thread.id === activeThreadId ? " active" : ""}${subagents.length ? " agents-thread-item-has-subagents" : ""}${promptCount ? " agents-thread-item-has-prompt" : ""}`}
         onContextMenu={(event) => {
           event.preventDefault();
           const row = event.currentTarget.querySelector<HTMLElement>(".agents-thread-button");
@@ -782,12 +850,12 @@ export default function AgentSidebar({
                 <ChevronRight size={14} />
               )}
             </IconButton>
-          ) : (
+          ) : rootLevel || inSection ? null : (
             <span className="agents-thread-chevron-spacer" aria-hidden="true" />
           )}
           <button
             type="button"
-            className={`agents-thread-button${statusText ? " has-status" : ""}`}
+            className={`agents-thread-button${statusText ? " has-status" : ""}${rootLevel ? " agents-thread-button-root" : ""}`}
             draggable={!inSection && !search && !thread.archivedAt}
             onDragStart={(event) => {
               startThreadDrag(event, thread.id, thread.projectId);
@@ -821,6 +889,20 @@ export default function AgentSidebar({
               ) : null}
             </span>
           </button>
+          {promptCount ? (
+            <IconButton
+              label={`${promptOpen ? "Hide" : "Show"} pending prompts for ${thread.title}`}
+              className="agents-inline-prompt-toggle"
+              size="sm"
+              aria-expanded={promptOpen}
+              aria-controls={
+                promptOpen ? `agents-inline-prompt-${thread.id}` : undefined
+              }
+              onClick={() => togglePrompt(thread)}
+            >
+              <MessageSquareWarning size={14} />
+            </IconButton>
+          ) : null}
           <IconButton
             label={`Chat actions for ${thread.title}`}
             className="agents-thread-menu-button"
@@ -898,6 +980,34 @@ export default function AgentSidebar({
             </div>
           ) : null}
         </div>
+        {promptOpen ? (
+          <div
+            id={`agents-inline-prompt-${thread.id}`}
+            className="agents-inline-prompt"
+            aria-label={`Pending prompts for ${thread.title}`}
+          >
+            {pendingPrompts.map((entry) =>
+              entry.kind === "approval" ? (
+                <AgentApprovalCard
+                  key={`approval-${entry.approval.id}`}
+                  approval={entry.approval}
+                  onRespond={(decision) =>
+                    onRespondApproval(entry.approval.id, decision)
+                  }
+                />
+              ) : (
+                <AgentQuestionCard
+                  key={`question-${entry.question.id}`}
+                  question={entry.question}
+                  onRespond={(answers) =>
+                    onRespondQuestion(entry.question.id, answers)
+                  }
+                  onReject={() => onRejectQuestion(entry.question.id)}
+                />
+              ),
+            )}
+          </div>
+        ) : null}
         {expandedSubagentThreads.has(thread.id) ? (
           <ul
             id={`agents-subagents-${thread.id}`}
@@ -1030,10 +1140,8 @@ export default function AgentSidebar({
             onDelete={() => void confirmDeleteFolder(folder)}
           />
         </div>
-        {!collapsed ? (
-            <ul
-              className={`agents-thread-list agents-thread-sublist agents-folder-children${folderThreads.length ? "" : " agents-sublist-empty"}`}
-            >
+        {!collapsed && folderThreads.length ? (
+            <ul className="agents-thread-list agents-thread-sublist agents-folder-children">
               {folderThreads.map((thread) => renderThread(thread))}
             </ul>
         ) : null}
@@ -1255,33 +1363,25 @@ export default function AgentSidebar({
     );
   };
 
-  const renderActiveSection = (
-    key: "working" | "waiting",
-    label: string,
-    sectionThreads: AgentThreadSummary[],
-  ) => {
-    const visible = sectionThreads.filter(sectionMatches);
+  const renderWorkingSection = () => {
+    const visible = activeWorking.filter(sectionMatches);
     if (!visible.length) return null;
-    const open = activeOpen[key];
     return (
       <section
-        key={key}
-        className={`agents-active-section agents-active-${key}`}
-        aria-label={`${label} chats`}
+        className="agents-active-section agents-active-working"
+        aria-label="Working chats"
       >
         <Button
           variant="ghost"
           className="agents-active-header"
-          aria-expanded={open}
-          onClick={() =>
-            setActiveOpen((current) => ({ ...current, [key]: !current[key] }))
-          }
+          aria-expanded={workingOpen}
+          onClick={() => setWorkingOpen((open) => !open)}
         >
-          {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-          {label}
+          {workingOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          Working
           <span className="agents-active-count">{visible.length}</span>
         </Button>
-        {open ? (
+        {workingOpen ? (
           <ul className="agents-thread-list agents-active-list">
             {visible.map((thread) => renderThread(thread, { inSection: true }))}
           </ul>
@@ -1399,8 +1499,7 @@ export default function AgentSidebar({
           </ul>
         </section>
       </div>
-      {renderActiveSection("working", "Working", activeSections.working)}
-      {renderActiveSection("waiting", "Waiting", activeSections.waiting)}
+      {renderWorkingSection()}
     </aside>
   );
 }

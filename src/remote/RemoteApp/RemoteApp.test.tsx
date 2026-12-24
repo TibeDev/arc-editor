@@ -49,6 +49,8 @@ const agentsStore = vi.hoisted(() => {
     sortOrder: 0,
     hasMessages: true,
     subagents: [],
+    pendingApprovals: [],
+    pendingQuestions: [],
   };
   let snapshot: StoreSnapshot = {
     activeProjectId: project.id,

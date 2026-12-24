@@ -33,8 +33,7 @@ export function buildProjectTree(
       thread.projectId !== projectId ||
       !thread.hasMessages ||
       thread.archivedAt ||
-      thread.uiStatus === "working" ||
-      thread.uiStatus === "needs-input"
+      thread.uiStatus === "working"
     ) {
       continue;
     }
@@ -76,18 +75,15 @@ export function buildProjectTree(
     .map(({ entry }) => entry);
 }
 
-export function splitActiveThreads(threads: AgentThreadSummary[]) {
-  const active = threads.filter(
-    (thread) => thread.hasMessages && !thread.archivedAt,
-  );
-  return {
-    working: active
-      .filter((thread) => thread.uiStatus === "working")
-      .sort(byRecent),
-    waiting: active
-      .filter((thread) => thread.uiStatus === "needs-input")
-      .sort(byRecent),
-  };
+export function activeWorkingThreads(threads: AgentThreadSummary[]) {
+  return threads
+    .filter(
+      (thread) =>
+        thread.hasMessages &&
+        !thread.archivedAt &&
+        thread.uiStatus === "working",
+    )
+    .sort(byRecent);
 }
 
 export function flattenOrder(entries: ProjectTreeEntry[]): AgentSidebarEntry[] {

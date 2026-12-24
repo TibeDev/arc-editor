@@ -237,6 +237,8 @@ function upsertThread(thread: AgentThread) {
       (thread.id in state.paneDetails &&
         threadHasMessages(thread.providerInstanceId, state.paneDetails[thread.id].items)),
     subagents: existing?.subagents ?? [],
+    pendingApprovals: existing?.pendingApprovals ?? [],
+    pendingQuestions: existing?.pendingQuestions ?? [],
   };
   const exists = state.threads.some((entry) => entry.id === thread.id);
   const threads = exists
@@ -317,19 +319,44 @@ function upsertSubagent(subagent: AgentSubagent) {
 }
 
 function upsertApproval(approval: AgentApproval) {
-  if (!hasDetail(approval.threadId)) return;
-  setState(patchDetails(approval.threadId, (detail) => ({
-    ...detail,
-    approvals: upsertById(detail.approvals, approval),
-  })));
+  const threads = state.threads.map((thread) =>
+    thread.id === approval.threadId
+      ? {
+          ...thread,
+          pendingApprovals: approval.decision
+            ? thread.pendingApprovals.filter((entry) => entry.id !== approval.id)
+            : upsertById(thread.pendingApprovals, approval),
+        }
+      : thread,
+  );
+  setState({
+    threads,
+    ...patchDetails(approval.threadId, (detail) => ({
+      ...detail,
+      approvals: upsertById(detail.approvals, approval),
+    })),
+  });
 }
 
 function upsertQuestion(question: AgentQuestion) {
-  if (!hasDetail(question.threadId)) return;
-  setState(patchDetails(question.threadId, (detail) => ({
-    ...detail,
-    questions: upsertById(detail.questions, question),
-  })));
+  const threads = state.threads.map((thread) =>
+    thread.id === question.threadId
+      ? {
+          ...thread,
+          pendingQuestions:
+            question.status === "pending"
+              ? upsertById(thread.pendingQuestions, question)
+              : thread.pendingQuestions.filter((entry) => entry.id !== question.id),
+        }
+      : thread,
+  );
+  setState({
+    threads,
+    ...patchDetails(question.threadId, (detail) => ({
+      ...detail,
+      questions: upsertById(detail.questions, question),
+    })),
+  });
 }
 
 const DELETED_ELSEWHERE = "This chat was deleted on another device.";
@@ -1141,6 +1168,12 @@ export const store = {
                 hasMessages: threadHasMessages(
                   detail.thread.providerInstanceId,
                   detail.items,
+                ),
+                pendingApprovals: detail.approvals.filter(
+                  (approval) => !approval.decision,
+                ),
+                pendingQuestions: detail.questions.filter(
+                  (question) => question.status === "pending",
                 ),
               }
             : thread,

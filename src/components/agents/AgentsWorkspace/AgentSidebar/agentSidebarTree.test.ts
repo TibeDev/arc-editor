@@ -4,12 +4,12 @@ import type {
   AgentThreadSummary,
 } from "../../../../lib/agents/types";
 import {
+  activeWorkingThreads,
   buildProjectTree,
   filterProjectTree,
   flattenOrder,
   moveFolder,
   moveThread,
-  splitActiveThreads,
 } from "./agentSidebarTree";
 
 function thread(
@@ -26,6 +26,8 @@ function thread(
     sortOrder: 0,
     hasMessages: true,
     subagents: [],
+    pendingApprovals: [],
+    pendingQuestions: [],
     ...overrides,
   };
 }
@@ -56,7 +58,7 @@ describe("buildProjectTree", () => {
     ]);
   });
 
-  it("hides archived, busy, waiting and other-project chats", () => {
+  it("hides archived, working, empty and other-project chats but keeps needs-input chats", () => {
     const threads = [
       thread("idle"),
       thread("archived", { archivedAt: "2026-01-02T00:00:00.000Z" }),
@@ -66,8 +68,10 @@ describe("buildProjectTree", () => {
       thread("other", { projectId: "project-2" }),
     ];
     const tree = buildProjectTree("project-1", threads, []);
-    expect(tree).toHaveLength(1);
-    expect(tree[0].kind === "thread" && tree[0].thread.id).toBe("idle");
+    expect(tree.map((entry) => entry.kind === "thread" && entry.thread.id)).toEqual([
+      "idle",
+      "waiting",
+    ]);
   });
 
   it("shows chats with a missing folder at the root", () => {
@@ -77,17 +81,16 @@ describe("buildProjectTree", () => {
   });
 });
 
-describe("splitActiveThreads", () => {
-  it("separates working and waiting chats, newest first", () => {
-    const split = splitActiveThreads([
+describe("activeWorkingThreads", () => {
+  it("keeps only working chats, newest first", () => {
+    const threads = activeWorkingThreads([
       thread("working-old", { uiStatus: "working", updatedAt: "2026-01-01T00:00:00.000Z" }),
       thread("working-new", { uiStatus: "working", updatedAt: "2026-01-03T00:00:00.000Z" }),
       thread("waiting", { uiStatus: "needs-input" }),
       thread("idle"),
       thread("archived", { uiStatus: "working", archivedAt: "2026-01-02T00:00:00.000Z" }),
     ]);
-    expect(split.working.map((entry) => entry.id)).toEqual(["working-new", "working-old"]);
-    expect(split.waiting.map((entry) => entry.id)).toEqual(["waiting"]);
+    expect(threads.map((entry) => entry.id)).toEqual(["working-new", "working-old"]);
   });
 });
 

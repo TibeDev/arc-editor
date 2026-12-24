@@ -192,7 +192,16 @@ pub(super) fn request_approval(
     state: &mut AgentState,
     approval: AgentApproval,
     emit_thread: bool,
-) {
+) -> bool {
+    if !approval.provider_request_id.is_empty()
+        && state.approvals.values().any(|existing| {
+            existing.thread_id == approval.thread_id
+                && existing.run_id == approval.run_id
+                && existing.provider_request_id == approval.provider_request_id
+        })
+    {
+        return false;
+    }
     state
         .approvals
         .insert(approval.id.clone(), approval.clone());
@@ -214,6 +223,7 @@ pub(super) fn request_approval(
         }
     }
     events::emit(sink, events::APPROVAL_REQUESTED, &approval);
+    true
 }
 
 pub(super) fn request_question(
@@ -221,7 +231,16 @@ pub(super) fn request_question(
     state: &mut AgentState,
     question: AgentQuestion,
     emit_thread: bool,
-) {
+) -> bool {
+    if !question.provider_request_id.is_empty()
+        && state.questions.values().any(|existing| {
+            existing.thread_id == question.thread_id
+                && existing.run_id == question.run_id
+                && existing.provider_request_id == question.provider_request_id
+        })
+    {
+        return false;
+    }
     state
         .questions
         .insert(question.id.clone(), question.clone());
@@ -243,6 +262,7 @@ pub(super) fn request_question(
         }
     }
     events::emit(sink, events::QUESTION_REQUESTED, &question);
+    true
 }
 
 fn has_pending_input(state: &AgentState, thread_id: &str) -> bool {
@@ -262,25 +282,56 @@ pub(super) fn resolve_approval(
     approval_id: &str,
     decision: &str,
 ) -> Result<(), String> {
-    state.acp_requests.remove(approval_id);
-    state.codex_requests.remove(approval_id);
-    let Some(approval) = state.approvals.get_mut(approval_id) else {
+    let Some(primary) = state.approvals.get(approval_id).cloned() else {
         return Ok(());
     };
-    approval.decision = Some(decision.to_string());
-    approval.resolved_at = Some(iso_now());
-    let approval = approval.clone();
-    state.store.append_record(
-        &approval.thread_id,
-        &AgentRecord::ApprovalResolved {
-            approval_id: approval.id.clone(),
-            decision: decision.to_string(),
-        },
-    )?;
-    if !has_pending_input(state, &approval.thread_id) {
-        update_thread(sink, state, &approval.thread_id, UiStatus::Working);
+    let mut ids = vec![primary.id.clone()];
+    if !primary.provider_request_id.is_empty() {
+        ids.extend(
+            state
+                .approvals
+                .values()
+                .filter(|approval| {
+                    approval.id != primary.id
+                        && approval.decision.is_none()
+                        && approval.thread_id == primary.thread_id
+                        && approval.run_id == primary.run_id
+                        && approval.provider_request_id == primary.provider_request_id
+                })
+                .map(|approval| approval.id.clone()),
+        );
     }
-    events::emit(sink, events::APPROVAL_RESOLVED, &approval);
+    let mut resolved = Vec::new();
+    for id in ids {
+        state.acp_requests.remove(&id);
+        state.codex_requests.remove(&id);
+        let Some(approval) = state.approvals.get_mut(&id) else {
+            continue;
+        };
+        if approval.decision.is_some() {
+            continue;
+        }
+        approval.decision = Some(decision.to_string());
+        approval.resolved_at = Some(iso_now());
+        let approval = approval.clone();
+        state.store.append_record(
+            &approval.thread_id,
+            &AgentRecord::ApprovalResolved {
+                approval_id: approval.id.clone(),
+                decision: decision.to_string(),
+            },
+        )?;
+        resolved.push(approval);
+    }
+    if resolved.is_empty() {
+        return Ok(());
+    }
+    if !has_pending_input(state, &primary.thread_id) {
+        update_thread(sink, state, &primary.thread_id, UiStatus::Working);
+    }
+    for approval in &resolved {
+        events::emit(sink, events::APPROVAL_RESOLVED, approval);
+    }
     Ok(())
 }
 
@@ -317,39 +368,64 @@ pub(super) fn resolve_question(
     status: &str,
     answers: Option<Value>,
 ) -> Result<(), String> {
-    let Some(question) = state.questions.get(question_id) else {
+    let Some(primary) = state.questions.get(question_id).cloned() else {
         return Err("Question not found.".to_string());
     };
-    let answers = if question_has_secret(question) {
+    let answers = if question_has_secret(&primary) {
         None
     } else {
         answers
     };
-    let Some(stored) = state.questions.get_mut(question_id) else {
-        return Err("Question not found.".to_string());
-    };
-    stored.status = status.to_string();
-    stored.answers = answers.clone();
-    let stored = stored.clone();
-    if answers.is_some() {
+    let mut ids = vec![primary.id.clone()];
+    if !primary.provider_request_id.is_empty() {
+        ids.extend(
+            state
+                .questions
+                .values()
+                .filter(|question| {
+                    question.id != primary.id
+                        && question.status == "pending"
+                        && question.thread_id == primary.thread_id
+                        && question.run_id == primary.run_id
+                        && question.provider_request_id == primary.provider_request_id
+                })
+                .map(|question| question.id.clone()),
+        );
+    }
+    let mut resolved = Vec::new();
+    for id in ids {
+        let Some(stored) = state.questions.get_mut(&id) else {
+            continue;
+        };
+        if id != primary.id && stored.status != "pending" {
+            continue;
+        }
+        stored.status = status.to_string();
+        stored.answers = answers.clone();
+        let stored = stored.clone();
+        if answers.is_some() {
+            state.store.append_record(
+                &stored.thread_id,
+                &AgentRecord::Question {
+                    question: stored.clone(),
+                },
+            )?;
+        }
         state.store.append_record(
             &stored.thread_id,
-            &AgentRecord::Question {
-                question: stored.clone(),
+            &AgentRecord::QuestionResolved {
+                question_id: stored.id.clone(),
+                status: status.to_string(),
             },
         )?;
+        resolved.push(stored);
     }
-    state.store.append_record(
-        &stored.thread_id,
-        &AgentRecord::QuestionResolved {
-            question_id: stored.id.clone(),
-            status: status.to_string(),
-        },
-    )?;
-    if !has_pending_input(state, &stored.thread_id) {
-        update_thread(sink, state, &stored.thread_id, UiStatus::Working);
+    if !has_pending_input(state, &primary.thread_id) {
+        update_thread(sink, state, &primary.thread_id, UiStatus::Working);
     }
-    events::emit(sink, events::QUESTION_RESOLVED, &stored);
+    for question in &resolved {
+        events::emit(sink, events::QUESTION_RESOLVED, question);
+    }
     Ok(())
 }
 
@@ -736,6 +812,115 @@ mod tests {
             .names()
             .iter()
             .any(|name| name == events::QUESTION_RESOLVED));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn duplicate_approval_requests_are_ignored() {
+        let (mut state, root) = terminal_test_state("approval-duplicate");
+        let sink = RecordingSink::new();
+        let approval = |id: &str| AgentApproval {
+            id: id.into(),
+            thread_id: "thread-1".into(),
+            run_id: "run-1".into(),
+            provider_request_id: "request-1".into(),
+            title: "Approve".into(),
+            detail: String::new(),
+            action: None,
+            resources: None,
+            decision: None,
+            subagent_id: None,
+            provider_session_id: None,
+            source_title: None,
+            created_at: "now".into(),
+            resolved_at: None,
+        };
+        assert!(request_approval(
+            &sink,
+            &mut state,
+            approval("approval-1"),
+            false
+        ));
+        assert!(!request_approval(
+            &sink,
+            &mut state,
+            approval("approval-2"),
+            false
+        ));
+        assert_eq!(state.approvals.len(), 1);
+        assert_eq!(sink.payloads(events::APPROVAL_REQUESTED).len(), 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn resolving_an_approval_also_clears_duplicate_records() {
+        let (mut state, root) = terminal_test_state("approval-siblings");
+        let sink = RecordingSink::new();
+        let approval = AgentApproval {
+            id: "approval-1".into(),
+            thread_id: "thread-1".into(),
+            run_id: "run-1".into(),
+            provider_request_id: "request-1".into(),
+            title: "Approve".into(),
+            detail: String::new(),
+            action: None,
+            resources: None,
+            decision: None,
+            subagent_id: None,
+            provider_session_id: None,
+            source_title: None,
+            created_at: "now".into(),
+            resolved_at: None,
+        };
+        request_approval(&sink, &mut state, approval.clone(), false);
+        let mut duplicate = approval;
+        duplicate.id = "approval-2".into();
+        state.approvals.insert(duplicate.id.clone(), duplicate);
+        resolve_approval(&sink, &mut state, "approval-1", "once").unwrap();
+        assert_eq!(
+            state.approvals["approval-1"].decision.as_deref(),
+            Some("once")
+        );
+        assert_eq!(
+            state.approvals["approval-2"].decision.as_deref(),
+            Some("once")
+        );
+        assert_eq!(sink.payloads(events::APPROVAL_RESOLVED).len(), 2);
+        assert_eq!(state.threads[0].ui_status, UiStatus::Working);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn duplicate_question_requests_are_ignored() {
+        let (mut state, root) = terminal_test_state("question-duplicate");
+        let sink = RecordingSink::new();
+        let question = |id: &str| AgentQuestion {
+            id: id.into(),
+            thread_id: "thread-1".into(),
+            run_id: "run-1".into(),
+            provider_request_id: "request-1".into(),
+            questions: Vec::new(),
+            answers: None,
+            status: "pending".into(),
+            source_subagent_id: None,
+            source_title: None,
+            driver: None,
+            created_at: "now".into(),
+        };
+        assert!(request_question(
+            &sink,
+            &mut state,
+            question("question-1"),
+            false
+        ));
+        assert!(!request_question(
+            &sink,
+            &mut state,
+            question("question-2"),
+            false
+        ));
+        assert_eq!(state.questions.len(), 1);
+        assert_eq!(sink.payloads(events::QUESTION_REQUESTED).len(), 1);
         let _ = std::fs::remove_dir_all(root);
     }
 }

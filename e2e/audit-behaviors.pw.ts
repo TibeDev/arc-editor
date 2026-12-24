@@ -223,16 +223,26 @@ test("forms expose labels, connected errors and clear stale validation", async (
 
   await page.goto("/?preview=agents&theme=modern");
   await settle(page);
-  await expect(page.locator(".agents-question [role='alert']")).toHaveCount(0);
-  expect(await page.evaluate(() => document.activeElement?.classList.contains("agents-question-option"))).toBe(true);
-  await page.getByRole("button", { name: "Answer" }).click();
-  const error = page.locator(".agents-question-error");
+  await page
+    .getByRole("button", { name: "Show pending prompts for Add a greeting test" })
+    .click();
+  const prompt = page.locator(".agents-inline-prompt");
+  await expect(prompt.locator(".agents-question [role='alert']")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        Boolean(document.activeElement?.closest(".agents-inline-prompt")) &&
+        Boolean(document.activeElement?.classList.contains("agents-question-option")),
+    ),
+  ).toBe(true);
+  await prompt.getByRole("button", { name: "Answer" }).click();
+  const error = prompt.locator(".agents-question-error");
   await expect(error).toHaveCount(1);
-  const other = page.getByLabel("Other answer for Test runner");
+  const other = prompt.getByLabel("Other answer for Test runner");
   expect(await other.getAttribute("aria-describedby")).toBe(await error.getAttribute("id"));
   expect(await other.getAttribute("aria-invalid")).toBe("true");
-  await page.getByRole("button", { name: /^Vitest/ }).click();
-  await expect(page.locator(".agents-question-error")).toHaveCount(0);
+  await prompt.getByRole("button", { name: /^Vitest/ }).click();
+  await expect(prompt.locator(".agents-question-error")).toHaveCount(0);
 
   await page.goto("/?preview=github&theme=modern");
   await settle(page);

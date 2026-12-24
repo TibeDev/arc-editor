@@ -68,4 +68,16 @@ describe("agent approval and question cards", () => {
     await user.click(screen.getByRole("button", { name: /Submit|Answer/ }));
     expect(onRespond).toHaveBeenCalled();
   });
+
+  it("shows a single question header once", () => {
+    render(
+      <AgentQuestionCard
+        question={question}
+        onRespond={vi.fn()}
+        onReject={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Question from agent")).toBeTruthy();
+    expect(screen.getAllByText("Environment")).toHaveLength(1);
+  });
 });

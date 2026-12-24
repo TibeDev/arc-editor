@@ -841,6 +841,15 @@ export default function AgentsWorkspace({
             onApplyOrder={(projectId, entries) =>
               void store.applySidebarOrder(projectId, entries)
             }
+            onRespondApproval={(approvalId, decision) =>
+              void store.respondApproval(approvalId, decision)
+            }
+            onRespondQuestion={(questionId, answers) =>
+              void store.respondQuestion(questionId, answers)
+            }
+            onRejectQuestion={(questionId) =>
+              void store.rejectQuestion(questionId)
+            }
             onClose={narrow ? closeNarrowSidebar : undefined}
             showHide={false}
           />
