@@ -15,9 +15,7 @@ import { parseHiddenToolbarActions } from "../app/helpers";
 import { parseToolbarLayout } from "../app/toolbarGroups";
 import type { ToolbarLayout } from "../app/toolbarGroups";
 
-export const PROFILE_SCHEMA_VERSION = 1;
-export const PROFILE_GIST_FILE = "arc-profile.json";
-export const PROFILE_GIST_DESCRIPTION = "Arc profile";
+const PROFILE_SCHEMA_VERSION = 1;
 export const MAX_PROFILE_BYTES = 2 * 1024 * 1024;
 
 export const PROFILE_STORAGE_KEYS = {

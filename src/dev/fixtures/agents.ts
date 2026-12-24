@@ -143,7 +143,7 @@ export const providerAvailability: ProviderAvailability[] = agentProviders.map((
   nodeDocsUrl: "https://nodejs.org/en/download",
 }));
 
-export const agentModelsByProvider = {
+const agentModelsByProvider = {
   "opencode-default": [
     {
       providerID: "anthropic",

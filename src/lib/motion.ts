@@ -6,14 +6,6 @@ export function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function onReducedMotionChange(callback: (reduced: boolean) => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const handleChange = () => callback(query.matches);
-  query.addEventListener("change", handleChange);
-  return () => query.removeEventListener("change", handleChange);
-}
-
 export function scrollIntoViewWhenAllowed(
   element: Element | null,
   options: ScrollIntoViewOptions = { block: "nearest" },

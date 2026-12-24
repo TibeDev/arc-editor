@@ -61,7 +61,8 @@ gdk = "0.19"
 webkit2gtk = "3.0"
 
 [profile.release]
-opt-level = 3
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
+panic = "abort"

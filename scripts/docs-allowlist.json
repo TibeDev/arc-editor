@@ -6,7 +6,6 @@
   "pathPrefixes": [
     "app/",
     "releases/",
-    "react-icons/",
     "arc/",
     "dist/",
     "src-tauri/target/",

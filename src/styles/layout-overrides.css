@@ -1,12 +1,3 @@
-.theme-color-anchor {
-  width: max-content;
-  flex: 0 0 auto;
-}
-.theme-color-anchor > .theme-color-popover {
-  top: 24px;
-}
-.theme-color-anchor.opens-above > .theme-color-popover {
-  top: auto;
-  bottom: 24px;
-}
-
+.theme-color-anchor{width:max-content;flex:0 0 auto}
+.theme-color-anchor > .theme-color-popover{top:24px}
+.theme-color-anchor.opens-above > .theme-color-popover{top:auto;bottom:24px}

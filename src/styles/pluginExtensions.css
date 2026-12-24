@@ -1,381 +1,54 @@
-.plugin-status-bar {
-  height: 23px;
-  flex: 0 0 23px;
-  display: flex;
-  align-items: center;
-  gap:var(--space-xs);
-  padding:0 var(--space-sm);
-  border-top: 1px solid var(--line);
-  background: var(--panel);
-}
-.plugin-status-bar > span {
-  flex: 1;
-}
-.plugin-status-bar button {
-  height: 20px;
-  padding:0 var(--space-sm);
-  background: transparent;
-  color: var(--subtle);
-  font-size: var(--font-xs);
-}
-.plugin-status-bar button:hover {
-  background: var(--selected);
-  color: var(--text);
-}
-.plugin-view-host {
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
-  overflow: auto;
-  padding:var(--space-xl);
-  background: var(--bg);
-  color: var(--text);
-}
-.arc-plugin-overlay {
-  position: fixed;
-  inset: var(--titlebar-height, 0px) 0 0;
-  z-index: var(--z-plugin-overlay, 120);
-  display: grid;
-  place-items: center;
-  padding:var(--space-2xl);
-  background: var(--app-overlay);
-}
-.arc-plugin-modal {
-  width: min(560px, 94vw);
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-  gap:var(--space-sm);
-  padding:var(--space-xl);
-  border: 1px solid var(--app-border, var(--line));
-  border-radius: var(--radius-lg);
-  background: var(--app-raised, var(--panel));
-  box-shadow: 0 20px 70px color-mix(in srgb, var(--app-canvas) 60%, #000);
-}
-.arc-plugin-modal > label {
-  color: var(--text);
-  font-size: var(--font-md);
-}
-.arc-plugin-modal > input {
-  height: 36px;
-  padding:0 var(--space-sm);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  outline: 0;
-  background: var(--bg);
-  color: var(--text);
-  font:
-    12px "JetBrains Mono",
-    monospace;
-}
-.arc-plugin-modal > button {
-  height: 30px;
-  padding:0 var(--space-lg);
-  background: var(--selected);
-  color: var(--text);
-}
-.arc-dialog {
-  width: min(440px, 92vw);
-  gap:var(--space-lg);
-}
-.arc-dialog-title {
-  color: var(--app-text, var(--text));
-  font-size: var(--font-lg);
-  font-weight: 500;
-}
-.arc-dialog-message {
-  color: var(--app-secondary, var(--text));
-  line-height: 1.5;
-}
-.arc-dialog-input {
-  width: 100%;
-  padding:var(--space-sm);
-  border: 1px solid var(--app-border, var(--line, var(--app-border)));
-  border-radius: var(--radius-md, var(--radius-lg));
-  background: var(--app-input, var(--panel, var(--app-raised)));
-  color: var(--app-text, var(--text));
-  font: inherit;
-}
-
-.arc-dialog-input:focus {
-  outline: 1px solid var(--app-accent, var(--accent, var(--app-accent)));
-  outline-offset: 0;
-}
-
-.arc-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap:var(--space-sm);
-}
-.arc-plugin-overlay.arc-dialog-overlay {
-  z-index: var(--z-dialog);
-  background: var(--app-overlay);
-}
-.arc-dialog-danger:not(.action-button) {
-  color: var(--app-error, var(--ai-danger, var(--app-error)));
-}
-.arc-plugin-pick-list {
-  min-height: 0;
-  overflow: auto;
-  display: grid;
-  gap:2px;
-}
-.arc-plugin-pick-item {
-  display: grid;
-  gap:2px;
-  padding:var(--space-sm);
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-}
-.arc-plugin-pick-item:hover,
-.arc-plugin-pick-item.selected {
-  background: var(--selected);
-}
-.arc-plugin-pick-item span {
-  color: var(--muted);
-  font-size: var(--font-sm);
-}
-.arc-plugin-error {
-  min-height: 14px;
-  color: var(--app-error);
-  font-size: var(--font-sm);
-}
-.arc-plugin-toast {
-  position: fixed;
-  right: var(--space-lg);
-  bottom: calc(var(--space-lg) + var(--control-height-md));
-  z-index: var(--z-toast);
-  max-width: 420px;
-  display: flex;
-  align-items: center;
-  gap:var(--space-sm);
-  padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--app-raised) 94%, transparent);
-  box-shadow: var(--app-shadow-md);
-  color: var(--app-text);
-  font-size: var(--font-md);
-  line-height: var(--leading-normal);
-}
-.arc-plugin-toast.warning {
-  border-color: color-mix(in srgb, var(--app-warning) 55%, var(--app-border));
-}
-.arc-plugin-toast.error {
-  border-color: color-mix(in srgb, var(--app-error) 55%, var(--app-border));
-}
-.arc-plugin-toast button {
-  height: var(--control-height-sm);
-  padding:0 var(--space-sm);
-  border: 1px solid var(--app-border);
-  border-radius: var(--radius-sm);
-  background: var(--app-selected);
-  color: var(--app-text);
-}
-.arc-plugin-toast button:hover {
-  background: var(--app-hover);
-}
-.arc-plugin-toast button:last-child {
-  width: var(--control-height-sm);
-  padding:0;
-  border-color: transparent;
-  background: transparent;
-  color: var(--app-muted);
-  font-size: var(--font-lg);
-}
-.arc-plugin-toast button:last-child:hover {
-  background: var(--app-hover);
-  color: var(--app-text);
-}
-.arc-plugin-diff {
-  width: min(1100px, 96vw);
-  height: min(760px, 88vh);
-  display: flex;
-  flex-direction: column;
-  gap:var(--space-sm);
-  padding:var(--space-xl);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: 0 20px 70px #000b;
-}
-.arc-plugin-diff h3 {
-  margin:0;
-  color: var(--text);
-  font-size: var(--font-lg);
-}
-.arc-plugin-diff-columns {
-  min-height: 0;
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap:var(--space-sm);
-}
-.arc-plugin-diff-columns pre {
-  min-height: 0;
-  overflow: auto;
-  margin:0;
-  padding:var(--space-sm);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--text);
-  font:
-    11px/1.6 "JetBrains Mono",
-    monospace;
-  white-space: pre-wrap;
-}
-.arc-plugin-diff > button {
-  height: 30px;
-  align-self: end;
-  padding:0 var(--space-lg);
-  background: var(--selected);
-  color: var(--text);
-}
-.arc-plugin-output {
-  margin:0;
-  padding:var(--space-lg);
-  color: var(--text);
-  font:
-    11px/1.6 "JetBrains Mono",
-    monospace;
-  white-space: pre-wrap;
-}
-.arc-plugin-tree {
-  display: grid;
-  gap:2px;
-}
-.arc-plugin-tree-item {
-  padding:var(--space-xs) var(--space-sm);
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-}
-.arc-plugin-tree-item:hover {
-  background: var(--selected);
-}
-.arc-plugin-decoration {
-  text-decoration: underline;
-  text-decoration-style: dotted;
-  text-underline-offset: 2px;
-}
-.plugin-svg-icon {
-  display: inline-flex;
-  width: 15px;
-  height: 15px;
-}
-.plugin-svg-icon svg {
-  width: 100%;
-  height: 100%;
-  fill: currentColor;
-  stroke: currentColor;
-}
-.arc-plugin-code-lens {
-  margin-right:var(--space-sm);
-  padding:0 var(--space-xs);
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font:
-    10px "JetBrains Mono",
-    monospace;
-  cursor: pointer;
-}
-.arc-plugin-code-lens:hover {
-  color: var(--text);
-  text-decoration: underline;
-}
-.arc-plugin-inlay-hint {
-  margin:0 calc(var(--space-xs) - 1px);
-  padding:0 var(--space-xs);
-  border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--muted) 16%, transparent);
-  color: var(--muted);
-  font:
-    9px "JetBrains Mono",
-    monospace;
-}
-.arc-plugin-hover {
-  max-width: 460px;
-  padding:var(--space-sm);
-  color: var(--text);
-  font:
-    11px/1.5 "JetBrains Mono",
-    monospace;
-  white-space: pre-wrap;
-}
-.arc-semantic-token {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-  text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent);
-}
-.arc-semantic-class,
-.arc-semantic-type {
-  color: var(--app-warning);
-}
-.arc-semantic-function,
-.arc-semantic-method {
-  color: var(--app-accent);
-}
-.arc-semantic-variable,
-.arc-semantic-parameter {
-  color: var(--app-error);
-}
-.arc-semantic-keyword {
-  color: var(--app-accent);
-}
-.arc-semantic-string {
-  color: var(--app-success);
-}
-.arc-semantic-number {
-  color: var(--app-warning);
-}
-.arc-semantic-comment {
-  color: var(--app-muted);
-  font-style: italic;
-}
-.arc-plugin-tree-row {
-  display: flex;
-  align-items: center;
-  gap:var(--space-xs);
-}
-.arc-plugin-tree-row > button.arc-plugin-tree-item {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap:var(--space-xs);
-}
-.arc-plugin-tree-marker {
-  width: 10px;
-  flex: 0 0 10px;
-  color: var(--muted);
-  font-size: var(--font-xs);
-}
-.arc-plugin-tree-icon {
-  color: var(--muted);
-}
-.arc-plugin-tree-item small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: var(--font-xs);
-}
-.arc-plugin-tree-action {
-  height: 20px;
-  padding:0 var(--space-sm);
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--font-xs);
-}
-.arc-plugin-tree-action:hover {
-  background: var(--selected);
-  color: var(--text);
-}
-.arc-plugin-tree-children {
-  display: grid;
-  gap:2px;
-}
+.plugin-status-bar{height:23px;flex:0 0 23px;display:flex;align-items:center;gap:var(--space-xs);padding:0 var(--space-sm);border-top:1px solid var(--line);background:var(--panel)}
+.plugin-status-bar > span{flex:1}
+.plugin-status-bar button{height:20px;padding:0 var(--space-sm);background:transparent;color:var(--subtle);font-size:var(--font-xs)}
+.plugin-status-bar button:hover{background:var(--selected);color:var(--text)}
+.plugin-view-host{min-width:0;min-height:0;flex:1;overflow:auto;padding:var(--space-xl);background:var(--bg);color:var(--text)}
+.arc-plugin-overlay{position:fixed;inset:var(--titlebar-height, 0px) 0 0;z-index:var(--z-plugin-overlay, 120);display:grid;place-items:center;padding:var(--space-2xl);background:var(--app-overlay)}
+.arc-plugin-modal{width:min(560px, 94vw);max-height:80vh;display:flex;flex-direction:column;gap:var(--space-sm);padding:var(--space-xl);border:1px solid var(--app-border, var(--line));border-radius:var(--radius-lg);background:var(--app-raised, var(--panel));box-shadow:0 20px 70px color-mix(in srgb, var(--app-canvas) 60%, #000)}
+.arc-plugin-modal > label{color:var(--text);font-size:var(--font-md)}
+.arc-plugin-modal > input{height:36px;padding:0 var(--space-sm);border:1px solid var(--line);border-radius:var(--radius-sm);outline:0;background:var(--bg);color:var(--text);font:12px "JetBrains Mono", monospace}
+.arc-plugin-modal > button{height:30px;padding:0 var(--space-lg);background:var(--selected);color:var(--text)}
+.arc-dialog{width:min(440px, 92vw);gap:var(--space-lg)}
+.arc-dialog-title{color:var(--app-text, var(--text));font-size:var(--font-lg);font-weight:500}
+.arc-dialog-message{color:var(--app-secondary, var(--text));line-height:1.5}
+.arc-dialog-input{width:100%;padding:var(--space-sm);border:1px solid var(--app-border, var(--line, var(--app-border)));border-radius:var(--radius-md, var(--radius-lg));background:var(--app-input, var(--panel, var(--app-raised)));color:var(--app-text, var(--text));font:inherit}
+.arc-dialog-input:focus{outline:1px solid var(--app-accent, var(--accent, var(--app-accent)));outline-offset:0}
+.arc-dialog-actions{display:flex;justify-content:flex-end;gap:var(--space-sm)}
+.arc-plugin-overlay.arc-dialog-overlay{z-index:var(--z-dialog);background:var(--app-overlay)}
+.arc-dialog-danger:not(.action-button){color:var(--app-error, var(--ai-danger, var(--app-error)))}
+.arc-plugin-pick-list{min-height:0;overflow:auto;display:grid;gap:2px}
+.arc-plugin-pick-item{display:grid;gap:2px;padding:var(--space-sm);background:transparent;color:var(--text);text-align:left}
+.arc-plugin-pick-item:hover,.arc-plugin-pick-item.selected{background:var(--selected)}
+.arc-plugin-pick-item span{color:var(--muted);font-size:var(--font-sm)}
+.arc-plugin-error{min-height:14px;color:var(--app-error);font-size:var(--font-sm)}
+.arc-plugin-toast{position:fixed;right:var(--space-lg);bottom:calc(var(--space-lg) + var(--control-height-md));z-index:var(--z-toast);max-width:420px;display:flex;align-items:center;gap:var(--space-sm);padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);border:1px solid var(--app-border);border-radius:var(--radius-lg);background:color-mix(in srgb, var(--app-raised) 94%, transparent);box-shadow:var(--app-shadow-md);color:var(--app-text);font-size:var(--font-md);line-height:var(--leading-normal)}
+.arc-plugin-toast.warning{border-color:color-mix(in srgb, var(--app-warning) 55%, var(--app-border))}
+.arc-plugin-toast.error{border-color:color-mix(in srgb, var(--app-error) 55%, var(--app-border))}
+.arc-plugin-toast button{height:var(--control-height-sm);padding:0 var(--space-sm);border:1px solid var(--app-border);border-radius:var(--radius-sm);background:var(--app-selected);color:var(--app-text)}
+.arc-plugin-toast button:hover{background:var(--app-hover)}
+.arc-plugin-toast button:last-child{width:var(--control-height-sm);padding:0;border-color:transparent;background:transparent;color:var(--app-muted);font-size:var(--font-lg)}
+.arc-plugin-toast button:last-child:hover{background:var(--app-hover);color:var(--app-text)}
+.arc-plugin-diff{width:min(1100px, 96vw);height:min(760px, 88vh);display:flex;flex-direction:column;gap:var(--space-sm);padding:var(--space-xl);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel);box-shadow:0 20px 70px #000b}
+.arc-plugin-diff h3{margin:0;color:var(--text);font-size:var(--font-lg)}
+.arc-plugin-diff-columns{min-height:0;flex:1;display:grid;grid-template-columns:1fr 1fr;gap:var(--space-sm)}
+.arc-plugin-diff-columns pre{min-height:0;overflow:auto;margin:0;padding:var(--space-sm);border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg);color:var(--text);font:11px/1.6 "JetBrains Mono", monospace;white-space:pre-wrap}
+.arc-plugin-diff > button{height:30px;align-self:end;padding:0 var(--space-lg);background:var(--selected);color:var(--text)}
+.arc-plugin-output{margin:0;padding:var(--space-lg);color:var(--text);font:11px/1.6 "JetBrains Mono", monospace;white-space:pre-wrap}
+.arc-plugin-tree{display:grid;gap:2px}
+.arc-plugin-tree-item{padding:var(--space-xs) var(--space-sm);background:transparent;color:var(--text);text-align:left}
+.arc-plugin-tree-item:hover{background:var(--selected)}
+.arc-plugin-decoration{text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px}
+.plugin-svg-icon{display:inline-flex;width:15px;height:15px}
+.plugin-svg-icon svg{width:100%;height:100%;fill:currentColor;stroke:currentColor}
+.arc-plugin-code-lens{margin-right:var(--space-sm);padding:0 var(--space-xs);border:0;background:transparent;color:var(--muted);font:10px "JetBrains Mono", monospace;cursor:pointer}
+.arc-plugin-code-lens:hover{color:var(--text);text-decoration:underline}
+.arc-plugin-inlay-hint{margin:0 calc(var(--space-xs) - 1px);padding:0 var(--space-xs);border-radius:var(--radius-xs);background:color-mix(in srgb, var(--muted) 16%, transparent);color:var(--muted);font:9px "JetBrains Mono", monospace}
+.arc-plugin-hover{max-width:460px;padding:var(--space-sm);color:var(--text);font:11px/1.5 "JetBrains Mono", monospace;white-space:pre-wrap}
+.arc-plugin-tree-row{display:flex;align-items:center;gap:var(--space-xs)}
+.arc-plugin-tree-row > button.arc-plugin-tree-item{min-width:0;flex:1;display:flex;align-items:center;gap:var(--space-xs)}
+.arc-plugin-tree-marker{width:10px;flex:0 0 10px;color:var(--muted);font-size:var(--font-xs)}
+.arc-plugin-tree-icon{color:var(--muted)}
+.arc-plugin-tree-item small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--font-xs)}
+.arc-plugin-tree-action{height:20px;padding:0 var(--space-sm);background:transparent;color:var(--muted);font-size:var(--font-xs)}
+.arc-plugin-tree-action:hover{background:var(--selected);color:var(--text)}
+.arc-plugin-tree-children{display:grid;gap:2px}

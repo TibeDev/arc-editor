@@ -1,362 +1,51 @@
-.run-debug-panel {
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--app-canvas);
-  color: var(--app-text);
-  font-size: var(--font-lg);
-}
-
-.run-debug-header {
-  min-height: 48px;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-lg);
-  padding: 0 var(--space-xl);
-  border-bottom: 1px solid var(--app-border);
-  background: var(--app-surface);
-}
-
-.run-debug-heading {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.run-debug-heading > svg {
-  flex: 0 0 auto;
-  color: var(--app-secondary);
-}
-
-.run-debug-heading strong {
-  font-size: var(--font-lg);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.run-debug-header-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.run-debug-scroll {
-  min-height: 0;
-  flex: 1;
-  overflow-y: auto;
-}
-
-.run-debug-content {
-  width: min(760px, calc(100% - var(--space-3xl)));
-  margin: 0 auto;
-  padding: var(--space-2xl) 0 var(--space-3xl);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xl);
-}
-
-.run-debug-section {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.run-debug-section-heading {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
-}
-
-.run-debug-section-heading h2 {
-  margin: 0;
-  font-size: var(--font-lg);
-  font-weight: 500;
-}
-
-.run-debug-count {
-  color: var(--app-muted);
-  font-size: var(--font-sm);
-}
-
-.run-debug-list {
-  border: 1px solid var(--app-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--app-surface);
-  overflow: hidden;
-}
-
-.run-debug-config-row {
-  min-width: 0;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg);
-  border-bottom: 1px solid var(--app-border-subtle);
-}
-
-.run-debug-config-row:last-child,
-.run-debug-breakpoint-row:last-child {
-  border-bottom: 0;
-}
-
-.run-debug-config-main {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.run-debug-config-title {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.run-debug-config-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-lg);
-  font-weight: 500;
-}
-
-.run-debug-config-type {
-  color: var(--app-muted);
-  font-size: var(--font-sm);
-}
-
-.run-debug-error {
-  margin: 0;
-  color: var(--app-error);
-  font-size: var(--font-sm);
-  line-height: var(--leading-normal);
-  overflow-wrap: anywhere;
-}
-
-.run-debug-row-actions {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.run-debug-section-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.run-debug-feedback {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg);
-  border: 1px solid color-mix(in srgb, var(--app-error) 45%, var(--app-border));
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--app-error) 10%, var(--app-surface));
-  font-size: var(--font-md);
-  line-height: var(--leading-normal);
-}
-
-.run-debug-hint {
-  margin: 0;
-  color: var(--app-muted);
-  font-size: var(--font-md);
-  line-height: var(--leading-normal);
-}
-
-.run-debug-breakpoint-row {
-  min-width: 0;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: 0 var(--space-sm);
-  border-bottom: 1px solid var(--app-border-subtle);
-}
-
-.run-debug-breakpoint-link.action-button {
-  min-width: 0;
-  flex: 1;
-  justify-content: flex-start;
-  padding: 0 var(--space-sm);
-}
-
-.run-debug-breakpoint-link .ui-button-content {
-  min-width: 0;
-  width: 100%;
-  justify-content: flex-start;
-}
-
-.run-debug-breakpoint-dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 8px;
-  border-radius: var(--radius-circle);
-  background: var(--app-error);
-}
-
-.run-debug-breakpoint-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-code);
-  font-size: var(--font-md);
-  font-variant-ligatures: none;
-}
-
-.run-debug-frame.action-button {
-  width: 100%;
-  min-height: 36px;
-  justify-content: flex-start;
-  border-radius: 0;
-  border-bottom: 1px solid var(--app-border-subtle);
-}
-
-.run-debug-frame:last-child.action-button {
-  border-bottom: 0;
-}
-
-.run-debug-frame.is-selected.action-button {
-  background: var(--app-selected);
-}
-
-.run-debug-frame .ui-button-content {
-  min-width: 0;
-  width: 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-
-.run-debug-frame-name {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-md);
-  font-weight: 500;
-}
-
-.run-debug-frame-source {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--app-muted);
-  font-family: var(--font-code);
-  font-size: var(--font-sm);
-  font-weight: 400;
-}
-
-.run-debug-scopes {
-  border: 1px solid var(--app-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--app-surface);
-  overflow: hidden;
-}
-
-.run-debug-scope {
-  border-bottom: 1px solid var(--app-border-subtle);
-}
-
-.run-debug-scope:last-child {
-  border-bottom: 0;
-}
-
-.run-debug-scope-row.action-button {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 0 var(--space-sm);
-  border-radius: 0;
-}
-
-.run-debug-scope-name {
-  font-size: var(--font-md);
-  font-weight: 500;
-}
-
-.run-debug-scope-note {
-  margin-left: auto;
-  color: var(--app-muted);
-  font-size: var(--font-sm);
-  font-weight: 400;
-}
-
-.run-debug-scope-children {
-  padding: 0 var(--space-sm) var(--space-sm);
-}
-
-.run-debug-variable-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.run-debug-variable-row {
-  min-width: 0;
-  min-height: 26px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: 0 var(--space-sm);
-  color: var(--app-text);
-  font-size: var(--font-md);
-}
-
-.run-debug-variable-row.action-button {
-  width: 100%;
-  justify-content: flex-start;
-}
-
-.run-debug-variable-row .ui-button-content {
-  min-width: 0;
-  width: 100%;
-  justify-content: flex-start;
-}
-
-.run-debug-variable-spacer {
-  width: 14px;
-  flex: 0 0 14px;
-}
-
-.run-debug-variable-name {
-  flex: 0 0 auto;
-  color: var(--app-secondary);
-  font-family: var(--font-code);
-  font-size: var(--font-md);
-  font-variant-ligatures: none;
-}
-
-.run-debug-variable-row--leaf {
-  width: 100%;
-}
-
-.run-debug-variable-value {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--app-text);
-  font-family: var(--font-code);
-  font-size: var(--font-md);
-  font-variant-ligatures: none;
-}
-
-.run-debug-variable-children {
-  padding-left: var(--space-lg);
-}
+.run-debug-panel{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--app-canvas);color:var(--app-text);font-size:var(--font-lg)}
+.run-debug-header{min-height:48px;flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:var(--space-lg);padding:0 var(--space-xl);border-bottom:1px solid var(--app-border);background:var(--app-surface)}
+.run-debug-heading{min-width:0;display:flex;align-items:center;gap:var(--space-sm)}
+.run-debug-heading > svg{flex:0 0 auto;color:var(--app-secondary)}
+.run-debug-heading strong{font-size:var(--font-lg);font-weight:500;white-space:nowrap}
+.run-debug-header-actions{display:flex;align-items:center;gap:var(--space-xs)}
+.run-debug-scroll{min-height:0;flex:1;overflow-y:auto}
+.run-debug-content{width:min(760px, calc(100% - var(--space-3xl)));margin:0 auto;padding:var(--space-2xl) 0 var(--space-3xl);display:flex;flex-direction:column;gap:var(--space-xl)}
+.run-debug-section{min-width:0;display:flex;flex-direction:column;gap:var(--space-sm)}
+.run-debug-section-heading{display:flex;align-items:baseline;gap:var(--space-sm)}
+.run-debug-section-heading h2{margin:0;font-size:var(--font-lg);font-weight:500}
+.run-debug-count{color:var(--app-muted);font-size:var(--font-sm)}
+.run-debug-list{border:1px solid var(--app-border-subtle);border-radius:var(--radius-md);background:var(--app-surface);overflow:hidden}
+.run-debug-config-row{min-width:0;min-height:44px;display:flex;align-items:center;gap:var(--space-sm);padding:var(--space-sm) var(--space-lg);border-bottom:1px solid var(--app-border-subtle)}
+.run-debug-config-row:last-child,.run-debug-breakpoint-row:last-child{border-bottom:0}
+.run-debug-config-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.run-debug-config-title{min-width:0;display:flex;align-items:center;gap:var(--space-sm)}
+.run-debug-config-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-lg);font-weight:500}
+.run-debug-config-type{color:var(--app-muted);font-size:var(--font-sm)}
+.run-debug-error{margin:0;color:var(--app-error);font-size:var(--font-sm);line-height:var(--leading-normal);overflow-wrap:anywhere}
+.run-debug-row-actions{flex:0 0 auto;display:flex;align-items:center;gap:var(--space-xs)}
+.run-debug-section-footer{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-sm)}
+.run-debug-feedback{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-sm);padding:var(--space-sm) var(--space-lg);border:1px solid color-mix(in srgb, var(--app-error) 45%, var(--app-border));border-radius:var(--radius-md);background:color-mix(in srgb, var(--app-error) 10%, var(--app-surface));font-size:var(--font-md);line-height:var(--leading-normal)}
+.run-debug-hint{margin:0;color:var(--app-muted);font-size:var(--font-md);line-height:var(--leading-normal)}
+.run-debug-breakpoint-row{min-width:0;min-height:32px;display:flex;align-items:center;gap:var(--space-xs);padding:0 var(--space-sm);border-bottom:1px solid var(--app-border-subtle)}
+.run-debug-breakpoint-link.action-button{min-width:0;flex:1;justify-content:flex-start;padding:0 var(--space-sm)}
+.run-debug-breakpoint-link .ui-button-content{min-width:0;width:100%;justify-content:flex-start}
+.run-debug-breakpoint-dot{width:8px;height:8px;flex:0 0 8px;border-radius:var(--radius-circle);background:var(--app-error)}
+.run-debug-breakpoint-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-code);font-size:var(--font-md);font-variant-ligatures:none}
+.run-debug-frame.action-button{width:100%;min-height:36px;justify-content:flex-start;border-radius:0;border-bottom:1px solid var(--app-border-subtle)}
+.run-debug-frame:last-child.action-button{border-bottom:0}
+.run-debug-frame.is-selected.action-button{background:var(--app-selected)}
+.run-debug-frame .ui-button-content{min-width:0;width:100%;flex-direction:column;align-items:flex-start;gap:2px}
+.run-debug-frame-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-md);font-weight:500}
+.run-debug-frame-source{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--app-muted);font-family:var(--font-code);font-size:var(--font-sm);font-weight:400}
+.run-debug-scopes{border:1px solid var(--app-border-subtle);border-radius:var(--radius-md);background:var(--app-surface);overflow:hidden}
+.run-debug-scope{border-bottom:1px solid var(--app-border-subtle)}
+.run-debug-scope:last-child{border-bottom:0}
+.run-debug-scope-row.action-button{width:100%;justify-content:flex-start;padding:0 var(--space-sm);border-radius:0}
+.run-debug-scope-name{font-size:var(--font-md);font-weight:500}
+.run-debug-scope-note{margin-left:auto;color:var(--app-muted);font-size:var(--font-sm);font-weight:400}
+.run-debug-scope-children{padding:0 var(--space-sm) var(--space-sm)}
+.run-debug-variable-list{display:flex;flex-direction:column}
+.run-debug-variable-row{min-width:0;min-height:26px;display:flex;align-items:center;gap:var(--space-xs);padding:0 var(--space-sm);color:var(--app-text);font-size:var(--font-md)}
+.run-debug-variable-row.action-button{width:100%;justify-content:flex-start}
+.run-debug-variable-row .ui-button-content{min-width:0;width:100%;justify-content:flex-start}
+.run-debug-variable-spacer{width:14px;flex:0 0 14px}
+.run-debug-variable-name{flex:0 0 auto;color:var(--app-secondary);font-family:var(--font-code);font-size:var(--font-md);font-variant-ligatures:none}
+.run-debug-variable-row--leaf{width:100%}
+.run-debug-variable-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--app-text);font-family:var(--font-code);font-size:var(--font-md);font-variant-ligatures:none}
+.run-debug-variable-children{padding-left:var(--space-lg)}

@@ -293,5 +293,3 @@ export function ProfileBar({
     </div>
   );
 }
-
-export default ProfileBar;

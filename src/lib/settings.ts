@@ -671,7 +671,7 @@ export function normalizeThemeDefinition(value: unknown): ThemeDefinition | null
   return { id: theme.id, name: theme.name, colors: merged };
 }
 
-export function themeColorWithOpacity(color: string, opacity: number): string {
+function themeColorWithOpacity(color: string, opacity: number): string {
   const match = /^#([\da-f]{6})([\da-f]{2})?$/i.exec(color);
   if (!match) return color;
   const channels = [0, 2, 4].map((offset) => Number.parseInt(match[1].slice(offset, offset + 2), 16));

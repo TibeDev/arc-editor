@@ -12,7 +12,7 @@ export type SettingsCategoryId =
   | "notifications"
   | "updates";
 
-export const SETTINGS_CATEGORY_STORAGE_KEY = "arc.settings.category";
+const SETTINGS_CATEGORY_STORAGE_KEY = "arc.settings.category";
 const SETTINGS_CATEGORY_IDS = new Set<SettingsCategoryId>([
   "appearance",
   "effects",
