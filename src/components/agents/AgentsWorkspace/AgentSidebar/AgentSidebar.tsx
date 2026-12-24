@@ -782,7 +782,7 @@ export default function AgentSidebar({
                 <ChevronRight size={14} />
               )}
             </IconButton>
-          ) : (
+          ) : rootLevel ? null : (
             <span className="agents-thread-chevron-spacer" aria-hidden="true" />
           )}
           <button
@@ -1030,10 +1030,8 @@ export default function AgentSidebar({
             onDelete={() => void confirmDeleteFolder(folder)}
           />
         </div>
-        {!collapsed ? (
-            <ul
-              className={`agents-thread-list agents-thread-sublist agents-folder-children${folderThreads.length ? "" : " agents-sublist-empty"}`}
-            >
+        {!collapsed && folderThreads.length ? (
+            <ul className="agents-thread-list agents-thread-sublist agents-folder-children">
               {folderThreads.map((thread) => renderThread(thread))}
             </ul>
         ) : null}

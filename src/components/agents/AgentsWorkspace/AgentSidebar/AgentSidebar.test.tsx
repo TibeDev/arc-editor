@@ -122,6 +122,11 @@ describe("AgentSidebar", () => {
     expect(screen.getByText("Docs")).toBeTruthy();
   });
 
+  it("left-aligns chats outside folders", () => {
+    const { view } = renderSidebar();
+    expect(view.container.querySelector(".agents-thread-item .agents-thread-chevron-spacer")).toBeNull();
+  });
+
   it("renames a folder from its actions menu", async () => {
     const user = userEvent.setup();
     const { props } = renderSidebar({
