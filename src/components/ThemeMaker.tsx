@@ -14,7 +14,7 @@ import type { ThemeBackgroundStyle, ThemeColorfulness, ThemeContrast, ThemeGener
 import { THEME_COLOR_GROUPS } from '../lib/settings';
 import type { ThemeColors, ThemeDefinition } from '../lib/settings';
 import ThemeColorPicker from "./ThemeColorPicker";
-import { Button, Field, IconButton, Input, Select } from "../ui";
+import { Button, Field, IconButton, Input, Select, usePopoverLayer } from "../ui";
 import "./ThemeMaker.css";
 
 const COLOR_LABELS = (key: keyof ThemeColors) =>
@@ -93,7 +93,9 @@ export default function ThemeMaker({
   const [tab, setTab] = useState<"generate" | "customize">("generate");
   const [collapsed, setCollapsed] = useState(false);
   const [dismissedError, setDismissedError] = useState("");
+  const panelRef = useRef<HTMLElement>(null);
   const previewFrame = useRef<number | null>(null);
+  usePopoverLayer(panelRef);
 
   useEffect(() => {
     if (previewFrame.current !== null) cancelAnimationFrame(previewFrame.current);
@@ -186,7 +188,7 @@ export default function ThemeMaker({
   const sourceValue = themes.some((entry) => entry.id === theme.id) ? theme.id : "";
 
   return (
-    <aside className="theme-maker-panel" aria-label="Theme maker">
+    <aside ref={panelRef} popover="manual" className="theme-maker-panel" aria-label="Theme maker">
       <header className="theme-maker-panel-header">
         <div className="theme-maker-panel-title">
           <Palette size={15} />

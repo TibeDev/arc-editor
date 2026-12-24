@@ -48,7 +48,7 @@ import { ToolbarIconPicker } from "./app/ToolbarIconPicker";
 import type { ToolbarIconPickerAnchor } from "./app/ToolbarIconPicker";
 import { appDataDir, homeDir, join } from "@tauri-apps/api/path";
 import TitleBar from "./components/TitleBar";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, usePopoverLayer } from "./ui";
 import "./styles/pluginExtensions.css";
 import "./styles/layout-overrides.css";
 import "./styles/app-themes.css";
@@ -393,6 +393,7 @@ function App() {
   } | null>(null);
   const pluginToolbarMenuRef = useRef<HTMLDivElement | null>(null);
   const pluginToolbarMenuTrigger = useRef<HTMLElement | null>(null);
+  usePopoverLayer(pluginToolbarMenuRef, Boolean(pluginToolbarMenu));
   useLayoutEffect(() => {
     if (!pluginToolbarMenu) return;
     const menu = pluginToolbarMenuRef.current;
@@ -2821,6 +2822,7 @@ function App() {
             {pluginToolbarMenu && (
               <div
                 ref={pluginToolbarMenuRef}
+                popover="manual"
                 className="context-menu ui-menu toolbar-context-menu"
                 role="menu"
                 aria-label={

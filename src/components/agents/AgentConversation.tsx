@@ -7,7 +7,7 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, useAnchoredPopover } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentComputer,
@@ -68,6 +68,12 @@ function ProjectSwitcher({
     triggerRef,
     itemsDependency: projects.length,
   });
+  useAnchoredPopover({
+    active: open,
+    popoverRef: menu.menuRef,
+    anchorRef: rootRef,
+    placement: "bottom-center",
+  });
   const localId = computers.find((computer) => computer.local)?.id;
   const sections =
     computers.length > 0
@@ -107,6 +113,7 @@ function ProjectSwitcher({
       {open ? (
         <div
           ref={menu.menuRef}
+          popover="manual"
           className="agents-start-project-menu ui-menu"
           role="menu"
           aria-label="Switch project"

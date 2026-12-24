@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import {
   Archive,
@@ -23,7 +23,7 @@ import type {
   OpenInEditor,
 } from "../../lib/agents/types";
 import { sourceOfId } from "../../lib/agents/store";
-import { Button, IconButton, Input } from "../../ui";
+import { Button, IconButton, Input, useAnchoredPopover } from "../../ui";
 import { menuIndex, typeaheadIndex } from "../../lib/a11y";
 import { startThreadDrag } from "./agentPanes";
 import AgentStatusDot from "./AgentStatusDot";
@@ -51,6 +51,12 @@ function ProjectActions({
     onClose: () => setOpen(false),
     rootRef,
     triggerRef,
+  });
+  useAnchoredPopover({
+    active: open,
+    popoverRef: menu.menuRef,
+    anchorRef: rootRef,
+    placement: "bottom-end",
   });
   return (
     <span className="agents-project-actions" ref={rootRef}>
@@ -80,6 +86,7 @@ function ProjectActions({
       {open ? (
         <div
           ref={menu.menuRef}
+          popover="manual"
           className="agents-row-menu agents-project-menu ui-menu"
           role="menu"
           aria-label="Project actions"
@@ -219,17 +226,23 @@ export default function AgentSidebar({
     }
   }, [activeProjectId]);
 
-  useLayoutEffect(() => {
-    const menu = menuRef.current;
-    if (!contextMenu || !menu) return;
-    menu.style.left = `${contextMenu.x}px`;
-    menu.style.top = `${contextMenu.y}px`;
-    const rect = menu.getBoundingClientRect();
-    const x = Math.max(4, Math.min(contextMenu.x, window.innerWidth - rect.width - 4));
-    const y = Math.max(4, Math.min(contextMenu.y, window.innerHeight - rect.height - 4));
-    menu.style.left = `${contextMenu.x + x - rect.left}px`;
-    menu.style.top = `${contextMenu.y + y - rect.top}px`;
-  }, [contextMenu]);
+  useAnchoredPopover({
+    active: Boolean(contextMenu),
+    popoverRef: menuRef,
+    getAnchorRect: () =>
+      contextMenu
+        ? {
+            left: contextMenu.x,
+            top: contextMenu.y,
+            right: contextMenu.x,
+            bottom: contextMenu.y,
+            width: 0,
+            height: 0,
+          }
+        : null,
+    anchorKey: contextMenu,
+    offset: 0,
+  });
 
   const closeContextMenu = (restoreFocus = true) => {
     const target = menuReturnFocusRef.current;
@@ -536,6 +549,7 @@ export default function AgentSidebar({
         </IconButton>
         {contextMenu?.threadId === thread.id ? (
           <div
+            popover="manual"
             className="agents-row-menu agents-context-menu ui-menu"
             role="menu"
             aria-label="Chat actions"

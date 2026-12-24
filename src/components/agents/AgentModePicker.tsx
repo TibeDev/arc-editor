@@ -6,7 +6,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { AgentPermissionMode } from "../../lib/agents/types";
-import { Button } from "../../ui";
+import { Button, useAnchoredPopover } from "../../ui";
 import usePopoverLayout from "./usePopoverLayout";
 import useMenuKeyboard from "./useMenuKeyboard";
 
@@ -43,6 +43,13 @@ export default function AgentModePicker({
     triggerRef,
   });
   const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
+  useAnchoredPopover({
+    active: open,
+    popoverRef: menu.menuRef,
+    anchorRef: rootRef,
+    placement: "top-end",
+    offset: 8,
+  });
   const selected = MODES.find((entry) => entry.value === mode) ?? MODES[0];
   const SelectedIcon = selected.icon;
 
@@ -69,6 +76,7 @@ export default function AgentModePicker({
       {open ? (
         <div
           ref={menu.menuRef}
+          popover="manual"
           className="agents-mode-popover"
           role="menu"
           aria-label="Permission mode"

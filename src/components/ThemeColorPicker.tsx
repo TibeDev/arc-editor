@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useAnchoredPopover } from "../ui";
 import "./ThemeMaker.css";
 
 function rgbFromHex(hex: string) {
@@ -40,13 +41,21 @@ function hexWithRgb(hex: string, rgb: number[]) {
   return `#${rgb.map((channel) => Math.round(Math.max(0, Math.min(255, channel))).toString(16).padStart(2, "0")).join("")}${hex.length === 9 ? hex.slice(7) : ""}`;
 }
 
-export default function ThemeColorPicker({ label, value, onChange, onOpenChange, disabled = false }: { label: string; value: string; onChange: (value: string) => void; onOpenChange?: (open: boolean) => void; disabled?: boolean }) {
+export default function ThemeColorPicker({ label, value, onChange, onOpenChange, disabled = false, align = "end" }: { label: string; value: string; onChange: (value: string) => void; onOpenChange?: (open: boolean) => void; disabled?: boolean; align?: "start" | "end" }) {
   const [open, setOpen] = useState(false);
   const [opensAbove, setOpensAbove] = useState(false);
   const [hexDraft, setHexDraft] = useState(value.slice(0, 7));
   const [hsv, setHsv] = useState(() => hsvFromRgb(rgbFromHex(value)));
   const anchor = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
+  useAnchoredPopover({
+    active: open && !disabled,
+    popoverRef: popover,
+    anchorRef: anchor,
+    placement: opensAbove
+      ? align === "start" ? "top-start" : "top-end"
+      : align === "start" ? "bottom-start" : "bottom-end",
+  });
   useEffect(() => {
   // eslint-disable-next-line react/set-state-in-effect -- Syncs the editable draft with the controlled colour value.
     setHexDraft(value.slice(0, 7));
@@ -98,7 +107,7 @@ export default function ThemeColorPicker({ label, value, onChange, onOpenChange,
   return <div className="theme-color-picker">
     <div ref={anchor} className={`theme-color-anchor ${opensAbove ? "opens-above" : ""}`} onMouseLeave={() => changeOpen(false)}>
       <button type="button" className="theme-color-swatch" aria-label={`Change ${label} color`} aria-expanded={open} disabled={disabled} style={{ backgroundColor: value.slice(0, 7), borderColor: "#ffffff70" }} onClick={() => changeOpen(!open)} />
-      {open && !disabled && <div ref={popover} className="theme-color-popover">
+      {open && !disabled && <div ref={popover} popover="manual" className="theme-color-popover">
       <strong>{label}</strong>
       <label className="theme-picker-hex">Hex<input value={hexDraft} spellCheck={false} onChange={(event) => {
         setHexDraft(event.target.value);

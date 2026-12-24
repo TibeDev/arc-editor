@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { OpenInEditor } from "../../lib/agents/types";
 import EditorIcon from "./EditorIcon";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, useAnchoredPopover } from "../../ui";
 
 const LABELS: Record<OpenInEditor, string> = {
   arc: "Arc",
@@ -28,6 +28,13 @@ export default function OpenInEditorButton({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useAnchoredPopover({
+    active: open,
+    popoverRef: menuRef,
+    anchorRef: rootRef,
+    matchWidth: true,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -68,7 +75,7 @@ export default function OpenInEditorButton({
         <ChevronDown size={14} />
       </IconButton>
       {open ? (
-        <div className="agents-row-menu agents-open-in-menu ui-menu" role="menu" tabIndex={-1}>
+        <div ref={menuRef} popover="manual" className="agents-row-menu agents-open-in-menu ui-menu" role="menu" tabIndex={-1}>
           {editors.map((entry) => (
             <button
               key={entry}

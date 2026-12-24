@@ -1,3 +1,16 @@
+:where([popover]) {
+  position: fixed;
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: inherit;
+}
+
 .action-button:focus-visible,
 .icon-button:focus-visible,
 .ui-menu-item:focus-visible,

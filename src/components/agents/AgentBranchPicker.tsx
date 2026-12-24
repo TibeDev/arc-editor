@@ -4,7 +4,7 @@ import { errorMessage } from "../../lib/errors";
 import { Check, GitBranch } from "lucide-react";
 import usePopoverLayout from "./usePopoverLayout";
 import useMenuKeyboard from "./useMenuKeyboard";
-import { Button } from "../../ui";
+import { Button, useAnchoredPopover } from "../../ui";
 
 type BranchStatus = {
   isRepo: boolean;
@@ -49,6 +49,13 @@ export default function AgentBranchPicker({ root }: { root: string }) {
     rootRef,
     triggerRef,
     itemsDependency: status?.branches.length,
+  });
+  useAnchoredPopover({
+    active: open,
+    popoverRef: menu.menuRef,
+    anchorRef: rootRef,
+    placement: "top-end",
+    offset: 8,
   });
 
   if (!status?.isRepo) return null;
@@ -96,6 +103,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
       {open ? (
         <div
           ref={menu.menuRef}
+          popover="manual"
           className="agents-branch-popover"
           role="menu"
           aria-label="Branches"

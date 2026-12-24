@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
-import { IconButton, Input } from "../ui";
+import { IconButton, Input, usePopoverLayer } from "../ui";
 import { TOOLBAR_GROUP_ICONS } from "./toolbarGroupIcons";
 
 export type ToolbarIconPickerAnchor = {
@@ -23,6 +23,7 @@ export function ToolbarIconPicker({
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState("");
+  usePopoverLayer(rootRef);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -78,6 +79,7 @@ export function ToolbarIconPicker({
   return (
     <div
       ref={rootRef}
+      popover="manual"
       className="toolbar-icon-picker"
       role="dialog"
       aria-label="Choose group icon"

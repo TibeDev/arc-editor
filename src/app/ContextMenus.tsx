@@ -5,7 +5,7 @@ import type { DiskFile } from "../lib/files";
 import { menuIndex, restoreFocus, typeaheadIndex } from "../lib/a11y";
 import { parentDirectory } from "./helpers";
 import type { ContextMenuState, FileClipboard, NewItemKind } from "./types";
-import { Button } from "../ui";
+import { Button, usePopoverLayer } from "../ui";
 
 export function ContextMenus({
   contextMenu,
@@ -41,6 +41,7 @@ export function ContextMenus({
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  usePopoverLayer(menuRef);
 
   useEffect(() => {
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -89,6 +90,7 @@ export function ContextMenus({
   return (
     <div
       ref={menuRef}
+      popover="manual"
       className="context-menu ui-menu"
       role="menu"
       aria-label="File actions"

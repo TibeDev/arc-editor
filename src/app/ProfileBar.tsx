@@ -12,7 +12,7 @@ import {
   LogOut,
   RefreshCw,
 } from "lucide-react";
-import { Button, Dialog, useTransientState } from "../ui";
+import { Button, Dialog, usePopoverLayer, useTransientState } from "../ui";
 import type {
   GithubAccount,
   ProfileSyncStatus,
@@ -63,6 +63,7 @@ export function ProfileBar({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  usePopoverLayer(menuRef, menuOpen);
 
   const closeMenu = useCallback((returnFocus = true) => {
     setMenuOpen(false);
@@ -188,6 +189,7 @@ export function ProfileBar({
             createPortal(
               <div
                 ref={menuRef}
+                popover="manual"
                 className="ui-menu profile-menu"
                 role="menu"
                 aria-label="GitHub account"

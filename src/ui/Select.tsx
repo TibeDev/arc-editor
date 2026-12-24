@@ -3,6 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import { useFieldControl } from "./Field";
+import { usePopoverLayer } from "./usePopoverLayer";
 import { usePresence } from "./usePresence";
 import "./Select.css";
 
@@ -52,6 +53,8 @@ export default function Select({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const listId = useId();
+
+  usePopoverLayer(menuRef, mounted);
 
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
@@ -251,6 +254,7 @@ export default function Select({
       {mounted && createPortal(
         <div tabIndex={0}
           ref={menuRef}
+          popover="manual"
           className="arc-select-menu ui-motion-menu"
           data-motion-state={closing ? "closing" : undefined}
           id={listId}

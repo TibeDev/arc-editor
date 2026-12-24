@@ -20,7 +20,7 @@ import {
   Settings as SettingsIcon,
   X,
 } from "lucide-react";
-import { Button, IconButton, Input, usePresence } from "../ui";
+import { Button, IconButton, Input, useAnchoredPopover, usePresence } from "../ui";
 import type { DiskFile, TreeNode } from "../lib/files";
 import type { AppSettings } from "../lib/settings";
 import { FileIcon } from "./FileIcon";
@@ -157,6 +157,8 @@ export function FileExplorer({
 }) {
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const [compactActions, setCompactActions] = useState(viewerWidth < 230);
   const { mounted, closing } = usePresence(viewerOpen, 80);
   const wasOpenRef = useRef(viewerOpen);
@@ -177,6 +179,24 @@ export function FileExplorer({
     };
   }, [dragPreview, fileExplorerRef, viewerOpen]);
   const showActionsMenu = actionsOpen && compactActions;
+  useAnchoredPopover({
+    active: showActionsMenu,
+    popoverRef: actionsMenuRef,
+    anchorRef: headingRef,
+    getAnchorRect: () => {
+      const rect = headingRef.current?.getBoundingClientRect();
+      if (!rect) return null;
+      return {
+        left: rect.left + 4,
+        top: rect.top,
+        right: rect.right - 4,
+        bottom: rect.bottom,
+        width: Math.max(0, rect.width - 8),
+        height: rect.height,
+      };
+    },
+    matchWidth: true,
+  });
   useEffect(() => {
     const element = fileExplorerRef.current;
     if (!element) return;
@@ -500,7 +520,7 @@ export function FileExplorer({
             });
           }}
         >
-          <div className="explorer-heading">
+          <div className="explorer-heading" ref={headingRef}>
             <div className="explorer-actions explorer-actions-start">
               <IconButton
                 label="Settings (Ctrl+,)"
@@ -543,6 +563,8 @@ export function FileExplorer({
               </IconButton>
               {showActionsMenu && (
                 <div
+                  ref={actionsMenuRef}
+                  popover="manual"
                   className="ui-menu explorer-overflow-menu"
                   role="menu"
                   aria-label="File actions"

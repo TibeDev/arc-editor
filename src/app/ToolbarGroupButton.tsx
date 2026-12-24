@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from "react";
-import { createElement, useEffect, useRef } from "react";
-import { IconButton } from "../ui";
+import { createElement, useEffect, useLayoutEffect, useRef } from "react";
+import { IconButton, usePopoverLayer } from "../ui";
 import { toolbarGroupIcon } from "./toolbarGroupIcons";
 
 const OPEN_DELAY = 120;
@@ -30,8 +30,10 @@ export function ToolbarGroupButton({
   dragProps: Record<string, unknown>;
 }) {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
   const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
+  usePopoverLayer(popupRef, open);
 
   const clearTimers = () => {
     if (openTimer.current !== null) window.clearTimeout(openTimer.current);
@@ -73,10 +75,11 @@ export function ToolbarGroupButton({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [open, onOpenChange]);
 
-  const positionPopup = (popup: HTMLDivElement | null) => {
-    if (!popup) return;
+  useLayoutEffect(() => {
+    if (!open) return;
+    const popup = popupRef.current;
     const button = buttonRef.current;
-    if (!button) return;
+    if (!popup || !button) return;
     const rect = button.getBoundingClientRect();
     const width = popup.offsetWidth;
     const height = popup.offsetHeight;
@@ -88,7 +91,7 @@ export function ToolbarGroupButton({
     popup.style.left = `${left}px`;
     popup.style.top = `${above >= 8 ? above : rect.bottom + 8}px`;
     popup.style.visibility = "visible";
-  };
+  }, [open]);
 
   return (
     <>
@@ -116,7 +119,8 @@ export function ToolbarGroupButton({
       </IconButton>
       {open && (
         <div
-          ref={positionPopup}
+          ref={popupRef}
+          popover="manual"
           className="toolbar-group-popup"
           role="toolbar"
           aria-label={label}

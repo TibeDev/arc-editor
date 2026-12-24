@@ -20,7 +20,7 @@ import type { AgentModel, AgentProviderInstance, PeerOverview, PushStatus } from
 import ProviderIcon from "./agents/ProviderIcon";
 import ThemeColorPicker from "./ThemeColorPicker";
 import ProviderUsage from "./ProviderUsage";
-import { Badge, Button, Dialog, EmptyState, IconButton, Input, Select } from "../ui";
+import { Badge, Button, Dialog, EmptyState, IconButton, Input, Select, useAnchoredPopover } from "../ui";
 import { readRememberedSettingsCategory, rememberSettingsCategory, SETTINGS_INDEX } from "../lib/settingsIndex";
 import type { SettingsCategoryId, SettingsIndexEntry } from "../lib/settingsIndex";
 import { showArcDialog } from "../lib/dialog";
@@ -1042,6 +1042,7 @@ export default function SettingsPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
+  const searchResultsRef = useRef<HTMLDivElement>(null);
   const navWasOpen = useRef(false);
   const searchListId = useId();
 
@@ -1303,6 +1304,12 @@ export default function SettingsPanel({
   }, [searchQuery, settings, settingsIndex]);
   const activeResultIndex = searchResults.length ? Math.min(activeResult, searchResults.length - 1) : 0;
   const resultsOpen = searchOpen && searchQuery.trim().length > 0;
+  useAnchoredPopover({
+    active: resultsOpen,
+    popoverRef: searchResultsRef,
+    anchorRef: searchWrapRef,
+    matchWidth: true,
+  });
 
   const selectCategory = (id: SettingsCategoryId) => {
     setActiveCategory(id);
@@ -1460,7 +1467,7 @@ export default function SettingsPanel({
                 }
               }}
             />
-            {resultsOpen && <div className="settings-search-results" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
+            {resultsOpen && <div ref={searchResultsRef} popover="manual" className="settings-search-results" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
               {searchResults.map((entry, index) => {
                 const category = settingsCategories.find((item) => item.id === entry.category);
                 return <Button
@@ -1613,7 +1620,7 @@ export default function SettingsPanel({
                 </SettingRow>
                 <SettingRow id="terminalSelectionColor">
                   <div className="settings-inline">
-                    <ThemeColorPicker label="Selection color" value={terminalSelectionColor} onChange={(value) => onChange({ terminalSelectionColor: value })} />
+                    <ThemeColorPicker label="Selection color" value={terminalSelectionColor} onChange={(value) => onChange({ terminalSelectionColor: value })} align="start" />
                     {settings.terminalSelectionColor && <Button size="sm" variant="ghost" onClick={() => onChange({ terminalSelectionColor: "" })}>Use theme selection color</Button>}
                   </div>
                 </SettingRow>

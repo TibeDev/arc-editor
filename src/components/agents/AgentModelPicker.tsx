@@ -9,7 +9,7 @@ import {
 import { menuIndex } from "../../lib/a11y";
 import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
 import { useAgentsStore } from "../../lib/agents/useAgentsStore";
-import { Button, IconButton, Input } from "../../ui";
+import { Button, IconButton, Input, useAnchoredPopover } from "../../ui";
 import ProviderIcon from "./ProviderIcon";
 import usePopoverLayout from "./usePopoverLayout";
 import { useAgentsHost } from "./host";
@@ -70,6 +70,13 @@ export default function AgentModelPicker({
   const popoverRef = useRef<HTMLDivElement>(null);
   const requestedModelsRef = useRef(new Set<string>());
   const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
+  useAnchoredPopover({
+    active: open,
+    popoverRef,
+    anchorRef: rootRef,
+    placement: "top-end",
+    offset: 8,
+  });
   const protocolProviders = providers.filter(
     (entry) => entry.kind !== "terminal",
   );
@@ -307,6 +314,7 @@ export default function AgentModelPicker({
         // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Model dialog owns listbox keyboard navigation.
         <div
           ref={popoverRef}
+          popover="manual"
           className="agents-model-popover"
           role="dialog"
           aria-label="Model"

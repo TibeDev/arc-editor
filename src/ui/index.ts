@@ -15,3 +15,10 @@ export { default as Skeleton } from "./Skeleton";
 export { default as IconSwap } from "./IconSwap";
 export { usePresence } from "./usePresence";
 export { useTransientState } from "./useTransientState";
+export {
+  positionPopover,
+  useAnchoredPopover,
+  usePopoverLayer,
+  type PopoverAnchorRect,
+  type PopoverPlacement,
+} from "./usePopoverLayer";
