@@ -66,10 +66,11 @@ function renderSidebar(
     activeThreadId?: string | null;
     threads?: AgentThreadSummary[];
     folders?: AgentFolder[];
+    projects?: AgentProject[];
   } = {},
 ) {
   const props = {
-    projects: [project],
+    projects: overrides.projects ?? [project],
     folders: overrides.folders ?? [],
     threads: overrides.threads ?? [thread],
     providers: [provider],
@@ -193,6 +194,34 @@ describe("AgentSidebar", () => {
     expect(screen.queryByRole("region", { name: "Waiting chats" })).toBeNull();
     expect(screen.getAllByText("Waiting chat")).toHaveLength(1);
     expect(screen.getAllByText("Busy chat")).toHaveLength(1);
+  });
+
+  it("groups archived chats in one list across projects", async () => {
+    const user = userEvent.setup();
+    const secondProject: AgentProject = {
+      ...project,
+      id: "project-2",
+      name: "Project Two",
+      path: "/tmp/project-two",
+    };
+    renderSidebar({
+      projects: [project, secondProject],
+      threads: [
+        { ...thread, id: "archived-1", title: "Old one", archivedAt: "now" },
+        {
+          ...thread,
+          id: "archived-2",
+          projectId: secondProject.id,
+          title: "Old two",
+          archivedAt: "now",
+        },
+      ],
+    });
+    expect(screen.getAllByRole("button", { name: /Archived \(2\)/ })).toHaveLength(1);
+    expect(screen.queryByText("Old one")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Archived (2)" }));
+    expect(screen.getByText("Old one")).toBeTruthy();
+    expect(screen.getByText("Old two")).toBeTruthy();
   });
 
   it("auto-expands the active pending approval and responds once", async () => {

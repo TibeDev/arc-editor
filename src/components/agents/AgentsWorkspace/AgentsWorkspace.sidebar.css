@@ -608,9 +608,10 @@
 }
 
 .agents-archived-toggle {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap:var(--space-xs);
+  width: 100%;
   min-height: var(--control-height-md);
   padding:0 var(--space-sm);
   border-radius: var(--radius-sm);

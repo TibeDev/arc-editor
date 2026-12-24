@@ -412,7 +412,7 @@ export default function AgentSidebar({
       expanded: typeof update === "function" ? update(expanded) : update,
     });
   };
-  const [archivedOpen, setArchivedOpen] = useState<Set<string>>(new Set());
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(
     new Set(),
   );
@@ -542,6 +542,16 @@ export default function AgentSidebar({
   const activeWorking = useMemo(
     () => activeWorkingThreads(threads),
     [threads],
+  );
+
+  const archivedChats = useMemo(
+    () =>
+      threads.filter(
+        (thread) =>
+          thread.archivedAt &&
+          (!search || thread.title.toLowerCase().includes(search)),
+      ),
+    [threads, search],
   );
 
   const projectForThread = (thread: AgentThreadSummary) =>
@@ -1167,7 +1177,9 @@ export default function AgentSidebar({
     }
     return (grouped.get(project.id) ?? []).some(
       (thread) =>
-        thread.hasMessages && thread.title.toLowerCase().includes(search),
+        !thread.archivedAt &&
+        thread.hasMessages &&
+        thread.title.toLowerCase().includes(search),
     );
   });
 
@@ -1215,15 +1227,8 @@ export default function AgentSidebar({
       ? shownSections[0]
       : null;
   const renderProject = (project: AgentProject) => {
-    const projectThreads = grouped.get(project.id) ?? [];
     const tree = filterProjectTree(projectTree(project.id), search);
-    const archivedChats = projectThreads.filter(
-      (thread) =>
-        thread.archivedAt &&
-        (!search || thread.title.toLowerCase().includes(search)),
-    );
     const isExpanded = search ? true : expanded.has(project.id);
-    const showArchived = !search && archivedOpen.has(project.id);
     return (
       <li
         key={project.id}
@@ -1289,19 +1294,18 @@ export default function AgentSidebar({
         </div>
         {isExpanded ? (
           <>
-            <ul className={`agents-thread-list agents-thread-sublist${tree.length || (search && archivedChats.length) ? "" : " agents-sublist-empty"}`}>
+            <ul className={`agents-thread-list agents-thread-sublist${tree.length ? "" : " agents-sublist-empty"}`}>
               {tree.length ? (
                 tree.map((entry) =>
                   entry.kind === "folder"
                     ? renderFolder(entry.folder, entry.threads)
                     : renderThread(entry.thread, { rootLevel: true }),
                 )
-              ) : search && archivedChats.length ? null : (
+              ) : (
                 <li className="agents-empty-hint">
                   {search ? "No matches." : "No chats yet."}
                 </li>
               )}
-              {search ? archivedChats.map((thread) => renderThread(thread)) : null}
               {dragging?.kind === "thread" && !search ? (
                 <li
                   className="agents-root-drop"
@@ -1318,41 +1322,6 @@ export default function AgentSidebar({
                 />
               ) : null}
             </ul>
-            {!search ? (
-              <>
-                <button
-                  type="button"
-                  className="agents-archived-toggle"
-                  onClick={() =>
-                    setArchivedOpen((current) => {
-                      const next = new Set(current);
-                      if (next.has(project.id)) next.delete(project.id);
-                      else next.add(project.id);
-                      return next;
-                    })
-                  }
-                  aria-expanded={showArchived}
-                >
-                  {showArchived ? (
-                    <ChevronDown size={15} />
-                  ) : (
-                    <ChevronRight size={15} />
-                  )}
-                  Archived ({archivedChats.length})
-                </button>
-                {showArchived ? (
-                  <ul className={`agents-thread-list agents-thread-sublist${archivedChats.length ? "" : " agents-sublist-empty"}`}>
-                    {archivedChats.length ? (
-                      archivedChats.map((thread) => renderThread(thread))
-                    ) : (
-                      <li className="agents-empty-hint">
-                        No archived chats.
-                      </li>
-                    )}
-                  </ul>
-                ) : null}
-              </>
-            ) : null}
           </>
         ) : null}
       </li>
@@ -1503,6 +1472,35 @@ export default function AgentSidebar({
           ) : null}
           </ul>
         </section>
+        {archivedChats.length > 0 || (!search && projects.length > 0) ? (
+          <section
+            className="agents-sidebar-section agents-archived-section"
+            aria-label="Archived chats"
+          >
+            <button
+              type="button"
+              className="agents-archived-toggle"
+              onClick={() => setArchivedOpen((open) => !open)}
+              aria-expanded={archivedOpen || Boolean(search && archivedChats.length)}
+            >
+              {archivedOpen || (search && archivedChats.length) ? (
+                <ChevronDown size={15} />
+              ) : (
+                <ChevronRight size={15} />
+              )}
+              Archived ({archivedChats.length})
+            </button>
+            {archivedOpen || (search && archivedChats.length) ? (
+              <ul className="agents-thread-list agents-thread-sublist agents-archived-list">
+                {archivedChats.length ? (
+                  archivedChats.map((thread) => renderThread(thread))
+                ) : (
+                  <li className="agents-empty-hint">No archived chats.</li>
+                )}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
       </div>
       {renderWorkingSection()}
     </aside>
