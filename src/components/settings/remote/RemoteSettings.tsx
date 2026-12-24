@@ -15,7 +15,7 @@ import {
   SettingRow,
   SettingsSection,
   SettingToggleRow,
-} from "../shared";
+} from "../common/shared";
 
 let remoteStopped = false;
 

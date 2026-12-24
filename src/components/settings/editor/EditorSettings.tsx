@@ -8,7 +8,7 @@ import {
   SettingSlider,
   toggleSetting,
   useAvailableFonts,
-} from "../shared";
+} from "../common/shared";
 
 export default function EditorSettings() {
   const settings = usePreferences((state) => state.settings);

@@ -7,7 +7,7 @@ import {
   SettingRow,
   SettingsSection,
   toggleSetting,
-} from "../shared";
+} from "../common/shared";
 
 export default function UpdatesSettings() {
   const settings = usePreferences((state) => state.settings);

@@ -1,10 +1,10 @@
 import { createRoot } from "react-dom/client";
-import "../../components/SettingsPanel.css";
+import "../../components/settings/common/settings.css";
 import type { ReactNode } from "react";
-import ShortcutRecorder from "../../components/ShortcutRecorder";
-import ThemeColorPicker from "../../components/ThemeColorPicker";
+import ShortcutRecorder from "../../components/common/ShortcutRecorder";
+import ThemeColorPicker from "../../components/common/ThemeColorPicker/ThemeColorPicker";
 import { Select } from "../../ui";
-import type { SelectOption } from "../../ui/Select";
+import type { SelectOption } from "../../ui/Select/Select";
 
 type PluginControl<P> = { update: (props: Partial<P>) => void; dispose: () => void };
 

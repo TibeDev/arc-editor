@@ -1,7 +1,7 @@
 import { appThemeDefinition, DEFAULT_THEME, SETTINGS_LIMITS } from "../../../lib/settings";
 import type { AppSettings } from "../../../lib/settings";
 import { Button, Select } from "../../../ui";
-import ThemeColorPicker from "../../ThemeColorPicker";
+import ThemeColorPicker from "../../common/ThemeColorPicker/ThemeColorPicker";
 import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
 import {
   FontFamilySetting,
@@ -10,7 +10,7 @@ import {
   SettingSlider,
   toggleSetting,
   useAvailableFonts,
-} from "../shared";
+} from "../common/shared";
 
 export default function TerminalSettings() {
   const settings = usePreferences((state) => state.settings);

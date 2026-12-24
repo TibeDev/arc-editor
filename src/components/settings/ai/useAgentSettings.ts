@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { agentsApi } from "../../../lib/agents/api";
 import type { AgentModel, AgentProviderInstance } from "../../../lib/agents/types";
 import type { AppSettings } from "../../../lib/settings";
-import { useAsyncResource } from "../../../app/hooks/useAsyncResource";
+import { useAsyncResource } from "./useAsyncResource";
 
 const EMPTY_PROVIDERS: AgentProviderInstance[] = [];
 const EMPTY_MODELS: AgentModel[] = [];

@@ -10,7 +10,7 @@ import { contentFingerprint } from "../../lib/files";
 import { useStoreSelector } from "./store";
 import { store as agentsStore } from "../../lib/agents/store";
 import { AGENT_KIT_FILES, launchPrompt } from "../../lib/agent/kit";
-import type { BuilderLaunch } from "../../components/BuildWizard";
+import type { BuilderLaunch } from "../../components/BuildWizard/BuildWizard";
 import type { IssueChatSeed } from "../../lib/agents/types";
 import { rememberSettingsCategory } from "../../lib/settingsIndex";
 import { requestWorkspaceAccess } from "../PluginViewHost";

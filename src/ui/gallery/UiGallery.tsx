@@ -22,7 +22,7 @@ import {
   ViewSwitch,
   useTransientState,
 } from "../index";
-import type { ViewMode } from "../ViewSwitch";
+import type { ViewMode } from "../ViewSwitch/ViewSwitch";
 import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME, loadSettings, themeCss } from "../../lib/settings";
 import "./UiGallery.css";
 

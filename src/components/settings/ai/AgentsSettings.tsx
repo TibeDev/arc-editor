@@ -2,10 +2,10 @@ import { LoaderCircle, Search } from "lucide-react";
 import type { AgentModel } from "../../../lib/agents/types";
 import type { AgentSettingsValue } from "./useAgentSettings";
 import { Badge, Button, EmptyState, Input } from "../../../ui";
-import ProviderIcon from "../../agents/ProviderIcon";
-import ProviderUsage from "../../ProviderUsage";
+import ProviderIcon from "../../common/ProviderIcon";
+import ProviderUsage from "./ProviderUsage/ProviderUsage";
 import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
-import { SettingsSection, SettingsToggleInput, TERMINAL_PROVIDER_NOTE } from "../shared";
+import { SettingsSection, SettingsToggleInput, TERMINAL_PROVIDER_NOTE } from "../common/shared";
 
 function focusAfterRender(selector: string) {
   window.requestAnimationFrame(() => {

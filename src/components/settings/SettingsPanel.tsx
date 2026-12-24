@@ -15,11 +15,11 @@ import EffectsSettings from "./effects/EffectsSettings";
 import GeneralSettings from "./general/GeneralSettings";
 import NotificationsSettings from "./notifications/NotificationsSettings";
 import RemoteSettings from "./remote/RemoteSettings";
-import { SETTINGS_NAV_GROUPS, SettingsPage as SettingsPageSlot, settingsCategories } from "./shared";
+import { SETTINGS_NAV_GROUPS, SettingsPage as SettingsPageSlot, settingsCategories } from "./common/shared";
 import SpeechToTextSettings from "./speech/SpeechToTextSettings";
 import TerminalSettings from "./terminal/TerminalSettings";
 import UpdatesSettings from "./updates/UpdatesSettings";
-import "../SettingsPanel.css";
+import "./common/settings.css";
 
 export default function SettingsPanel({
   onClose,

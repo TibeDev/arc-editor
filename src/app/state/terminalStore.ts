@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { PreviewBrowserTab, PreviewTab } from "../../components/Browser";
+import type { PreviewBrowserTab, PreviewTab } from "../../components/Browser/Browser";
 import type { GroupId } from "../../lib/splitLayout";
 import { forgetTerminalOutput } from "../../lib/terminalOutput";
 import { AGENTS_TAB_KEY, PREVIEW_PREFIX, TERMINAL_PREFIX } from "../constants";

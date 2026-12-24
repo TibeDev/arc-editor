@@ -6,7 +6,7 @@ import {
   SettingRow,
   SettingsSection,
   SettingSlider,
-} from "../shared";
+} from "../common/shared";
 
 export default function EffectsSettings() {
   const settings = usePreferences((state) => state.settings);

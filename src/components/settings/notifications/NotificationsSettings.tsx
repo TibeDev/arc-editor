@@ -10,7 +10,7 @@ import {
   SettingsSection,
   SettingSlider,
   toggleSetting,
-} from "../shared";
+} from "../common/shared";
 
 export default function NotificationsSettings({ active }: { active: boolean }) {
   const settings = usePreferences((state) => state.settings);
