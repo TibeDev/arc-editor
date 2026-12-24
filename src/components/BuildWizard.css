@@ -65,7 +65,7 @@
   display: flex;
   flex-direction: column;
   gap:var(--space-xl);
-  animation: bw-enter var(--motion-base) var(--ease-standard) backwards;
+  animation: ui-panel-in var(--motion-fast) var(--ease-standard) both;
 }
 .bw-question.review {
   max-width: 680px;
@@ -252,7 +252,7 @@
 .bw-color {
 }
 .bw-color .theme-color-swatch {
-  transition: transform var(--motion-base) cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 .bw-color .theme-color-picker,
 .bw-color .theme-color-picker * {
@@ -381,7 +381,6 @@
   height: 100%;
   border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
   background: var(--app-accent);
-  transition: width calc(var(--motion-base) * 2) cubic-bezier(0.22, 1, 0.36, 1);
 }
 .bw-nav-slot {
   display: flex;
@@ -405,8 +404,8 @@
   border: 1px solid var(--app-border);
   cursor: pointer;
   font: inherit;
-  transition: background var(--motion-base) ease, border-color var(--motion-base) ease, color var(--motion-base) ease,
-    box-shadow var(--motion-base) ease;
+  transition: background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 .bw-btn-primary {
   color: var(--app-canvas);
@@ -447,20 +446,6 @@
   background: var(--app-selected);
 }
 
-.bw-spin {
-  animation: bw-spin calc(var(--motion-base) * 5) linear infinite;
-}
-@keyframes bw-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes bw-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .bw-question,
   .bw-progress i,

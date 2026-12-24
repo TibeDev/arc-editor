@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Copy, ExternalLink, RefreshCw } from "lucide-react";
 import { copyText } from "../../lib/agents/sanitize";
+import { MOTION_HOLD_MS } from "../../lib/motion";
 import { providerNeedsInstall, store } from "../../lib/agents/store";
 import type {
   AgentProviderInstance,
@@ -84,7 +85,7 @@ export default function ProviderInstallDialog({
     void copyText(command)
       .then(() => {
         setCopied(target);
-        window.setTimeout(() => setCopied(null), 1500);
+        window.setTimeout(() => setCopied(null), MOTION_HOLD_MS);
       })
       .catch(() => setError("Could not copy the command."));
   };

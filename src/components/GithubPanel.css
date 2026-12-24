@@ -60,19 +60,6 @@
   gap:var(--space-sm);
   color: var(--app-secondary);
 }
-.github-spin {
-  animation: github-spin calc(var(--motion-base) * 5) linear infinite;
-}
-@keyframes github-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .github-spin {
-    animation: none;
-  }
-}
 .github-feedback {
   width: min(1200px, calc(100% - var(--space-3xl)));
   margin:var(--space-lg) auto 0;

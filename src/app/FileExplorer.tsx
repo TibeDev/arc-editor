@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   DragEvent as ReactDragEvent,
   MouseEvent as ReactMouseEvent,
@@ -20,7 +20,7 @@ import {
   Settings as SettingsIcon,
   X,
 } from "lucide-react";
-import { Button, IconButton, Input } from "../ui";
+import { Button, IconButton, Input, usePresence } from "../ui";
 import type { DiskFile, TreeNode } from "../lib/files";
 import type { AppSettings } from "../lib/settings";
 import { FileIcon } from "./FileIcon";
@@ -32,6 +32,7 @@ export function FileExplorer({
   workspace,
   viewerOpen,
   viewerWidth,
+  dragPreview,
   settings,
   fileExplorerRef,
   treeScrollRef,
@@ -91,6 +92,7 @@ export function FileExplorer({
   workspace: string;
   viewerOpen: boolean;
   viewerWidth: number;
+  dragPreview?: boolean;
   openWorkspace: () => Promise<void>;
   settings: AppSettings;
   fileExplorerRef: RefObject<HTMLElement | null>;
@@ -156,6 +158,24 @@ export function FileExplorer({
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [compactActions, setCompactActions] = useState(viewerWidth < 230);
+  const { mounted, closing } = usePresence(viewerOpen, 80);
+  const wasOpenRef = useRef(viewerOpen);
+  useLayoutEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = viewerOpen;
+    if (!viewerOpen || wasOpen || dragPreview) return;
+    const element = fileExplorerRef.current;
+    if (!element) return;
+    element.classList.add("is-opening");
+    const finish = () => element.classList.remove("is-opening");
+    element.addEventListener("animationend", finish);
+    const timer = window.setTimeout(finish, 200);
+    return () => {
+      window.clearTimeout(timer);
+      element.removeEventListener("animationend", finish);
+      element.classList.remove("is-opening");
+    };
+  }, [dragPreview, fileExplorerRef, viewerOpen]);
   const showActionsMenu = actionsOpen && compactActions;
   useEffect(() => {
     const element = fileExplorerRef.current;
@@ -462,13 +482,13 @@ export function FileExplorer({
 
   return (
     <>
-      {workspace && viewerOpen && (
+      {workspace && (viewerOpen || mounted) && (
         <aside
           ref={fileExplorerRef}
-          className="file-explorer"
+          className={`file-explorer${closing ? " is-closing" : ""}`}
           style={{
-            width: viewerWidth,
-            flexBasis: viewerWidth,
+            width: closing ? "var(--collapsed-file-explorer-width)" : viewerWidth,
+            flexBasis: closing ? "var(--collapsed-file-explorer-width)" : viewerWidth,
           }}
           onContextMenu={(event) => {
             if ((event.target as HTMLElement).closest(".tree-row")) return;
@@ -649,7 +669,7 @@ export function FileExplorer({
           <span />
         </div>
       )}
-      {workspace && !viewerOpen && (
+      {workspace && !viewerOpen && !mounted && (
         <div className="collapsed-file-explorer">
           <button
             type="button"

@@ -12,7 +12,7 @@ import {
   LogOut,
   RefreshCw,
 } from "lucide-react";
-import { Button, Dialog } from "../ui";
+import { Button, Dialog, useTransientState } from "../ui";
 import type {
   GithubAccount,
   ProfileSyncStatus,
@@ -59,7 +59,7 @@ export function ProfileBar({
 }: ProfileBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { active: copied, show: showCopied, reset: resetCopied } = useTransientState();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -97,19 +97,19 @@ export function ProfileBar({
   }, [closeMenu, menuOpen]);
 
   const handleSignIn = () => {
-    setCopied(false);
+    resetCopied();
     void onSignIn();
   };
 
   const closeSignIn = () => {
-    setCopied(false);
+    resetCopied();
     onCancelSignIn();
   };
 
   const copyCode = () => {
     if (!userCode) return;
     void writeText(userCode)
-      .then(() => setCopied(true))
+      .then(showCopied)
       .catch(() => undefined);
   };
 
@@ -144,7 +144,7 @@ export function ProfileBar({
           aria-label="Checking GitHub account"
           disabled
         >
-          <LoaderCircle size={14} className="profile-spin" />
+          <LoaderCircle size={14} className="ui-motion-spin" />
           <span className="profile-loading-label">GitHub</span>
         </Button>
       ) : account ? (
@@ -238,7 +238,7 @@ export function ProfileBar({
                   Sign out
                 </Button>
               </div>,
-              rootRef.current?.closest(".app-shell") ?? document.body,
+              document.querySelector(".app-shell") ?? document.body,
             )}
         </>
       ) : (

@@ -177,10 +177,12 @@
 
 .usage-bar-fill {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: inherit;
   background: var(--app-accent);
-  transition: width var(--motion-base) var(--ease-standard);
+  transform-origin: left center;
+  transition: transform var(--motion-base) var(--ease-standard);
 }
 
 .usage-bar-fill--warning {

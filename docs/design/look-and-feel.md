@@ -40,9 +40,9 @@ Bad: uppercase section labels with letter spacing, or bold 600 everywhere.
 
 ## LF-7 Motion is short and functional
 
-Hover and focus use `--motion-fast` (120 ms); larger transitions use `--motion-base` (180 ms) with `--ease-standard`. No decorative animation.
+Shared recipes use 80 ms (`--motion-instant`) for exits and value swaps, 120 ms (`--motion-fast`) for hover, focus, press, and menus, and 180 ms (`--motion-base`) for dialogs, drawers, toasts, and progress. Enter and state changes use `--ease-standard`; exits use `--ease-exit`. Success holds for `--motion-hold` (1400 ms); spinners and sweeps run only while active (`--motion-spin` 900 ms, `--motion-sweep` and `--motion-pulse` 1440 ms). Reduced motion keeps static states, and no decorative animation runs.
 Why: a tool that animates feels slow.
-Bad: a 400 ms slide-in for a dropdown.
+Bad: a 400 ms slide-in for a dropdown, or a per-feature duration with a local spinner keyframe.
 
 ## LF-8 Code looks like code
 

@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import Spinner from "./Spinner";
 import "./Button.css";
 
 /* eslint-disable react/button-has-type -- The component forwards a defaulted type prop. */
@@ -43,7 +44,7 @@ export default function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
     >
-      {loading && <span className="ui-button-spinner" aria-hidden="true" />}
+      {loading && <Spinner size="sm" className="ui-button-spinner" />}
       <span className="ui-button-content">{children}</span>
     </button>
   );

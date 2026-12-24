@@ -24,6 +24,7 @@ import { Badge, Button, Dialog, EmptyState, IconButton, Input, Select } from "..
 import { readRememberedSettingsCategory, rememberSettingsCategory, SETTINGS_INDEX } from "../lib/settingsIndex";
 import type { SettingsCategoryId, SettingsIndexEntry } from "../lib/settingsIndex";
 import { showArcDialog } from "../lib/dialog";
+import { MOTION_HOLD_MS, scrollIntoViewWhenAllowed } from "../lib/motion";
 import { listen } from "../lib/transport";
 import "./SettingsPanel.css";
 
@@ -394,7 +395,7 @@ function SpeechToTextSettings({ settings, onChange }: {
         {selected?.installed
           ? <Button size="sm" variant="ghost" onClick={() => void remove(selectedId)}>Remove model</Button>
           : downloading
-            ? <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
+            ? <LoaderCircle size={15} className="ui-motion-spin" aria-hidden="true" />
             : <Button size="sm" disabled={installing !== null || !selected} onClick={() => void install(selectedId)}>Download model</Button>}
       </SettingRow>
       <SettingRow id="agentSpeechToTextActivation">
@@ -493,7 +494,7 @@ function RemoteSettings({ active }: { active: boolean }) {
       await writeText(url);
       setCopied(label);
       if (copyTimer.current) window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopied(""), 1600);
+      copyTimer.current = window.setTimeout(() => setCopied(""), MOTION_HOLD_MS);
     } catch (error_) {
       setActionError(errorMessage(error_));
     }
@@ -1144,14 +1145,13 @@ export default function SettingsPanel({
   // eslint-disable-next-line react/set-state-in-effect -- Applies a pending settings jump after render.
     setPendingJump(null);
     if (!row) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    row.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    scrollIntoViewWhenAllowed(row, { block: "center" });
     row.querySelector<HTMLElement>('input:not([type="hidden"]), select, button, textarea, [tabindex="0"]')?.focus({ preventScroll: true });
     setHighlightedSetting(pendingJump);
   }, [pendingJump]);
   useEffect(() => {
     if (!highlightedSetting) return;
-    const timer = window.setTimeout(() => setHighlightedSetting(null), 1200);
+    const timer = window.setTimeout(() => setHighlightedSetting(null), MOTION_HOLD_MS);
     return () => window.clearTimeout(timer);
   }, [highlightedSetting]);
   useEffect(() => {
@@ -1704,7 +1704,7 @@ export default function SettingsPanel({
                               </div>
                             ) : selectedAgentModelsLoading ? (
                               <div className="settings-agent-model-state">
-                                <LoaderCircle size={15} className="settings-spin" aria-hidden="true" />
+                                <LoaderCircle size={15} className="ui-motion-spin" aria-hidden="true" />
                                 <span>Loading models…</span>
                               </div>
                             ) : selectedAgentModels.length === 0 ? (
@@ -1823,7 +1823,7 @@ export default function SettingsPanel({
                 </SettingRow>
                 <SettingRow id="remoteVersion" label="Version" description={`Current version: ${appVersion || "unknown"}`}>
                   <div className="settings-inline">
-                    <IconButton label="Check for updates" disabled={updateChecking || updateInstalling} onClick={onCheckForUpdates}>{updateChecking ? <LoaderCircle size={15} className="settings-spin" /> : <RefreshCw size={15} />}</IconButton>
+                    <IconButton label="Check for updates" disabled={updateChecking || updateInstalling} onClick={onCheckForUpdates}>{updateChecking ? <LoaderCircle size={15} className="ui-motion-spin" /> : <RefreshCw size={15} />}</IconButton>
                   </div>
                 </SettingRow>
               </SettingsSection>

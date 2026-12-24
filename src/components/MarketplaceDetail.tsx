@@ -366,13 +366,13 @@ export default function MarketplaceDetail({
             <div className="marketplace-detail-grid">
               <section className="marketplace-detail-preview-col">
                 <p className="marketplace-detail-label">Preview</p>
-                <div className="marketplace-detail-skeleton marketplace-detail-skeleton--preview" aria-hidden="true" />
+                <div className="ui-skeleton marketplace-detail-skeleton marketplace-detail-skeleton--preview" aria-hidden="true" />
               </section>
               <section className="marketplace-detail-block">
                 <h2>Palette</h2>
                 <div className="marketplace-detail-skeleton-grid" aria-hidden="true">
                   {Array.from({ length: 12 }, (_, index) => (
-                    <span className="marketplace-detail-skeleton marketplace-detail-skeleton--swatch" key={index} />
+                    <span className="ui-skeleton marketplace-detail-skeleton marketplace-detail-skeleton--swatch" key={index} />
                   ))}
                 </div>
               </section>
@@ -422,9 +422,9 @@ export default function MarketplaceDetail({
           <h2>Readme</h2>
           {readmeLoading ? (
             <div className="marketplace-detail-readme-loading" role="status" aria-label="Loading README">
-              <span className="marketplace-detail-skeleton marketplace-detail-skeleton--line" aria-hidden="true" />
-              <span className="marketplace-detail-skeleton marketplace-detail-skeleton--line marketplace-detail-skeleton--short" aria-hidden="true" />
-              <span className="marketplace-detail-skeleton marketplace-detail-skeleton--line" aria-hidden="true" />
+              <span className="ui-skeleton marketplace-detail-skeleton marketplace-detail-skeleton--line" aria-hidden="true" />
+              <span className="ui-skeleton marketplace-detail-skeleton marketplace-detail-skeleton--line marketplace-detail-skeleton--short" aria-hidden="true" />
+              <span className="ui-skeleton marketplace-detail-skeleton marketplace-detail-skeleton--line" aria-hidden="true" />
             </div>
           ) : readmeFailed ? (
             <EmptyState
@@ -444,7 +444,7 @@ export default function MarketplaceDetail({
               <Suspense
                 fallback={
                   <div className="marketplace-detail-readme-loading" role="status" aria-label="Loading README renderer">
-                    <span className="marketplace-detail-skeleton marketplace-detail-skeleton--line" aria-hidden="true" />
+                    <span className="ui-skeleton marketplace-detail-skeleton marketplace-detail-skeleton--line" aria-hidden="true" />
                   </div>
                 }
               >

@@ -158,7 +158,6 @@
   color: var(--app-text);
   font-size: var(--font-md);
   line-height: var(--leading-normal);
-  animation: message-in var(--motion-base) var(--ease-standard);
 }
 .arc-plugin-toast.warning {
   border-color: color-mix(in srgb, var(--app-warning) 55%, var(--app-border));
@@ -188,11 +187,6 @@
 .arc-plugin-toast button:last-child:hover {
   background: var(--app-hover);
   color: var(--app-text);
-}
-@media (prefers-reduced-motion: reduce) {
-  .arc-plugin-toast {
-    animation: none;
-  }
 }
 .arc-plugin-diff {
   width: min(1100px, 96vw);

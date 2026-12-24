@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Inbox, Plus, Search, Trash2, Upload } from "lucide-react";
+import { Check, Inbox, Plus, Search, Trash2, Upload } from "lucide-react";
 import "../../styles/tokens.css";
+import "../../styles/motion.css";
 import "../../styles/styles.css";
 import "../../styles/layout-overrides.css";
 import "../../styles/app-themes.css";
@@ -13,9 +14,13 @@ import {
   EmptyState,
   Field,
   IconButton,
+  IconSwap,
   Input,
   Select,
+  Skeleton,
+  Spinner,
   ViewSwitch,
+  useTransientState,
 } from "../index";
 import type { ViewMode } from "../ViewSwitch";
 import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME, loadSettings, themeCss } from "../../lib/settings";
@@ -39,6 +44,8 @@ export default function UiGallery() {
   const [dialog, setDialog] = useState<"sm" | "md" | "lg" | "settings" | null>(null);
   const [select, setSelect] = useState("blue");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [iconOn, setIconOn] = useState(false);
+  const { active: saved, show: showSaved } = useTransientState();
   const theme =
     BUILTIN_THEMES.find((entry) => entry.id === settings.selectedTheme) ?? DEFAULT_THEME;
   const appTheme = APP_THEMES.find((entry) => entry.id === settings.appTheme) ?? APP_THEMES[0];
@@ -193,6 +200,30 @@ export default function UiGallery() {
             <button type="button" className="ui-menu-item is-danger" role="menuitem">Delete<span className="ui-menu-shortcut">Del</span></button>
           </div>
           <Example code={`<div className="ui-menu" role="menu">\n  <button className="ui-menu-item" role="menuitem">Open</button>\n  <div className="ui-menu-separator" role="separator" />\n  <button className="ui-menu-item is-danger" role="menuitem">Delete</button>\n</div>`} />
+        </Section>
+
+        <Section title="Motion recipes">
+          <div className="ui-gallery-row">
+            <Spinner size="sm" />
+            <Spinner />
+            <Skeleton width="120px" height="20px" />
+            <Button variant="secondary" onClick={() => setIconOn((value) => !value)}>
+              <IconSwap stateKey={iconOn ? "on" : "off"}>
+                {iconOn ? <Check size={16} /> : <Plus size={16} />}
+              </IconSwap>
+              {iconOn ? "Done" : "Add"}
+            </Button>
+            <Button variant="primary" onClick={showSaved}>{saved ? "Saved" : "Save"}</Button>
+          </div>
+          <div className="ui-gallery-row">
+            <div className="ui-motion-panel">Panel recipe</div>
+            <div className="ui-motion-banner">Banner recipe</div>
+            <div className="ui-motion-list-item">List item recipe</div>
+          </div>
+          <Example code={`<Spinner size="sm" />
+<Skeleton width="120px" height="20px" />
+<IconSwap stateKey={on ? "on" : "off"}>{on ? <Check size={16} /> : <Plus size={16} />}</IconSwap>
+const { active, show } = useTransientState();`} />
         </Section>
       <Dialog
         open={dialog !== null}

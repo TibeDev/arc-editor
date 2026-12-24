@@ -22,6 +22,7 @@ input:focus-visible {
   outline-offset: 1px;
 }
 .app-shell {
+  --collapsed-file-explorer-width: 30px;
   height: 100vh;
   min-height: 420px;
   display: flex;
@@ -155,6 +156,28 @@ input:focus-visible {
   flex-direction: column;
   overflow: hidden;
   background: var(--panel);
+}
+.file-explorer.is-opening {
+  animation: file-explorer-in var(--motion-fast) var(--ease-standard) both;
+}
+.file-explorer.is-closing {
+  min-width: 0;
+  pointer-events: none;
+  animation: none;
+  transition:
+    width var(--motion-instant) var(--ease-exit),
+    flex-basis var(--motion-instant) var(--ease-exit);
+}
+.file-explorer.is-closing > * {
+  opacity: 0;
+  transition: opacity var(--motion-instant) var(--ease-exit);
+}
+@keyframes file-explorer-in {
+  from {
+    width: var(--collapsed-file-explorer-width);
+    flex-basis: var(--collapsed-file-explorer-width);
+    opacity: 0;
+  }
 }
 .explorer-heading {
   position: relative;
@@ -441,8 +464,7 @@ input:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.editor-tab .tab-close,
-.editor-tab .tab-close:hover:not(:disabled) {
+.editor-tab .tab-close {
   width: var(--space-xl);
   height: var(--space-xl);
   flex: 0 0 var(--space-xl);
@@ -456,15 +478,38 @@ input:focus-visible {
   color: var(--muted);
   opacity: 0;
   cursor: pointer;
+  transform: translateX(calc(-1 * var(--motion-distance-xs) / 2)) scale(var(--motion-scale-pop-in));
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+.editor-tab .tab-close svg {
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 .editor-tab:hover .tab-close,
 .editor-tab:focus-within .tab-close,
-.editor-tab.active .tab-close {
+.editor-tab.active .tab-close,
+.editor-tab .tab-close:hover:not(:disabled),
+.editor-tab .tab-close:active:not(:disabled) {
   opacity: 1;
+  transform: translateX(0) scale(1);
 }
-.editor-tab .tab-close:hover:not(:disabled) {
-  background: var(--app-accent);
-  color: var(--app-accent-text);
+.editor-tab .tab-close:hover:not(:disabled):not(:active) {
+  background: transparent;
+  color: var(--app-text);
+}
+.editor-tab .tab-close:hover:not(:disabled) svg {
+  transform: rotate(90deg);
+}
+.editor-tab .icon-button.tab-close:active:not(:disabled) {
+  background: transparent;
+  color: var(--app-text);
+  transform: translateX(0) scale(var(--motion-scale-press-compact));
+}
+.editor-tab .tab-close:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .dirty-dot {
   flex: 0 0 auto;
@@ -592,7 +637,6 @@ input:focus-visible {
   font-size: var(--font-md);
   line-height: var(--leading-normal);
   cursor: pointer;
-  animation: message-in var(--motion-base) var(--ease-standard);
 }
 .message-dot {
   flex: 0 0 6px;
@@ -614,21 +658,6 @@ input:focus-visible {
 }
 .message.error .message-dot {
   background: var(--app-error);
-}
-@keyframes message-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--space-sm));
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .message {
-    animation: none;
-  }
 }
 .update-banner {
   position: fixed;
@@ -698,7 +727,6 @@ input:focus-visible {
   display: block;
   height: 100%;
   background: var(--app-accent);
-  transition: width var(--motion-base) ease;
 }
 @media (max-width: 760px) {
   .editor-tab {
@@ -1334,12 +1362,7 @@ input:focus-visible {
   background: color-mix(in srgb, var(--app-accent) 12%, transparent);
   opacity: 0;
   pointer-events: none;
-  transition:
-    top var(--motion-base) var(--ease-standard),
-    left var(--motion-base) var(--ease-standard),
-    width var(--motion-base) var(--ease-standard),
-    height var(--motion-base) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .editor-drop-preview[data-visible="true"] {
   opacity: 1;

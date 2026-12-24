@@ -40,7 +40,7 @@ export default function AgentStatusDot({ status }: { status: AgentStatus }) {
   const size = 12;
   const icon =
     status === "working" || status === "starting" || status === "running" ? (
-      <LoaderCircle size={size} className="agents-status-spin" />
+      <LoaderCircle size={size} className="ui-motion-spin" />
     ) : status === "needs-input" || status === "waiting" ? (
       <CircleHelp size={size} />
     ) : status === "done" || status === "completed" ? (

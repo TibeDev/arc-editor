@@ -700,7 +700,6 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .tree-row:hover { background:${c.hover}; }
     .tool-button:hover,.tool-button.selected,.editor-tab:hover,.welcome-open:hover { background:${c.hover}; }
     .context-menu button:hover { background:${c.hover}; }
-    .editor-tab .tab-close:hover { background:${c.accent}; color:${c.accentText}; }
     .split-divider:hover,.split-divider:active { background:${c.selected}; }
     .tree-row.selected { background:${c.selected}; color:${c.text}; }
     .tool-button.selected { background:${c.selected}; color:${c.text}; }

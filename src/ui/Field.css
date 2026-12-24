@@ -23,4 +23,5 @@
 
 .ui-field-error {
   color: var(--app-error);
+  animation: ui-field-error-in var(--motion-fast) var(--ease-standard) both;
 }

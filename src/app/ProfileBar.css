@@ -156,18 +156,3 @@
   text-align: center;
 }
 
-.profile-spin {
-  animation: profile-spin calc(var(--motion-base) * 5) linear infinite;
-}
-
-@keyframes profile-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .profile-spin {
-    animation: none;
-  }
-}

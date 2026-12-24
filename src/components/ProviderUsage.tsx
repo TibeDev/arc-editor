@@ -157,9 +157,9 @@ export default function ProviderUsage({ enabledProviderIds, providerId }: { enab
 
 function UsageSkeleton() {
   return <div className="usage-skeleton" aria-hidden="true">
-    <span className="usage-skeleton-tabs" />
-    <span className="usage-skeleton-line" />
-    <span className="usage-skeleton-block" />
+    <span className="ui-skeleton usage-skeleton-tabs" />
+    <span className="ui-skeleton usage-skeleton-line" />
+    <span className="ui-skeleton usage-skeleton-block" />
   </div>;
 }
 
@@ -210,7 +210,7 @@ function UsageBars({ windows }: { windows: UsageWindow[] }) {
             aria-valuetext={`${formatPercent(window.usedPercent)} used`}
             aria-label={`${window.label} usage`}
           >
-            <span className={`usage-bar-fill usage-bar-fill--${tone}`} style={{ width: `${width}%` }} />
+            <span className={`usage-bar-fill usage-bar-fill--${tone}`} style={{ transform: `scaleX(${width / 100})` }} />
           </div>
           <div className="usage-bar-foot">
             <span>{formatPercent(window.remainingPercent)} remaining</span>

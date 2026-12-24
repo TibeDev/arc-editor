@@ -29,6 +29,7 @@ import type { MarketplaceEntry } from './marketplace';
 import type { ProfilePlugin } from './profileSync';
 import { loadPluginModuleGraph } from "./pluginModules";
 import { showArcDialog } from "./dialog";
+import { runMotionExit } from "./motion";
 import {
   basename,
   extensionOf,
@@ -4225,7 +4226,10 @@ function showQuickPickModal(
     input.placeholder = options?.placeHolder ?? "Select an item";
     const list = document.createElement("div");
     list.className = "arc-plugin-pick-list";
-    const close = (value: unknown | unknown[] | null) => { overlay.remove(); resolve(value); };
+    const close = (value: unknown | unknown[] | null) => {
+      resolve(value);
+      void runMotionExit(overlay).then(() => overlay.remove());
+    };
     const selected = new Set<unknown>();
     const render = (filter: string) => {
       list.replaceChildren();
@@ -4278,7 +4282,10 @@ function showInputBoxModal(options?: { prompt?: string; value?: string; password
     input.placeholder = options?.placeHolder ?? "";
     const error = document.createElement("div");
     error.className = "arc-plugin-error";
-    const close = (value: string | null) => { overlay.remove(); resolve(value); };
+    const close = (value: string | null) => {
+      resolve(value);
+      void runMotionExit(overlay).then(() => overlay.remove());
+    };
     const submit = () => {
       const message = options?.validate?.(input.value);
       if (message) { error.textContent = message; return; }
@@ -4309,25 +4316,31 @@ function showNotificationToast(message: string, options?: { severity?: "info" | 
   const text = document.createElement("span");
   text.textContent = message;
   toast.append(text);
+  let dismissing = false;
+  const dismissToast = () => {
+    if (dismissing) return;
+    dismissing = true;
+    void runMotionExit(toast).then(() => toast.remove());
+  };
   for (const action of options?.actions ?? []) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = action.label;
-    button.addEventListener("click", () => { action.run(); toast.remove(); });
+    button.addEventListener("click", () => { action.run(); dismissToast(); });
     toast.append(button);
   }
   const dismiss = document.createElement("button");
   dismiss.type = "button";
   dismiss.textContent = "×";
   dismiss.setAttribute("aria-label", "Dismiss notification");
-  dismiss.addEventListener("click", () => toast.remove());
+  dismiss.addEventListener("click", dismissToast);
   toast.append(dismiss);
   document.body.append(toast);
   let timer = 0;
   const arm = (delay: number) => {
     window.clearTimeout(timer);
     if (!notificationAutoDismiss) return;
-    timer = window.setTimeout(() => toast.remove(), delay);
+    timer = window.setTimeout(dismissToast, delay);
   };
   toast.addEventListener("mouseenter", () => window.clearTimeout(timer));
   toast.addEventListener("mouseleave", () => arm(Math.max(1, notificationDuration) * 1000));
@@ -4362,12 +4375,16 @@ function showDiffOverlay(leftUri: string, rightUri: string, title?: string): Pro
     const columns = document.createElement("div");
     columns.className = "arc-plugin-diff-columns";
     columns.append(diffColumn(leftUri), diffColumn(rightUri));
+    const closeOverlay = () => {
+      resolve();
+      void runMotionExit(overlay).then(() => overlay.remove());
+    };
     const close = document.createElement("button");
     close.textContent = "Close";
-    close.addEventListener("click", () => { overlay.remove(); resolve(); });
+    close.addEventListener("click", closeOverlay);
     panel.append(heading, columns, close);
     overlay.append(panel);
-    overlay.addEventListener("click", (event) => { if (event.target === overlay) { overlay.remove(); resolve(); } });
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) closeOverlay(); });
     document.body.append(overlay);
   });
 }

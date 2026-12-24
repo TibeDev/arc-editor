@@ -19,7 +19,7 @@ import { DEFAULT_SETTINGS, SETTINGS_LIMITS } from "../../lib/settings";
 import { createResizeSmoother, setResizeCursor } from "../../lib/resizeSmoother";
 import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor } from "../../lib/splitLayout";
 import type { LayoutNode, SplitPlacement } from "../../lib/splitLayout";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, usePresence } from "../../ui";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
@@ -233,6 +233,8 @@ export default function AgentsWorkspace({
   });
   const sidebarOpen =
     narrow && showSidebarToggle ? narrowSidebarOpen : !sidebarHidden;
+  const sidebarPresent = sidebarOpen && !collapsedDuringDrag;
+  const { mounted: sidebarMounted, closing: sidebarClosing } = usePresence(sidebarPresent, 80);
   const closeNarrowSidebar = () => {
     if (!narrow) return;
     if (showSidebarToggle) setNarrowSidebarOpen(false);
@@ -816,8 +818,9 @@ export default function AgentsWorkspace({
         className={`agents-workspace-body ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
         style={{ "--agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
       >
-        {sidebarOpen && !collapsedDuringDrag ? (
+        {(sidebarPresent || sidebarMounted) && !collapsedDuringDrag ? (
           <AgentSidebar
+            closing={sidebarClosing}
             computers={state.computers}
             projects={state.projects}
             threads={state.threads}
