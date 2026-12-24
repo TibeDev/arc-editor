@@ -13,9 +13,19 @@ type BranchStatus = {
 };
 
 export default function AgentBranchPicker({ root }: { root: string }) {
-  const [status, setStatus] = useState<BranchStatus | null>(null);
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState("");
+  const [view, setView] = useState<{
+    root: string;
+    status: BranchStatus | null;
+    open: boolean;
+    error: string;
+  }>(() => ({ root, status: null, open: false, error: "" }));
+  const current =
+    view.root === root
+      ? view
+      : { root, status: null, open: false, error: "" };
+  const { status, open, error } = current;
+  const updateView = (patch: Partial<Pick<typeof current, "status" | "open" | "error">>) =>
+    setView({ ...current, ...patch, root });
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const requestRef = useRef(0);
@@ -26,26 +36,21 @@ export default function AgentBranchPicker({ root }: { root: string }) {
     try {
       const next = await invoke<BranchStatus>("github_status", { root });
       if (request !== requestRef.current) return;
-      setStatus(next);
-      setError("");
+      updateView({ status: next, error: "" });
     } catch (loadError) {
       if (request !== requestRef.current) return;
-      setStatus(null);
-      setError(errorMessage(loadError));
+      updateView({ status: null, error: errorMessage(loadError) });
     }
   };
 
   useEffect(() => {
-  // eslint-disable-next-line react/set-state-in-effect -- Resets picker state when the repository root changes.
-    setStatus(null);
-    setOpen(false);
-    setError("");
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [root]);
 
   const menu = useMenuKeyboard({
     open,
-    onClose: () => setOpen(false),
+    onClose: () => updateView({ open: false }),
     rootRef,
     triggerRef,
     itemsDependency: status?.branches.length,
@@ -67,13 +72,11 @@ export default function AgentBranchPicker({ root }: { root: string }) {
     }
     try {
       await invoke("github_switch_branch", { root, branch });
-      setOpen(false);
+      updateView({ open: false });
       window.requestAnimationFrame(() => triggerRef.current?.focus());
       await load();
     } catch (switchError) {
-      setError(
-        errorMessage(switchError),
-      );
+      updateView({ error: errorMessage(switchError) });
     }
   };
 
@@ -88,12 +91,12 @@ export default function AgentBranchPicker({ root }: { root: string }) {
         aria-expanded={open}
         onClick={() => {
           if (!open) void load();
-          setOpen((value) => !value);
+          updateView({ open: !open });
         }}
         onKeyDown={(event) => {
           if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
             event.preventDefault();
-            setOpen(true);
+            updateView({ open: true });
           }
         }}
       >

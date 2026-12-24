@@ -23,7 +23,18 @@ export function CommandPalette({
     command: PluginCommandDefinition & { pluginId: string; pluginName: string },
   ) => void;
 }) {
-  const [activeIndex, setActiveIndex] = useState(0);
+  const activeKey = `${open ? "open" : "closed"}|${query}|${commandItems.length}`;
+  const [activeDraft, setActiveDraft] = useState({ key: activeKey, index: 0 });
+  const activeIndex =
+    activeDraft.key === activeKey ? activeDraft.index : 0;
+  const setActiveIndex = (
+    update: number | ((current: number) => number),
+  ) => {
+    setActiveDraft({
+      key: activeKey,
+      index: typeof update === "function" ? update(activeIndex) : update,
+    });
+  };
   const previousFocus = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -33,19 +44,12 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     previousFocus.current = document.activeElement as HTMLElement | null;
-    // eslint-disable-next-line react/set-state-in-effect -- Resets the active result when the palette opens.
-    setActiveIndex(0);
     inputRef.current?.focus();
     return () => {
       restoreFocus(previousFocus.current);
       previousFocus.current = null;
     };
   }, [open]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect -- Resets the active result when the query or result count changes.
-    setActiveIndex(0);
-  }, [query, commandItems.length]);
 
   if (!open) return null;
 

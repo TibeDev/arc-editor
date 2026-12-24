@@ -8,15 +8,15 @@ import type { UpdateDownloadEvent, UpdateInfo } from "../../lib/updater";
 
 export function useUpdater({
   settings,
-  settingsRef,
-  openFilesRef,
-  dirtyGuardRef,
+  getSettings,
+  getOpenFiles,
+  guardDirty,
   setMessage,
 }: {
   settings: AppSettings;
-  settingsRef: { current: AppSettings };
-  openFilesRef: { current: { dirty: boolean }[] };
-  dirtyGuardRef: { current: () => Promise<boolean> };
+  getSettings: () => AppSettings;
+  getOpenFiles: () => { dirty: boolean }[];
+  guardDirty: () => Promise<boolean>;
   setMessage: (update: string | ((current: string) => string)) => void;
 }) {
   const [availableUpdate, setAvailableUpdate] = useState<
@@ -36,9 +36,9 @@ export function useUpdater({
   const installUpdate = useCallback(
     async (automatic = false) => {
       if (!isTauri() || updateInstallingRef.current) return;
-      if (openFilesRef.current.some((file) => file.dirty)) {
+      if (getOpenFiles().some((file) => file.dirty)) {
         if (automatic) return;
-        if (!(await dirtyGuardRef.current())) return;
+        if (!(await guardDirty())) return;
       }
       updateInstallingRef.current = true;
       setUpdateInstalling(true);
@@ -72,7 +72,7 @@ export function useUpdater({
         setUpdateInstalling(false);
       }
     },
-    [dirtyGuardRef, openFilesRef, setMessage],
+    [getOpenFiles, guardDirty, setMessage],
   );
 
   const checkForUpdates = useCallback(
@@ -86,7 +86,7 @@ export function useUpdater({
           setMessage("Updates are only available in the desktop app.");
         return;
       }
-      const channel = channelOverride ?? settingsRef.current.updateChannel;
+      const channel = channelOverride ?? getSettings().updateChannel;
       if (!manual && import.meta.env.DEV) return;
       if (updateCheckInFlight.current || updateInstallingRef.current) return;
       updateCheckInFlight.current = true;
@@ -98,12 +98,12 @@ export function useUpdater({
           channel,
           allowDowngrade: manual || allowDowngrade,
         });
-        if (settingsRef.current.updateChannel !== channel) return;
+        if (getSettings().updateChannel !== channel) return;
         setAvailableUpdate(info ? { ...info, channel, manual } : null);
         return info ?? null;
       } catch (error) {
         const reason = String(error);
-        if (settingsRef.current.updateChannel !== channel) return;
+        if (getSettings().updateChannel !== channel) return;
         setUpdateError(reason);
         if (manual) setMessage(`Could not check for updates: ${reason}`);
       } finally {
@@ -111,7 +111,7 @@ export function useUpdater({
         setUpdateChecking(false);
       }
     },
-    [setMessage, settingsRef],
+    [setMessage, getSettings],
   );
 
   useEffect(() => {
@@ -143,8 +143,8 @@ export function useUpdater({
     if (!availableUpdate || !settings.autoInstallUpdates) return;
     if (availableUpdate.channel !== settings.updateChannel) return;
     if (availableUpdate.manual) return;
-    // eslint-disable-next-line react/set-state-in-effect -- Auto-installs a downloaded update.
-    void installUpdate(true);
+    const timer = window.setTimeout(() => void installUpdate(true), 0);
+    return () => window.clearTimeout(timer);
   }, [
     availableUpdate,
     settings.autoInstallUpdates,

@@ -8,7 +8,7 @@ import {
 } from "../../lib/agents/store";
 import { menuIndex } from "../../lib/a11y";
 import type { AgentModel, AgentProviderInstance } from "../../lib/agents/types";
-import { useAgentsStore } from "../../lib/agents/useAgentsStore";
+import { shallowEqual, useAgentsSelector } from "../../lib/agents/useAgentsStore";
 import { Button, IconButton, Input, useAnchoredPopover } from "../../ui";
 import ProviderIcon from "./ProviderIcon";
 import usePopoverLayout from "./usePopoverLayout";
@@ -57,18 +57,52 @@ export default function AgentModelPicker({
   onOpenChange: (open: boolean) => void;
 }) {
   const host = useAgentsHost();
-  const { availability, modelsByProvider } = useAgentsStore();
-  const [query, setQuery] = useState("");
-  const [scopeProviderId, setScopeProviderId] = useState(providerId);
-  const [pending, setPending] = useState<PendingSelection>({
-    providerId,
-    modelKey,
-    variant: selectedVariant,
-  });
+  const { availability, modelsByProvider } = useAgentsSelector(
+    (state) => ({
+      availability: state.availability,
+      modelsByProvider: state.modelsByProvider,
+    }),
+    shallowEqual,
+  );
+  const resetKey = `${open ? "open" : "closed"}|${providerId}|${modelKey}|${selectedVariant}`;
+  const [draft, setDraft] = useState<{
+    resetKey: string;
+    query: string;
+    scopeProviderId: string;
+    pending: PendingSelection;
+  }>(() => ({
+    resetKey,
+    query: "",
+    scopeProviderId: providerId,
+    pending: { providerId, modelKey, variant: selectedVariant },
+  }));
+  const currentDraft =
+    draft.resetKey === resetKey
+      ? draft
+      : {
+          resetKey,
+          query: "",
+          scopeProviderId: providerId,
+          pending: { providerId, modelKey, variant: selectedVariant },
+        };
+  const { query, scopeProviderId, pending } = currentDraft;
+  const updateDraft = (
+    patch: Partial<Pick<typeof currentDraft, "query" | "scopeProviderId" | "pending">>,
+  ) => setDraft({ ...currentDraft, ...patch, resetKey });
+  const setQuery = (value: string) => updateDraft({ query: value });
+  const setScopeProviderId = (value: string) =>
+    updateDraft({ scopeProviderId: value });
+  const setPending = (
+    update: PendingSelection | ((current: PendingSelection) => PendingSelection),
+  ) =>
+    updateDraft({
+      pending:
+        typeof update === "function" ? update(currentDraft.pending) : update,
+    });
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const requestedModelsRef = useRef(new Set<string>());
+  const requestedModelsRef = useRef({ key: "", ids: new Set<string>() });
   const { maxHeight, maxWidth } = usePopoverLayout(open, rootRef);
   useAnchoredPopover({
     active: open,
@@ -86,26 +120,20 @@ export default function AgentModelPicker({
 
   useEffect(() => {
     if (!open) return;
-    // eslint-disable-next-line react/set-state-in-effect -- Resets the picker selection when it opens.
-    setScopeProviderId(providerId);
-    setPending({ providerId, modelKey, variant: selectedVariant });
-    setQuery("");
-    requestedModelsRef.current = new Set();
-  }, [open, providerId, modelKey, selectedVariant]);
-
-  useEffect(() => {
-    if (!open) return;
+    if (requestedModelsRef.current.key !== resetKey) {
+      requestedModelsRef.current = { key: resetKey, ids: new Set<string>() };
+    }
     const entry = providers.find((item) => item.id === scopeProviderId);
     if (!entry || entry.kind === "terminal") return;
     if (providerNeedsInstall(availability[entry.id])) return;
     if (modelsByProvider[entry.id]) return;
-    if (requestedModelsRef.current.has(entry.id)) return;
-    requestedModelsRef.current.add(entry.id);
+    if (requestedModelsRef.current.ids.has(entry.id)) return;
+    requestedModelsRef.current.ids.add(entry.id);
     void store.loadProviderModels(
       entry.id,
       entry.sourceId ?? sourceOfId(entry.id) ?? sourceId,
     );
-  }, [open, scopeProviderId, providers, availability, modelsByProvider, sourceId]);
+  }, [open, scopeProviderId, providers, availability, modelsByProvider, sourceId, resetKey]);
 
   const selected = modelsByProvider[providerId]?.find(
     (model) => `${model.providerID}/${model.modelID}` === modelKey,

@@ -1,14 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense } from "react";
 import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Palette, RefreshCw } from "lucide-react";
 import { Button, EmptyState } from "../ui";
-import {
-  fetchMarketplaceReadme,
-  fetchThemeColors,
-  resolveMarketplaceUrl,
-  safeGithubRepositoryUrl,
-  THEME_COLOR_KEYS,
-} from "../lib/marketplace";
-import type { MarketplaceEntry, MarketplaceReadme, ThemeColors } from "../lib/marketplace";
+import { THEME_COLOR_KEYS, safeGithubRepositoryUrl } from "../lib/marketplace";
+import type { MarketplaceEntry } from "../lib/marketplace";
+import { PALETTE_LABELS } from "./marketplace/ThemePreview";
+import ThemePreview from "./marketplace/ThemePreview";
+import ReadmeMarkdown from "./marketplace/MarketplaceReadme";
+import { useMarketplaceDetail } from "./marketplace/useMarketplaceDetail";
 import "./MarketplaceDetail.css";
 
 export type MarketplaceInstallState = "install" | "update" | "installed";
@@ -22,80 +20,6 @@ export type MarketplaceDetailProps = {
   onOpenUrl: (url: string) => void;
 };
 
-type PreviewTone = "text" | "keyword" | "string" | "property" | "function";
-
-const PALETTE_LABELS: Record<keyof ThemeColors, string> = {
-  background: "Background",
-  editor: "Editor",
-  sidebar: "Sidebar",
-  border: "Border",
-  text: "Text",
-  keyword: "Keyword",
-  string: "String",
-  function: "Function",
-  number: "Number",
-  type: "Type",
-  comment: "Comment",
-  accent: "Accent",
-};
-
-const PREVIEW_TONES: Record<PreviewTone, keyof ThemeColors> = {
-  text: "text",
-  keyword: "keyword",
-  string: "string",
-  property: "text",
-  function: "function",
-};
-
-function previewLines(name: string, colors: ThemeColors): { text: string; tone: PreviewTone }[][] {
-  return [
-    [
-      { text: "import", tone: "keyword" },
-      { text: " { ", tone: "text" },
-      { text: "defineTheme", tone: "property" },
-      { text: " } ", tone: "text" },
-      { text: "from", tone: "keyword" },
-      { text: ' "arc/themes"', tone: "string" },
-      { text: ";", tone: "text" },
-    ],
-    [
-      { text: "export default", tone: "keyword" },
-      { text: " ", tone: "text" },
-      { text: "defineTheme", tone: "function" },
-      { text: "({", tone: "text" },
-    ],
-    [
-      { text: "  ", tone: "text" },
-      { text: "name", tone: "property" },
-      { text: ": ", tone: "text" },
-      { text: JSON.stringify(name), tone: "string" },
-      { text: ",", tone: "text" },
-    ],
-    [
-      { text: "  ", tone: "text" },
-      { text: "accent", tone: "property" },
-      { text: ": ", tone: "text" },
-      { text: JSON.stringify(colors.accent), tone: "string" },
-      { text: ",", tone: "text" },
-    ],
-    [
-      { text: "  ", tone: "text" },
-      { text: "background", tone: "property" },
-      { text: ": ", tone: "text" },
-      { text: JSON.stringify(colors.background), tone: "string" },
-      { text: ",", tone: "text" },
-    ],
-    [
-      { text: "  ", tone: "text" },
-      { text: "keyword", tone: "property" },
-      { text: ": ", tone: "text" },
-      { text: JSON.stringify(colors.keyword), tone: "string" },
-      { text: ",", tone: "text" },
-    ],
-    [{ text: "});", tone: "text" }],
-  ];
-}
-
 function externalHttpUrl(value: string | undefined): string | null {
   if (!value || !/^https?:\/\//i.test(value.trim())) return null;
   try {
@@ -106,109 +30,6 @@ function externalHttpUrl(value: string | undefined): string | null {
   }
 }
 
-type ReadmeMarkdownProps = {
-  text: string;
-  rawBase: string;
-  treeBase: string;
-  onOpenUrl: (url: string) => void;
-};
-
-const ReadmeMarkdown = lazy(async () => {
-  const [{ default: ReactMarkdown }, { default: remarkGfm }] = await Promise.all([
-    import("react-markdown"),
-    import("remark-gfm"),
-  ]);
-  return {
-    default: function ReadmeMarkdown({ text, rawBase, treeBase, onOpenUrl }: ReadmeMarkdownProps) {
-      return (
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          skipHtml
-          urlTransform={(url) => url}
-          components={{
-            a: ({ href, children }) => {
-              const url = href ? resolveMarketplaceUrl(href, treeBase) : null;
-              if (!url) return <span>{children}</span>;
-              return (
-                <a
-                  href={url}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onOpenUrl(url);
-                  }}
-                >
-                  {children}
-                </a>
-              );
-            },
-            img: ({ src, alt }) => {
-              const url = typeof src === "string" ? resolveMarketplaceUrl(src, rawBase) : null;
-              return url ? <img src={url} alt={alt ?? ""} loading="lazy" /> : null;
-            },
-          }}
-        >
-          {text}
-        </ReactMarkdown>
-      );
-    },
-  };
-});
-
-function ThemePreview({ name, colors }: { name: string; colors: ThemeColors }) {
-  const lines = previewLines(name, colors);
-  return (
-    <div
-      className="marketplace-detail-preview"
-      aria-hidden="true"
-      style={{ background: colors.editor, borderColor: colors.border }}
-    >
-      <div
-        className="marketplace-detail-preview-side"
-        style={{ background: colors.sidebar, borderRightColor: colors.border }}
-      >
-        <span
-          className="marketplace-detail-preview-bar marketplace-detail-preview-bar--title"
-          style={{ background: colors.function }}
-        />
-        <span
-          className="marketplace-detail-preview-bar marketplace-detail-preview-bar--wide"
-          style={{ background: colors.comment }}
-        />
-        <span
-          className="marketplace-detail-preview-bar marketplace-detail-preview-bar--mid"
-          style={{ background: colors.comment }}
-        />
-        <span
-          className="marketplace-detail-preview-bar marketplace-detail-preview-bar--short"
-          style={{ background: colors.comment }}
-        />
-        <div className="marketplace-detail-preview-swatches">
-          {[colors.background, colors.sidebar, colors.border, colors.keyword, colors.function].map(
-            (color, index) => <i key={index} style={{ background: color }} />,
-          )}
-        </div>
-      </div>
-      <div className="marketplace-detail-preview-code" style={{ color: colors.text }}>
-        {lines.map((parts, index) => (
-          <div className="marketplace-detail-preview-line" key={index}>
-            <span
-              className="marketplace-detail-preview-line-number"
-              style={{ color: colors.comment }}
-            >
-              {index + 1}
-            </span>
-            {parts.map((part, partIndex) => (
-              <span key={partIndex} style={{ color: colors[PREVIEW_TONES[part.tone]] }}>
-                {part.text}
-              </span>
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function MarketplaceDetail({
   entry,
   installState,
@@ -217,59 +38,17 @@ export default function MarketplaceDetail({
   onBack,
   onOpenUrl,
 }: MarketplaceDetailProps) {
-  const isTheme = entry.type === "theme";
-  const [themeAttempt, setThemeAttempt] = useState(0);
-  const [themeLoading, setThemeLoading] = useState(isTheme);
-  const [themeColors, setThemeColors] = useState<ThemeColors | null>(null);
-  const [themeFailed, setThemeFailed] = useState(false);
-  const [readmeAttempt, setReadmeAttempt] = useState(0);
-  const [readmeLoading, setReadmeLoading] = useState(!isTheme);
-  const [readme, setReadme] = useState<MarketplaceReadme | null>(null);
-  const [readmeFailed, setReadmeFailed] = useState(false);
-
-  useEffect(() => {
-    if (!isTheme) return;
-    let cancelled = false;
-    fetchThemeColors(entry)
-      .then((colors) => {
-        if (!cancelled) setThemeColors(colors);
-      })
-      .catch(() => {
-        if (!cancelled) setThemeFailed(true);
-      })
-      .finally(() => {
-        if (!cancelled) setThemeLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [entry, isTheme, themeAttempt]);
-
-  useEffect(() => {
-    if (isTheme) return;
-    let cancelled = false;
-    fetchMarketplaceReadme(entry)
-      .then((result) => {
-        if (!cancelled) setReadme(result);
-      })
-      .catch(() => {
-        if (!cancelled) setReadmeFailed(true);
-      })
-      .finally(() => {
-        if (!cancelled) setReadmeLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [entry, isTheme, readmeAttempt]);
-
-  const retryTheme = () => {
-    setThemeFailed(false);
-    setThemeLoading(true);
-    setThemeAttempt((attempt) => attempt + 1);
-  };
-
-  const retryReadme = () => {
-    setReadmeFailed(false);
-    setReadmeLoading(true);
-    setReadmeAttempt((attempt) => attempt + 1);
-  };
+  const {
+    isTheme,
+    themeLoading,
+    themeColors,
+    themeFailed,
+    readmeLoading,
+    readme,
+    readmeFailed,
+    retryTheme,
+    retryReadme,
+  } = useMarketplaceDetail(entry);
 
   const kind = isTheme ? "Theme" : "Plugin";
   const version = entry.version || "0.0.0";

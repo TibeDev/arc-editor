@@ -1,25 +1,29 @@
-import { isTauri } from "@tauri-apps/api/core";
-import { useCallback, useRef, useState } from "react";
-import type {
-  PreviewBrowserTab,
-  PreviewTab,
-} from "../../components/Browser";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { PreviewBrowserTab, PreviewTab } from "../../components/Browser";
 import type { GroupId } from "../../lib/splitLayout";
-import type { EditorGroup, TerminalSession } from "../types";
+import { forgetTerminalOutput } from "../../lib/terminalOutput";
 import { AGENTS_TAB_KEY, PREVIEW_PREFIX, TERMINAL_PREFIX } from "../constants";
+import type { EditorGroup, TerminalSession } from "../types";
+import { createStore } from "./store";
+import type { Store } from "./store";
 
-export function useTerminalsAndPreviews({
-  workspace,
-  activeGroupId,
-  groups,
+export type TerminalState = {
+  terminals: TerminalSession[];
+  previews: PreviewTab[];
+};
+
+export function createTerminalStore({
+  getWorkspace,
+  getActiveGroupId,
+  getGroups,
   showTab,
   createSplitGroup,
   emitEvent,
   setMessage,
 }: {
-  workspace: string;
-  activeGroupId: GroupId;
-  groups: EditorGroup[];
+  getWorkspace: () => string;
+  getActiveGroupId: () => GroupId;
+  getGroups: () => EditorGroup[];
   showTab: (key: string, groupId?: GroupId) => void;
   createSplitGroup: (
     targetId: GroupId,
@@ -29,40 +33,53 @@ export function useTerminalsAndPreviews({
   emitEvent: (event: string, payload: unknown) => void;
   setMessage: (update: string | ((current: string) => string)) => void;
 }) {
-  const [terminals, setTerminals] = useState<TerminalSession[]>([]);
-  const [previews, setPreviews] = useState<PreviewTab[]>([]);
-  const previewsRef = useRef<PreviewTab[]>([]);
-  const commitPreviews = (
-    update: (current: PreviewTab[]) => PreviewTab[],
-  ) => {
-    const next = update(previewsRef.current);
-    previewsRef.current = next;
-    setPreviews(next);
-  };
-  const previewCounter = useRef(0);
-  const browserTabCounter = useRef(0);
-  const terminalCounter = useRef(0);
+  const store: Store<TerminalState> = createStore<TerminalState>({
+    terminals: [],
+    previews: [],
+  });
+  let previewCounter = 0;
+  let browserTabCounter = 0;
+  let terminalCounter = 0;
+  const runTerminalGroupRef = { current: null as GroupId | null };
 
-  const updateTerminalTitle = useCallback((id: string, title: string) => {
+  const setTerminals = (
+    update: TerminalSession[] | ((current: TerminalSession[]) => TerminalSession[]),
+  ) => {
+    const current = store.getState().terminals;
+    store.setState({
+      terminals: typeof update === "function" ? update(current) : update,
+    });
+  };
+
+  const setPreviews = (
+    update: PreviewTab[] | ((current: PreviewTab[]) => PreviewTab[]),
+  ) => {
+    const current = store.getState().previews;
+    store.setState({
+      previews: typeof update === "function" ? update(current) : update,
+    });
+  };
+
+  const updateTerminalTitle = (id: string, title: string) => {
     setTerminals((current) =>
       current.map((terminal) =>
         terminal.id === id ? { ...terminal, title } : terminal,
       ),
     );
-  }, []);
+  };
 
   const openTerminal = (
     command?: string,
     title = "Terminal",
-    cwd = workspace,
+    cwd = getWorkspace(),
     groupId?: GroupId,
   ): string | null => {
     if (!isTauri()) {
       setMessage("Terminal sessions are available in Arc desktop.");
       return null;
     }
-    const id = `terminal-${Date.now()}-${++terminalCounter.current}`;
-    const targetGroupId = groupId ?? activeGroupId;
+    const id = `terminal-${Date.now()}-${++terminalCounter}`;
+    const targetGroupId = groupId ?? getActiveGroupId();
     const session = {
       id,
       key: `${TERMINAL_PREFIX}${id}`,
@@ -81,26 +98,26 @@ export function useTerminalsAndPreviews({
       setMessage("Terminal sessions are available in Arc desktop.");
       return;
     }
+    const groups = getGroups();
     const agentsGroup = groups.find(
       (group) => group.activePath === AGENTS_TAB_KEY,
     );
-    const targetGroupId = createSplitGroup(agentsGroup?.id ?? activeGroupId, {
-      direction: "horizontal",
-      after: true,
-    });
+    const targetGroupId = createSplitGroup(
+      agentsGroup?.id ?? getActiveGroupId(),
+      { direction: "horizontal", after: true },
+    );
     openTerminal(undefined, "Terminal", path, targetGroupId);
   };
 
-  const runTerminalGroupRef = useRef<GroupId | null>(null);
   const openRunTerminal = (
     command?: string,
     title = "Terminal",
-    cwd = workspace,
+    cwd = getWorkspace(),
   ): string | null => {
     if (!isTauri()) return openTerminal(command, title, cwd);
     const tracked = runTerminalGroupRef.current;
     const existing = tracked
-      ? groups.find(
+      ? getGroups().find(
           (group) =>
             group.id === tracked &&
             group.tabs.some((key) => key.startsWith(TERMINAL_PREFIX)),
@@ -108,7 +125,7 @@ export function useTerminalsAndPreviews({
       : undefined;
     if (existing) return openTerminal(command, title, cwd, existing.id);
     const groupId = createSplitGroup(
-      activeGroupId,
+      getActiveGroupId(),
       { direction: "horizontal", after: true },
       0.68,
     );
@@ -117,23 +134,25 @@ export function useTerminalsAndPreviews({
   };
 
   const newBrowserTab = (url = ""): PreviewBrowserTab => ({
-    id: `browser-${Date.now()}-${++browserTabCounter.current}`,
+    id: `browser-${Date.now()}-${++browserTabCounter}`,
     url,
     title: "",
   });
 
   const openPreview = (url = "") => {
-    const activeGroup = groups.find((group) => group.id === activeGroupId);
+    const groups = getGroups();
+    const activeGroup = groups.find((group) => group.id === getActiveGroupId());
     const existing =
-      previewsRef.current.find((preview) =>
-        activeGroup?.tabs.includes(preview.key),
-      ) ?? previewsRef.current[0];
+      store
+        .getState()
+        .previews.find((preview) => activeGroup?.tabs.includes(preview.key)) ??
+      store.getState().previews[0];
     const browserTab = newBrowserTab(url);
     if (existing) {
       const existingGroup = groups.find((group) =>
         group.tabs.includes(existing.key),
       );
-      commitPreviews((current) =>
+      setPreviews((current) =>
         current.map((preview) =>
           preview.key === existing.key
             ? {
@@ -147,8 +166,8 @@ export function useTerminalsAndPreviews({
       showTab(existing.key, existingGroup?.id);
       return;
     }
-    const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter.current}`;
-    commitPreviews((current) => [
+    const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter}`;
+    setPreviews((current) => [
       ...current,
       { key, tabs: [browserTab], activeId: browserTab.id },
     ]);
@@ -157,7 +176,7 @@ export function useTerminalsAndPreviews({
 
   const addPreviewTab = (key: string, url = "") => {
     const browserTab = newBrowserTab(url);
-    commitPreviews((current) =>
+    setPreviews((current) =>
       current.map((preview) =>
         preview.key === key
           ? {
@@ -176,7 +195,7 @@ export function useTerminalsAndPreviews({
     tabId: string,
     patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>,
   ) => {
-    commitPreviews((current) =>
+    setPreviews((current) =>
       current.map((preview) =>
         preview.key === key
           ? {
@@ -193,7 +212,7 @@ export function useTerminalsAndPreviews({
   };
 
   const closePreviewTab = (key: string, tabId: string) => {
-    commitPreviews((current) =>
+    setPreviews((current) =>
       current.map((preview) => {
         if (preview.key !== key || preview.tabs.length <= 1) return preview;
         const index = preview.tabs.findIndex(
@@ -212,7 +231,7 @@ export function useTerminalsAndPreviews({
   };
 
   const activatePreviewTab = (key: string, tabId: string) => {
-    commitPreviews((current) =>
+    setPreviews((current) =>
       current.map((preview) =>
         preview.key === key ? { ...preview, activeId: tabId } : preview,
       ),
@@ -220,19 +239,54 @@ export function useTerminalsAndPreviews({
     showTab(key);
   };
 
+  const closeTerminalForTab = (key: string) => {
+    const terminal = store
+      .getState()
+      .terminals.find((entry) => entry.key === key);
+    if (!terminal) return;
+    setTerminals((current) =>
+      current.filter((entry) => entry.id !== terminal.id),
+    );
+    forgetTerminalOutput(terminal.id);
+    void invoke("terminal_close", { id: terminal.id }).catch(
+      (error: unknown) =>
+        setMessage(`Could not close terminal: ${String(error)}`),
+    );
+    emitEvent("terminal:closed", { id: terminal.id });
+  };
+
+  const removePreview = (key: string) => {
+    setPreviews((current) =>
+      current.filter((preview) => preview.key !== key),
+    );
+  };
+
+  const closeAllTerminals = () => {
+    for (const terminal of store.getState().terminals) {
+      forgetTerminalOutput(terminal.id);
+      void invoke("terminal_close", { id: terminal.id });
+    }
+    setTerminals([]);
+  };
+
   return {
-    terminals,
+    ...store,
+    runTerminalGroupRef,
     setTerminals,
-    previews,
-    setPreviews: commitPreviews,
+    setPreviews,
     updateTerminalTitle,
     openTerminal,
-    openRunTerminal,
     openProjectTerminal,
+    openRunTerminal,
     openPreview,
     addPreviewTab,
     updatePreview,
     closePreviewTab,
     activatePreviewTab,
+    closeTerminalForTab,
+    removePreview,
+    closeAllTerminals,
   };
 }
+
+export type TerminalStore = ReturnType<typeof createTerminalStore>;

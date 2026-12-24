@@ -199,8 +199,8 @@ export function useProfileSync({
 
   useEffect(() => {
     if (!isTauri()) return;
-    // eslint-disable-next-line react/set-state-in-effect -- Loads the cached GitHub OAuth account on mount.
-    void refreshAccount();
+    const timer = window.setTimeout(() => void refreshAccount(), 0);
+    return () => window.clearTimeout(timer);
   }, [refreshAccount]);
 
   const clearAuthTimer = useCallback(() => {

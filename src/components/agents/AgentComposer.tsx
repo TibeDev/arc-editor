@@ -1,11 +1,13 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, FileText, Mic, Paperclip, Square, X } from "lucide-react";
 import { useAgentsHost } from './host';
-import type { AgentsHostFiles } from './host';
-import { pathsFromUriList } from "../../lib/agents/paths";
-import { basename } from "../../lib/paths";
-import { formatShortcut, matchesShortcut, releasesShortcut } from "../../lib/shortcuts";
-import { spacedDictation, useSpeechToText } from "../../lib/stt";
+import { formatShortcut } from "../../lib/shortcuts";
+import {
+  DICTATION_BARS,
+  DICTATION_PREVIEW_CHARS,
+  formatCompactTokens,
+  measureCaretRect,
+} from "./agentComposerDom";
 import type {
   AgentContextUsage,
   AgentPermissionMode,
@@ -17,151 +19,13 @@ import { IconButton } from "../../ui";
 import AgentBranchPicker from "./AgentBranchPicker";
 import AgentModePicker from "./AgentModePicker";
 import AgentModelPicker from "./AgentModelPicker";
+import { useComposerDictation } from "./useComposerDictation";
+import { useComposerAttachments } from "./useComposerAttachments";
 
-const ARC_FILE_MIME = "application/x-arc-file";
-const DICTATION_PREVIEW_CHARS = 160;
-const DICTATION_BARS = [0.55, 0.85, 1, 0.72, 0.95, 0.62, 0.8];
 const MODEL_COMMAND: ProviderCommand = {
   name: "model",
   description: "Choose provider and model",
 };
-
-function formatCompactTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return String(value);
-}
-
-function rangeBounds(target: Range): DOMRect | null {
-  const rect = target.getBoundingClientRect();
-  return rect.width || rect.height ? rect : null;
-}
-
-function measureCaretRect(editor: HTMLElement, range: Range): DOMRect | null {
-  const direct = rangeBounds(range) ?? [...range.getClientRects()].at(0);
-  if (direct) return direct;
-  if (!range.collapsed || !editor.contains(range.startContainer)) return null;
-  const saved = range.cloneRange();
-  const marker = document.createElement("span");
-  marker.textContent = "\u200b";
-  range.cloneRange().insertNode(marker);
-  const box = marker.getBoundingClientRect();
-  marker.remove();
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(saved);
-  return box.width || box.height ? box : null;
-}
-
-function pathsFromTransfer(data: DataTransfer): string[] {
-  const paths = new Set<string>();
-  const arcPath = data.getData(ARC_FILE_MIME);
-  if (arcPath) paths.add(arcPath);
-  for (const path of pathsFromUriList(data.getData("text/uri-list"))) {
-    paths.add(path);
-  }
-  for (const file of Array.from(data.files)) {
-    const path = (file as File & { path?: string }).path;
-    if (path) paths.add(path);
-  }
-  return [...paths];
-}
-
-type PendingAttachment = {
-  key: string;
-  name: string;
-  path?: string;
-  thumbnail?: string;
-};
-
-type Attachment = PendingAttachment & { id: string };
-
-function imageKey(file: File): string {
-  const path = (file as File & { path?: string }).path;
-  return path
-    ? `path:${path}`
-    : `image:${file.name}:${file.size}:${file.type}`;
-}
-
-const FILE_ICON_SVG =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>';
-
-function newAttachmentId(): string {
-  return (
-    globalThis.crypto?.randomUUID?.() ??
-    `file-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-  );
-}
-
-async function savePastedImage(
-  file: File,
-  files: AgentsHostFiles | undefined,
-): Promise<PendingAttachment> {
-  const thumbnail = URL.createObjectURL(file);
-  const existingPath = (file as File & { path?: string }).path;
-  const extension = file.type.split("/")[1] || "png";
-  const name = file.name || `pasted-image-${Date.now()}.${extension}`;
-  if (existingPath) {
-    return { key: `path:${existingPath}`, name, path: existingPath, thumbnail };
-  }
-  const path = files
-    ? await files.saveImage(file, name).catch(() => undefined)
-    : undefined;
-  return path
-    ? { key: imageKey(file), name, path, thumbnail }
-    : { key: imageKey(file), name, thumbnail };
-}
-
-function tokenLeftOfText(range: Range): { node: Text; token: HTMLElement } | null {
-  if (range.startContainer.nodeType !== Node.TEXT_NODE) return null;
-  const node = range.startContainer as Text;
-  let previous = node.previousSibling;
-  while (previous?.nodeType === Node.TEXT_NODE && !previous.textContent) {
-    previous = previous.previousSibling;
-  }
-  if (previous instanceof HTMLElement && previous.dataset.fileId) {
-    return { node, token: previous };
-  }
-  return null;
-}
-
-function tokenBeforeCaret(range: Range): HTMLElement | null {
-  const inside =
-    range.startContainer.nodeType === Node.ELEMENT_NODE
-      ? (range.startContainer as HTMLElement)
-      : range.startContainer.parentElement;
-  const directlyInside = inside?.closest<HTMLElement>("[data-file-id]");
-  if (directlyInside) return directlyInside;
-  let node: Node | null = null;
-  if (range.startContainer.nodeType === Node.TEXT_NODE) {
-    if (range.startOffset === 0) node = range.startContainer.previousSibling;
-  } else {
-    node = range.startContainer.childNodes[range.startOffset - 1] ?? null;
-  }
-  while (node) {
-    if (node instanceof HTMLElement && node.dataset.fileId) return node;
-    if (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) {
-      node = node.previousSibling;
-      continue;
-    }
-    break;
-  }
-  return null;
-}
-
-function selectRange(range: Range) {
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
-}
-
-function placeCaretAfter(token: HTMLElement) {
-  const range = document.createRange();
-  range.setStartAfter(token);
-  range.collapse(true);
-  selectRange(range);
-  return range;
-}
 
 export default function AgentComposer({
   onSend,
@@ -220,22 +84,15 @@ export default function AgentComposer({
 }) {
   const [value, setValue] = useState(initialText);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const historyNavRef = useRef<{ index: number | null; draft: string }>({
     index: null,
     draft: "",
   });
   const editorRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const attachmentsRef = useRef<Attachment[]>([]);
-  const pendingSelectionRef = useRef<Range | null>(null);
-  const skipBeforeInputRef = useRef(false);
-  const pickingFilesRef = useRef(false);
   const appliedSeedIdRef = useRef<number | null>(null);
-  const insertFilesRef = useRef<(paths: string[]) => void>(() => undefined);
   const host = useAgentsHost();
   const hostFiles = host.files;
-  const dictationRangeRef = useRef<Range | null>(null);
   const initialDraftRef = useRef(initialText);
 
   useLayoutEffect(() => {
@@ -314,274 +171,30 @@ export default function AgentComposer({
     syncValue();
   };
 
-  const insertDictation = (text: string) => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    let range = dictationRangeRef.current;
-    if (!range || !editor.contains(range.startContainer)) {
-      range = document.createRange();
-      range.selectNodeContents(editor);
-      range.collapse(false);
-    }
-    const before = document.createRange();
-    before.selectNodeContents(editor);
-    before.setEnd(range.startContainer, range.startOffset);
-    const chunk = spacedDictation(text, before.toString());
-    if (!chunk) return;
-    const node = document.createTextNode(chunk);
-    range.insertNode(node);
-    range.setStartAfter(node);
-    range.collapse(true);
-    dictationRangeRef.current = range;
-    if (document.activeElement === editor) selectRange(range);
-    syncValue();
-  };
-
-  const speech = useSpeechToText(host.speechToText, insertDictation);
-  const dictating =
-    speech.state.phase === "starting" || speech.state.phase === "recording";
-  const dictationActive = speech.state.phase !== "idle";
-  const pushToTalk = host.speechToText?.activation === "push-to-talk";
-
-  const startDictation = () => {
-    dictationRangeRef.current = currentRange()?.cloneRange() ?? null;
-    void speech.start();
-  };
-
-  const shortcut = host.speechToText?.shortcut ?? "";
-  const shortcutActionsRef = useRef({ startDictation, speech, dictating });
-  useLayoutEffect(() => {
-    shortcutActionsRef.current = { startDictation, speech, dictating };
+  const composer = useComposerAttachments({
+    editorRef,
+    boxRef,
+    hostFiles,
+    syncValue,
+    getRange: currentRange,
+    insertText,
   });
+  const { attachments, pickFiles, removeAttachment, clearAttachments } = composer;
 
-  useEffect(() => {
-    if (!shortcut || !shortcutEnabled) return;
-    let held = false;
-    const onScreen = () => (editorRef.current?.getClientRects().length ?? 0) > 0;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!matchesShortcut(event, shortcut) || !onScreen()) return;
-      event.preventDefault();
-      if (event.repeat) return;
-      const actions = shortcutActionsRef.current;
-      if (pushToTalk) {
-        if (held || actions.dictating) return;
-        held = true;
-        actions.startDictation();
-      } else if (actions.dictating) {
-        void actions.speech.stop();
-      } else if (actions.speech.state.phase === "idle") {
-        actions.startDictation();
-      }
-    };
-    const release = () => {
-      if (!held) return;
-      held = false;
-      void shortcutActionsRef.current.speech.stop();
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (held && releasesShortcut(event, shortcut)) release();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("keyup", onKeyUp, true);
-    window.addEventListener("blur", release);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("keyup", onKeyUp, true);
-      window.removeEventListener("blur", release);
-      release();
-    };
-  }, [shortcut, pushToTalk, shortcutEnabled]);
-
-  const applyAttachments = (next: Attachment[]) => {
-    attachmentsRef.current = next;
-    setAttachments(next);
-  };
-
-  useLayoutEffect(() => {
-    const range = pendingSelectionRef.current;
-    const editor = editorRef.current;
-    if (!range || !editor) return;
-    pendingSelectionRef.current = null;
-    if (!editor.contains(range.startContainer)) return;
-    editor.focus({ preventScroll: true });
-    selectRange(range);
-  }, [attachments, value]);
-
-  const insertAttachments = (pending: PendingAttachment[]) => {
-    const editor = editorRef.current;
-    if (!editor || !pending.length) return;
-    const existing = new Set([
-      ...attachmentsRef.current.map((entry) => entry.key),
-      ...[...editor.querySelectorAll<HTMLElement>("[data-file-key]")]
-        .flatMap((token) => {
-          const key = token.dataset.fileKey;
-          return key ? [key] : [];
-        }),
-    ]);
-    const unique = pending.filter((entry) => {
-      if (!entry.key || existing.has(entry.key)) return false;
-      existing.add(entry.key);
-      return true;
-    });
-    if (!unique.length) return;
-    const added = unique.map((entry) => ({
-      ...entry,
-      id: newAttachmentId(),
-    }));
-    applyAttachments([...attachmentsRef.current, ...added]);
-    editor.focus();
-    const range = currentRange();
-    if (!range) return;
-    range.deleteContents();
-    let lastToken: HTMLElement | null = null;
-    for (const attachment of added) {
-      const token = document.createElement("span");
-      token.className = "agents-file-token agents-image-token";
-      token.contentEditable = "false";
-      token.dataset.fileId = attachment.id;
-      token.dataset.fileKey = attachment.key;
-      if (attachment.path) token.dataset.filePath = attachment.path;
-      if (attachment.thumbnail) {
-        const image = document.createElement("img");
-        image.className = "agents-file-thumb";
-        image.src = attachment.thumbnail;
-        image.alt = "";
-        token.append(image);
-      } else {
-        const icon = document.createElement("span");
-        icon.className = "agents-file-thumb agents-file-kind-icon";
-        icon.innerHTML = FILE_ICON_SVG;
-        token.append(icon);
-      }
-      const label = document.createElement("span");
-      label.className = "agents-file-name";
-      label.textContent = attachment.name;
-      const remove = document.createElement("span");
-      remove.className = "agents-file-remove";
-      remove.textContent = "×";
-      remove.setAttribute("role", "button");
-      remove.setAttribute("aria-label", `Remove ${attachment.name}`);
-      remove.tabIndex = 0;
-      remove.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        removeAttachment(attachment.id, true);
-      });
-      token.append(label, remove);
-      range.insertNode(token);
-      range.setStartAfter(token);
-      range.collapse(true);
-      lastToken = token;
-    }
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    syncValue();
-    if (lastToken) {
-      const caret = placeCaretAfter(lastToken);
-      pendingSelectionRef.current = caret.cloneRange();
-    }
-  };
-
-  const removeAttachment = (id: string, focusEditor = false) => {
-    const editor = editorRef.current;
-    const token = editor
-      ? [...editor.querySelectorAll<HTMLElement>("[data-file-id]")].find(
-          (entry) => entry.dataset.fileId === id,
-        )
-      : null;
-    let caret: Range | null = null;
-    if (token) {
-      caret = document.createRange();
-      caret.setStartBefore(token);
-      caret.collapse(true);
-      token.remove();
-    }
-    applyAttachments(attachmentsRef.current.filter((entry) => entry.id !== id));
-    if (focusEditor && editor && caret) {
-      editor.focus({ preventScroll: true });
-      selectRange(caret);
-      pendingSelectionRef.current = caret.cloneRange();
-    }
-    syncValue();
-  };
-
-  const handledInKeyDown = () => {
-    skipBeforeInputRef.current = true;
-    window.setTimeout(() => {
-      skipBeforeInputRef.current = false;
-    }, 0);
-  };
-
-  const deleteTextBeforeCaret = (
-    node: Text,
-    offset: number,
-    token: HTMLElement,
-  ) => {
-    const editor = editorRef.current;
-    if (!editor || offset < 1) return;
-    const text = node.textContent ?? "";
-    const next = text.slice(0, offset - 1) + text.slice(offset);
-    node.textContent = next;
-    const range = document.createRange();
-    if (next) {
-      range.setStart(node, offset - 1);
-    } else {
-      node.remove();
-      range.setStartAfter(token);
-    }
-    range.collapse(true);
-    editor.focus({ preventScroll: true });
-    selectRange(range);
-    pendingSelectionRef.current = range.cloneRange();
-    syncValue();
-  };
-
-  const insertFiles = (paths: string[]) => {
-    insertAttachments(
-      [...new Set(paths.filter(Boolean))].map((path) => ({
-        key: `path:${path}`,
-        name: basename(path) || path,
-        path,
-      })),
-    );
-  };
-
-  // eslint-disable-next-line @nkzw/require-use-effect-arguments
-  useEffect(() => {
-    insertFilesRef.current = insertFiles;
+  const {
+    speech,
+    dictating,
+    dictationActive,
+    pushToTalk,
+    shortcut,
+    startDictation,
+  } = useComposerDictation({
+    adapter: host.speechToText,
+    editorRef,
+    syncValue,
+    getRange: currentRange,
+    shortcutEnabled,
   });
-
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    const observer = new MutationObserver(() => {
-      const live = new Set(
-        [...editor.querySelectorAll<HTMLElement>("[data-file-id]")].map(
-          (token) => token.dataset.fileId,
-        ),
-      );
-      const next = attachmentsRef.current.filter((entry) => live.has(entry.id));
-      if (next.length !== attachmentsRef.current.length) {
-        attachmentsRef.current = next;
-        setAttachments(next);
-      }
-    });
-    observer.observe(editor, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!hostFiles) return;
-    return hostFiles.onDropPaths((paths, x, y) => {
-      const box = boxRef.current?.getBoundingClientRect();
-      if (!box) return;
-      if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
-        return;
-      }
-      insertFilesRef.current(paths);
-    });
-  }, [hostFiles]);
 
   const replaceEditorText = (text: string) => {
     const editor = editorRef.current;
@@ -598,7 +211,7 @@ export default function AgentComposer({
   };
 
   const recallHistory = (direction: -1 | 1): boolean => {
-    if (!history.length || attachmentsRef.current.length) return false;
+    if (!history.length || attachments.length) return false;
     const nav = historyNavRef.current;
     let index = nav.index;
     if (index === null) {
@@ -630,18 +243,6 @@ export default function AgentComposer({
     applySeedText(seedText);
   }, [seedText]);
 
-  const pickFiles = async () => {
-    if (!hostFiles || pickingFilesRef.current) return;
-    pickingFilesRef.current = true;
-    try {
-      insertFiles(await hostFiles.pickFiles());
-    } catch {
-      // A dismissed picker is not an error; keep the draft unchanged.
-    } finally {
-      pickingFilesRef.current = false;
-    }
-  };
-
   const submit = () => {
     const editor = editorRef.current;
     if (!editor) return;
@@ -656,7 +257,7 @@ export default function AgentComposer({
     if (text === "/model") {
       editor.innerHTML = "";
       setValue("");
-      applyAttachments([]);
+      clearAttachments();
       onDraftChange?.("");
       setModelPickerOpen(true);
       return;
@@ -672,7 +273,7 @@ export default function AgentComposer({
     ];
     editor.innerHTML = "";
     setValue("");
-    applyAttachments([]);
+    clearAttachments();
     onDraftChange?.("");
     onSend(paths.length ? `${text}\n\nAttached files:\n${paths.join("\n")}` : text);
   };
@@ -815,35 +416,9 @@ export default function AgentComposer({
       <div
         ref={boxRef}
         className="agents-composer-box"
-        onDragOver={(event) => {
-          if (
-            event.dataTransfer.types.includes(ARC_FILE_MIME) ||
-            event.dataTransfer.types.includes("Files")
-          ) {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-          }
-        }}
-        onDrop={(event) => {
-          const paths = pathsFromTransfer(event.dataTransfer);
-          if (!paths.length) return;
-          event.preventDefault();
-          insertFiles(paths);
-        }}
-        onClick={(event) => {
-          const target = event.target as HTMLElement;
-          const token = target.closest<HTMLElement>("[data-file-id]");
-          if (target.closest(".agents-file-remove") && token?.dataset.fileId) {
-            event.preventDefault();
-            event.stopPropagation();
-            removeAttachment(token.dataset.fileId, true);
-            return;
-          }
-          const file = target.closest<HTMLElement>("[data-file-path]");
-          if (!file?.dataset.filePath) return;
-          event.preventDefault();
-          hostFiles?.reveal(file.dataset.filePath);
-        }}
+        onDragOver={composer.handleDragOver}
+        onDrop={composer.handleDrop}
+        onClick={composer.handleClick}
       >
         <div tabIndex={0}
           ref={editorRef}
@@ -859,76 +434,8 @@ export default function AgentComposer({
             historyNavRef.current = { index: null, draft: "" };
             syncValue();
           }}
-          onPaste={(event) => {
-            const imageFiles = Array.from(event.clipboardData.files).filter(
-              (file) => file.type.startsWith("image/"),
-            );
-            if (imageFiles.length) {
-              event.preventDefault();
-              const existingKeys = new Set([
-                ...attachmentsRef.current.map((entry) => entry.key),
-                ...[
-                  ...(editorRef.current?.querySelectorAll<HTMLElement>(
-                    "[data-file-key]",
-                  ) ?? []),
-                ]
-                  .flatMap((token) => {
-                    const key = token.dataset.fileKey;
-                    return key ? [key] : [];
-                  }),
-              ]);
-              const images = imageFiles.filter((file) => {
-                const key = imageKey(file);
-                if (existingKeys.has(key)) return false;
-                existingKeys.add(key);
-                return true;
-              });
-              if (images.length) {
-                void Promise.all(
-                  images.map((image) => savePastedImage(image, hostFiles)),
-                ).then(
-                  insertAttachments,
-                );
-              }
-              return;
-            }
-            const paths = pathsFromTransfer(event.clipboardData);
-            if (paths.length) {
-              event.preventDefault();
-              insertFiles(paths);
-              return;
-            }
-            const text = event.clipboardData.getData("text/plain");
-            if (text) {
-              event.preventDefault();
-              insertText(text);
-            }
-          }}
-          onBeforeInput={(event) => {
-            if (skipBeforeInputRef.current) {
-              skipBeforeInputRef.current = false;
-              event.preventDefault();
-              return;
-            }
-            const input = event.nativeEvent;
-            if (input.inputType !== "deleteContentBackward") return;
-            const selection = window.getSelection();
-            if (!selection?.rangeCount || !selection.isCollapsed) return;
-            const range = selection.getRangeAt(0);
-            const token = tokenBeforeCaret(range);
-            if (token?.dataset.fileId) {
-              event.preventDefault();
-              handledInKeyDown();
-              removeAttachment(token.dataset.fileId, true);
-              return;
-            }
-            const text = tokenLeftOfText(range);
-            if (text && range.startOffset > 0) {
-              event.preventDefault();
-              handledInKeyDown();
-              deleteTextBeforeCaret(text.node, range.startOffset, text.token);
-            }
-          }}
+          onPaste={composer.handlePaste}
+          onBeforeInput={composer.handleBeforeInput}
           onKeyDown={(event) => {
             if (event.defaultPrevented) return;
             if (event.key === "Escape" && dictating) {
@@ -973,21 +480,7 @@ export default function AgentComposer({
               submit();
               return;
             }
-            if (event.key !== "Backspace") return;
-            const selection = window.getSelection();
-            if (!selection?.rangeCount || !selection.isCollapsed) return;
-            const range = selection.getRangeAt(0);
-            const token = tokenBeforeCaret(range);
-            if (token?.dataset.fileId) {
-              event.preventDefault();
-              removeAttachment(token.dataset.fileId, true);
-              return;
-            }
-            const text = tokenLeftOfText(range);
-            if (text && range.startOffset > 0) {
-              event.preventDefault();
-              deleteTextBeforeCaret(text.node, range.startOffset, text.token);
-            }
+            composer.handleKeyDown(event);
           }}
         />
         <div className="agents-composer-toolbar">

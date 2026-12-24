@@ -10,13 +10,12 @@ export default function usePopoverLayout<T extends HTMLElement>(
   open: boolean,
   rootRef: RefObject<T | null>,
 ) {
-  const [layout, setLayout] = useState<PopoverLayout>({});
+  const [measured, setMeasured] = useState<{ open: boolean; layout: PopoverLayout }>({
+    open: false,
+    layout: {},
+  });
   useLayoutEffect(() => {
-    if (!open) {
-  // eslint-disable-next-line react/set-state-in-effect -- Clears the measured layout when the popover closes.
-      setLayout({});
-      return;
-    }
+    if (!open) return;
     const root = rootRef.current;
     const box = root?.closest<HTMLElement>(".agents-composer-box");
     const page = root?.closest<HTMLElement>(".agents-workspace-page");
@@ -44,7 +43,7 @@ export default function usePopoverLayout<T extends HTMLElement>(
           ),
         );
       }
-      setLayout(next);
+      setMeasured({ open: true, layout: next });
     };
     update();
     const observer = new ResizeObserver(update);
@@ -55,5 +54,5 @@ export default function usePopoverLayout<T extends HTMLElement>(
       window.removeEventListener("resize", update);
     };
   }, [open, rootRef]);
-  return layout;
+  return open && measured.open ? measured.layout : {};
 }

@@ -28,7 +28,7 @@ A full-height `Dialog` with the `settings-dialog` class.
 | Row | `.settings-row`, min height 52 px, padding `--space-lg --space-xl`, label and description left, control right, `--space-2xl` gap |
 | Section | title at `--font-md`, rows grouped in one bordered card |
 
-Reference: `src/components/SettingsPanel.tsx`. New settings follow `.claude/skills/arc-setting/SKILL.md`. Screens: `screens/settings-*.png`.
+Reference: `src/components/settings/SettingsPanel.tsx`. New settings follow `.claude/skills/arc-setting/SKILL.md`. Screens: `screens/settings-*.png`.
 
 ## Sidebar
 

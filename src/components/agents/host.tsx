@@ -53,10 +53,12 @@ export const browserAgentsHost: AgentsHost = {
   },
 };
 
-const AgentsHostContext = createContext<AgentsHost>(browserAgentsHost);
+const AgentsHostContext = createContext<AgentsHost | null>(null);
 
 export const AgentsHostProvider = AgentsHostContext.Provider;
 
 export function useAgentsHost(): AgentsHost {
-  return useContext(AgentsHostContext);
+  const host = useContext(AgentsHostContext);
+  if (!host) throw new Error("Agents UI requires AgentsHostProvider.");
+  return host;
 }

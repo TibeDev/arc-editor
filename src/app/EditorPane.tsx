@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type * as Monaco from "monaco-editor";
 import { Circle, X } from "lucide-react";
 import {
@@ -11,7 +11,6 @@ import { extensionOf } from "../lib/files";
 import { rovingIndex } from "../lib/a11y";
 import { getMonaco, getOrCreateModel, languageIdForPath } from "../lib/monaco";
 import { applyMonacoTheme } from "../lib/monacoTheme";
-import type { PluginPanelContribution } from "../lib/pluginRuntime";
 import {
   dropPlacementKey,
   isPaneDropEvent,
@@ -21,11 +20,6 @@ import {
   writeEditorTabDrag,
 } from "../lib/splitLayout";
 import type { GroupId, SplitPlacement } from "../lib/splitLayout";
-import type { AppSettings, ThemeDefinition } from "../lib/settings";
-import type {
-  PreviewBrowserTab,
-  PreviewTab,
-} from "../components/Browser";
 import {
   AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
@@ -40,127 +34,98 @@ import "./EditorPane.css";
 import { isImageName, shouldActivatePaneOnHover } from "./helpers";
 import { ImageView } from "./ImageView";
 import { editorOptionsFor } from "./monacoOptions";
-import { PluginViewHost } from "./PluginViewHost";
 import { TabIcon } from "./TabIcon";
 import { IconButton } from "../ui";
+import { useActiveTheme, useAppStores, useEditor, useFileTree, usePreferences, useShell, useTerminals, useWorkspace } from "./state/AppProviders";
+import { usePluginHostContext } from "./state/PluginProvider";
+import { useDebugContext } from "./state/DebugProvider";
+import { AgentsTab, BuildTab, DebugConsoleTab, GithubTab, IssuesTab, PluginTab, PluginViewTab, RunDebugTab } from "./TabPanels";
 import { classifyTabKey, isPanelTabKey, tabLabel } from "./tabs";
-import type {
-  EditorFile,
-  EditorGroup,
-  OpenFile,
-  TerminalSession,
-} from "./types";
 
 const TerminalView = lazy(() => import("../components/TerminalView"));
-const GithubPanel = lazy(() => import("../components/GithubPanel"));
 const Browser = lazy(() => import("../components/Browser"));
 
 export const applyingExternalModelEdit = { active: false };
 
-export function EditorPane({
-  group,
-  file,
-  activeTerminal,
-  terminals,
-  files,
-  onActivate,
-  onChange,
-  onClose,
-  onDropFile,
-  canCreateSplit,
-  onSelect,
-  onTerminalTitleChange,
-  workspace,
-  groupActive,
-  diskConflict,
-  onConflictReload,
-  onConflictKeep,
-  issuesPanel,
-  pluginPanel,
-  builderPanel,
-  agentsPanel,
-  agentsVisible,
-  runDebugPanel,
-  debugConsolePanel,
-  pluginViews,
-  previews,
-  onPreviewChange,
-  onPreviewAddTab,
-  onPreviewCloseTab,
-  onPreviewActivateTab,
-  previewObscured,
-  editorViews,
-  onSelectionChange,
-  breakpointLines,
-  onToggleBreakpointAt,
-  onDebugStart,
-  onDebugStop,
-  onDebugRestart,
-  onDebugStepOver,
-  onDebugStepInto,
-  onDebugStepOut,
-  revealRequest,
-  settings,
-  theme,
-  languageId,
-}: {
-  group: EditorGroup;
-  file?: EditorFile;
-  activeTerminal?: TerminalSession;
-  terminals: TerminalSession[];
-  files: OpenFile[];
-  onActivate: (id: GroupId) => void;
-  onChange: (path: string, content?: string) => void;
-  onClose: (id: GroupId, path: string) => void;
-  onDropFile: (
-    id: GroupId,
-    path: string,
-    placement?: SplitPlacement,
-    selfSoleTab?: boolean,
-  ) => void;
-  canCreateSplit: boolean;
-  onSelect: (id: GroupId, path: string) => void;
-  onTerminalTitleChange: (id: string, title: string) => void;
-  workspace: string;
-  groupActive: boolean;
-  diskConflict?: boolean;
-  onConflictReload?: (path: string) => void;
-  onConflictKeep?: (path: string) => void;
-  issuesPanel: ReactNode;
-  pluginPanel: ReactNode;
-  builderPanel: ReactNode;
-  agentsPanel: (visible: boolean) => ReactNode;
-  agentsVisible: boolean;
-  runDebugPanel: ReactNode;
-  debugConsolePanel: ReactNode;
-  pluginViews: PluginPanelContribution[];
-  previews: PreviewTab[];
-  onPreviewChange: (
-    key: string,
-    tabId: string,
-    patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>,
-  ) => void;
-  onPreviewAddTab: (key: string, url?: string) => void;
-  onPreviewCloseTab: (key: string, tabId: string) => void;
-  onPreviewActivateTab: (key: string, tabId: string) => void;
-  previewObscured: boolean;
-  editorViews: {
-    current: Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>;
+export function EditorPane({ groupId }: { groupId: GroupId }) {
+  const { editor, terminals: terminalStore } = useAppStores();
+  const editorState = useEditor((state) => state);
+  const settings = usePreferences((state) => state.settings);
+  const theme = useActiveTheme();
+  const workspace = useWorkspace((state) => state.workspace);
+  const terminals = useTerminals((state) => state.terminals);
+  const previews = useTerminals((state) => state.previews);
+  const contextMenu = useFileTree((state) => state.contextMenu);
+  const commandPaletteOpen = useShell((state) => state.commandPaletteOpen);
+  const settingsOpen = useShell((state) => state.settingsOpen);
+  const themeMakerOpen = useShell((state) => state.themeMakerOpen);
+  const pluginHost = usePluginHostContext();
+  const { debug } = useDebugContext();
+  const { pluginRuntime } = pluginHost;
+  const group = editorState.groups.find((entry) => entry.id === groupId) ?? {
+    id: groupId,
+    activePath: "",
+    tabs: [],
   };
-  onSelectionChange?: (path: string) => void;
-  breakpointLines: number[];
-  onToggleBreakpointAt: (path: string, line: number) => void;
-  onDebugStart: () => void;
-  onDebugStop: () => void;
-  onDebugRestart: () => void;
-  onDebugStepOver: () => void;
-  onDebugStepInto: () => void;
-  onDebugStepOut: () => void;
-  revealRequest?: { path: string; line: number; nonce: number } | null;
-  settings: AppSettings;
-  theme: ThemeDefinition;
-  languageId?: string;
-}) {
+  const groupActive = editorState.activeGroupId === groupId;
+  const openFiles = editorState.openFiles;
+  const files = openFiles;
+  const file = (() => {
+    const entry = openFiles.find((candidate) => candidate.path === group.activePath);
+    if (!entry) return undefined;
+    return {
+      ...entry,
+      content: editorState.contents.get(group.activePath) ?? "",
+    };
+  })();
+  const languageId = file
+    ? pluginHost.editorLanguageForPath(file.path, file.name)
+    : undefined;
+  const activeTerminal = terminals.find(
+    (terminal) => terminal.key === group.activePath,
+  );
+  const diskConflict = editorState.diskConflicts.has(group.activePath);
+  const pluginViews = pluginRuntime.panels;
+  const editorViews = editor.editorViews;
+  const revealRequest = editorState.revealRequest;
+  const breakpointLines = debug.breakpointLinesFor(group.activePath);
+  const onActivate = editor.setActiveGroupId;
+  const onChange = editor.updateFile;
+  const onClose = (id: GroupId, path: string) => {
+    void editor.closeTab(id, path);
+  };
+  const onDropFile = editor.openDroppedFile;
+  const canCreateSplit = group.tabs.length > 0;
+  const onSelect = editor.setActiveTab;
+  const onTerminalTitleChange = terminalStore.updateTerminalTitle;
+  const onConflictReload = (path: string) => void editor.reloadFromDisk(path);
+  const onConflictKeep = editor.keepBuffer;
+  const onPreviewChange = terminalStore.updatePreview;
+  const onPreviewAddTab = terminalStore.addPreviewTab;
+  const onPreviewCloseTab = terminalStore.closePreviewTab;
+  const onPreviewActivateTab = terminalStore.activatePreviewTab;
+  const previewObscured =
+    commandPaletteOpen ||
+    settingsOpen ||
+    themeMakerOpen ||
+    Boolean(contextMenu);
+  const selectionEventAt = useRef(0);
+  const onSelectionChange = (path: string) => {
+    const now = performance.now();
+    if (now - selectionEventAt.current < 80) return;
+    selectionEventAt.current = now;
+    const context = pluginHost.getPluginEditorContext(path);
+    pluginRuntime.emitEvent("editor:selection-changed", context);
+    pluginRuntime.emitEvent("editor:context-changed", context);
+  };
+  const onToggleBreakpointAt = (path: string, line: number) =>
+    debug.toggleBreakpoint(path, line);
+  const onDebugStart = debug.startOrContinue;
+  const onDebugStop = () => void debug.stop();
+  const onDebugRestart = () => void debug.restart();
+  const onDebugStepOver = debug.stepOver;
+  const onDebugStepInto = debug.stepInto;
+  const onDebugStepOut = debug.stepOut;
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
@@ -206,23 +171,7 @@ export function EditorPane({
       stepInto: onDebugStepInto,
       stepOut: onDebugStepOut,
     };
-  }, [
-    file,
-    languageId,
-    onActivate,
-    onChange,
-    onSelectionChange,
-    onToggleBreakpointAt,
-    onDebugStart,
-    onDebugStop,
-    onDebugRestart,
-    onDebugStepOver,
-    onDebugStepInto,
-    onDebugStepOut,
-    breakpointLines,
-    settings,
-    theme,
-  ]);
+  });
   const hasEditor = Boolean(file && !isImageName(file.name));
   const [dropPreview, setDropPreview] = useState<{
     placement: SplitPlacement | null;
@@ -876,18 +825,14 @@ export function EditorPane({
         ) : (
           <div className="editor-host" ref={host} />
         ))}
-      {group.activePath === GITHUB_TAB_KEY && (
-        <Suspense fallback={<div className="editor-empty" />}>
-          <GithubPanel workspace={workspace} />
-        </Suspense>
-      )}
-      {group.activePath === ISSUES_TAB_KEY && issuesPanel}
-      {group.activePath === PLUGIN_TAB_KEY && pluginPanel}
-      {group.activePath === RUN_DEBUG_TAB_KEY && runDebugPanel}
-      {group.activePath === DEBUG_CONSOLE_TAB_KEY && debugConsolePanel}
+      {group.activePath === GITHUB_TAB_KEY && <GithubTab />}
+      {group.activePath === ISSUES_TAB_KEY && <IssuesTab />}
+      {group.activePath === PLUGIN_TAB_KEY && <PluginTab />}
+      {group.activePath === RUN_DEBUG_TAB_KEY && <RunDebugTab />}
+      {group.activePath === DEBUG_CONSOLE_TAB_KEY && <DebugConsoleTab />}
       {(() => {
         const panel = pluginViewsByKey.get(group.activePath);
-        return panel ? <PluginViewHost panel={panel} /> : null;
+        return panel ? <PluginViewTab panelId={panel.id} /> : null;
       })()}
       {group.tabs.map((key) => {
         const preview = previewsByKey.get(key);
@@ -923,7 +868,7 @@ export function EditorPane({
           className={`builder-host ${group.activePath === BUILDER_TAB_KEY ? "active" : ""}`}
           aria-hidden={group.activePath !== BUILDER_TAB_KEY}
         >
-          {builderPanel}
+          <BuildTab />
         </div>
       )}
       {group.tabs.includes(AGENTS_TAB_KEY) && (
@@ -931,7 +876,7 @@ export function EditorPane({
           className={`agents-host ${group.activePath === AGENTS_TAB_KEY ? "active" : ""}`}
           aria-hidden={group.activePath !== AGENTS_TAB_KEY}
         >
-          {agentsPanel(agentsVisible)}
+          <AgentsTab visible={group.id === editorState.activeGroupId && group.activePath === AGENTS_TAB_KEY} />
         </div>
       )}
       {!file &&

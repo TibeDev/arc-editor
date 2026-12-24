@@ -20,3 +20,4 @@ Format: `NNNN-kebab-title.md` with Status, Context, Decision, Consequences.
 | `0012-native-preview-webviews.md` | Web preview uses native child webviews and Tauri 2.13 |
 | `0013-editor-tab-registry.md` | Editor tabs use one registry, session gate, and animated drop preview |
 | `0014-arc-peer-chat-sharing.md` | Arc computers pair directly with separate peer tokens and qualified owner ids |
+| `0015-react-state-ownership.md` | React state lives in app-local stores with selector subscriptions (supersedes 0003) |
