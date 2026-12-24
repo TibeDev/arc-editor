@@ -3,7 +3,6 @@ import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
-  MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react";
@@ -12,7 +11,8 @@ import { agentsApi } from "../../lib/agents/api";
 import { store, sourceOfId } from "../../lib/agents/store";
 import { ensureProjectTrusted } from "../../lib/agents/trust";
 import type { IssueChatSeed, OpenInEditor } from "../../lib/agents/types";
-import { useAgentsStore } from "../../lib/agents/useAgentsStore";
+import { shallowEqual, useAgentsSelector } from "../../lib/agents/useAgentsStore";
+import type { AgentsState } from "../../lib/agents/store";
 import { showArcPrompt } from "../../lib/dialog";
 import { errorMessage } from "../../lib/errors";
 import { DEFAULT_SETTINGS, SETTINGS_LIMITS } from "../../lib/settings";
@@ -20,6 +20,7 @@ import { createResizeSmoother, setResizeCursor } from "../../lib/resizeSmoother"
 import { collectGroupIds, insertSplit, pruneLayout, resizeLayout, splitPlacementFor } from "../../lib/splitLayout";
 import type { LayoutNode, SplitPlacement } from "../../lib/splitLayout";
 import { Button, IconButton, usePresence } from "../../ui";
+import AgentPaneSplit from "./AgentPaneSplit";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation";
 import AgentSidebar from "./AgentSidebar";
@@ -33,116 +34,33 @@ import {
 } from "./agentPanes";
 import GithubCloneDialog from "./GithubCloneDialog";
 import ProviderInstallDialog from "./ProviderInstallDialog";
-import { AgentsHostProvider, browserAgentsHost } from './host';
+import { AgentsHostProvider } from './host';
 import type { AgentsHost } from './host';
 import "./AgentsWorkspace.css";
 
 const MIN_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.min;
 const MAX_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.max;
-const MIN_PANE_RATIO = 0.15;
-const clampPaneRatio = (ratio: number) =>
-  Math.min(1 - MIN_PANE_RATIO, Math.max(MIN_PANE_RATIO, ratio));
-
-function splitTemplate(ratio: number) {
-  return `minmax(0, ${ratio}fr) 1px minmax(0, ${1 - ratio}fr)`;
-}
-
-function AgentPaneSplit({ node, first, second, onResize, smoothness }: {
-  node: Extract<LayoutNode, { type: "split" }>;
-  first: ReactNode;
-  second: ReactNode;
-  onResize: (ratio: number) => void;
-  smoothness: number;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const dragging = useRef(false);
-  const liveRatio = useRef<number | null>(null);
-  const vertical = node.direction === "vertical";
-  useLayoutEffect(() => {
-    const ratio = liveRatio.current;
-    const element = ref.current;
-    if (ratio === null || !element) return;
-    const next = splitTemplate(ratio);
-    if (vertical) element.style.gridTemplateColumns = next;
-    else element.style.gridTemplateRows = next;
-  });
-  const beginResize = (event: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || dragging.current) return;
-    const box = ref.current?.getBoundingClientRect();
-    if (!box) return;
-    event.preventDefault();
-    event.stopPropagation();
-    dragging.current = true;
-    const size = vertical ? box.width : box.height;
-    let moved = false;
-    let targetRatio = node.ratio;
-    const smoother = createResizeSmoother((px) => {
-      const ratio = px / size;
-      liveRatio.current = ratio;
-      const element = ref.current;
-      if (!element) return;
-      const next = splitTemplate(ratio);
-      if (vertical) element.style.gridTemplateColumns = next;
-      else element.style.gridTemplateRows = next;
-    }, smoothness);
-    smoother.reset(node.ratio * size);
-    setResizeCursor(vertical ? "col-resize" : "row-resize");
-    const onMove = (moveEvent: PointerEvent | MouseEvent) => {
-      moved = true;
-      targetRatio = clampPaneRatio(vertical
-        ? (moveEvent.clientX - box.left) / box.width
-        : (moveEvent.clientY - box.top) / box.height);
-      smoother.setTarget(targetRatio * size);
-    };
-    const finish = () => {
-      dragging.current = false;
-      smoother.finish();
-      liveRatio.current = null;
-      setResizeCursor(null);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("mouseup", finish);
-      window.removeEventListener("pointercancel", finish);
-      window.removeEventListener("blur", finish);
-      if (moved) onResize(targetRatio);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("mouseup", finish);
-    window.addEventListener("pointercancel", finish);
-    window.addEventListener("blur", finish);
-  };
-  const resizeWithKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const back = vertical ? "ArrowLeft" : "ArrowUp";
-    const forward = vertical ? "ArrowRight" : "ArrowDown";
-    if (event.key !== back && event.key !== forward) return;
-    event.preventDefault();
-    onResize(clampPaneRatio(node.ratio + (event.key === forward ? 0.05 : -0.05)));
-  };
-  const template = splitTemplate(node.ratio);
-  return (
-    <div
-      ref={ref}
-      className={`agents-pane-split ${node.direction}`}
-      style={vertical ? { gridTemplateColumns: template } : { gridTemplateRows: template }}
-    >
-      <div className="agents-pane-slot">{first}</div>
-      <div
-        className={`agents-pane-divider ${node.direction}`}
-        role="separator"
-        tabIndex={0}
-        aria-label="Resize chats"
-        aria-orientation={vertical ? "vertical" : "horizontal"}
-        onPointerDown={beginResize}
-        onMouseDown={beginResize}
-        onKeyDown={resizeWithKeyboard}
-      />
-      <div className="agents-pane-slot">{second}</div>
-    </div>
-  );
-}
+const selectAgentsWorkspace = (state: AgentsState) => ({
+  activeProjectId: state.activeProjectId,
+  activeSubagentId: state.activeSubagentId,
+  activeThreadId: state.activeThreadId,
+  availability: state.availability,
+  catalogs: state.catalogs,
+  chatSeed: state.chatSeed,
+  composerSeed: state.composerSeed,
+  computers: state.computers,
+  detail: state.detail,
+  error: state.error,
+  installProviderId: state.installProviderId,
+  modelsByProvider: state.modelsByProvider,
+  paneDetails: state.paneDetails,
+  projects: state.projects,
+  providers: state.providers,
+  status: state.status,
+  statusBySource: state.statusBySource,
+  subagentDetail: state.subagentDetail,
+  threads: state.threads,
+});
 
 export default function AgentsWorkspace({
   editorWorkspace,
@@ -165,7 +83,7 @@ export default function AgentsWorkspace({
   openInEditor = "arc",
   onOpenInEditorChange = () => undefined,
   showSidebarToggle = true,
-  host = browserAgentsHost,
+  host,
   lightSurface = false,
 }: {
   editorWorkspace: string;
@@ -188,10 +106,10 @@ export default function AgentsWorkspace({
   openInEditor?: OpenInEditor;
   onOpenInEditorChange?: (editor: OpenInEditor) => void;
   showSidebarToggle?: boolean;
-  host?: AgentsHost;
+  host: AgentsHost;
   lightSurface?: boolean;
 }) {
-  const state = useAgentsStore();
+  const state = useAgentsSelector(selectAgentsWorkspace, shallowEqual);
   const pageRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [freshDrafts, setFreshDrafts] = useState<Record<string, string>>({});
@@ -694,8 +612,9 @@ export default function AgentsWorkspace({
   useEffect(() => {
     if (!state.chatSeed) return;
     const seed = store.takeChatSeed();
-    // eslint-disable-next-line react/set-state-in-effect -- Starts the one-time chat request queued by the Issues panel.
-    if (seed) void startSeededChat(seed);
+    if (!seed) return;
+    const timer = window.setTimeout(() => void startSeededChat(seed), 0);
+    return () => window.clearTimeout(timer);
   }, [state.chatSeed]);
 
   const renderPane = (node: LayoutNode, first: boolean): ReactNode => {

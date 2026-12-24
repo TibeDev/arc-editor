@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type {
   PluginCommand,
@@ -7,6 +6,7 @@ import type {
 } from "../../lib/pluginRuntime";
 import type { GroupId } from "../../lib/splitLayout";
 import type { EditorGroup } from "../types";
+import { useAppStores, useShell } from "../state/AppProviders";
 
 export function useCommandPalette({
   openWorkspace,
@@ -84,8 +84,23 @@ export function useCommandPalette({
   stopDebugging: () => void;
   restartDebugging: () => void;
 }) {
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [commandQuery, setCommandQuery] = useState("");
+  const { shell } = useAppStores();
+  const commandPaletteOpen = useShell((state) => state.commandPaletteOpen);
+  const commandQuery = useShell((state) => state.commandQuery);
+  const setCommandPaletteOpen: Dispatch<SetStateAction<boolean>> = (update) =>
+    shell.setState({
+      commandPaletteOpen:
+        typeof update === "function"
+          ? update(shell.getState().commandPaletteOpen)
+          : update,
+    });
+  const setCommandQuery: Dispatch<SetStateAction<string>> = (update) =>
+    shell.setState({
+      commandQuery:
+        typeof update === "function"
+          ? update(shell.getState().commandQuery)
+          : update,
+    });
 
   const appCommands: PluginCommandDefinition[] = [
     { id: "open-folder", title: "Open Folder", run: () => openWorkspace() },

@@ -7,6 +7,7 @@ import "../styles/app-themes.css";
 import "./preview.css";
 import { APP_SETTINGS_VERSION, APP_THEMES, BUILTIN_THEMES, resolveInterfaceFont, themeCss } from "../lib/settings";
 import { installTauriMock } from "./tauriMock";
+import { AppProviders } from "../app/state/AppProviders";
 import { PREVIEW_THEMES, previewSettings, previewThemes } from './fixtures/settings';
 import type { PreviewThemeId } from './fixtures/settings';
 import { PREVIEW_WORKSPACE } from "./fixtures/workspace";
@@ -15,7 +16,7 @@ import RunDebugPanel from "../components/RunDebugPanel";
 import DebugConsole from "../components/DebugConsole";
 import DebugToolbar from "../components/DebugToolbar";
 
-const SettingsPanel = lazy(() => import("../components/SettingsPanel"));
+const SettingsPanel = lazy(() => import("../components/settings/SettingsPanel"));
 const GithubPanel = lazy(() => import("../components/GithubPanel"));
 const IssuesPanel = lazy(() => import("../components/IssuesPanel"));
 const PluginPanel = lazy(() => import("../components/PluginPanel"));
@@ -41,30 +42,12 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
   switch (surface) {
     case "settings":
       return (
-        <SettingsPanel
-          settings={settings}
-          themes={themes}
-          appThemes={APP_THEMES}
-          onChange={noop}
-          onClose={noop}
-          onOpenThemeMaker={noop}
-          onOpenAppThemeBuilder={noop}
-          onOpenAppThemesFolder={noop}
-          customThemeIds={customThemeIds}
-          customAppThemeIds={new Set()}
-          onDeleteTheme={noop}
-          onDeleteAppTheme={noop}
-          onRefreshThemes={async () => undefined}
-          appVersion="0.0.0-preview"
-          updateAvailable={null}
-          updateChecking={false}
-          updateInstalling={false}
-          updateProgress={{ downloaded: 0, total: null }}
-          updateError=""
-          onCheckForUpdates={noop}
-          onInstallUpdate={noop}
-          initialCategory={initialCategory}
-        />
+        <AppProviders>
+          <SettingsPanel
+            onClose={noop}
+            initialCategory={initialCategory}
+          />
+        </AppProviders>
       );
     case "github":
       return (
@@ -316,8 +299,8 @@ export async function renderPreview(root: Root, params: URLSearchParams): Promis
   const width = Number(params.get("width"));
   if (Number.isFinite(width) && width > 0) document.documentElement.style.setProperty("--preview-width", `${width}px`);
 
+  seedAppStorage(themeId);
   if (surface === "app") {
-    seedAppStorage(themeId);
     const { default: App } = await import("../App");
     root.render(
       <StrictMode>

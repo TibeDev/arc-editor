@@ -3,12 +3,13 @@ import { Fragment } from "react";
 import { X } from "lucide-react";
 import { Button, IconButton } from "../ui";
 import type { PluginStatusItem } from "../lib/pluginRuntime";
+import { useAppStores, useEditor, usePreferences } from "./state/AppProviders";
+import { SplitContainer } from "./SplitContainer";
+import { EditorPane } from "./EditorPane";
 import type { LayoutNode } from "../lib/splitLayout";
 import { toolbarDropTarget } from "./helpers";
 
 export function EditorArea({
-  layout,
-  renderLayout,
   pluginStatusItems,
   runPluginStatusItem,
   toolbarDrag,
@@ -21,8 +22,6 @@ export function EditorArea({
   setMessage,
   onUndoDeletion,
 }: {
-  layout: LayoutNode;
-  renderLayout: (node: LayoutNode) => ReactNode;
   pluginStatusItems: PluginStatusItem[];
   runPluginStatusItem: (item: PluginStatusItem) => Promise<void>;
   toolbarDrag: {
@@ -67,6 +66,24 @@ export function EditorArea({
   setMessage: (update: string | ((current: string) => string)) => void;
   onUndoDeletion?: () => void | Promise<void>;
 }) {
+  const { editor } = useAppStores();
+  const layout = useEditor((state) => state.layout);
+  const smoothness = usePreferences((state) => state.settings.resizeSmoothness);
+  const renderLayout = (node: LayoutNode): ReactNode => {
+    if (node.type === "split") {
+      return (
+        <SplitContainer
+          key={node.id}
+          node={node}
+          onResize={editor.resizeSplit}
+          smoothness={smoothness}
+          first={renderLayout(node.first)}
+          second={renderLayout(node.second)}
+        />
+      );
+    }
+    return <EditorPane key={node.groupId} groupId={node.groupId} />;
+  };
   return (
     <section className="editor-root">
       <div className="editor-content">{renderLayout(layout)}</div>

@@ -237,10 +237,12 @@ export default function IssuesPanel({
   useEffect(() => {
     activeFilterRef.current = repoFilter;
     const cached = issuesCache.get(repoFilter);
-    // eslint-disable-next-line react/set-state-in-effect -- Restores the cached page for the selected filter.
-    applyEntry(cached ?? null, !cached);
-    if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) return;
-    void loadPage(repoFilter, 1, true);
+    const fresh = Boolean(cached && Date.now() - cached.fetchedAt < CACHE_TTL);
+    const timer = window.setTimeout(() => {
+      applyEntry(cached ?? null, !cached);
+      if (!fresh) void loadPage(repoFilter, 1, true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [repoFilter]);
 
   const changeView = (next: ViewMode) => {

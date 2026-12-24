@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
-  DragEvent as ReactDragEvent,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode,
@@ -22,139 +21,181 @@ import {
 } from "lucide-react";
 import { Button, IconButton, Input, useAnchoredPopover, usePresence } from "../ui";
 import type { DiskFile, TreeNode } from "../lib/files";
-import type { AppSettings } from "../lib/settings";
 import { FileIcon } from "./FileIcon";
 import { focusOnMount, parentDirectory } from "./helpers";
 import { MIN_VIEWER_WIDTH } from "./constants";
-import type { ContextMenuState, NewItemKind } from "./types";
+import type { NewItemKind } from "./types";
+import { makeTree } from "../lib/files";
+import { useAppStores, useFileTree, usePreferences, useWorkspace } from "./state/AppProviders";
+import { useStoreSelector } from "./state/store";
 
 export function FileExplorer({
-  workspace,
-  viewerOpen,
-  viewerWidth,
-  dragPreview,
-  settings,
   fileExplorerRef,
-  treeScrollRef,
-  treeScrollTop,
-  treeViewportHeight,
-  tree,
-  visibleTreeNodes,
-  treeWindowStart,
-  treeWindowEnd,
-  expanded,
-  selectedPaths,
-  selectedPath,
-  profileBar,
-  selectedDirectory,
-  dropTargetPath,
-  newItemKind,
-  renamingPath,
-  renameName,
-  newItemName,
-  filter,
-  deferredFilter,
-  searchOpen,
-  filteredFiles,
-  createAnchorVisible,
-  pendingTreeScrollTopRef,
-  treeScrollFrameRef,
-  selectionAnchorRef,
-  openWorkspace,
-  setSettingsOpen,
-  setSearchOpen,
-  setFilter,
-  startCreating,
-  setViewerOpen,
   beginViewerResize,
-  updateSettings,
-  handleTreeDragOver,
-  handleTreeDrop,
-  startTreeDrag,
-  setDropTargetPath,
-  selectContextEntry,
-  setContextMenu,
-  selectTreeEntry,
-  openFile,
-  setSelectedDirectory,
-  setExpanded,
-  renameEntry,
-  setRenamingPath,
-  setRenameName,
-  setNewItemKind,
-  setNewItemName,
-  createFile,
-  createFolder,
-  setSelectedPaths,
-  setSelectedPath,
-  setTreeScrollTop,
+  profileBar,
 }: {
-  workspace: string;
-  viewerOpen: boolean;
-  viewerWidth: number;
-  dragPreview?: boolean;
-  openWorkspace: () => Promise<void>;
-  settings: AppSettings;
   fileExplorerRef: RefObject<HTMLElement | null>;
-  treeScrollRef: RefObject<HTMLDivElement | null>;
-  treeScrollTop: number;
-  treeViewportHeight: number;
-  tree: TreeNode[];
-  visibleTreeNodes: { node: TreeNode; depth: number }[];
-  treeWindowStart: number;
-  treeWindowEnd: number;
-  expanded: Set<string>;
-  selectedPaths: Set<string>;
-  selectedPath: string;
-  profileBar?: ReactNode;
-  selectedDirectory: string;
-  dropTargetPath: string | null;
-  newItemKind: NewItemKind | null;
-  renamingPath: string;
-  renameName: string;
-  newItemName: string;
-  filter: string;
-  deferredFilter: string;
-  searchOpen: boolean;
-  filteredFiles: DiskFile[];
-  createAnchorVisible: boolean;
-  pendingTreeScrollTopRef: RefObject<number>;
-  treeScrollFrameRef: RefObject<number | null>;
-  selectionAnchorRef: RefObject<string>;
-  setSettingsOpen: (open: boolean) => void;
-  setSearchOpen: (update: boolean | ((current: boolean) => boolean)) => void;
-  setFilter: (filter: string) => void;
-  startCreating: (kind: NewItemKind) => void;
-  setViewerOpen: (open: boolean) => void;
   beginViewerResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  updateSettings: (patch: Partial<AppSettings>) => void;
-  handleTreeDragOver: (
-    event: ReactDragEvent<HTMLElement>,
-    destination: string,
-  ) => void;
-  handleTreeDrop: (
-    event: ReactDragEvent<HTMLElement>,
-    destination: string,
-  ) => void;
-  startTreeDrag: (event: ReactDragEvent<HTMLElement>, entry: DiskFile) => void;
-  setDropTargetPath: (path: string | null) => void;
-  selectContextEntry: (entry: DiskFile) => void;
-  setContextMenu: (menu: ContextMenuState | null) => void;
-  selectTreeEntry: (event: ReactMouseEvent, entry: DiskFile) => boolean;
-  openFile: (entry: DiskFile) => Promise<void>;
-  setSelectedDirectory: (path: string) => void;
-  setExpanded: (update: (current: Set<string>) => Set<string>) => void;
-  renameEntry: (target: DiskFile, input: string) => Promise<void>;
-  setRenamingPath: (update: string | ((current: string) => string)) => void;
-  setRenameName: (name: string) => void;
-  setNewItemKind: (kind: NewItemKind | null) => void;
-  setNewItemName: (name: string) => void;
-  createFile: (input: string) => Promise<void>;
-  createFolder: (input: string) => Promise<void>;
-  setSelectedPaths: (paths: Set<string>) => void;
-  setSelectedPath: (path: string) => void;
-  setTreeScrollTop: (top: number) => void;
+  profileBar?: ReactNode;
 }) {
+  const stores = useAppStores();
+  const { workspace: workspaceStore, editor, fileTree, preferences, shell, orchestrator } = stores;
+  const workspace = useWorkspace((state) => state.workspace);
+  const files = useWorkspace((state) => state.files);
+  const settings = usePreferences((state) => state.settings);
+  const tree = useMemo(() => makeTree(files), [files]);
+  const viewerOpen = useFileTree((state) => state.viewerOpen);
+  const viewerPreviewWidth = useFileTree((state) => state.viewerPreviewWidth);
+  const viewerWidth = viewerPreviewWidth ?? settings.sidebarWidth;
+  const dragPreview = viewerPreviewWidth !== null;
+  const expanded = useStoreSelector(fileTree.expanded, (state) => state.expanded);
+  const selectedPaths = useFileTree((state) => state.selectedPaths);
+  const selectedPath = useFileTree((state) => state.selectedPath);
+  const selectedDirectory = useFileTree((state) => state.selectedDirectory);
+  const dropTargetPath = useFileTree((state) => state.dropTargetPath);
+  const newItemKind = useFileTree((state) => state.newItemKind);
+  const newItemName = useFileTree((state) => state.newItemName);
+  const renamingPath = useFileTree((state) => state.renamingPath);
+  const renameName = useFileTree((state) => state.renameName);
+  const filter = useFileTree((state) => state.filter);
+  const searchOpen = useFileTree((state) => state.searchOpen);
+  const deferredFilter = useDeferredValue(filter);
+  const normalizedFilter = deferredFilter.trim().toLowerCase();
+  const filteredFiles = useMemo(
+    () =>
+      normalizedFilter
+        ? files.filter(
+            (file) =>
+              file.kind === "file" &&
+              file.path.toLowerCase().includes(normalizedFilter),
+          )
+        : [],
+    [files, normalizedFilter],
+  );
+  const visibleTreeNodes = useMemo(() => {
+    const visible: { node: TreeNode; depth: number }[] = [];
+    const visit = (nodes: TreeNode[], depth: number) =>
+      nodes.forEach((node) => {
+        visible.push({ node, depth });
+        if (node.kind === "directory" && expanded.has(node.path))
+          visit(node.children ?? [], depth + 1);
+      });
+    visit(tree, 0);
+    return visible;
+  }, [expanded, tree]);
+  const visibleTreeEntries = useMemo(
+    () => visibleTreeNodes.map(({ node }) => node),
+    [visibleTreeNodes],
+  );
+  const createAnchorVisible = useMemo(
+    () =>
+      Boolean(selectedDirectory) &&
+      visibleTreeNodes.some(
+        ({ node }) =>
+          node.kind === "directory" && node.path === selectedDirectory,
+      ),
+    [selectedDirectory, visibleTreeNodes],
+  );
+  const [treeScrollTop, setTreeScrollTopState] = useState(0);
+  const [treeViewportHeight, setTreeViewportHeightState] = useState(480);
+  const treeScrollRef = useRef<HTMLDivElement>(null);
+  const treeScrollFrameRef = useRef<number | null>(null);
+  const pendingTreeScrollTopRef = useRef(0);
+  const treeWindowStart = Math.max(0, Math.floor(treeScrollTop / 24) - 8);
+  const treeWindowEnd = Math.min(
+    visibleTreeNodes.length,
+    treeWindowStart + Math.ceil(treeViewportHeight / 24) + 16,
+  );
+  void workspaceStore;
+  void editor;
+  void fileTree;
+  void preferences;
+  void shell;
+  void orchestrator;
+  const openWorkspace = orchestrator.openWorkspace;
+  const updateSettings = preferences.updateSettings;
+  const setSettingsOpen = (open: boolean) => shell.setSettingsOpen(open);
+  const setSearchOpen = (update: boolean | ((current: boolean) => boolean)) =>
+    fileTree.setState({
+      searchOpen:
+        typeof update === "function"
+          ? update(fileTree.getState().searchOpen)
+          : update,
+    });
+  const setFilter = (value: string) => fileTree.setState({ filter: value });
+  const startCreating = fileTree.startCreating;
+  const setViewerOpen = (open: boolean) => fileTree.setViewerOpen(open);
+  const handleTreeDragOver = fileTree.handleTreeDragOver;
+  const handleTreeDrop = fileTree.handleTreeDrop;
+  const startTreeDrag = fileTree.startTreeDrag;
+  const setDropTargetPath = fileTree.setDropTargetPath;
+  const selectContextEntry = fileTree.selectContextEntry;
+  const setContextMenu = fileTree.setContextMenu;
+  const selectTreeEntry = (event: ReactMouseEvent, entry: DiskFile) =>
+    fileTree.selectTreeEntry(
+      event,
+      entry,
+      normalizedFilter ? filteredFiles : visibleTreeEntries,
+    );
+  const openFile = (entry: DiskFile) => editor.openFile(entry);
+  const setSelectedDirectory = (path: string) =>
+    fileTree.setSelectedDirectory(path);
+  const setSelectedPaths = (paths: Set<string>) =>
+    fileTree.setSelectedPaths(paths);
+  const setSelectedPath = (path: string) => fileTree.setSelectedPath(path);
+  const setExpanded = (update: (current: Set<string>) => Set<string>) =>
+    fileTree.setExpanded(update);
+  const renameEntry = fileTree.renameEntry;
+  const setRenamingPath = (
+    update: string | ((current: string) => string),
+  ) =>
+    fileTree.setState({
+      renamingPath:
+        typeof update === "function"
+          ? update(fileTree.getState().renamingPath)
+          : update,
+    });
+  const setRenameName = (name: string) =>
+    fileTree.setState({ renameName: name });
+  const setNewItemKind = (kind: NewItemKind | null) =>
+    fileTree.setState({ newItemKind: kind });
+  const setNewItemName = (name: string) =>
+    fileTree.setState({ newItemName: name });
+  const createFile = fileTree.createFile;
+  const createFolder = fileTree.createFolder;
+  const setTreeScrollTop = (top: number) => setTreeScrollTopState(top);
+  const selectionAnchorRef = fileTree.selectionAnchor;
+
+  useEffect(() => {
+    const element = treeScrollRef.current;
+    if (!element) return;
+    const updateHeight = () => setTreeViewportHeightState(element.clientHeight);
+    element.scrollTop = 0;
+    setTreeScrollTopState(0);
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [viewerOpen, workspace]);
+
+  useEffect(() => {
+    if (!newItemKind) return;
+    const container = treeScrollRef.current;
+    if (!container) return;
+    const index = selectedDirectory
+      ? visibleTreeNodes.findIndex(
+          ({ node }) => node.path === selectedDirectory,
+        )
+      : -1;
+    const top = Math.max(0, index) * 24;
+    if (
+      top < container.scrollTop ||
+      top + 48 > container.scrollTop + container.clientHeight
+    ) {
+      container.scrollTop = Math.max(0, top - 24);
+    }
+  }, [newItemKind, selectedDirectory, visibleTreeNodes]);
+
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLDivElement>(null);

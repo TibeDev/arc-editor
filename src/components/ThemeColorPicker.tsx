@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { useAnchoredPopover } from "../ui";
 import "./ThemeMaker.css";
@@ -44,8 +44,20 @@ function hexWithRgb(hex: string, rgb: number[]) {
 export default function ThemeColorPicker({ label, value, onChange, onOpenChange, disabled = false, align = "end" }: { label: string; value: string; onChange: (value: string) => void; onOpenChange?: (open: boolean) => void; disabled?: boolean; align?: "start" | "end" }) {
   const [open, setOpen] = useState(false);
   const [opensAbove, setOpensAbove] = useState(false);
-  const [hexDraft, setHexDraft] = useState(value.slice(0, 7));
-  const [hsv, setHsv] = useState(() => hsvFromRgb(rgbFromHex(value)));
+  const [hexEdit, setHexEdit] = useState<{ value: string; draft: string } | null>(null);
+  const hexDraft =
+    hexEdit && hexEdit.value === value ? hexEdit.draft : value.slice(0, 7);
+  const setHexDraft = (draft: string) => setHexEdit({ value, draft });
+  const [hsvEdit, setHsvEdit] = useState<{
+    value: string;
+    hsv: ReturnType<typeof hsvFromRgb>;
+  } | null>(null);
+  const hsv =
+    hsvEdit && hsvEdit.value === value
+      ? hsvEdit.hsv
+      : hsvFromRgb(rgbFromHex(value));
+  const setHsv = (next: ReturnType<typeof hsvFromRgb>) =>
+    setHsvEdit({ value, hsv: next });
   const anchor = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   useAnchoredPopover({
@@ -56,11 +68,6 @@ export default function ThemeColorPicker({ label, value, onChange, onOpenChange,
       ? align === "start" ? "top-start" : "top-end"
       : align === "start" ? "bottom-start" : "bottom-end",
   });
-  useEffect(() => {
-  // eslint-disable-next-line react/set-state-in-effect -- Syncs the editable draft with the controlled colour value.
-    setHexDraft(value.slice(0, 7));
-    setHsv(hsvFromRgb(rgbFromHex(value)));
-  }, [value]);
   useLayoutEffect(() => {
     if (!open || !anchor.current || !popover.current) return;
     const scrollContainer = anchor.current.closest<HTMLElement>(".settings-scroll, .theme-maker-scroll, .bw-scroll, .arc-plugin-scroll");

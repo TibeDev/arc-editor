@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   Archive,
   ChevronDown,
@@ -27,6 +27,7 @@ import { Button, IconButton, Input, useAnchoredPopover } from "../../ui";
 import { menuIndex, typeaheadIndex } from "../../lib/a11y";
 import { startThreadDrag } from "./agentPanes";
 import AgentStatusDot from "./AgentStatusDot";
+import AgentSubagentList from "./AgentSubagentList";
 import ProviderIcon from "./ProviderIcon";
 import useMenuKeyboard from "./useMenuKeyboard";
 
@@ -181,14 +182,29 @@ export default function AgentSidebar({
   closing?: boolean;
   onClose?: () => void;
 }) {
-  const [expanded, setExpanded] = useState<Set<string>>(
-    () => new Set(activeProjectId ? [activeProjectId] : []),
-  );
+  const [expansion, setExpansion] = useState<{
+    activeProjectId: string | null;
+    expanded: Set<string>;
+  }>(() => ({
+    activeProjectId,
+    expanded: new Set(activeProjectId ? [activeProjectId] : []),
+  }));
+  const expanded =
+    expansion.activeProjectId === activeProjectId
+      ? expansion.expanded
+      : new Set(activeProjectId ? [activeProjectId] : []);
+  const setExpanded = (
+    update: Set<string> | ((current: Set<string>) => Set<string>),
+  ) => {
+    setExpansion({
+      activeProjectId,
+      expanded: typeof update === "function" ? update(expanded) : update,
+    });
+  };
   const [archivedOpen, setArchivedOpen] = useState<Set<string>>(new Set());
   const [expandedSubagentThreads, setExpandedSubagentThreads] = useState<Set<string>>(
     new Set(),
   );
-  const [subagentShowAll, setSubagentShowAll] = useState<Set<string>>(new Set());
   const [renamingId, setRenamingId] = useState("");
   const [renameValue, setRenameValue] = useState("");
   const [contextMenu, setContextMenu] = useState<{
@@ -214,17 +230,6 @@ export default function AgentSidebar({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuReturnFocusRef = useRef<HTMLElement | null>(null);
   const search = query.trim().toLowerCase();
-
-  useEffect(() => {
-    if (activeProjectId) {
-  // eslint-disable-next-line react/set-state-in-effect -- Expands the sidebar for the active project.
-      setExpanded((current) =>
-        current.has(activeProjectId)
-          ? current
-          : new Set(current).add(activeProjectId),
-      );
-    }
-  }, [activeProjectId]);
 
   useAnchoredPopover({
     active: Boolean(contextMenu),
@@ -367,74 +372,6 @@ export default function AgentSidebar({
     });
   };
 
-  const renderSubagents = (
-    threadId: string,
-    subagents: AgentThreadSummary["subagents"],
-    parentId: string | undefined,
-    depth: number,
-    rows: ReactNode[],
-  ) => {
-    const children = subagents.filter(
-      (subagent) => (subagent.parentSubagentId ?? undefined) === parentId,
-    );
-    if (!children.length) return;
-    const showAllKey = `${threadId}:${parentId ?? "root"}`;
-    const visible = subagentShowAll.has(showAllKey)
-      ? children
-      : children.slice(0, 20);
-    for (const subagent of visible) {
-      rows.push(
-        <li
-          key={subagent.id}
-          className={`agents-subagent-row${subagent.id === activeSubagentId ? " active" : ""}`}
-          style={
-            {
-              "--agents-subagent-depth": Math.min(depth, 2),
-            } as CSSProperties
-          }
-        >
-          <Button
-            variant="ghost"
-            className="agents-subagent-button"
-            aria-current={
-              subagent.id === activeSubagentId ? "true" : undefined
-            }
-            onClick={() => onOpenSubagent(subagent.id)}
-          >
-            <AgentStatusDot status={subagent.status} />
-            <span className="agents-subagent-title">
-              {subagent.title || subagent.agent || "Subagent"}
-            </span>
-            {subagent.lastActivity ? (
-              <span className="agents-subagent-activity">
-                {subagent.lastActivity}
-              </span>
-            ) : null}
-          </Button>
-        </li>,
-      );
-      renderSubagents(threadId, subagents, subagent.id, depth + 1, rows);
-    }
-    if (children.length > visible.length) {
-      rows.push(
-        <li key={`${showAllKey}:more`} className="agents-subagent-more">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="agents-subagent-showall"
-            onClick={() =>
-              setSubagentShowAll((current) =>
-                new Set(current).add(showAllKey),
-              )
-            }
-          >
-            Show all
-          </Button>
-        </li>,
-      );
-    }
-  };
-
   const renderThread = (thread: AgentThreadSummary) => {
     if (renamingId === thread.id) {
       return (
@@ -472,10 +409,6 @@ export default function AgentSidebar({
         subagent.status === "waiting" ||
         subagent.status === "unknown",
     );
-    const subagentRows: ReactNode[] = [];
-    if (expandedSubagentThreads.has(thread.id)) {
-      renderSubagents(thread.id, subagents, undefined, 0, subagentRows);
-    }
     return (
       <li
         key={thread.id}
@@ -608,7 +541,12 @@ export default function AgentSidebar({
             id={`agents-subagents-${thread.id}`}
             className="agents-subagent-list"
           >
-            {subagentRows}
+            <AgentSubagentList
+              threadId={thread.id}
+              subagents={subagents}
+              activeSubagentId={activeSubagentId}
+              onOpenSubagent={onOpenSubagent}
+            />
           </ul>
         ) : null}
       </li>

@@ -69,8 +69,11 @@ export default function AgentTerminalPane({
 
   useEffect(() => {
     if (!started || !committed || launch) return;
-  // eslint-disable-next-line react/set-state-in-effect -- Launching the terminal sets busy state before the async launch.
-    void run(() => store.launchTerminal(thread.id));
+    const timer = window.setTimeout(
+      () => void run(() => store.launchTerminal(thread.id)),
+      0,
+    );
+    return () => window.clearTimeout(timer);
   }, [started, committed, thread.id]);
 
   const start = () =>

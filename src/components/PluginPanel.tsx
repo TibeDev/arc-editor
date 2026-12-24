@@ -184,8 +184,9 @@ export default function PluginPanel({
   }, []);
 
   useEffect(() => {
-  // eslint-disable-next-line react/set-state-in-effect -- Loads the marketplace when its tab opens.
-    if (tab === "marketplace") void loadMarketplace();
+    if (tab !== "marketplace") return;
+    const timer = window.setTimeout(() => void loadMarketplace(), 0);
+    return () => window.clearTimeout(timer);
   }, [tab, loadMarketplace]);
 
   useEffect(() => {
@@ -193,8 +194,9 @@ export default function PluginPanel({
     const exists = (marketplace?.plugins ?? []).some(
       (entry) => entry.id === selectedMarketplaceId && entry.type === marketplaceType,
     );
-    // eslint-disable-next-line react/set-state-in-effect -- Closes the detail when its entry leaves the index or active tab.
-    if (!exists) setSelectedMarketplaceId(null);
+    if (exists) return;
+    const timer = window.setTimeout(() => setSelectedMarketplaceId(null), 0);
+    return () => window.clearTimeout(timer);
   }, [marketplace, marketplaceType, selectedMarketplaceId]);
 
   useEffect(() => {

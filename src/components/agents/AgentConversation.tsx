@@ -1,13 +1,11 @@
-import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useState } from "react";
 import {
-  Check,
-  ChevronDown,
   PanelLeftClose,
   PanelLeftOpen,
   SquareTerminal,
   X,
 } from "lucide-react";
-import { Button, IconButton, useAnchoredPopover } from "../../ui";
+import { Button, IconButton } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import type {
   AgentComputer,
@@ -32,7 +30,7 @@ import { useAgentsHost } from "./host";
 import ProviderIcon from "./ProviderIcon";
 import AgentTranscript from "./AgentTranscript";
 import OpenInEditorButton from "./OpenInEditorButton";
-import useMenuKeyboard from "./useMenuKeyboard";
+import ProjectSwitcher from "./AgentProjectSwitcher";
 
 
 function formatWorked(startedAt: string, endedAt: string): string {
@@ -42,124 +40,6 @@ function formatWorked(startedAt: string, endedAt: string): string {
   const rest = seconds % 60;
   const minuteText = `${minutes} minute${minutes === 1 ? "" : "s"}`;
   return rest ? `Worked for ${minuteText} ${rest} second${rest === 1 ? "" : "s"}` : `Worked for ${minuteText}`;
-}
-
-
-function ProjectSwitcher({
-  projects,
-  computers,
-  projectId,
-  projectName,
-  onSwitchProject,
-}: {
-  projects: AgentProject[];
-  computers: AgentComputer[];
-  projectId: string;
-  projectName: string;
-  onSwitchProject: (projectId: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLSpanElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menu = useMenuKeyboard({
-    open,
-    onClose: () => setOpen(false),
-    rootRef,
-    triggerRef,
-    itemsDependency: projects.length,
-  });
-  useAnchoredPopover({
-    active: open,
-    popoverRef: menu.menuRef,
-    anchorRef: rootRef,
-    placement: "bottom-center",
-  });
-  const localId = computers.find((computer) => computer.local)?.id;
-  const sections =
-    computers.length > 0
-      ? computers
-          .map((computer) => ({
-            id: computer.id,
-            name: computer.name.trim() || "Arc computer",
-            projects: projects.filter(
-              (project) =>
-                (project.sourceId ??
-                  sourceOfId(project.id) ??
-                  localId ??
-                  "local") === computer.id,
-            ),
-          }))
-          .filter((section) => section.projects.length > 0)
-      : [{ id: "local", name: "", projects }];
-  return (
-    <span className="agents-start-project-switcher" ref={rootRef}>
-      <Button
-        ref={triggerRef}
-        variant="ghost"
-        className="agents-start-project-trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => {
-          if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}
-      >
-        {projectName}
-        <ChevronDown size={14} />
-      </Button>
-      {open ? (
-        <div
-          ref={menu.menuRef}
-          popover="manual"
-          className="agents-start-project-menu ui-menu"
-          role="menu"
-          aria-label="Switch project"
-          tabIndex={-1}
-          onKeyDown={menu.onMenuKeyDown}
-        >
-          {sections.map((section) => (
-            <div
-              key={section.id}
-              className="agents-start-project-group"
-              role="group"
-              aria-label={section.name || "Projects"}
-            >
-              {computers.length > 0 && section.name ? (
-                <div className="agents-start-project-group-label">
-                  {section.name}
-                </div>
-              ) : null}
-              {section.projects.map((project) => (
-                <Button
-                  key={project.id}
-                  variant="ghost"
-                  size="sm"
-                  role="menuitemradio"
-                  aria-checked={project.id === projectId}
-                  className={`ui-menu-item agents-start-project-option${project.id === projectId ? " selected" : ""}`}
-                  onClick={() => {
-                    menu.closeAndRestore();
-                    if (project.id !== projectId) onSwitchProject(project.id);
-                  }}
-                >
-                  <span className="agents-start-project-option-label">
-                    {project.name}
-                  </span>
-                  <span className="agents-start-project-option-path">
-                    {project.path}
-                  </span>
-                  {project.id === projectId ? <Check size={14} /> : null}
-                </Button>
-              ))}
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </span>
-  );
 }
 
 export default function AgentConversation({
@@ -230,32 +110,38 @@ export default function AgentConversation({
   focused?: boolean;
 }) {
   const thread = detail.thread;
-  const [providerId, setProviderId] = useState(thread.providerInstanceId);
-  const [handoffActive, setHandoffActive] = useState(false);
-  const handoffBaselineRef = useRef<number | null>(null);
-  const [modelKey, setModelKey] = useState(
-    thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
-  );
-  const [variant, setVariant] = useState(thread.model?.variant ?? "");
-  useEffect(() => {
-  // eslint-disable-next-line react/set-state-in-effect -- Syncs the selected provider and model to the thread.
-    setProviderId(thread.providerInstanceId);
-    setModelKey(
-      thread.model ? `${thread.model.providerID}/${thread.model.modelID}` : "",
-    );
-    setVariant(thread.model?.variant ?? "");
-  }, [thread.id, thread.model, thread.providerInstanceId]);
-  useEffect(() => {
-  // eslint-disable-next-line react/set-state-in-effect -- Resets handoff state for a new thread.
-    setHandoffActive(false);
-    handoffBaselineRef.current = null;
-  }, [thread.id]);
-  useEffect(() => {
-    if (!handoffActive || handoffBaselineRef.current === null) return;
-    if (detail.items.length > handoffBaselineRef.current + 1) {
-      setHandoffActive(false);
-    }
-  }, [detail.items.length, handoffActive]);
+  const threadModelKey = thread.model
+    ? `${thread.model.providerID}/${thread.model.modelID}`
+    : "";
+  const selectionSignature = `${thread.id}|${thread.providerInstanceId}|${threadModelKey}|${thread.model?.variant ?? ""}`;
+  const [selectionDraft, setSelectionDraft] = useState(() => ({
+    signature: selectionSignature,
+    providerId: thread.providerInstanceId,
+    modelKey: threadModelKey,
+    variant: thread.model?.variant ?? "",
+  }));
+  const selection =
+    selectionDraft.signature === selectionSignature
+      ? selectionDraft
+      : {
+          signature: selectionSignature,
+          providerId: thread.providerInstanceId,
+          modelKey: threadModelKey,
+          variant: thread.model?.variant ?? "",
+        };
+  const { providerId, modelKey, variant } = selection;
+  const updateSelection = (
+    patch: Partial<Pick<typeof selection, "providerId" | "modelKey" | "variant">>,
+  ) => setSelectionDraft({ ...selection, ...patch, signature: selectionSignature });
+  const [handoffState, setHandoffState] = useState<{
+    threadId: string;
+    active: boolean;
+    baseline: number | null;
+  }>({ threadId: thread.id, active: false, baseline: null });
+  const handoff =
+    handoffState.threadId === thread.id
+      ? handoffState
+      : { threadId: thread.id, active: false, baseline: null };
   useEffect(() => {
     if (!providerId) return;
     void store.ensureModels(
@@ -280,13 +166,14 @@ export default function AgentConversation({
     : providers;
   const changeProvider = (nextProviderId: string) => {
     const restoringThread = nextProviderId === thread.providerInstanceId;
-    setProviderId(nextProviderId);
-    setModelKey(
-      restoringThread && thread.model
-        ? `${thread.model.providerID}/${thread.model.modelID}`
-        : "",
-    );
-    setVariant(restoringThread ? (thread.model?.variant ?? "") : "");
+    updateSelection({
+      providerId: nextProviderId,
+      modelKey:
+        restoringThread && thread.model
+          ? `${thread.model.providerID}/${thread.model.modelID}`
+          : "",
+      variant: restoringThread ? (thread.model?.variant ?? "") : "",
+    });
     void store.ensureModels(
       nextProviderId,
       sourceOfId(nextProviderId) ??
@@ -301,17 +188,20 @@ export default function AgentConversation({
       ["starting", "running", "waiting"].includes(run.status),
     );
   const busy = thread.uiStatus === "working" || Boolean(activeRun);
-  useEffect(() => {
-  // eslint-disable-next-line react/set-state-in-effect -- Clears handoff once the thread is idle.
-    if (!busy) setHandoffActive(false);
-  }, [busy]);
+  const handoffActive =
+    handoff.active &&
+    busy &&
+    handoff.baseline !== null &&
+    detail.items.length <= handoff.baseline + 1;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!busy) return;
-  // eslint-disable-next-line react/set-state-in-effect -- Starts a clock while the thread is busy.
-    setNow(Date.now());
+    const start = window.setTimeout(() => setNow(Date.now()), 0);
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearTimeout(start);
+      window.clearInterval(timer);
+    };
   }, [busy, thread.id]);
   const elapsed = activeRun
     ? Math.max(
@@ -395,9 +285,11 @@ export default function AgentConversation({
       nextVariant && nextModel?.variants?.includes(nextVariant)
         ? nextVariant
         : "";
-    setProviderId(nextProviderId);
-    setModelKey(key);
-    setVariant(nextVariantValue);
+    updateSelection({
+      providerId: nextProviderId,
+      modelKey: key,
+      variant: nextVariantValue,
+    });
     void store.ensureModels(nextProviderId, composerSourceId);
     if (nextProviderId !== thread.providerInstanceId) return;
     if (!nextModel) {
@@ -435,8 +327,11 @@ export default function AgentConversation({
       if (choice === "save" && !(await onSaveAllDirty())) return;
     }
     if (providerChanged || thread.handoffPending) {
-      handoffBaselineRef.current = detail.items.length;
-      setHandoffActive(true);
+      setHandoffState({
+        threadId: thread.id,
+        active: true,
+        baseline: detail.items.length,
+      });
     }
     try {
       if (providerChanged) {
@@ -444,7 +339,9 @@ export default function AgentConversation({
       }
       await store.send(thread.id, text, selectedModel);
     } catch (error) {
-      setHandoffActive(false);
+      setHandoffState((current) =>
+        current.threadId === thread.id ? { ...current, active: false } : current,
+      );
       throw error;
     }
   };
@@ -460,8 +357,9 @@ export default function AgentConversation({
   useEffect(() => {
     if (seed?.threadId !== thread.id) return;
     const next = store.takeComposerSeed(thread.id);
-    // eslint-disable-next-line react/set-state-in-effect -- Applies this thread's one-time composer seed.
-    if (next) applySeed(next);
+    if (!next) return;
+    const timer = window.setTimeout(() => applySeed(next), 0);
+    return () => window.clearTimeout(timer);
   }, [seed, thread.id]);
 
   const renderComposer = (startMode: boolean) => (

@@ -234,35 +234,44 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
 
   useEffect(() => {
     touchGithubWorkspace(workspace);
-  // eslint-disable-next-line react/set-state-in-effect -- Refreshes the workspace when it changes.
-    setRepoName(workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? "my-project");
-    const cached = githubStatusCache.get(workspace) ?? null;
-    const loaded = githubLoadedWorkspaces.has(workspace);
-    const failed = githubFailedWorkspaces.has(workspace);
-    const pending = githubPendingLoads.get(workspace);
-    if (cached || loaded || failed) {
-      setStatus(cached);
-      setConnectionFailed(failed);
-      setLoading(false);
-    }
-    if (pending) {
-      setLoading(!cached && !loaded && !failed);
-      const restoreCachedStatus = () => {
-        setStatus(githubStatusCache.get(workspace) ?? null);
-        setConnectionFailed(githubFailedWorkspaces.has(workspace));
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      if (disposed) return;
+      setRepoName(workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? "my-project");
+      const cached = githubStatusCache.get(workspace) ?? null;
+      const loaded = githubLoadedWorkspaces.has(workspace);
+      const failed = githubFailedWorkspaces.has(workspace);
+      const pending = githubPendingLoads.get(workspace);
+      if (cached || loaded || failed) {
+        setStatus(cached);
+        setConnectionFailed(failed);
         setLoading(false);
-      };
-      void pending.then(restoreCachedStatus, restoreCachedStatus);
-      return;
-    }
-    setLoading(!cached && !loaded && !failed);
-    const request = refresh(false).then(() => undefined);
-    githubPendingLoads.set(workspace, request);
-    void request.then(() => {
-      if (githubPendingLoads.get(workspace) === request) githubPendingLoads.delete(workspace);
-    }, () => {
-      if (githubPendingLoads.get(workspace) === request) githubPendingLoads.delete(workspace);
-    });
+      }
+      if (pending) {
+        setLoading(!cached && !loaded && !failed);
+        const restoreCachedStatus = () => {
+          if (disposed) return;
+          setStatus(githubStatusCache.get(workspace) ?? null);
+          setConnectionFailed(githubFailedWorkspaces.has(workspace));
+          setLoading(false);
+        };
+        void pending.then(restoreCachedStatus, restoreCachedStatus);
+        return;
+      }
+      if (disposed) return;
+      setLoading(!cached && !loaded && !failed);
+      const request = refresh(false).then(() => undefined);
+      githubPendingLoads.set(workspace, request);
+      void request.then(() => {
+        if (githubPendingLoads.get(workspace) === request) githubPendingLoads.delete(workspace);
+      }, () => {
+        if (githubPendingLoads.get(workspace) === request) githubPendingLoads.delete(workspace);
+      });
+    }, 0);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
   }, [refresh, workspace]);
 
   const perform = async (action: () => Promise<unknown>, success?: string) => {

@@ -1,4 +1,11 @@
 import { agentsApi, subscribeAgents } from "./api";
+import {
+  advanceThreadTerminals,
+  clearLiveModels,
+  closeThreadTerminals,
+  hasLiveModel,
+  markLiveModel,
+} from "./actions";
 import { errorMessage } from "../errors";
 import type {
   AgentApproval,
@@ -131,34 +138,6 @@ function threadHasMessages(providerId: string, items: AgentItem[]): boolean {
     : items.some((item) => item.kind === "user");
 }
 
-function terminalThreadIds(threadIds: string[]): string[] {
-  return threadIds.filter((threadId) => {
-    const thread = state.threads.find((entry) => entry.id === threadId);
-    if (sourceOfId(threadId)) return false;
-    return !thread || isTerminalProvider(thread.providerInstanceId);
-  });
-}
-
-async function closeTerminals(threadIds: string[]) {
-  await Promise.all(
-    terminalThreadIds(threadIds).map((threadId) =>
-      agentsApi
-        .terminalSession(threadId)
-        .then((sessionId) => agentsApi.terminalClose(sessionId))
-        .catch(() => undefined),
-    ),
-  );
-}
-
-async function advanceTerminals(threadIds: string[]) {
-  await Promise.all(
-    terminalThreadIds(threadIds).map((threadId) =>
-      agentsApi.terminalSession(threadId, true).catch(() => ""),
-    ),
-  );
-}
-
-const liveModels = new Set<string>();
 let composerSeedId = 0;
 
 const subscribers = new Set<() => void>();
@@ -524,7 +503,7 @@ async function loadCatalog(providerId?: string, requestedSource?: string) {
   }
   const models = modelsCall.then(
     (loaded) => {
-      liveModels.add(provider.id);
+      markLiveModel(provider.id);
       const keep = loaded.length === 0 && cached?.length ? cached : loaded;
       if (isLocalSource(source)) {
         setState({
@@ -770,7 +749,7 @@ export const store = {
     listenerCleanup?.();
     listenerCleanup = null;
     listenersStarted = null;
-    liveModels.clear();
+    clearLiveModels();
     pendingDeletes.clear();
     state = initialState;
     for (const subscriber of subscribers) subscriber();
@@ -887,11 +866,11 @@ export const store = {
       const threadIds = state.threads
         .filter((thread) => thread.projectId === projectId)
         .map((thread) => thread.id);
-      await closeTerminals(threadIds);
+      await closeThreadTerminals(state, threadIds);
       try {
         await agentsApi.removeProject(projectId);
       } catch (error) {
-        await advanceTerminals(threadIds);
+        await advanceThreadTerminals(state, threadIds);
         throw error;
       }
       await store.refreshProjects();
@@ -1091,7 +1070,7 @@ export const store = {
     if (isTerminalProvider(providerId)) return;
     const resolvedSource = source ?? sourceOfId(providerId) ?? state.providers.find((p) => p.id === providerId)?.sourceId;
     const peer = resolvedSource && !isLocalSource(resolvedSource) ? resolvedSource : undefined;
-    if (liveModels.has(providerId) && state.catalogs[providerId]) return;
+    if (hasLiveModel(providerId) && state.catalogs[providerId]) return;
     const status = statusForSource(peer);
     if (!status?.running || status.instanceId !== providerId) {
       await store.startProvider(providerId, peer, false);
@@ -1130,7 +1109,7 @@ export const store = {
       const models = peer
         ? await agentsApi.models(providerId, peer)
         : await agentsApi.models(providerId);
-      liveModels.add(providerId);
+      markLiveModel(providerId);
       setState({
         modelsByProvider: { ...state.modelsByProvider, [providerId]: models },
       });
@@ -1150,8 +1129,8 @@ export const store = {
     try {
       await agentsApi.archiveThread(threadId, archived);
       if (archived) {
-        await closeTerminals([threadId]);
-        await advanceTerminals([threadId]);
+        await closeThreadTerminals(state, [threadId]);
+        await advanceThreadTerminals(state, [threadId]);
       }
       await store.refreshThreads();
       if (archived && state.activeThreadId === threadId) {
@@ -1169,11 +1148,11 @@ export const store = {
   async deleteThread(threadId: string) {
     pendingDeletes.add(threadId);
     try {
-      await closeTerminals([threadId]);
+      await closeThreadTerminals(state, [threadId]);
       try {
         await agentsApi.deleteThread(threadId);
       } catch (error) {
-        await advanceTerminals([threadId]);
+        await advanceThreadTerminals(state, [threadId]);
         throw error;
       }
       removeThread({ threadId });
