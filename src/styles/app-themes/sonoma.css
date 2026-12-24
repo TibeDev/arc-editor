@@ -453,20 +453,20 @@
 .app-theme-arc-sonoma .theme-picker-hex input,
 .app-theme-arc-sonoma .ui-input:not([aria-invalid="true"]):hover:not(:disabled),
 .app-theme-arc-sonoma .arc-select-trigger:hover:not(:disabled),
-.app-theme-arc-sonoma .action-button,
+.app-theme-arc-sonoma .action-button:not(.agents-question-option),
 .app-theme-arc-sonoma .icon-button,
 .app-theme-arc-sonoma .tool-button,
 .app-theme-arc-sonoma .bw-btn,
 .app-theme-arc-sonoma .ui-badge {
   border-color: transparent;
 }
-.app-theme-arc-sonoma .action-button--secondary {
+.app-theme-arc-sonoma .action-button--secondary:not(.agents-question-option) {
   border-color: transparent;
   background: var(--app-input);
   box-shadow: none;
   color: var(--app-text);
 }
-.app-theme-arc-sonoma .action-button--secondary:hover:not(:disabled) {
+.app-theme-arc-sonoma .action-button--secondary:not(.agents-question-option):hover:not(:disabled) {
   background: var(--app-hover);
   color: var(--app-text);
 }

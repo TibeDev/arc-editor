@@ -1,5 +1,6 @@
 use super::*;
 use crate::agent::opencode;
+use std::collections::VecDeque;
 
 pub(in crate::agent::manager) fn start_opencode_provider(
     app: &AppHandle,
@@ -94,6 +95,9 @@ pub(in crate::agent::manager) fn spawn_project_stream(
     sender: &Sender<StreamMessage>,
     directory: String,
 ) {
+    if state.event_project_stops.contains_key(&directory) {
+        return;
+    }
     let api = api.clone();
     let stop = stop.clone();
     let project_stop = Arc::new(AtomicBool::new(false));
@@ -176,6 +180,38 @@ pub(in crate::agent::manager) fn backfill_opencode_subagents(
     }
 }
 
+struct RecentEvents {
+    seen: VecDeque<(u64, Instant)>,
+}
+
+impl RecentEvents {
+    fn is_duplicate(&mut self, event: &Value) -> bool {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        serde_json::to_string(event)
+            .unwrap_or_default()
+            .hash(&mut hasher);
+        let fingerprint = hasher.finish();
+        let now = Instant::now();
+        while self
+            .seen
+            .front()
+            .is_some_and(|(_, at)| now.duration_since(*at) >= Duration::from_secs(1))
+        {
+            self.seen.pop_front();
+        }
+        if self.seen.iter().any(|(hash, _)| *hash == fingerprint) {
+            return true;
+        }
+        self.seen.push_back((fingerprint, now));
+        if self.seen.len() > 512 {
+            self.seen.pop_front();
+        }
+        false
+    }
+}
+
 pub(in crate::agent::manager) fn consume_events(
     app: AppHandle,
     inner: Arc<Mutex<AgentState>>,
@@ -186,9 +222,15 @@ pub(in crate::agent::manager) fn consume_events(
 ) {
     let mut pending: HashMap<String, PendingDelta> = HashMap::new();
     let mut adapter = ProviderAdapter::default();
+    let mut recent = RecentEvents {
+        seen: VecDeque::new(),
+    };
     loop {
         match receiver.recv_timeout(Duration::from_millis(32)) {
             Ok(StreamMessage::Event(event)) => {
+                if recent.is_duplicate(&event) {
+                    continue;
+                }
                 if v2 {
                     if let Some(event) = adapter.v2(&event) {
                         reduce(&app, &inner, event);
@@ -878,5 +920,24 @@ pub(in crate::agent::manager) fn apply_event(
             append_item(sink, &mut state, &thread_id, item);
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_events_drops_repeated_frames() {
+        let mut recent = RecentEvents {
+            seen: VecDeque::new(),
+        };
+        let event = json!({"type": "permission.asked", "properties": {"id": "per-1"}});
+        assert!(!recent.is_duplicate(&event));
+        assert!(recent.is_duplicate(&event));
+        assert!(!recent.is_duplicate(&json!({
+            "type": "permission.asked",
+            "properties": {"id": "per-2"}
+        })));
     }
 }

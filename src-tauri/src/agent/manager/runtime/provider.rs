@@ -957,8 +957,10 @@ pub(in crate::agent::manager) fn reduce(
                 created_at: iso_now(),
                 resolved_at: None,
             };
-            state.codex_requests.insert(approval.id.clone(), raw_id);
-            request_approval(sink, &mut state, approval, false);
+            let approval_id = approval.id.clone();
+            if request_approval(sink, &mut state, approval, false) {
+                state.codex_requests.insert(approval_id, raw_id);
+            }
         }
         ProviderEvent::AcpApproval {
             session,
@@ -991,10 +993,12 @@ pub(in crate::agent::manager) fn reduce(
                 created_at: iso_now(),
                 resolved_at: None,
             };
-            state
-                .acp_requests
-                .insert(approval.id.clone(), AcpApprovalRequest { raw_id, options });
-            request_approval(sink, &mut state, approval, true);
+            let approval_id = approval.id.clone();
+            if request_approval(sink, &mut state, approval, true) {
+                state
+                    .acp_requests
+                    .insert(approval_id, AcpApprovalRequest { raw_id, options });
+            }
         }
         ProviderEvent::CodexQuestion {
             session,
@@ -1019,8 +1023,10 @@ pub(in crate::agent::manager) fn reduce(
                 driver: Some("codex".to_string()),
                 created_at: iso_now(),
             };
-            state.codex_questions.insert(question.id.clone(), raw_id);
-            request_question(sink, &mut state, question, false);
+            let question_id = question.id.clone();
+            if request_question(sink, &mut state, question, false) {
+                state.codex_questions.insert(question_id, raw_id);
+            }
         }
         ProviderEvent::AcpQuestion {
             session,
@@ -1053,8 +1059,10 @@ pub(in crate::agent::manager) fn reduce(
             } else {
                 raw_id
             };
-            state.acp_questions.insert(question.id.clone(), stored);
-            request_question(sink, &mut state, question, false);
+            let question_id = question.id.clone();
+            if request_question(sink, &mut state, question, false) {
+                state.acp_questions.insert(question_id, stored);
+            }
         }
     }
 }

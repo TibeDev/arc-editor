@@ -173,7 +173,11 @@ export default function AgentQuestionCard({
     <article className="agents-card agents-question" aria-label="Question from agent" ref={cardRef}>
       <header>
         <HelpCircle size={15} />
-        <strong>{question.questions[0]?.header ?? "Question"}</strong>
+        <strong>
+          {question.questions.length > 1
+            ? "Questions from agent"
+            : "Question from agent"}
+        </strong>
       </header>
       {source ? <p className="agents-question-source">{source}</p> : null}
       {pending ? (
