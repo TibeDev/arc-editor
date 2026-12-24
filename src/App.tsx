@@ -1,4 +1,4 @@
-import AppShell from "./app/AppShell";
+import AppShell from "./app/AppShell/AppShell";
 import { AppProviders } from "./app/state/AppProviders";
 import { DebugProvider } from "./app/state/DebugProvider";
 import { PluginHostProvider } from "./app/state/PluginProvider";

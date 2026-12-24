@@ -18,7 +18,7 @@ import {
   restoreEditorSession,
   saveEditorSession,
 } from "../editorSession";
-import { applyingExternalModelEdit } from "../EditorPane";
+import { applyingExternalModelEdit } from "../EditorArea/EditorPane/EditorPane";
 import { AGENTS_TAB_KEY, PREVIEW_PREFIX } from "../constants";
 import { isPanelTabKey } from "../tabs";
 import type { EditorFile, EditorGroup, OpenFile, TerminalSession } from "../types";

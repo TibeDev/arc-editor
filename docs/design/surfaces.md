@@ -14,7 +14,7 @@ Opens as an editor tab inside `.editor-pane`.
 | Section gap | `--space-xl` (16 px) between groups, `--space-sm` inside a group |
 | Narrow width | Header actions stay on one row; secondary text truncates with ellipsis; columns stack |
 
-Reference: `src/components/GithubPanel.tsx` with `GithubPanel.css`. For a list-plus-actions panel copy `src/components/PluginPanel.tsx`. Screens: `screens/github-*.png`, `screens/plugins-*.png`, `screens/build-*.png`.
+Reference: `src/components/GithubPanel/GithubPanel.tsx` with `GithubPanel.css`. For a list-plus-actions panel copy `src/components/PluginPanel/PluginPanel.tsx`. Screens: `screens/github-*.png`, `screens/plugins-*.png`, `screens/build-*.png`.
 
 ## Settings-like panel
 
@@ -38,7 +38,7 @@ Reference: `src/components/settings/SettingsPanel.tsx`. New settings follow `.cl
 | Tree row | 26 px tall, padding `0 8px`, `--space-sm` gap, 14 px icons |
 | Agents sidebar | padding 16 px, `--space-xl` between blocks, search row 44 px, rows nested by project, inline row actions appear on hover |
 
-References: the file tree region in `src/App.tsx` (`grep -n "#region File tree" src/App.tsx`) and `src/components/agents/AgentSidebar.tsx`. Screens: `screens/app-*.png`, `screens/agents-*.png`.
+References: the file tree region in `src/App.tsx` (`grep -n "#region File tree" src/App.tsx`) and `src/components/agents/AgentsWorkspace/AgentSidebar/AgentSidebar.tsx`. Screens: `screens/app-*.png`, `screens/agents-*.png`.
 
 ## Dialog
 
@@ -51,13 +51,13 @@ Use the `Dialog` primitive. Sizes: `sm` 360 px, `md` 460 px, `lg` 640 px.
 | Footer | right-aligned, `--space-sm` gap, padding `--space-md --space-xl --space-xl`; ghost Cancel first, then the one primary or danger action |
 | Close | `IconButton` top-right |
 
-References: `src/components/agents/AddProjectDialog.tsx` (simple form), `src/components/agents/ProviderInstallDialog.tsx` (informational). Imperative confirmations from non-React code use `showArcDialog` in `src/lib/dialog.ts`.
+References: `src/components/agents/AgentsWorkspace/AddProjectDialog.tsx` (simple form), `src/components/agents/AgentsWorkspace/ProviderInstallDialog/ProviderInstallDialog.tsx` (informational). Imperative confirmations from non-React code use `showArcDialog` in `src/lib/dialog.ts`.
 
 ## Menu and popover
 
 `.ui-menu` on `--app-raised` with `--app-shadow-md`, radius `--radius-lg`, padding `--space-xs`, min width 180 px. Items are 26 px tall, padding `0 --space-md`, `--font-md`. Shortcuts right-aligned with `.ui-menu-shortcut`. Destructive items use `.is-danger` and come last after a separator. Keep `.context-menu` and `.arc-select-menu` class names.
 
-Reference: the app context menu in the Render region of `src/App.tsx`, and `src/components/agents/AgentModelPicker.tsx` for a searchable popover.
+Reference: the app context menu in the Render region of `src/App.tsx`, and `src/components/agents/common/AgentModelPicker.tsx` for a searchable popover.
 
 ## Toolbar
 

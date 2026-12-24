@@ -4,12 +4,12 @@ import { formatModelSize } from "../../../lib/stt";
 import type { AppSettings, SpeechToTextModelId } from "../../../lib/settings";
 import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
 import { Button, Dialog, Select } from "../../../ui";
-import ShortcutRecorder from "../../ShortcutRecorder";
+import ShortcutRecorder from "../../common/ShortcutRecorder";
 import {
   SettingRow,
   SettingsSection,
   SettingToggleRow,
-} from "../shared";
+} from "../common/shared";
 import { useSpeechModels } from "./useSpeechModels";
 
 export default function SpeechToTextSettings() {

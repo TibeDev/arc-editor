@@ -1,4 +1,4 @@
-import type { GithubStatus } from "../../components/GithubPanel";
+import type { GithubStatus } from "../../components/GithubPanel/GithubPanel";
 
 export const githubStatus: GithubStatus = {
   platform: "linux",

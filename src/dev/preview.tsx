@@ -12,16 +12,16 @@ import { PREVIEW_THEMES, previewSettings, previewThemes } from './fixtures/setti
 import type { PreviewThemeId } from './fixtures/settings';
 import { PREVIEW_WORKSPACE } from "./fixtures/workspace";
 import type { SettingsCategoryId } from "../lib/settingsIndex";
-import RunDebugPanel from "../components/RunDebugPanel";
-import DebugConsole from "../components/DebugConsole";
-import DebugToolbar from "../components/DebugToolbar";
+import RunDebugPanel from "../components/RunDebugPanel/RunDebugPanel";
+import DebugConsole from "../components/DebugConsole/DebugConsole";
+import DebugToolbar from "../components/DebugToolbar/DebugToolbar";
 
 const SettingsPanel = lazy(() => import("../components/settings/SettingsPanel"));
-const GithubPanel = lazy(() => import("../components/GithubPanel"));
-const IssuesPanel = lazy(() => import("../components/IssuesPanel"));
-const PluginPanel = lazy(() => import("../components/PluginPanel"));
-const BuildWizard = lazy(() => import("../components/BuildWizard"));
-const DesktopAgentsWorkspace = lazy(() => import("../components/agents/DesktopAgentsWorkspace"));
+const GithubPanel = lazy(() => import("../components/GithubPanel/GithubPanel"));
+const IssuesPanel = lazy(() => import("../components/IssuesPanel/IssuesPanel"));
+const PluginPanel = lazy(() => import("../components/PluginPanel/PluginPanel"));
+const BuildWizard = lazy(() => import("../components/BuildWizard/BuildWizard"));
+const DesktopAgentsWorkspace = lazy(() => import("../components/agents/DesktopAgentsWorkspace/DesktopAgentsWorkspace"));
 
 const PREVIEW_SURFACES = ["settings", "github", "issues", "plugins", "agents", "build", "run-debug", "debug-console", "debug-toolbar", "app"] as const;
 type Surface = (typeof PREVIEW_SURFACES)[number];
