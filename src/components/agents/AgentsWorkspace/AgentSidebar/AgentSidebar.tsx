@@ -130,6 +130,13 @@ function ProjectActions({
         <Plus size={16} />
       </IconButton>
       <IconButton
+        label={`New folder in ${project.name}`}
+        className="agents-project-action"
+        onClick={onNewFolder}
+      >
+        <FolderPlus size={16} />
+      </IconButton>
+      <IconButton
         ref={triggerRef}
         label={`${project.name} actions`}
         className="agents-project-menu-button"
@@ -915,7 +922,7 @@ export default function AgentSidebar({
     const collapsed = collapsedFolders.has(folder.id);
     const hint = dropHint?.key === `folder:${folder.id}` ? dropHint.position : null;
     return (
-      <li key={folder.id} className="agents-folder-item">
+      <li key={folder.id} className={`agents-folder-item${collapsed ? "" : " is-open"}`}>
         <div
           className={`agents-folder-row${folderDrop === folder.id ? " drop-into" : ""}${hint ? ` agents-drop-${hint}` : ""}`}
           draggable={!search}
@@ -1091,6 +1098,10 @@ export default function AgentSidebar({
   const shownSections = search
     ? computerSections.filter((section) => section.projects.length > 0)
     : computerSections;
+  const soloLocalSection =
+    shownSections.length === 1 && shownSections[0].local
+      ? shownSections[0]
+      : null;
   const renderProject = (project: AgentProject) => {
     const projectThreads = grouped.get(project.id) ?? [];
     const tree = filterProjectTree(projectTree(project.id), search);
@@ -1336,40 +1347,50 @@ export default function AgentSidebar({
             </IconButton>
           </header>
           <ul className="agents-project-list agents-computer-list">
-          {shownSections.map((section) => {
-            const collapsed = collapsedComputers.has(section.id);
-            return (
-              <li className="agents-computer-section" key={section.id}>
-                <div className="agents-computer-row">
-                  <Button
-                    variant="ghost"
-                    className="agents-computer-toggle"
-                    aria-expanded={!collapsed}
-                    onClick={() => toggleComputer(section.id)}
-                  >
-                    {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-                    <span className="agents-computer-name">{section.name}</span>
-                    {section.local ? (
-                      <span className="agents-computer-tag">(This computer)</span>
-                    ) : !section.direct ? (
-                      <span className="agents-computer-tag">(Indirect)</span>
+            {soloLocalSection ? (
+              soloLocalSection.projects.length ? (
+                soloLocalSection.projects.map(renderProject)
+              ) : (
+                <li className="agents-empty-hint">
+                  {search ? "No matches." : "No projects shared."}
+                </li>
+              )
+            ) : (
+              shownSections.map((section) => {
+                const collapsed = collapsedComputers.has(section.id);
+                return (
+                  <li className="agents-computer-section" key={section.id}>
+                    <div className="agents-computer-row">
+                      <Button
+                        variant="ghost"
+                        className="agents-computer-toggle"
+                        aria-expanded={!collapsed}
+                        onClick={() => toggleComputer(section.id)}
+                      >
+                        {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                        <span className="agents-computer-name">{section.name}</span>
+                        {section.local ? (
+                          <span className="agents-computer-tag">(This computer)</span>
+                        ) : !section.direct ? (
+                          <span className="agents-computer-tag">(Indirect)</span>
+                        ) : null}
+                      </Button>
+                    </div>
+                    {!collapsed ? (
+                      <ul className="agents-project-list agents-project-sublist">
+                        {section.projects.length ? (
+                          section.projects.map(renderProject)
+                        ) : (
+                          <li className="agents-empty-hint">
+                            {search ? "No matches." : "No projects shared."}
+                          </li>
+                        )}
+                      </ul>
                     ) : null}
-                  </Button>
-                </div>
-                {!collapsed ? (
-                  <ul className="agents-project-list agents-project-sublist">
-                    {section.projects.length ? (
-                      section.projects.map(renderProject)
-                    ) : (
-                      <li className="agents-empty-hint">
-                        {search ? "No matches." : "No projects shared."}
-                      </li>
-                    )}
-                  </ul>
-                ) : null}
-              </li>
-            );
-          })}
+                  </li>
+                );
+              })
+            )}
           {shownSections.length === 0 ? (
             <li className="agents-empty-hint">
               {projects.length === 0 ? "Add a project to begin." : "No matches."}
