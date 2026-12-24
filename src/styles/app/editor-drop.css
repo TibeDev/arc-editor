@@ -1,0 +1,47 @@
+.editor-drop-preview {
+  position: absolute;
+  z-index: var(--z-drop);
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--app-focus-ring);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--app-accent) 12%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.editor-drop-preview[data-visible="true"] {
+  opacity: 1;
+}
+.editor-drop-preview[data-placement="left"] {
+  top: 0;
+  left: 0;
+  width: 50%;
+  height: 100%;
+}
+.editor-drop-preview[data-placement="right"] {
+  top: 0;
+  left: 50%;
+  width: 50%;
+  height: 100%;
+}
+.editor-drop-preview[data-placement="top"] {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 50%;
+}
+.editor-drop-preview[data-placement="bottom"] {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 50%;
+}
+.editor-drop-preview[data-placement="center"] {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}

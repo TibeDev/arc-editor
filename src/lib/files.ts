@@ -67,37 +67,60 @@ export async function prettierFormat(
   });
 }
 
+function pathDepth(path: string): number {
+  let depth = 1;
+  for (let index = 0; index < path.length; index += 1) {
+    if (path.charCodeAt(index) === 47) depth += 1;
+  }
+  return depth;
+}
+
+function pathParent(path: string): string {
+  const slash = path.lastIndexOf("/");
+  return slash === -1 ? "" : path.slice(0, slash);
+}
+
 export function makeTree(files: DiskFile[]): TreeNode[] {
+  if (!files.length) return [];
+  const records = files.map((file) => {
+    const depth = pathDepth(file.path);
+    const parent = pathParent(file.path);
+    return { file, depth, parent };
+  });
+  records.sort((left, right) => {
+    const depth = left.depth - right.depth;
+    if (depth !== 0) return depth;
+    if (left.file.kind !== right.file.kind) {
+      return left.file.kind === "directory" ? -1 : 1;
+    }
+    return left.file.name.localeCompare(right.file.name);
+  });
   const root: TreeNode[] = [];
   const directories = new Map<string, TreeNode>();
-  const depths = new Map<string, number>();
-  for (const file of files) depths.set(file.path, file.path.split('/').length);
-  const depthOf = (path: string) => depths.get(path) ?? path.split('/').length;
-  for (const file of [...files].sort((a, b) => {
-    const depth = depthOf(a.path) - depthOf(b.path);
-    if (depth !== 0) return depth;
-    if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  })) {
-    const parentPath = file.path.split('/').slice(0, -1).join('/');
-    const parent = directories.get(parentPath);
-    const node: TreeNode =
-      file.kind === 'directory' ? { ...file, children: [] } : file;
-    (parent?.children ?? root).push(node);
-    if (file.kind === 'directory') directories.set(file.path, node);
+  for (const { file, parent } of records) {
+    const parentNode = parent ? directories.get(parent) : undefined;
+    if (file.kind === "directory") {
+      const node: TreeNode = { ...file, children: [] };
+      (parentNode?.children ?? root).push(node);
+      directories.set(file.path, node);
+    } else {
+      (parentNode?.children ?? root).push(file);
+    }
   }
   return root;
 }
 
 export function removeNestedEntries(entries: DiskFile[]): DiskFile[] {
-  const directories = new Set(
-    entries.flatMap((entry) => (entry.kind === 'directory' ? [entry.path] : [])),
-  );
+  const directories = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind === "directory") directories.add(entry.path);
+  }
+  if (!directories.size) return [...entries];
   return entries.filter((entry) => {
-    let parent = entry.path.split('/').slice(0, -1).join('/');
+    let parent = pathParent(entry.path);
     while (parent) {
       if (directories.has(parent)) return false;
-      parent = parent.split('/').slice(0, -1).join('/');
+      parent = pathParent(parent);
     }
     return true;
   });

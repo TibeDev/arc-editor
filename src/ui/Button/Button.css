@@ -1,0 +1,171 @@
+.action-button {
+  min-height: var(--control-height-md);
+  padding:0 var(--space-lg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap:var(--space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--app-raised);
+  color: var(--app-text);
+  font: inherit;
+  font-size: var(--font-md);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+.action-button:hover:not(:disabled) {
+  background: var(--app-selected);
+}
+
+.action-button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--app-selected) 72%, var(--app-text) 8%);
+  border-color: var(--app-border);
+  transform: translateY(1px) scale(var(--motion-scale-press));
+}
+
+.action-button--primary {
+  background: var(--app-accent);
+  color: var(--app-accent-text);
+}
+
+.action-button--primary:hover:not(:disabled) {
+  background: var(--app-accent-strong);
+}
+
+.action-button--primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--app-accent) 82%, var(--app-text));
+}
+
+.action-button--secondary {
+  background: var(--app-raised);
+  border-color: var(--app-border);
+  color: var(--app-text);
+}
+
+.action-button--secondary:hover:not(:disabled) {
+  background: var(--app-selected);
+}
+
+.action-button--secondary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--app-selected) 72%, var(--app-text) 8%);
+}
+
+.action-button--ghost {
+  background: transparent;
+  color: var(--app-secondary);
+}
+
+.action-button--ghost:hover:not(:disabled) {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+
+.action-button--ghost:active:not(:disabled) {
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+
+.action-button--danger {
+  background: var(--app-error);
+  color: var(--app-accent-text);
+}
+
+.action-button--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--app-error) 84%, var(--app-text));
+}
+
+.action-button--danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--app-error) 74%, var(--app-text));
+}
+
+.action-button--sm {
+  min-height: var(--control-height-sm);
+  padding:0 var(--space-sm);
+  gap:var(--space-xs);
+  font-size: var(--font-sm);
+}
+
+.action-button:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+  border-color: var(--app-border);
+  background: var(--app-hover);
+  color: var(--app-muted);
+}
+
+.action-button--primary:disabled,
+.action-button--danger:disabled {
+  border-color: color-mix(in srgb, var(--app-border) 70%, var(--app-accent));
+  background: color-mix(in srgb, var(--app-accent) 18%, var(--app-raised));
+  color: var(--app-text);
+}
+
+.action-button--danger:disabled {
+  border-color: color-mix(in srgb, var(--app-border) 70%, var(--app-error));
+  background: color-mix(in srgb, var(--app-error) 18%, var(--app-raised));
+}
+
+.action-button--compact {
+  width: var(--control-height-md);
+  height: var(--control-height-md);
+  flex: 0 0 var(--control-height-md);
+  justify-content: center;
+  padding:0;
+}
+
+.action-button--compact.action-button--sm {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  flex-basis: var(--control-height-sm);
+}
+
+.action-button.is-loading {
+  position: relative;
+  color: transparent;
+}
+
+.action-button.is-loading:disabled {
+  border-color: var(--app-border);
+  background: var(--app-hover);
+  color: transparent;
+}
+
+.action-button--primary.is-loading:disabled {
+  border-color: transparent;
+  background: var(--app-accent);
+}
+
+.action-button--danger.is-loading:disabled {
+  border-color: transparent;
+  background: var(--app-error);
+}
+
+.ui-button-content {
+  display: inline-flex;
+  align-items: center;
+  gap:inherit;
+}
+
+.action-button.is-loading .ui-button-content {
+  opacity: 0;
+  transition: opacity var(--motion-instant) var(--ease-exit);
+}
+
+.ui-button-spinner {
+  position: absolute;
+  color: var(--app-text);
+}
+
+.action-button--primary .ui-button-spinner,
+.action-button--danger .ui-button-spinner {
+  color: var(--app-accent-text);
+}

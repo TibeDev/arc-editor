@@ -46,6 +46,8 @@ sherpa-onnx = "2.0.3"
 cpal = "0.18"
 chrono = "0.4"
 rusqlite = { version = "0.44", features = ["bundled"] }
+# Compile OpenSSL (used by web-push) into the app: CI runners and user machines have none.
+openssl = { version = "0.10", features = ["vendored"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -54,18 +56,13 @@ libc = "0.2"
 windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-window-vibrancy-wayland = { package = "window-vibrancy", git = "https://github.com/tauri-apps/window-vibrancy.git", rev = "0d2bf22b77318690b54a27fa0505437718fd69f6" }
 gtk = "0.19"
 gdk = "0.19"
 webkit2gtk = "3.0"
 
-[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-window-vibrancy = "0.8.1"
-# Compile OpenSSL (used by web-push) into the app: CI runners and user machines have none.
-openssl = { version = "0.10", features = ["vendored"] }
-
 [profile.release]
-opt-level = 3
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
+panic = "abort"

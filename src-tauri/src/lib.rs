@@ -2,12 +2,14 @@ mod agent;
 mod debug;
 mod fsutil;
 mod github;
+mod github_oauth;
 mod http;
 #[cfg(target_os = "linux")]
 mod linux_vblank;
 #[cfg(target_os = "linux")]
 mod linux_webview;
 mod peer;
+mod perf;
 mod plugin;
 mod preview;
 mod preview_browser;
@@ -18,6 +20,7 @@ mod stt;
 mod sync;
 mod terminal;
 mod toolpath;
+mod traversal;
 mod tray;
 mod updater;
 mod usage;
@@ -28,6 +31,9 @@ use agent::ids::{now_millis, percent_encode_path};
 use base64::Engine as _;
 use debug::*;
 use github::*;
+use github_oauth::{
+    github_oauth_cancel, github_oauth_logout, github_oauth_poll, github_oauth_start,
+};
 use http::*;
 use notify_debouncer_full::{
     new_debouncer,
@@ -65,53 +71,6 @@ use toolpath::*;
 use updater::*;
 use watcher::*;
 use workspace::*;
-
-#[tauri::command]
-fn set_native_background_blur(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        if enabled {
-            window_vibrancy::apply_acrylic(&window, None)
-        } else {
-            window_vibrancy::clear_acrylic(&window)
-        }
-        .map_err(|error| error.to_string())
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if enabled {
-            window_vibrancy_wayland::apply_blur(&window, None)
-        } else {
-            match window_vibrancy_wayland::clear_blur(&window) {
-                Err(
-                    window_vibrancy_wayland::Error::UnsupportedPlatform(_)
-                    | window_vibrancy_wayland::Error::UnsupportedPlatformVersion(_),
-                ) => Ok(()),
-                result => result,
-            }
-        }
-        .map_err(|error| error.to_string())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if enabled {
-            window_vibrancy::apply_vibrancy(
-                &window,
-                window_vibrancy::NSVisualEffectMaterial::UnderWindowBackground,
-                None,
-                None,
-            )
-        } else {
-            window_vibrancy::clear_vibrancy(&window).map(|_| ())
-        }
-        .map_err(|error| error.to_string())
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        let _ = (window, enabled);
-        Err("Native desktop blur is unsupported on this platform.".to_string())
-    }
-}
 
 #[tauri::command]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
@@ -272,6 +231,7 @@ pub fn run() {
             workspace_access_allowed,
             workspace_grant_access,
             workspace_allow_hidden_paths,
+            workspace_scan_files,
             workspace_set_current,
             workspace_import_paths,
             remote::remote_config_set,
@@ -316,7 +276,6 @@ pub fn run() {
             plugin_trash_path,
             workspace_save_file,
             github_diff,
-            set_native_background_blur,
             terminal_spawn,
             terminal_write,
             terminal_resize,
@@ -358,6 +317,13 @@ pub fn run() {
             github_clone_repo,
             github_list_issues,
             github_issue_detail,
+            github_account_get,
+            github_oauth_start,
+            github_oauth_poll,
+            github_oauth_cancel,
+            github_oauth_logout,
+            github_profile_gist_get,
+            github_profile_gist_save,
             updater_check,
             updater_install,
             peer::commands::agent_project_list,
@@ -365,6 +331,11 @@ pub fn run() {
             peer::commands::agent_project_add,
             peer::commands::agent_project_remove,
             peer::commands::agent_project_set_trust,
+            peer::commands::agent_folder_list,
+            peer::commands::agent_folder_create,
+            peer::commands::agent_folder_rename,
+            peer::commands::agent_folder_delete,
+            peer::commands::agent_sidebar_order,
             peer::commands::agent_provider_list,
             peer::commands::agent_provider_status,
             peer::commands::agent_provider_detect,
@@ -416,8 +387,10 @@ pub fn run() {
             app_quit
         ])
         .setup(|app| {
+            perf::mark("process_setup_start");
             start_tool_path_capture();
             restore_workspace_access(app.handle());
+            perf::mark("workspace_access_restored");
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -430,6 +403,7 @@ pub fn run() {
             let agent = agent::AgentManager::new(app.handle())
                 .map_err(|error| format!("Could not start the Agents workspace: {error}"))?;
             app.manage(agent);
+            perf::mark("agent_manager_ready");
             let app_data = app
                 .path()
                 .app_data_dir()
@@ -443,10 +417,19 @@ pub fn run() {
                 remote.map_err(|error| format!("Could not load remote settings: {error}"))?;
             remote.start_if_auto();
             app.manage(remote);
-            if let Err(error) = tray::setup(app.handle()) {
-                eprintln!("[tray] setup failed error={error}");
-            }
-            agent::notify::request_permission(app.handle());
+            let tray_app = app.handle().clone();
+            perf::mark("remote_ready");
+            std::thread::spawn(move || {
+                if let Err(error) = tray::setup(&tray_app) {
+                    eprintln!("[tray] setup failed error={error}");
+                }
+                perf::mark("tray_ready");
+            });
+            let notify_app = app.handle().clone();
+            std::thread::spawn(move || {
+                agent::notify::request_permission(&notify_app);
+            });
+            perf::mark("process_setup_end");
             Ok(())
         })
         .build(tauri::generate_context!())

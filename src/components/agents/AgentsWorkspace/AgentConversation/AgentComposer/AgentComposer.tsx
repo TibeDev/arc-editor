@@ -1,0 +1,600 @@
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, FileText, Mic, Paperclip, Square, X } from "lucide-react";
+import { useAgentsHost } from '../../../host';
+import { formatShortcut } from "../../../../../lib/shortcuts";
+import {
+  DICTATION_BARS,
+  DICTATION_PREVIEW_CHARS,
+  formatCompactTokens,
+  measureCaretRect,
+} from "./agentComposerDom";
+import type {
+  AgentContextUsage,
+  AgentPermissionMode,
+  AgentProviderInstance,
+  ProviderCommand,
+  ProviderSkill,
+} from "../../../../../lib/agents/types";
+import { IconButton } from "../../../../../ui";
+import AgentBranchPicker from "./AgentBranchPicker";
+import AgentModePicker from "./AgentModePicker";
+import AgentModelPicker from "../../../common/AgentModelPicker";
+import { useComposerDictation } from "./useComposerDictation";
+import { useComposerAttachments } from "./useComposerAttachments";
+
+const MODEL_COMMAND: ProviderCommand = {
+  name: "model",
+  description: "Choose provider and model",
+};
+
+export default function AgentComposer({
+  onSend,
+  onStop,
+  busy,
+  commands,
+  skills,
+  history = [],
+  providers,
+  providerId,
+  onProviderChange,
+  projectPath,
+  sourceId,
+  hiddenModelIds = [],
+  modelKey,
+  variant = "",
+  onModelChange,
+  permissionMode,
+  onPermissionModeChange,
+  providerRunning,
+  contextUsage,
+  contextWindow,
+  seedText = null,
+  shortcutEnabled = true,
+  initialText = "",
+  onDraftChange,
+}: {
+  onSend: (text: string) => void;
+  onStop: () => void;
+  busy: boolean;
+  commands: ProviderCommand[];
+  skills: ProviderSkill[];
+  history?: string[];
+  providers: AgentProviderInstance[];
+  providerId: string;
+  onProviderChange: (providerId: string) => void;
+  projectPath: string;
+  sourceId?: string;
+  hiddenModelIds?: string[];
+  modelKey: string;
+  variant?: string;
+  onModelChange: (selection: {
+    providerId: string;
+    modelKey: string;
+    variant?: string;
+  }) => void;
+  permissionMode: AgentPermissionMode;
+  onPermissionModeChange: (mode: AgentPermissionMode) => void;
+  providerRunning: boolean;
+  contextUsage?: AgentContextUsage;
+  contextWindow?: number;
+  seedText?: { id: number; text: string } | null;
+  shortcutEnabled?: boolean;
+  initialText?: string;
+  onDraftChange?: (text: string) => void;
+}) {
+  const [value, setValue] = useState(initialText);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const historyNavRef = useRef<{ index: number | null; draft: string }>({
+    index: null,
+    draft: "",
+  });
+  const editorRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const appliedSeedIdRef = useRef<number | null>(null);
+  const host = useAgentsHost();
+  const hostFiles = host.files;
+  const initialDraftRef = useRef(initialText);
+
+  useLayoutEffect(() => {
+    const text = initialDraftRef.current;
+    const editor = editorRef.current;
+    if (!text || !editor) return;
+    editor.textContent = text;
+  }, []);
+
+  const hints = useMemo(() => {
+    const trimmed = value.trimStart();
+    if (trimmed.startsWith("/")) {
+      const query = trimmed.slice(1).toLowerCase();
+      const available = commands.some((command) => command.name === "model")
+        ? commands
+        : [MODEL_COMMAND, ...commands];
+      return available
+        .filter((command) => command.name.toLowerCase().includes(query))
+        .slice(0, 8)
+        .map((command) => ({
+          key: `command-${command.name}`,
+          label: `/${command.name}`,
+          hint: command.description ?? "command",
+        }));
+    }
+    if (trimmed.startsWith("$")) {
+      const query = trimmed.slice(1).toLowerCase();
+      return skills
+        .filter((skill) => skill.name.toLowerCase().includes(query))
+        .slice(0, 8)
+        .map((skill) => ({
+          key: `skill-${skill.name}`,
+          label: `$${skill.name}`,
+          hint: skill.description ?? "skill",
+        }));
+    }
+    return [];
+  }, [commands, skills, value]);
+
+  const syncValue = () => {
+    const next = editorRef.current?.innerText ?? "";
+    setValue(next);
+    onDraftChange?.(next);
+  };
+
+  const currentRange = () => {
+    const editor = editorRef.current;
+    if (!editor) return null;
+    const selection = window.getSelection();
+    if (
+      selection?.rangeCount &&
+      editor.contains(selection.getRangeAt(0).commonAncestorContainer)
+    ) {
+      return selection.getRangeAt(0);
+    }
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    return range;
+  };
+
+  const insertText = (text: string) => {
+    const editor = editorRef.current;
+    if (!editor || !text) return;
+    editor.focus();
+    const range = currentRange();
+    if (!range) return;
+    range.deleteContents();
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    syncValue();
+  };
+
+  const composer = useComposerAttachments({
+    editorRef,
+    boxRef,
+    hostFiles,
+    syncValue,
+    getRange: currentRange,
+    insertText,
+  });
+  const { attachments, pickFiles, removeAttachment, clearAttachments } = composer;
+
+  const {
+    speech,
+    dictating,
+    dictationActive,
+    pushToTalk,
+    shortcut,
+    startDictation,
+  } = useComposerDictation({
+    adapter: host.speechToText,
+    editorRef,
+    syncValue,
+    getRange: currentRange,
+    shortcutEnabled,
+  });
+
+  const replaceEditorText = (text: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.textContent = text;
+    editor.focus();
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    syncValue();
+  };
+
+  const recallHistory = (direction: -1 | 1): boolean => {
+    if (!history.length || attachments.length) return false;
+    const nav = historyNavRef.current;
+    let index = nav.index;
+    if (index === null) {
+      if (direction === 1) return false;
+      nav.draft = editorRef.current?.innerText ?? "";
+      index = history.length;
+    }
+    const next = index + direction;
+    if (next >= history.length) {
+      nav.index = null;
+      replaceEditorText(nav.draft);
+      return true;
+    }
+    const clamped = Math.max(0, next);
+    nav.index = clamped;
+    replaceEditorText(history[clamped]);
+    return true;
+  };
+
+  const applySeedText = useEffectEvent((nextSeed: { text: string }) => {
+    const existing = editorRef.current?.innerText.trim() ?? "";
+    replaceEditorText(
+      existing ? `${existing}\n\n${nextSeed.text}` : nextSeed.text,
+    );
+  });
+  useEffect(() => {
+    if (!seedText || appliedSeedIdRef.current === seedText.id) return;
+    appliedSeedIdRef.current = seedText.id;
+    applySeedText(seedText);
+  }, [seedText]);
+
+  const submit = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const clone = editor.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll<HTMLElement>(".agents-file-token").forEach((token) => {
+      const label = token.querySelector(".agents-file-name")?.textContent ?? "";
+      token.replaceWith(document.createTextNode(`${label.trim()} `));
+    });
+    const text = clone.innerText.trim();
+    if (!text) return;
+    historyNavRef.current = { index: null, draft: "" };
+    if (text === "/model") {
+      editor.innerHTML = "";
+      setValue("");
+      clearAttachments();
+      onDraftChange?.("");
+      setModelPickerOpen(true);
+      return;
+    }
+    const paths = [
+      ...new Set(
+        [...editor.querySelectorAll<HTMLElement>("[data-file-path]")]
+          .flatMap((token) => {
+            const path = token.dataset.filePath;
+            return path ? [path] : [];
+          }),
+      ),
+    ];
+    editor.innerHTML = "";
+    setValue("");
+    clearAttachments();
+    onDraftChange?.("");
+    onSend(paths.length ? `${text}\n\nAttached files:\n${paths.join("\n")}` : text);
+  };
+
+  const contextSize =
+    contextUsage && contextWindow && contextWindow > 0
+      ? contextWindow
+      : undefined;
+  const contextPercent =
+    contextUsage && contextSize
+      ? Math.round((contextUsage.used / contextSize) * 100)
+      : 0;
+  const contextText = contextUsage
+    ? contextSize !== undefined
+      ? `Context ${formatCompactTokens(contextUsage.used)} / ${formatCompactTokens(contextSize)} (${contextPercent}%)`
+      : `${formatCompactTokens(contextUsage.used)} tokens in context`
+    : null;
+  const contextTitle = contextUsage
+    ? contextSize !== undefined
+      ? `Context: ${contextUsage.used.toLocaleString("en-US")} of ${contextSize.toLocaleString("en-US")} tokens, ${contextPercent} percent`
+      : `Context: ${contextUsage.used.toLocaleString("en-US")} tokens`
+    : undefined;
+
+  const dictationPreview =
+    speech.state.partial.length > DICTATION_PREVIEW_CHARS
+      ? `…${speech.state.partial.slice(-DICTATION_PREVIEW_CHARS)}`
+      : speech.state.partial;
+
+  return (
+    <div className="agents-composer">
+      {hints.length ? (
+        <div className="agents-composer-hints" role="listbox">
+          {hints.map((hint) => (
+            <button
+              type="button"
+              role="option"
+              aria-selected={false}
+              key={hint.key}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                replaceEditorText(`${hint.label} `);
+              }}
+            >
+              <strong>{hint.label}</strong>
+              <small>{hint.hint}</small>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {attachments.length ? (
+        <div className="agents-composer-files">
+          {attachments.map((attachment) => (
+            <div className="agents-file-chip" key={attachment.id}>
+              {attachment.thumbnail ? (
+                <img
+                  className="agents-file-chip-thumb"
+                  src={attachment.thumbnail}
+                  alt=""
+                />
+              ) : (
+                <span className="agents-file-chip-thumb agents-file-kind-icon">
+                  <FileText size={15} />
+                </span>
+              )}
+              {hostFiles ? (
+                <button
+                  type="button"
+                  className="agents-file-chip-name"
+                  onClick={() => {
+                    if (attachment.path) hostFiles.reveal(attachment.path);
+                  }}
+                >
+                  {attachment.name}
+                </button>
+              ) : (
+                <span
+                  className="agents-file-chip-name"
+                >
+                  {attachment.name}
+                </span>
+              )}
+              <button
+                type="button"
+                className="agents-file-chip-remove"
+                aria-label={`Remove ${attachment.name}`}
+                onClick={() => removeAttachment(attachment.id, true)}
+              >
+                <X size={11} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {host.speechToText && speech.state.error ? (
+        <div className="agents-dictation is-error" role="alert">
+          <span className="agents-dictation-text">{speech.state.error}</span>
+          <IconButton size="sm" label="Dismiss" onClick={speech.dismissError}>
+            <X size={14} />
+          </IconButton>
+        </div>
+      ) : host.speechToText && dictationActive ? (
+        <div
+          className="agents-dictation-pill"
+          role="status"
+          aria-label={
+            speech.state.phase === "starting"
+              ? "Loading speech model"
+              : speech.state.phase === "stopping"
+                ? "Transcribing"
+                : "Listening"
+          }
+        >
+          {speech.state.phase === "starting" ? (
+            <>
+              <span className="agents-dictation-spinner" aria-hidden="true" />
+              <span className="agents-dictation-label">
+                Loading speech model…
+              </span>
+            </>
+          ) : speech.state.phase === "stopping" ? (
+            <span className="agents-dictation-spinner" aria-hidden="true" />
+          ) : (
+            <span className="agents-dictation-wave" aria-hidden="true">
+              {DICTATION_BARS.map((scale, index) => (
+                <span
+                  key={index}
+                  className="agents-dictation-bar"
+                  style={{
+                    height: `${3 + speech.state.level * scale * 13}px`,
+                  }}
+                />
+              ))}
+            </span>
+          )}
+          {dictationPreview ? (
+            <span className="agents-dictation-preview">{dictationPreview}</span>
+          ) : null}
+        </div>
+      ) : null}
+      <div
+        ref={boxRef}
+        className="agents-composer-box"
+        onDragOver={composer.handleDragOver}
+        onDrop={composer.handleDrop}
+        onClick={composer.handleClick}
+      >
+        <div tabIndex={0}
+          ref={editorRef}
+          className="agents-composer-input"
+          contentEditable
+          role="textbox"
+          aria-multiline="true"
+          aria-label="Chat message"
+          aria-placeholder="Ask anything. @ files, $ skills, / commands"
+          enterKeyHint="send"
+          data-placeholder="Ask anything. @ files, $ skills, / commands"
+          onInput={() => {
+            historyNavRef.current = { index: null, draft: "" };
+            syncValue();
+          }}
+          onPaste={composer.handlePaste}
+          onBeforeInput={composer.handleBeforeInput}
+          onKeyDown={(event) => {
+            if (event.defaultPrevented) return;
+            if (event.key === "Escape" && dictating) {
+              event.preventDefault();
+              void speech.cancel();
+              return;
+            }
+            if (
+              (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+              !event.shiftKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !hints.length &&
+              !modelPickerOpen
+            ) {
+              const selection = window.getSelection();
+              const editor = editorRef.current;
+              if (selection?.rangeCount && selection.isCollapsed && editor) {
+                const range = selection.getRangeAt(0);
+                const all = document.createRange();
+                all.selectNodeContents(editor);
+                const lines = [...all.getClientRects()].filter(
+                  (rect) => rect.height > 0,
+                );
+                const firstRect = lines.at(0);
+                const lastRect = lines.at(-1);
+                const caret = measureCaretRect(editor, range);
+                const atTop =
+                  !firstRect || !caret || caret.top <= firstRect.top + 2;
+                const atBottom =
+                  !lastRect || !caret || caret.bottom >= lastRect.bottom - 2;
+                const atEdge = event.key === "ArrowUp" ? atTop : atBottom;
+                if (atEdge && recallHistory(event.key === "ArrowUp" ? -1 : 1)) {
+                  event.preventDefault();
+                  return;
+                }
+              }
+            }
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              submit();
+              return;
+            }
+            composer.handleKeyDown(event);
+          }}
+        />
+        <div className="agents-composer-toolbar">
+          {hostFiles && (
+            <IconButton
+              label="Attach files"
+              onClick={() => void pickFiles()}
+            >
+              <Paperclip size={15} />
+            </IconButton>
+          )}
+          <div className="agents-composer-controls">
+            <AgentModelPicker
+              providers={providers}
+              providerId={providerId}
+              onProviderChange={onProviderChange}
+              hiddenModelIds={hiddenModelIds}
+              modelKey={modelKey}
+              variant={variant}
+              onModelChange={onModelChange}
+              sourceId={sourceId}
+              providerRunning={providerRunning}
+              open={modelPickerOpen}
+              onOpenChange={setModelPickerOpen}
+            />
+            {host.speechToText && (
+              <IconButton
+                label={`${
+                  pushToTalk
+                    ? "Hold to dictate"
+                    : dictating
+                      ? "Stop dictation"
+                      : "Start dictation"
+                }${shortcut ? ` (${formatShortcut(shortcut)})` : ""}`}
+                className="agents-composer-mic"
+                active={dictating}
+                disabled={speech.state.phase === "stopping"}
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerDown={(event) => {
+                  if (!pushToTalk || event.button !== 0) return;
+                  event.preventDefault();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  startDictation();
+                }}
+                onPointerUp={() => {
+                  if (pushToTalk) void speech.stop();
+                }}
+                onPointerCancel={() => {
+                  if (pushToTalk) void speech.stop();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && dictating) {
+                    event.preventDefault();
+                    void speech.cancel();
+                    return;
+                  }
+                  if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
+                    return;
+                  }
+                  event.preventDefault();
+                  if (!event.repeat) startDictation();
+                }}
+                onKeyUp={(event) => {
+                  if (!pushToTalk || (event.key !== " " && event.key !== "Enter")) {
+                    return;
+                  }
+                  event.preventDefault();
+                  void speech.stop();
+                }}
+                onClick={() => {
+                  if (pushToTalk) return;
+                  if (dictating) void speech.stop();
+                  else startDictation();
+                }}
+              >
+                <Mic size={15} />
+              </IconButton>
+            )}
+            {busy ? (
+              <IconButton
+                label="Stop"
+                className="agents-composer-send agents-composer-stop"
+                onClick={onStop}
+              >
+                <Square size={14} />
+              </IconButton>
+            ) : (
+              <IconButton
+                label="Send"
+                className="agents-composer-send"
+                onClick={submit}
+                disabled={!value.trim()}
+              >
+                <ArrowUp size={16} />
+              </IconButton>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="agents-composer-footer">
+        {contextText ? (
+          <div
+            className="agents-context-usage"
+            aria-label={contextTitle}
+          >
+            {contextText}
+          </div>
+        ) : null}
+        <AgentBranchPicker root={projectPath} />
+        <AgentModePicker
+          mode={permissionMode}
+          onChange={onPermissionModeChange}
+        />
+      </div>
+    </div>
+  );
+}

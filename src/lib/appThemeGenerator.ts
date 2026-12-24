@@ -149,14 +149,6 @@ ${scope} ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--app-muted) 45%, transparent);
 }`);
   }
-  if (traits.has("Glass chrome")) {
-    rules.push(`${scope} .titlebar,
-${scope} .settings-panel,
-${scope} .command-palette-dialog {
-  background: color-mix(in srgb, var(--app-surface) 82%, transparent);
-  backdrop-filter: blur(18px) saturate(1.3);
-}`);
-  }
   if (traits.has("Minimal chrome")) {
     rules.push(`${scope} .file-explorer,
 ${scope} .editor-root,

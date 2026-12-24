@@ -1,6 +1,7 @@
 const BLOCKED_COMMANDS = new Set([
   "workspace_grant_access",
   "workspace_allow_hidden_paths",
+  "workspace_scan_files",
   "updater_check",
   "updater_install",
   "agent_provider_detect",
@@ -10,6 +11,13 @@ const BLOCKED_COMMANDS = new Set([
   "agent_thread_mcp_set",
   "agent_thread_mcp_clear",
   "usage_overview",
+  "github_account_get",
+  "github_oauth_start",
+  "github_oauth_poll",
+  "github_oauth_cancel",
+  "github_oauth_logout",
+  "github_profile_gist_get",
+  "github_profile_gist_save",
 ]);
 
 const BLOCKED_PREFIXES = [

@@ -193,15 +193,15 @@ export function useDebugController({
     if (!workspace) {
       loadedWorkspaceRef.current = "";
       breakpointsRef.current = {};
-      // eslint-disable-next-line react/set-state-in-effect -- Clears breakpoints when the workspace closes.
-      setBreakpoints({});
-      return;
+      const clearTimer = window.setTimeout(() => setBreakpoints({}), 0);
+      return () => window.clearTimeout(clearTimer);
     }
     const previous = loadedWorkspaceRef.current;
     if (previous !== workspace) {
       loadedWorkspaceRef.current = "";
       breakpointsRef.current = {};
-      setBreakpoints({});
+      const timer = window.setTimeout(() => setBreakpoints({}), 0);
+      void timer;
     }
     void debugApi
       .loadBreakpoints(workspace)
@@ -283,8 +283,8 @@ export function useDebugController({
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect -- Loads launch.json when the workspace changes.
-    void refreshConfigs();
+    const timer = window.setTimeout(() => void refreshConfigs(), 0);
+    return () => window.clearTimeout(timer);
   }, [workspace, refreshConfigs]);
 
   useEffect(() => {

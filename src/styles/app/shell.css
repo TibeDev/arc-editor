@@ -1,0 +1,104 @@
+.disk-conflict {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap:var(--space-sm);
+  padding:var(--space-xs) var(--space-lg);
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-raised);
+  color: var(--app-warning);
+  font-size: var(--font-sm);
+}
+.disk-conflict span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disk-conflict button {
+  flex: 0 0 auto;
+  background: var(--app-raised);
+  border: 0;
+  color: var(--app-text);
+  padding:var(--space-xs) var(--space-sm);
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+.disk-conflict button:hover {
+  background: var(--app-hover);
+}
+
+.file-explorer-resizer.collapsed span {
+  background: transparent;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+.app-shell .explorer-heading .tool-button:hover {
+  background: transparent;
+}
+
+:root,
+body,
+#root {
+  background: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+input,
+textarea,
+[contenteditable="true"],
+.plugin-view-host,
+.arc-plugin-output,
+.message,
+pre,
+code {
+  -webkit-user-select: text;
+  user-select: text;
+}
+img,
+a {
+  -webkit-user-drag: none;
+}
+
+
+.app-shell.has-editor-background {
+  position: relative;
+  isolation: isolate;
+}
+.app-shell.has-editor-background::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--z-content) * -1);
+  background-image: var(--editor-background-image, none);
+  background-position: center;
+  background-size: cover;
+  opacity: var(--editor-background-opacity, 0.45);
+  filter: blur(var(--editor-background-blur, 0px));
+  pointer-events: none;
+}
+.app-shell.has-editor-background .file-explorer,
+.app-shell.has-editor-background .editor-pane,
+.app-shell.has-editor-background .tab-strip,
+.app-shell.has-editor-background .terminal-stack,
+.app-shell.has-editor-background .terminal-host,
+.app-shell.has-editor-background .terminal-view,
+.app-shell.has-editor-background .welcome-screen,
+.app-shell.has-editor-background .editor-root,
+.app-shell.has-editor-background .editor-empty,
+.app-shell.has-editor-background .editor-host,
+.app-shell.has-editor-background .github-panel,
+.app-shell.has-editor-background .github-header {
+  background: transparent;
+}
+html.arc-resizing-col,
+html.arc-resizing-col * {
+  cursor: col-resize !important;
+}
+html.arc-resizing-row,
+html.arc-resizing-row * {
+  cursor: row-resize !important;
+}

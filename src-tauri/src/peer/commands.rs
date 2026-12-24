@@ -86,6 +86,71 @@ pub async fn agent_project_set_trust(
 }
 
 #[tauri::command(async)]
+pub async fn agent_folder_list(
+    app: AppHandle,
+    project_id: Option<String>,
+) -> Result<Value, String> {
+    gateway::default_dispatch(
+        &app,
+        "agent_folder_list",
+        json!({ "projectId": project_id }),
+    )
+    .await
+}
+
+#[tauri::command(async)]
+pub async fn agent_folder_create(
+    app: AppHandle,
+    project_id: String,
+    name: String,
+) -> Result<Value, String> {
+    gateway::default_dispatch(
+        &app,
+        "agent_folder_create",
+        json!({ "projectId": project_id, "name": name }),
+    )
+    .await
+}
+
+#[tauri::command(async)]
+pub async fn agent_folder_rename(
+    app: AppHandle,
+    folder_id: String,
+    name: String,
+) -> Result<Value, String> {
+    gateway::default_dispatch(
+        &app,
+        "agent_folder_rename",
+        json!({ "folderId": folder_id, "name": name }),
+    )
+    .await
+}
+
+#[tauri::command(async)]
+pub async fn agent_folder_delete(app: AppHandle, folder_id: String) -> Result<Value, String> {
+    gateway::default_dispatch(
+        &app,
+        "agent_folder_delete",
+        json!({ "folderId": folder_id }),
+    )
+    .await
+}
+
+#[tauri::command(async)]
+pub async fn agent_sidebar_order(
+    app: AppHandle,
+    project_id: String,
+    entries: Value,
+) -> Result<Value, String> {
+    gateway::default_dispatch(
+        &app,
+        "agent_sidebar_order",
+        json!({ "projectId": project_id, "entries": entries }),
+    )
+    .await
+}
+
+#[tauri::command(async)]
 pub async fn agent_provider_list(app: AppHandle, source: Option<String>) -> Result<Value, String> {
     gateway::default_dispatch(&app, "agent_provider_list", json!({ "source": source })).await
 }
@@ -164,6 +229,7 @@ pub async fn agent_thread_create(
     project_id: String,
     provider_instance_id: String,
     model: Option<AgentModelRef>,
+    folder_id: Option<String>,
 ) -> Result<Value, String> {
     gateway::default_dispatch(
         &app,
@@ -171,7 +237,8 @@ pub async fn agent_thread_create(
         json!({
             "projectId": project_id,
             "providerInstanceId": provider_instance_id,
-            "model": model
+            "model": model,
+            "folderId": folder_id
         }),
     )
     .await

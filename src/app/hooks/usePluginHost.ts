@@ -25,6 +25,7 @@ import type {
   ThemeDefinition,
 } from "../../lib/settings";
 import { saveAppTheme } from "../../lib/appThemes";
+import { readRememberedSettingsCategory } from "../../lib/settingsIndex";
 import type { GroupId } from "../../lib/splitLayout";
 import {
   PLUGIN_VIEW_PREFIX,
@@ -66,7 +67,7 @@ export function usePluginHost({
   openAgentsPanel,
   openBuilderPanel,
   openIssuesPanel,
-  openRemotePanel,
+  openRemoteSettings,
   openFile,
   deleteEntries,
   renameEntry,
@@ -116,7 +117,7 @@ export function usePluginHost({
   openAgentsPanel: () => void;
   openBuilderPanel: () => void;
   openIssuesPanel: () => void;
-  openRemotePanel: () => void;
+  openRemoteSettings: () => void;
   openFile: (file: DiskFile, targetGroupId?: GroupId) => Promise<void>;
   deleteEntries: (entries: DiskFile[]) => Promise<void>;
   renameEntry: (target: DiskFile, input: string) => Promise<void>;
@@ -265,7 +266,6 @@ export function usePluginHost({
     issues: openIssuesPanel,
     plugins: openPluginPanel,
     builder: openBuilderPanel,
-    remote: openRemotePanel,
   };
   const saveAll = async () => {
     let saved = 0;
@@ -335,6 +335,7 @@ export function usePluginHost({
             hasTab((tab) => tab === key),
           ]),
         ),
+        remote: settingsOpen && readRememberedSettingsCategory() === "remote",
       } as Record<PluginAppView, boolean>;
     },
     setView: (view, open) => {
@@ -346,6 +347,10 @@ export function usePluginHost({
       } else if (view === "themeMaker") {
         setThemeMakerOpen((visible) => open ?? !visible);
         setSettingsOpen(false);
+      } else if (view === "remote") {
+        const visible = settingsOpen && readRememberedSettingsCategory() === "remote";
+        if (open ?? !visible) openRemoteSettings();
+        else if (visible) setSettingsOpen(false);
       } else {
         const matches = (key: string) =>
           view === "preview"

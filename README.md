@@ -27,7 +27,7 @@ Files, editor, terminal, browser, GitHub, and AI agents in one window. Works wit
 - **Git and GitHub.** Create or connect a repo, stage, commit, pull, and push. Browse Issues and start a chat from one.
 - **Agents.** Run OpenCode, Codex, Claude, Cursor, Grok, Antigravity, Muse Code, Pi, FreePi, and Freebuff in one workspace.
 - **Plugins and themes.** Import plugin ZIPs, browse the community marketplace, or build a plugin or theme with the Build tab.
-- **Appearance.** Built-in themes, Theme Maker, transparency, and a background image.
+- **Appearance.** Built-in themes, Theme Maker, and a background image.
 - **Updates.** Signed GitHub releases on Stable or Beta.
 
 ## Screenshots
@@ -35,8 +35,8 @@ Files, editor, terminal, browser, GitHub, and AI agents in one window. Works wit
 | GitHub | Settings |
 | --- | --- |
 | ![GitHub](docs/design/screens/github-modern-wide.png) | ![Settings](docs/design/screens/settings-modern-wide.png) |
-| **Plugins** | **Remote** |
-| ![Plugins](docs/design/screens/plugins-modern-wide.png) | ![Remote](docs/design/screens/remote-panel-modern-wide.png) |
+| **Plugins** | **Build** |
+| ![Plugins](docs/design/screens/plugins-modern-wide.png) | ![Build](docs/design/screens/build-modern-wide.png) |
 
 ## Install
 

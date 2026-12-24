@@ -1,14 +1,16 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-const surfaces = ["settings", "github", "plugins", "agents", "build", "remote-panel", "app", "gallery"] as const;
+const surfaces = ["settings", "settings-remote", "github", "plugins", "agents", "build", "app", "gallery"] as const;
 const themes = ["classic", "modern", "light"] as const;
 const widths = { wide: { width: 1280, height: 800 }, narrow: { width: 760, height: 800 } } as const;
 
 const ignoredConsole = [/Failed to load resource/, /Download the React DevTools/, /arc-dev-fixture\] unmocked command/];
 
 function urlFor(surface: (typeof surfaces)[number], theme: (typeof themes)[number]) {
-  return surface === "gallery" ? `/?ui&theme=${theme}` : `/?preview=${surface}&theme=${theme}`;
+  if (surface === "gallery") return `/?ui&theme=${theme}`;
+  if (surface === "settings-remote") return `/?preview=settings&category=remote&theme=${theme}`;
+  return `/?preview=${surface}&theme=${theme}`;
 }
 
 async function settle(page: Page) {

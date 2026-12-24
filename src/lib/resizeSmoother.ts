@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from "./motion";
+
 const SETTLE_PX = 0.5;
 
 export type ResizeSmoother = {
@@ -46,6 +48,12 @@ export function createResizeSmoother(
     },
     setTarget(value) {
       target = value;
+      if (prefersReducedMotion()) {
+        stop();
+        current = value;
+        apply(value);
+        return;
+      }
       if (frame === null) frame = requestAnimationFrame(tick);
     },
     finish() {

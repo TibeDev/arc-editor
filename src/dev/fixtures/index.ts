@@ -1,5 +1,6 @@
 import {
   agentComputers,
+  agentFolders,
   agentModelCache,
   agentModels,
   agentModelsForProvider,
@@ -14,7 +15,7 @@ import {
   providerStatus,
   threadDetail,
 } from "./agents";
-import { githubRepos, githubStatus } from "./github";
+import { githubAccount, githubProfileGist, githubRepos, githubStatus } from "./github";
 import { githubIssueDetail, githubIssuePage } from "./githubIssues";
 import { peerOverview, remoteStatus } from "./remote";
 import { sttModels, sttStatus } from "./stt";
@@ -58,13 +59,51 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   workspace_grant_access: () => true,
   workspace_set_current: () => null,
   workspace_pick: () => PREVIEW_WORKSPACE,
+  workspace_scan_files: (args) => {
+    const root = arg(args, "root");
+    const includeHidden = Boolean(args?.includeHidden);
+    const ignored = new Set(["node_modules", ".git", "dist", "build", ".next", "target", "__pycache__", ".venv", "venv", ".cache"]);
+    const files: { name: string; path: string; kind: "directory" | "file" }[] = [];
+    const hiddenGrants: { path: string; directory: boolean }[] = [];
+    const pending = [{ folder: root, prefix: "" }];
+    while (pending.length && files.length < 5000) {
+      const current = pending.pop();
+      if (!current) break;
+      for (const entry of readFixtureDir(current.folder)) {
+        if (ignored.has(entry.name)) continue;
+        if (entry.name.startsWith(".")) {
+          if (!includeHidden) continue;
+          hiddenGrants.push({ path: `${current.folder}/${entry.name}`, directory: entry.isDirectory });
+        }
+        const relative = current.prefix ? `${current.prefix}/${entry.name}` : entry.name;
+        files.push({ name: entry.name, path: relative, kind: entry.isDirectory ? "directory" : "file" });
+        if (entry.isDirectory) pending.push({ folder: `${current.folder}/${entry.name}`, prefix: relative });
+      }
+    }
+    return { files, hiddenGrants, reachedLimit: false };
+  },
   watch_project: () => null,
   unwatch_project: () => null,
-  set_native_background_blur: () => null,
   updater_check: () => null,
   github_status: () => githubStatus,
   github_auth_status: () => true,
   github_cli_status: () => githubCliStatus,
+  github_account_get: () => githubAccount,
+  github_oauth_start: () => ({
+    attemptId: 1,
+    userCode: "ABCD-1234",
+    verificationUri: "https://github.com/login/device",
+    expiresIn: 900,
+    intervalSeconds: 5,
+  }),
+  github_oauth_poll: () => ({ status: "pending", intervalSeconds: 5, account: null }),
+  github_oauth_cancel: () => null,
+  github_oauth_logout: () => null,
+  github_profile_gist_get: () => null,
+  github_profile_gist_save: (args) => ({
+    ...githubProfileGist,
+    content: typeof args?.content === "string" ? args.content : "",
+  }),
   github_list_repos: () => githubRepos,
   github_list_issues: (args) =>
     githubIssuePage(Number(args?.page ?? 1) || 1, Number(args?.perPage ?? 30) || 30),
@@ -92,6 +131,28 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
     };
   },
   agent_project_list: () => agentProjects,
+  agent_folder_list: (args) => {
+    const projectId = arg(args, "projectId");
+    return projectId
+      ? agentFolders.filter((folder) => folder.projectId === projectId)
+      : agentFolders;
+  },
+  agent_folder_create: (args) => ({
+    id: "folder-preview-new",
+    projectId: arg(args, "projectId"),
+    name: arg(args, "name") || "New folder",
+    sortOrder: -1024,
+    createdAt: "",
+    updatedAt: "",
+  }),
+  agent_folder_rename: (args) => {
+    const folder =
+      agentFolders.find((entry) => entry.id === arg(args, "folderId")) ??
+      agentFolders[0];
+    return { ...folder, name: arg(args, "name") || folder.name };
+  },
+  agent_folder_delete: () => null,
+  agent_sidebar_order: () => null,
   agent_provider_list: (args) =>
     arg(args, "source") === "env-peer"
       ? peerAgentProviders.filter((provider) => provider.sourceId === "env-peer")

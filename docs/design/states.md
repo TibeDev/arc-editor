@@ -28,4 +28,4 @@ Every control and surface covers the states that apply. Check each one in the pr
 
 ## Themes
 
-Check `classic`, `modern`, and `light` in the preview harness (`?theme=`). Light themes catch hardcoded dark colors. Check glass on and off in `npm run tauri dev` when the surface sits on a glass layer.
+Check `classic`, `modern`, and `light` in the preview harness (`?theme=`). Light themes catch hardcoded dark colors.

@@ -3,7 +3,7 @@
 ## Source
 
 - Interface icons come from `lucide-react` only.
-- File-type and brand glyphs come from `react-icons/si` (file tree) and the provider icons in `src/components/agents/ProviderIcon.tsx`.
+- File-type and brand glyphs come from `react-icons/si` (file tree) and the provider icons in `src/components/common/ProviderIcon.tsx`.
 - Do not add another icon set or inline SVG for an icon Lucide has.
 
 ## Scale

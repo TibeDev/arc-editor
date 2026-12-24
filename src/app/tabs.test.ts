@@ -6,7 +6,6 @@ import {
   PLUGIN_TAB_KEY,
   PLUGIN_VIEW_PREFIX,
   PREVIEW_PREFIX,
-  REMOTE_TAB_KEY,
   TERMINAL_PREFIX,
 } from "./constants";
 import {
@@ -37,7 +36,6 @@ describe("tab classification", () => {
     expect(isRestorableViewTab(ISSUES_TAB_KEY)).toBe(true);
     expect(isRestorableViewTab(AGENTS_TAB_KEY)).toBe(true);
     expect(isRestorableViewTab(PLUGIN_TAB_KEY)).toBe(true);
-    expect(isRestorableViewTab(REMOTE_TAB_KEY)).toBe(true);
     expect(isRestorableViewTab(`${PLUGIN_VIEW_PREFIX}clock`)).toBe(true);
     expect(isRestorableViewTab(`${PREVIEW_PREFIX}1`)).toBe(false);
     expect(isRestorableViewTab(`${TERMINAL_PREFIX}1`)).toBe(false);

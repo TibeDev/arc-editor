@@ -26,6 +26,12 @@ const api = vi.hoisted(() => ({
   listThreads: vi.fn(),
   openThread: vi.fn(),
   deleteThread: vi.fn(),
+  listFolders: vi.fn(),
+  createThread: vi.fn(),
+  createFolder: vi.fn(),
+  renameFolder: vi.fn(),
+  deleteFolder: vi.fn(),
+  applySidebarOrder: vi.fn(),
 }));
 
 const transport = vi.hoisted(() => ({
@@ -74,6 +80,7 @@ const thread: AgentThread = {
   permissionMode: "smart",
   handoffPending: false,
   uiStatus: "idle",
+  sortOrder: 0,
   createdAt: "1",
   updatedAt: "1",
 };
@@ -155,6 +162,7 @@ describe("agents catalog loading", () => {
     api.detectProviders.mockResolvedValue([]);
     api.reconcile.mockResolvedValue(undefined);
     api.listThreads.mockResolvedValue([]);
+    api.listFolders.mockResolvedValue([]);
     api.openThread.mockResolvedValue(detail());
   });
 
@@ -257,6 +265,7 @@ describe("agents store reducers", () => {
     api.detectProviders.mockResolvedValue([]);
     api.reconcile.mockResolvedValue(undefined);
     api.listThreads.mockResolvedValue([]);
+    api.listFolders.mockResolvedValue([]);
     api.openThread.mockResolvedValue(detail());
   });
 
@@ -399,6 +408,125 @@ describe("agents store reducers", () => {
     transport.handlers?.onThread({ ...summary(), hasMessages: false });
 
     expect(store.getSnapshot().threads[0]?.hasMessages).toBe(true);
+  });
+});
+
+describe("folders and project selection", () => {
+  const project = {
+    id: "project-1",
+    path: "/tmp/one",
+    name: "One",
+    trusted: true,
+    createdAt: "1",
+    updatedAt: "1",
+  };
+  const folder = {
+    id: "folder-1",
+    projectId: project.id,
+    name: "New folder",
+    sortOrder: -1024,
+    createdAt: "1",
+    updatedAt: "1",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    transport.handlers = null;
+    localStorage.clear();
+    api.computers.mockResolvedValue([
+      { id: "local-env", name: "This computer", direct: false, hidden: false, local: true },
+    ]);
+    api.listProjects.mockResolvedValue([project]);
+    api.listProviders.mockResolvedValue([provider]);
+    api.providerStatus.mockResolvedValue(status);
+    api.providerStart.mockResolvedValue(status);
+    api.models.mockResolvedValue([]);
+    api.agents.mockResolvedValue([]);
+    api.commands.mockResolvedValue([]);
+    api.skills.mockResolvedValue([]);
+    api.modelCache.mockResolvedValue({});
+    api.detectProviders.mockResolvedValue([]);
+    api.listThreads.mockResolvedValue([{ ...summary(), lastVisitedAt: "2" }]);
+    api.listFolders.mockResolvedValue([]);
+    api.openThread.mockResolvedValue(detail());
+    api.createThread.mockResolvedValue({ ...thread, id: "thread-new" });
+    api.applySidebarOrder.mockResolvedValue(undefined);
+  });
+
+  it("selects a project without opening its latest chat", async () => {
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    await store.openThread(thread.id);
+    api.listThreads.mockClear();
+    api.openThread.mockClear();
+    await store.selectProject("project-2");
+    expect(api.listThreads).not.toHaveBeenCalled();
+    expect(api.openThread).not.toHaveBeenCalled();
+    expect(store.getSnapshot().activeProjectId).toBe("project-2");
+    expect(store.getSnapshot().activeThreadId).toBeNull();
+    expect(store.getSnapshot().detail).toBeNull();
+  });
+
+  it("creates a chat in the last touched folder and falls back to the root", async () => {
+    localStorage.setItem(
+      "arc.agentLastFolder",
+      JSON.stringify({ [project.id]: folder.id }),
+    );
+    api.listFolders.mockResolvedValue([folder]);
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    await store.createThreadFor(project.id, provider.id);
+    expect(api.createThread).toHaveBeenLastCalledWith(
+      project.id,
+      provider.id,
+      undefined,
+      folder.id,
+    );
+    api.listFolders.mockResolvedValue([]);
+    await store.refreshFolders();
+    await store.createThreadFor(project.id, provider.id);
+    expect(api.createThread).toHaveBeenLastCalledWith(
+      project.id,
+      provider.id,
+      undefined,
+      undefined,
+    );
+  });
+
+  it("creates, renames, reorders, and deletes folders", async () => {
+    api.createFolder.mockResolvedValue(folder);
+    api.renameFolder.mockResolvedValue({ ...folder, name: "Renamed" });
+    api.deleteFolder.mockResolvedValue(undefined);
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    expect((await store.createFolder(project.id))?.id).toBe(folder.id);
+    expect(store.getSnapshot().folders.map((entry) => entry.name)).toEqual([
+      "New folder",
+    ]);
+    await store.renameFolder(folder.id, "Renamed");
+    expect(store.getSnapshot().folders[0].name).toBe("Renamed");
+    transport.handlers?.onThread({ ...thread, folderId: folder.id });
+    const entries = [
+      { kind: "folder" as const, id: folder.id },
+      { kind: "thread" as const, id: thread.id },
+    ];
+    await store.applySidebarOrder(project.id, entries);
+    expect(api.applySidebarOrder).toHaveBeenCalledWith(project.id, entries);
+    expect(
+      store.getSnapshot().threads.find((entry) => entry.id === thread.id)
+        ?.sortOrder,
+    ).toBe(1024);
+    expect(
+      store.getSnapshot().threads.find((entry) => entry.id === thread.id)
+        ?.folderId,
+    ).toBeUndefined();
+    await store.deleteFolder(folder.id);
+    expect(store.getSnapshot().folders).toEqual([]);
+    expect(
+      store.getSnapshot().threads.find((entry) => entry.id === thread.id)
+        ?.folderId,
+    ).toBeUndefined();
   });
 });
 

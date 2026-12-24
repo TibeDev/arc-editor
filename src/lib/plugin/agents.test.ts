@@ -13,6 +13,7 @@ function thread(id: string, owner?: string): AgentThread {
     permissionMode: "supervised",
     handoffPending: false,
     uiStatus: "idle",
+    sortOrder: 0,
     createdAt: "now",
     updatedAt: "now",
     owner,

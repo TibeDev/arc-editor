@@ -1,5 +1,7 @@
 use crate::*;
 
+pub(crate) use crate::traversal::workspace_scan_files;
+
 #[derive(Default)]
 pub struct WorkspaceState(pub Mutex<Option<PathBuf>>);
 

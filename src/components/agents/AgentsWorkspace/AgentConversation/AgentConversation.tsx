@@ -1,0 +1,572 @@
+import { Fragment, useEffect, useEffectEvent, useMemo, useState } from "react";
+import {
+  PanelLeftClose,
+  PanelLeftOpen,
+  SquareTerminal,
+  X,
+} from "lucide-react";
+import { Button, IconButton } from "../../../../ui";
+import { showArcDialog } from "../../../../lib/dialog";
+import type {
+  AgentComputer,
+  AgentModel,
+  AgentModelRef,
+  AgentProject,
+  AgentProviderInstance,
+  AgentSubagentDetail,
+  AgentThreadDetail,
+  ComposerSeed,
+  OpenInEditor,
+  ProviderStatus,
+} from "../../../../lib/agents/types";
+import { store, sourceOfId } from "../../../../lib/agents/store";
+import type { AgentCatalog } from "../../../../lib/agents/store";
+import { samePath } from "../../../../lib/agents/paths";
+import { ensureProjectTrusted } from "../../../../lib/agents/trust";
+import AgentApprovalCard from "./AgentApprovalCard";
+import AgentComposer from "./AgentComposer/AgentComposer";
+import AgentQuestionCard from "./AgentQuestionCard";
+import { useAgentsHost } from "../../host";
+import ProviderIcon from "../../../common/ProviderIcon";
+import AgentTranscript from "./AgentTranscript";
+import OpenInEditorButton from "./OpenInEditorButton/OpenInEditorButton";
+import ProjectSwitcher from "./AgentProjectSwitcher";
+import { describeGitBranch, useGitBranch } from "../../common/useGitBranch";
+
+
+function formatWorked(startedAt: string, endedAt: string): string {
+  const seconds = Math.max(1, Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 1000));
+  if (seconds < 60) return `Worked for ${seconds} second${seconds === 1 ? "" : "s"}`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  const minuteText = `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  return rest ? `Worked for ${minuteText} ${rest} second${rest === 1 ? "" : "s"}` : `Worked for ${minuteText}`;
+}
+
+export default function AgentConversation({
+  detail,
+  subagentDetail,
+  onCloseSubagent,
+  project,
+  projectName,
+  projectPath,
+  projects,
+  computers,
+  onSwitchProject,
+  initialDraft = "",
+  onDraftChange,
+  sidebarOpen = true,
+  onToggleSidebar,
+  openInEditor,
+  onOpenInEditorChange,
+  onOpenInEditor,
+  editors,
+  allowWorktreeOpen = true,
+  providers,
+  status,
+  modelsByProvider,
+  hiddenModelIds = [],
+  catalogs,
+  editorWorkspace,
+  dirtyPaths,
+  confirmDirtyFiles,
+  onSaveAllDirty,
+  visible = true,
+  lightSurface = false,
+  seed = null,
+  onClosePane,
+  focused = true,
+}: {
+  detail: AgentThreadDetail;
+  subagentDetail: AgentSubagentDetail | null;
+  onCloseSubagent: () => void;
+  project: AgentProject;
+  projectName: string;
+  projectPath: string;
+  projects: AgentProject[];
+  computers: AgentComputer[];
+  onSwitchProject: (projectId: string) => void;
+  initialDraft?: string;
+  onDraftChange?: (text: string) => void;
+  sidebarOpen?: boolean;
+  onToggleSidebar?: () => void;
+  openInEditor: OpenInEditor;
+  onOpenInEditorChange: (editor: OpenInEditor) => void;
+  onOpenInEditor: (editor: OpenInEditor, path: string) => void;
+  editors: OpenInEditor[];
+  allowWorktreeOpen?: boolean;
+  providers: AgentProviderInstance[];
+  status: ProviderStatus | null;
+  modelsByProvider: Record<string, AgentModel[]>;
+  hiddenModelIds?: string[];
+  catalogs: Record<string, AgentCatalog>;
+  editorWorkspace: string;
+  dirtyPaths: string[];
+  confirmDirtyFiles: boolean;
+  onSaveAllDirty: () => Promise<boolean>;
+  visible?: boolean;
+  lightSurface?: boolean;
+  seed?: ComposerSeed | null;
+  onClosePane?: () => void;
+  focused?: boolean;
+}) {
+  const thread = detail.thread;
+  const threadModelKey = thread.model
+    ? `${thread.model.providerID}/${thread.model.modelID}`
+    : "";
+  const selectionSignature = `${thread.id}|${thread.providerInstanceId}|${threadModelKey}|${thread.model?.variant ?? ""}`;
+  const [selectionDraft, setSelectionDraft] = useState(() => ({
+    signature: selectionSignature,
+    providerId: thread.providerInstanceId,
+    modelKey: threadModelKey,
+    variant: thread.model?.variant ?? "",
+  }));
+  const selection =
+    selectionDraft.signature === selectionSignature
+      ? selectionDraft
+      : {
+          signature: selectionSignature,
+          providerId: thread.providerInstanceId,
+          modelKey: threadModelKey,
+          variant: thread.model?.variant ?? "",
+        };
+  const { providerId, modelKey, variant } = selection;
+  const updateSelection = (
+    patch: Partial<Pick<typeof selection, "providerId" | "modelKey" | "variant">>,
+  ) => setSelectionDraft({ ...selection, ...patch, signature: selectionSignature });
+  const [handoffState, setHandoffState] = useState<{
+    threadId: string;
+    active: boolean;
+    baseline: number | null;
+  }>({ threadId: thread.id, active: false, baseline: null });
+  const handoff =
+    handoffState.threadId === thread.id
+      ? handoffState
+      : { threadId: thread.id, active: false, baseline: null };
+  useEffect(() => {
+    if (!providerId) return;
+    void store.ensureModels(
+      providerId,
+      sourceOfId(providerId) ??
+        thread.sourceId ??
+        sourceOfId(thread.id) ??
+        sourceOfId(thread.projectId),
+    );
+  }, [thread.id, providerId, thread.sourceId, thread.projectId]);
+  const models = modelsByProvider[providerId] ?? [];
+  const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
+  const providerChanged = providerId !== thread.providerInstanceId;
+  const host = useAgentsHost();
+  const openPath = allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath;
+  const topbarBranchEntry = useGitBranch(openPath);
+  const topbarBranch = describeGitBranch(
+    topbarBranchEntry,
+    allowWorktreeOpen ? thread.worktreePath : undefined,
+  );
+  const selectedProvider = providers.find((entry) => entry.id === providerId);
+  const terminalProvider =
+    selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
+  const started = detail.items.length > 0;
+  const composerProviders = started
+    ? providers.filter((entry) => entry.kind !== "terminal")
+    : providers;
+  const changeProvider = (nextProviderId: string) => {
+    const restoringThread = nextProviderId === thread.providerInstanceId;
+    updateSelection({
+      providerId: nextProviderId,
+      modelKey:
+        restoringThread && thread.model
+          ? `${thread.model.providerID}/${thread.model.modelID}`
+          : "",
+      variant: restoringThread ? (thread.model?.variant ?? "") : "",
+    });
+    void store.ensureModels(
+      nextProviderId,
+      sourceOfId(nextProviderId) ??
+        thread.sourceId ??
+        sourceOfId(thread.id) ??
+        sourceOfId(thread.projectId),
+    );
+  };
+  const activeRun = [...detail.runs]
+    .reverse()
+    .find((run) =>
+      ["starting", "running", "waiting"].includes(run.status),
+    );
+  const busy = thread.uiStatus === "working" || Boolean(activeRun);
+  const handoffActive =
+    handoff.active &&
+    busy &&
+    handoff.baseline !== null &&
+    detail.items.length <= handoff.baseline + 1;
+  const lastCompletedRun = [...detail.runs]
+    .reverse()
+    .find((run) => run.status === "completed" && run.endedAt);
+  const workedFor = lastCompletedRun?.endedAt
+    ? formatWorked(lastCompletedRun.startedAt, lastCompletedRun.endedAt)
+    : "";
+  const conversationModelEntry = thread.model
+    ? conversationModels.find(
+        (entry) =>
+          entry.providerID === thread.model?.providerID &&
+          entry.modelID === thread.model?.modelID,
+      )
+    : undefined;
+  const topbarModelName =
+    conversationModelEntry?.name ?? thread.model?.modelID ?? "No model";
+  const child =
+    subagentDetail && subagentDetail.subagent.threadId === thread.id
+      ? subagentDetail
+      : null;
+  const pending = useMemo(
+    () =>
+      [
+        ...detail.approvals
+          .filter((approval) => !approval.decision)
+          .map((approval) => ({
+            kind: "approval" as const,
+            createdAt: approval.createdAt,
+            approval,
+          })),
+        ...detail.questions
+          .filter((question) => question.status === "pending")
+          .map((question) => ({
+            kind: "question" as const,
+            createdAt: question.createdAt,
+            question,
+          })),
+      ].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    [detail.approvals, detail.questions],
+  );
+  const composerHistory = useMemo(
+    () =>
+      detail.items
+        .filter((item) => item.kind === "user" && item.text)
+        .map((item) => item.text ?? ""),
+    [detail.items],
+  );
+
+  const selectedModel: AgentModelRef | undefined = (() => {
+    const model = models.find(
+      (entry) => `${entry.providerID}/${entry.modelID}` === modelKey,
+    );
+    if (model) {
+      const ref: AgentModelRef = {
+        providerID: model.providerID,
+        modelID: model.modelID,
+      };
+      if (variant && model.variants?.includes(variant)) ref.variant = variant;
+      return ref;
+    }
+    return providerChanged ? undefined : thread.model;
+  })();
+  const composerSourceId =
+    thread.sourceId ?? sourceOfId(thread.id) ?? sourceOfId(thread.projectId);
+  const changeModel = ({
+    providerId: nextProviderId,
+    modelKey: key,
+    variant: nextVariant,
+  }: {
+    providerId: string;
+    modelKey: string;
+    variant?: string;
+  }) => {
+    const nextModel = (modelsByProvider[nextProviderId] ?? []).find(
+      (entry) => `${entry.providerID}/${entry.modelID}` === key,
+    );
+    const nextVariantValue =
+      nextVariant && nextModel?.variants?.includes(nextVariant)
+        ? nextVariant
+        : "";
+    updateSelection({
+      providerId: nextProviderId,
+      modelKey: key,
+      variant: nextVariantValue,
+    });
+    void store.ensureModels(nextProviderId, composerSourceId);
+    if (nextProviderId !== thread.providerInstanceId) return;
+    if (!nextModel) {
+      void store.setThreadModel(thread.id, null);
+      return;
+    }
+    const ref: AgentModelRef = {
+      providerID: nextModel.providerID,
+      modelID: nextModel.modelID,
+    };
+    if (nextVariantValue) ref.variant = nextVariantValue;
+    void store.setThreadModel(thread.id, ref);
+  };
+  const showStartScreen =
+    !child && !terminalProvider && !started && pending.length === 0;
+  const chatTitle = thread.title.trim() || "New chat";
+
+  const send = async (text: string) => {
+    if (!(await ensureProjectTrusted(project))) return;
+    if (
+      confirmDirtyFiles &&
+      dirtyPaths.length > 0 &&
+      samePath(editorWorkspace, projectPath)
+    ) {
+      const choice = await showArcDialog({
+        title: "Unsaved editor changes",
+        message: `${dirtyPaths.length} file${dirtyPaths.length === 1 ? "" : "s"} have unsaved changes in this project. The agent may read files from disk.`,
+        buttons: [
+          { label: "Save all", value: "save", primary: true },
+          { label: "Cancel", value: "cancel" },
+          { label: "Send anyway", value: "send" },
+        ],
+      });
+      if (!choice || choice === "cancel") return;
+      if (choice === "save" && !(await onSaveAllDirty())) return;
+    }
+    if (providerChanged || thread.handoffPending) {
+      setHandoffState({
+        threadId: thread.id,
+        active: true,
+        baseline: detail.items.length,
+      });
+    }
+    try {
+      if (providerChanged) {
+        await store.setThreadProvider(thread.id, providerId);
+      }
+      await store.send(thread.id, text, selectedModel);
+    } catch (error) {
+      setHandoffState((current) =>
+        current.threadId === thread.id ? { ...current, active: false } : current,
+      );
+      throw error;
+    }
+  };
+
+  const [composerInsert, setComposerInsert] = useState<{
+    id: number;
+    text: string;
+  } | null>(null);
+  const applySeed = useEffectEvent((next: ComposerSeed) => {
+    if (next.autoSend) void send(next.text);
+    else setComposerInsert({ id: next.id, text: next.text });
+  });
+  useEffect(() => {
+    if (seed?.threadId !== thread.id) return;
+    const next = store.takeComposerSeed(thread.id);
+    if (!next) return;
+    const timer = window.setTimeout(() => applySeed(next), 0);
+    return () => window.clearTimeout(timer);
+  }, [seed, thread.id]);
+
+  const renderComposer = (startMode: boolean) => (
+    <AgentComposer
+      seedText={composerInsert}
+      shortcutEnabled={focused}
+      onSend={(text) => void send(text)}
+      onStop={() => void store.interrupt(thread.id)}
+      busy={busy}
+      commands={catalogs[providerId]?.commands ?? []}
+      skills={catalogs[providerId]?.skills ?? []}
+      history={composerHistory}
+      providers={composerProviders}
+      providerId={providerId}
+      projectPath={projectPath}
+      sourceId={composerSourceId}
+      onProviderChange={(nextProviderId) => {
+        if (busy) return;
+        changeProvider(nextProviderId);
+      }}
+      hiddenModelIds={hiddenModelIds}
+      modelKey={modelKey}
+      variant={variant}
+      permissionMode={thread.permissionMode}
+      onPermissionModeChange={(mode) =>
+        void store.setThreadPermissionMode(thread.id, mode)
+      }
+      onModelChange={changeModel}
+      providerRunning={Boolean(
+        status?.running && status.instanceId === providerId,
+      )}
+      contextUsage={startMode ? undefined : thread.contextUsage}
+      contextWindow={
+        startMode
+          ? undefined
+          : (thread.contextUsage?.size ?? conversationModelEntry?.contextWindow)
+      }
+      initialText={startMode ? initialDraft : ""}
+      onDraftChange={startMode ? onDraftChange : undefined}
+    />
+  );
+
+  return (
+    <section
+      className={`agents-conversation${showStartScreen ? " agents-conversation-start" : ""}`}
+      aria-label="Conversation"
+    >
+      {!showStartScreen ? (
+        <div className="agents-chat-topbar">
+          {onToggleSidebar ? (
+            <IconButton
+              label={sidebarOpen ? "Hide projects" : "Show projects"}
+              className="agents-chat-sidebar-toggle"
+              onClick={onToggleSidebar}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose size={15} />
+              ) : (
+                <PanelLeftOpen size={15} />
+              )}
+            </IconButton>
+          ) : null}
+          <div className="agents-chat-topbar-heading">
+            <span className="agents-chat-topbar-title">{chatTitle}</span>
+            <span className="agents-chat-topbar-meta">
+              <span className="agents-chat-topbar-project" title={projectPath}>
+                {projectPath}
+              </span>
+              <span className="agents-chat-topbar-model">{topbarModelName}</span>
+              {topbarBranch ? (
+                <span
+                  className={`agents-chat-topbar-branch${topbarBranch.worktree ? " is-worktree" : ""}`}
+                  title={topbarBranch.title}
+                >
+                  {topbarBranch.label}
+                </span>
+              ) : null}
+            </span>
+          </div>
+          {host.openTerminal ? (
+            <IconButton
+              label="Open terminal in project"
+              onClick={() => host.openTerminal?.(openPath)}
+            >
+              <SquareTerminal size={16} />
+            </IconButton>
+          ) : null}
+          <OpenInEditorButton
+            editor={openInEditor}
+            editors={editors}
+            targetPath={openPath}
+            onOpen={onOpenInEditor}
+            onChange={onOpenInEditorChange}
+            lightSurface={lightSurface}
+          />
+          {onClosePane ? (
+            <IconButton label="Close split" onClick={onClosePane}>
+              <X size={16} />
+            </IconButton>
+          ) : null}
+        </div>
+      ) : null}
+      {child ? (
+        <>
+          <div className="agents-subagent-breadcrumb">
+            <Button variant="ghost" size="sm" onClick={onCloseSubagent}>
+              Back
+            </Button>
+            <span>Parent chat / {child.subagent.title}</span>
+          </div>
+          <AgentTranscript items={child.items} />
+        </>
+      ) : terminalProvider ? (
+        host.renderTerminalPane ? (
+          <Fragment key={`${thread.id}:${terminalProvider.id}`}>
+            {host.renderTerminalPane({
+              thread,
+              project,
+              provider: terminalProvider,
+              providers,
+              started,
+              workingPath: thread.worktreePath ?? projectPath,
+              visible,
+              onProviderChange: changeProvider,
+            })}
+          </Fragment>
+        ) : (
+          <section className="agents-empty-conversation">
+            <ProviderIcon driver={terminalProvider.driver} size={28} />
+            <h2>{terminalProvider.label}</h2>
+            <p>
+              {terminalProvider.label} chats run in a terminal on the desktop.
+              Open this chat in Arc on your computer.
+            </p>
+          </section>
+        )
+      ) : showStartScreen ? (
+        <div className="agents-start-screen">
+          {onToggleSidebar ? (
+            <div className="agents-start-actions">
+              <IconButton
+                label={sidebarOpen ? "Hide projects" : "Show projects"}
+                onClick={onToggleSidebar}
+              >
+                {sidebarOpen ? (
+                  <PanelLeftClose size={15} />
+                ) : (
+                  <PanelLeftOpen size={15} />
+                )}
+              </IconButton>
+            </div>
+          ) : null}
+          <div className="agents-start-inner">
+            <h1 className="agents-start-title">
+              <ProjectSwitcher
+                projects={projects}
+                computers={computers}
+                projectId={project.id}
+                projectName={projectName}
+                onSwitchProject={onSwitchProject}
+              />
+            </h1>
+            {renderComposer(true)}
+          </div>
+        </div>
+      ) : (
+        <>
+          <AgentTranscript
+            items={detail.items}
+            questions={detail.questions}
+            activity={
+              busy
+                ? {
+                    status: thread.uiStatus,
+                    startedAt: activeRun?.startedAt ?? thread.updatedAt,
+                    handoffActive,
+                    runningTool:
+                      !handoffActive &&
+                      detail.items.at(-1)?.kind === "tool" &&
+                      detail.items.at(-1)?.status === "running",
+                  }
+                : undefined
+            }
+            workedFor={busy ? "" : workedFor}
+          />
+          {pending.length ? (
+            <div className="agents-pending">
+              {pending.map((entry) =>
+                entry.kind === "approval" ? (
+                  <AgentApprovalCard
+                    key={entry.approval.id}
+                    approval={entry.approval}
+                    onRespond={(decision) =>
+                      void store.respondApproval(entry.approval.id, decision)
+                    }
+                  />
+                ) : (
+                  <AgentQuestionCard
+                    key={entry.question.id}
+                    question={entry.question}
+                    onRespond={(answers) =>
+                      void store.respondQuestion(entry.question.id, answers)
+                    }
+                    onReject={() =>
+                      void store.rejectQuestion(entry.question.id)
+                    }
+                  />
+                ),
+              )}
+            </div>
+          ) : null}
+          {renderComposer(false)}
+        </>
+      )}
+    </section>
+  );
+}
