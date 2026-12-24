@@ -50,10 +50,35 @@
   flex-direction: column;
   gap:var(--space-xl);
   padding:var(--space-xl);
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--app-surface);
   container-type: inline-size;
   container-name: agents-sidebar;
+  animation: agents-sidebar-in var(--motion-fast) var(--ease-standard) both;
+}
+.agents-sidebar.is-closing {
+  pointer-events: none;
+  animation: none;
+  flex-basis: 0;
+  min-width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    flex-basis var(--motion-instant) var(--ease-exit),
+    padding-left var(--motion-instant) var(--ease-exit),
+    padding-right var(--motion-instant) var(--ease-exit),
+    opacity var(--motion-instant) var(--ease-exit);
+}
+@keyframes agents-sidebar-in {
+  from {
+    flex-basis: 0;
+    padding-left: 0;
+    padding-right: 0;
+    opacity: 0;
+  }
 }
 
 .agents-sidebar-top {
@@ -180,7 +205,7 @@
   width: 2px;
   background: var(--app-border);
   transform: translateX(-50%);
-  transition: background var(--motion-fast) ease;
+  transition: background var(--motion-fast) var(--ease-standard);
 }
 
 .agents-sidebar-resizer:hover::after,
@@ -1493,7 +1518,7 @@
   height: 3px;
   border-radius: var(--radius-pill);
   background: currentColor;
-  transition: height var(--motion-fast) ease;
+  transition: height var(--motion-fast) var(--ease-standard);
 }
 
 .agents-dictation-spinner {
@@ -1503,7 +1528,7 @@
   border: 2px solid color-mix(in srgb, var(--app-text) 24%, transparent);
   border-top-color: var(--app-accent);
   border-radius: var(--radius-circle);
-  animation: agents-spin calc(var(--motion-base) * 5) linear infinite;
+  animation: ui-spin var(--motion-spin) linear infinite;
 }
 
 .agents-dictation-pill .agents-dictation-label {
@@ -2213,24 +2238,12 @@
   color: var(--app-error);
 }
 
-.agents-status-spin {
-  animation: agents-spin calc(var(--motion-base) * 5) linear infinite;
-}
-
-@keyframes agents-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .agents-dictation-bar {
     transition: none;
   }
 
-  .agents-dictation-spinner {
-    animation: none;
-  }
 }
 
 .agents-markdown p,
@@ -2385,6 +2398,18 @@
     padding:var(--space-xl);
     gap:var(--space-xl);
     box-shadow: none;
+    animation: ui-drawer-in var(--motion-fast) var(--ease-standard) both;
+  }
+
+  .agents-sidebar.is-closing {
+    flex-basis: auto;
+    padding-left:var(--space-xl);
+    padding-right:var(--space-xl);
+    opacity: 0;
+    transform: translateX(-100%);
+    transition:
+      transform var(--motion-instant) var(--ease-exit),
+      opacity var(--motion-instant) var(--ease-exit);
   }
 }
 

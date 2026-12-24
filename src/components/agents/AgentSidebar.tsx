@@ -146,6 +146,7 @@ export default function AgentSidebar({
   showHide = true,
   openInEditor = "arc",
   allowWorktreeOpen = true,
+  closing = false,
   onClose,
 }: {
   computers?: AgentComputer[];
@@ -170,6 +171,7 @@ export default function AgentSidebar({
   showHide?: boolean;
   openInEditor?: OpenInEditor;
   allowWorktreeOpen?: boolean;
+  closing?: boolean;
   onClose?: () => void;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(
@@ -772,7 +774,11 @@ export default function AgentSidebar({
   };
 
   return (
-    <aside className="agents-sidebar" aria-label="Agent projects and chats">
+    <aside
+      className={`agents-sidebar${closing ? " is-closing" : ""}`}
+      aria-label="Agent projects and chats"
+      aria-hidden={closing || undefined}
+    >
       <div className="agents-sidebar-top">
         <span>Workspace</span>
         {onClose ? (

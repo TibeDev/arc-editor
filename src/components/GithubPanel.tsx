@@ -13,7 +13,7 @@ import "./GithubPanel.auth.css";
 import "./GithubPanel.setup.css";
 
 import Select from "../ui/Select";
-import { Badge, Button, Card, EmptyState, IconButton, Input } from "../ui";
+import { Badge, Button, Card, EmptyState, IconButton, Input, useTransientState } from "../ui";
 import { startGithubDeviceAuth } from "../lib/githubAuth";
 
 type GithubChange = {
@@ -79,10 +79,10 @@ function SetupRequirement({ name, command, url, onOpen }: {
   url: string;
   onOpen: (url: string) => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const { active: copied, show } = useTransientState();
   return <div className="github-setup-requirement">
     <div className="github-setup-requirement-heading"><strong>{name}</strong><span>Required</span></div>
-    {command && <div className="github-install-command"><code>{command}</code><Button variant="secondary" size="sm" onClick={() => void writeText(command).then(() => setCopied(true)).catch(() => setCopied(false))}>{copied ? "Copied" : "Copy"}</Button></div>}
+    {command && <div className="github-install-command"><code>{command}</code><Button variant="secondary" size="sm" onClick={() => void writeText(command).then(show).catch(() => undefined)}>{copied ? "Copied" : "Copy"}</Button></div>}
     <Button variant="ghost" size="sm" className="github-text-button" onClick={() => onOpen(url)}>Official installation instructions <ExternalLink size={14} /></Button>
   </div>;
 }
@@ -339,11 +339,11 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
       <div className="github-heading"><GitBranch size={17} /><strong>{displayedRepoName}</strong></div>
       <div className="github-header-actions">
         {status?.repoUrl && <IconButton label="Open repository in browser" onClick={() => status.repoUrl && void openLink(status.repoUrl)}><ExternalLink size={15} /></IconButton>}
-        <IconButton label="Fetch and refresh repository" disabled={busy} onClick={() => void checkForUpdates()}>{busy ? <LoaderCircle size={15} className="github-spin" /> : <RefreshCw size={15} />}</IconButton>
+        <IconButton label="Fetch and refresh repository" disabled={busy} onClick={() => void checkForUpdates()}>{busy ? <LoaderCircle size={15} className="ui-motion-spin" /> : <RefreshCw size={15} />}</IconButton>
       </div>
     </header>
 
-    {loading ? <div className="github-loading"><LoaderCircle size={17} className="github-spin" /> Checking GitHub setup…</div>
+    {loading ? <div className="github-loading"><LoaderCircle size={17} className="ui-motion-spin" /> Checking GitHub setup…</div>
       : connectionFailed ? <div className="github-unavailable">
         <EmptyState
           error
@@ -378,7 +378,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
         <Button variant="ghost" size="sm" className="github-text-button" onClick={cancelAuth}>Cancel sign-in</Button>
       </div> : <>
         <p>Sign in once. Arc completes GitHub’s device authorization inside this panel.</p>
-        <Button variant="primary" disabled={busy} onClick={() => void beginAuth()}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Github size={15} />} Sign in to GitHub</Button>
+        <Button variant="primary" disabled={busy} onClick={() => void beginAuth()}>{busy ? <LoaderCircle size={14} className="ui-motion-spin" /> : <Github size={15} />} Sign in to GitHub</Button>
         {authError && <span className="github-auth-error">{authError}</span>}
       </>}
     </section> : !status.isGithubRepo ? <>
@@ -401,7 +401,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
         <Button variant="primary" disabled={busy || !repoName.trim()} onClick={() => void perform(
           () => invoke("github_create_repo", { root: workspace, name: repoName.trim(), visibility }),
           "GitHub repository created.",
-        )}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Plus size={14} />} Create repository</Button>
+        )}>{busy ? <LoaderCircle size={14} className="ui-motion-spin" /> : <Plus size={14} />} Create repository</Button>
       </Card>
     </> : <>
       {status.behind > 0 && <div className="github-incoming-banner">
@@ -450,7 +450,7 @@ export default function GithubPanel({ workspace }: { workspace: string }) {
           await invoke("github_commit", { root: workspace, message: commitMessage, description: commitDescription });
           setCommitMessage("");
           setCommitDescription("");
-        }, "Changes committed.")}>{busy ? <LoaderCircle size={14} className="github-spin" /> : <Check size={14} />} Commit staged changes</Button>
+        }, "Changes committed.")}>{busy ? <LoaderCircle size={14} className="ui-motion-spin" /> : <Check size={14} />} Commit staged changes</Button>
       </section>
 
     </>}

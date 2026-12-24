@@ -2702,6 +2702,7 @@ function App() {
               workspace={workspace}
               viewerOpen={viewerOpen || viewerPreviewWidth !== null}
               viewerWidth={viewerPreviewWidth ?? settings.sidebarWidth}
+              dragPreview={viewerPreviewWidth !== null}
               openWorkspace={openWorkspace}
               settings={settings}
               fileExplorerRef={fileExplorerRef}

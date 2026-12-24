@@ -18,7 +18,8 @@
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),
     color var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
 }
 
 .action-button:hover:not(:disabled) {
@@ -28,6 +29,7 @@
 .action-button:active:not(:disabled) {
   background: color-mix(in srgb, var(--app-selected) 72%, var(--app-text) 8%);
   border-color: var(--app-border);
+  transform: translateY(1px) scale(var(--motion-scale-press));
 }
 
 .action-button--primary {
@@ -153,32 +155,17 @@
   gap:inherit;
 }
 
+.action-button.is-loading .ui-button-content {
+  opacity: 0;
+  transition: opacity var(--motion-instant) var(--ease-exit);
+}
+
 .ui-button-spinner {
   position: absolute;
-  width: var(--space-lg);
-  height: var(--space-lg);
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: var(--radius-circle);
   color: var(--app-text);
-  animation: ui-button-spin calc(var(--motion-fast) * 6) linear infinite;
 }
 
 .action-button--primary .ui-button-spinner,
 .action-button--danger .ui-button-spinner {
   color: var(--app-accent-text);
-}
-
-@keyframes ui-button-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .action-button,
-  .ui-button-spinner {
-    transition: none;
-    animation: none;
-  }
 }

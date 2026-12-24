@@ -12,7 +12,8 @@
   transition:
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),
-    color var(--motion-fast) var(--ease-standard);
+    color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
 }
 
 .icon-button:hover:not(:disabled) {
@@ -23,6 +24,7 @@
 .icon-button:active:not(:disabled) {
   background: var(--app-selected);
   color: var(--app-text);
+  transform: scale(var(--motion-scale-press-compact));
 }
 
 .icon-button--secondary {

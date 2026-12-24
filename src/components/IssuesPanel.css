@@ -122,19 +122,6 @@
   gap:var(--space-sm);
   color: var(--app-muted);
 }
-.issues-spin {
-  animation: issues-spin calc(var(--motion-base) * 5) linear infinite;
-}
-@keyframes issues-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .issues-spin {
-    animation: none;
-  }
-}
 .issues-list {
   display: grid;
   gap:var(--space-sm);

@@ -95,10 +95,10 @@ button:active:not(:disabled),
 button,
 input {
   transition:
-    background-color 120ms ease,
-    color 120ms ease,
-    border-color 120ms ease,
-    box-shadow 120ms ease;
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 button:focus-visible,
@@ -459,13 +459,6 @@ textarea:focus-visible,
   height: 44px;
   border-radius: var(--radius-sm);
   background: var(--app-raised);
-  animation: remote-fade 0.2s ease;
-}
-
-@keyframes remote-fade {
-  from {
-    opacity: 0.4;
-  }
 }
 
 .remote-settings {
@@ -536,17 +529,6 @@ textarea:focus-visible,
 
 .remote-settings-danger:disabled {
   opacity: 0.5;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
-  }
 }
 
 

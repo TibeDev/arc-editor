@@ -550,12 +550,6 @@
   scrollbar-color: var(--app-border) transparent;
   scrollbar-width: thin;
 }
-.plugin-panel .spin {
-  animation: plugin-spin calc(var(--motion-base) * 5) linear infinite;
-}
-@keyframes plugin-spin {
-  to { transform: rotate(360deg); }
-}
 @media (max-width: 760px) {
   .plugin-header {
     align-items: center;
@@ -621,9 +615,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .plugin-panel .spin {
-    animation: none;
-  }
   .plugin-card {
     transition: none;
   }

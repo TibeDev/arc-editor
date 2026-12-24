@@ -496,7 +496,7 @@ export default function PluginPanel({
           <div className="plugin-section-heading">
             <h2>Installed</h2><span>{visiblePlugins.length + visibleBuiltins.length + visibleThemes.length}</span>
             <div className="plugin-section-tools">
-              <Button variant="secondary" iconOnly aria-label="Refresh installed" disabled={pluginsLoading} onClick={onReloadPlugins}><RefreshCw size={14} className={pluginsLoading ? "spin" : ""} /></Button>
+              <Button variant="secondary" iconOnly aria-label="Refresh installed" disabled={pluginsLoading} onClick={onReloadPlugins}><RefreshCw size={14} className={pluginsLoading ? "ui-motion-spin" : ""} /></Button>
               {searchField("Search installed")}
               {viewSwitch}
             </div>
@@ -559,7 +559,7 @@ export default function PluginPanel({
             <h2>Marketplace</h2><span>{visibleMarketplace.length}</span>
             <div className="plugin-section-tools">
               {updatedLabel && <small className="plugin-marketplace-updated">{marketplaceStale ? "Cached" : "Updated"} {updatedLabel}</small>}
-              <Button variant="secondary" iconOnly aria-label="Refresh marketplace" disabled={marketplaceLoading} onClick={() => void loadMarketplace()}><RefreshCw size={14} className={marketplaceLoading ? "spin" : ""} /></Button>
+              <Button variant="secondary" iconOnly aria-label="Refresh marketplace" disabled={marketplaceLoading} onClick={() => void loadMarketplace()}><RefreshCw size={14} className={marketplaceLoading ? "ui-motion-spin" : ""} /></Button>
               {searchField("Search marketplace")}
               {viewSwitch}
             </div>
@@ -602,7 +602,7 @@ export default function PluginPanel({
                   <div className="plugin-card-actions">
                     <IconButton label={`Open ${entry.name} on the Arc website`} onClick={() => void openMarketplacePage(entry)}><ExternalLink size={14} /></IconButton>
                     <IconButton label={entryBusy ? `Installing ${entry.name}` : state === "update" ? `Update ${entry.name}` : state === "installed" ? `${entry.name} is installed` : `Install ${entry.name}`} disabled={state === "installed" || entryBusy} onClick={() => void installMarketplace(entry)}>
-                      {entryBusy ? <RefreshCw size={14} className="spin" /> : state === "update" ? <RefreshCw size={14} /> : state === "installed" ? <Check size={14} /> : <Download size={14} />}
+                      {entryBusy ? <RefreshCw size={14} className="ui-motion-spin" /> : state === "update" ? <RefreshCw size={14} /> : state === "installed" ? <Check size={14} /> : <Download size={14} />}
                     </IconButton>
                   </div>
                 </article>;

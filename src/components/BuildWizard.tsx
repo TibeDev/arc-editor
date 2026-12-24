@@ -11,6 +11,7 @@ import {
 import { APP_THEME_BASES, APP_THEME_TRAITS, PLUGIN_NEEDS, PLUGIN_SURFACES, THEME_BASES, THEME_SEED_KEYS, appThemeBrief, artifactPath, emptyAppThemeAnswers, emptyPluginAnswers, emptyThemeAnswers, pluginBrief, slug, themeBrief, themeSeed } from '../lib/agent/builders';
 import type { AppThemeAnswers, BuilderTarget, PluginAnswers, ThemeAnswers } from '../lib/agent/builders';
 import type { ThemeColors } from "../lib/settings";
+import { MOTION_HOLD_MS } from "../lib/motion";
 import { Button, Input } from "../ui";
 import "./SettingsPanel.css";
 import "./BuildWizard.css";
@@ -244,7 +245,7 @@ export default function BuildWizard({
       }
     }
     setCopiedPrompt(true);
-    window.setTimeout(() => setCopiedPrompt(false), 1800);
+    window.setTimeout(() => setCopiedPrompt(false), MOTION_HOLD_MS);
   };
 
   const saveFreePrompt = async () => {
@@ -260,7 +261,7 @@ export default function BuildWizard({
       });
       if (path) {
         setSavedPrompt(true);
-        window.setTimeout(() => setSavedPrompt(false), 1800);
+        window.setTimeout(() => setSavedPrompt(false), MOTION_HOLD_MS);
       }
     } catch (error_) {
       setError(String(error_));
@@ -779,7 +780,7 @@ export default function BuildWizard({
 
       <footer className="bw-footer">
         <div className="bw-progress">
-          <i style={{ width: `${((index + 1) / questions.length) * 100}%` }} />
+          <i style={{ transform: `scaleX(${(index + 1) / questions.length})` }} />
         </div>
         <div className="bw-nav-slot">
           {index > 0 && (
@@ -797,7 +798,7 @@ export default function BuildWizard({
               disabled={launching}
               onClick={() => void launch()}
             >
-              {launching ? <LoaderCircle size={14} className="bw-spin" /> : <Rocket size={14} />}
+              {launching ? <LoaderCircle size={14} className="ui-motion-spin" /> : <Rocket size={14} />}
               {launched ? "Launch again" : "Launch"}
             </Button>
           ) : current !== "target" ? (

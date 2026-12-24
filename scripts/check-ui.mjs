@@ -35,7 +35,7 @@ const rules = {
   literalSpacing: "Use --space-* tokens for padding, margin, and gap (1px and 2px nudges are allowed).",
   literalRadius: "Use a --radius-* token instead of a literal border-radius.",
   literalZIndex: "Use a --z-* token instead of a literal z-index.",
-  literalDuration: "Use --motion-fast or --motion-base instead of a literal transition or animation duration.",
+  literalDuration: "Use --motion-* or --ease-* tokens (instant, fast, base, hold, stagger, distance, scale, loop) instead of a literal transition or animation duration.",
   inlineStyleLiterals: "Move literal colors and sizes out of inline style={{}} objects into CSS with tokens.",
   iconOffScale: `Lucide icon sizes must be one of ${ICON_SCALE.join(", ")} (see docs/design/icons.md).`,
   fontFamily: "Use var(--font-ui) or var(--font-code); only fonts.css and tokens.css declare families.",

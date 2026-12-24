@@ -22,10 +22,10 @@
 .app-theme-arc-modern .tool-button,
 .app-theme-arc-modern .arc-select-trigger {
   transition:
-    background-color var(--motion-fast) ease,
-    color var(--motion-fast) ease,
-    border-color var(--motion-fast) ease,
-    box-shadow var(--motion-fast) ease;
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .app-theme-arc-modern .titlebar {
@@ -656,6 +656,9 @@
   border-color: transparent;
   outline: 1px solid var(--app-focus-ring);
   outline-offset: 1px;
+}
+.app-shell.app-theme-arc-sonoma {
+  --collapsed-file-explorer-width: 40px;
 }
 .app-theme-arc-sonoma .collapsed-file-explorer {
   width: 40px;

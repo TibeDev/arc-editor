@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { X } from "lucide-react";
 import { restoreFocus } from "../lib/a11y";
+import { cancelMotionExit, runMotionExit } from "../lib/motion";
 import IconButton from "./IconButton";
 import "./Dialog.css";
 
@@ -40,28 +41,40 @@ export default function Dialog({
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+  const exitTokenRef = useRef(0);
   const titleId = useId();
   const descriptionId = useId();
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
-      triggerRef.current = document.activeElement as HTMLElement | null;
-      dialog.showModal();
+    if (open) {
+      exitTokenRef.current += 1;
+      cancelMotionExit(dialog);
+      if (!dialog.open) {
+        triggerRef.current = document.activeElement as HTMLElement | null;
+        dialog.showModal();
+      }
       const target = initialFocusRef?.current ?? firstFocusable(dialog);
       target?.focus();
-    } else if (!open && dialog.open) {
-      dialog.close();
-      const trigger = triggerRef.current;
+      return;
+    }
+    if (!dialog.open) return;
+    const token = ++exitTokenRef.current;
+    const trigger = triggerRef.current;
+    void runMotionExit(dialog).then(() => {
+      if (exitTokenRef.current !== token) return;
+      if (dialog.open) dialog.close();
       triggerRef.current = null;
       restoreFocus(trigger);
-    }
+    });
   }, [open, initialFocusRef]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     return () => {
+      exitTokenRef.current += 1;
+      if (dialog) cancelMotionExit(dialog);
       if (dialog?.open) dialog.close();
       const trigger = triggerRef.current;
       triggerRef.current = null;

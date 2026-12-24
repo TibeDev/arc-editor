@@ -1,4 +1,5 @@
 import { restoreFocus, trapTabKey } from "./a11y";
+import { runMotionExit } from "./motion";
 import "../ui/ui.css";
 
 type DialogButton = {
@@ -69,10 +70,10 @@ function createArcDialogShell(options: {
     if (closed) return;
     closed = true;
     document.removeEventListener("keydown", onKey);
-    overlay.remove();
     for (const target of inertTargets) target.inert = false;
     restoreFocus(trigger);
     resolve(value);
+    void runMotionExit(overlay).then(() => overlay.remove());
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {

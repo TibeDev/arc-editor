@@ -41,7 +41,7 @@ export function UpdateBanner({
           <div>
             <i
               style={{
-                width: `${updatePercent === null ? 15 : updatePercent}%`,
+                transform: `scaleX(${(updatePercent === null ? 15 : updatePercent) / 100})`,
               }}
             />
           </div>

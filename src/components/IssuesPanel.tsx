@@ -391,7 +391,7 @@ export default function IssuesPanel({
           onClick={refresh}
         >
           {loading ? (
-            <LoaderCircle className="issues-spin" size={15} />
+            <LoaderCircle className="ui-motion-spin" size={15} />
           ) : (
             <RefreshCw size={15} />
           )}
@@ -459,7 +459,7 @@ export default function IssuesPanel({
             />
           ) : loading && !items.length ? (
             <div className="issues-loading">
-              <LoaderCircle className="issues-spin" size={20} />
+              <LoaderCircle className="ui-motion-spin" size={20} />
               <span>Loading issues…</span>
             </div>
           ) : !items.length ? (

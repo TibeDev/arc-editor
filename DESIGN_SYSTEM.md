@@ -105,9 +105,26 @@ Spacing follows a 4px rhythm. Use `xs` (4), `sm` (8), `lg` (12), `xl` (16), `2xl
 | `--control-height-lg` | 36px | Settings fields |
 | `--titlebar-height` | 32px | Window chrome |
 | `--tab-strip-height` | 36px | Editor tabs |
-| `--motion-fast` | 120ms | Hover and focus |
-| `--motion-base` | 180ms | Larger transitions |
-| `--ease-standard` | cubic-bezier(0.2, 0.8, 0.2, 1) | Standard easing |
+| `--motion-instant` | 80ms | Exits and value swaps |
+| `--motion-fast` | 120ms | Hover, focus, press, menus, fields |
+| `--motion-base` | 180ms | Dialogs, drawers, toasts, progress |
+| `--motion-hold` | 1400ms | Success confirmation hold |
+| `--motion-stagger` | 20ms | List stagger, max 6 items |
+| `--motion-distance-xs` | 4px | Micro rise/slide |
+| `--motion-distance-sm` | 8px | Dialog, drawer, floating panel |
+| `--motion-scale-press` | 0.98 | Button press |
+| `--motion-scale-press-compact` | 0.92 | Compact control press |
+| `--motion-scale-surface` | 0.98 | Overlay surface enter |
+| `--motion-scale-pop-in` | 0.85 | Icon, check, spinner enter |
+| `--motion-scale-emphasis` | 1.08 | Active accent pop |
+| `--motion-scale-drag` | 1.02 | Drag preview |
+| `--motion-drag-opacity` | 0.55 | Drag source dim |
+| `--motion-spin` | calc(var(--motion-base) * 5) | Shared spinner loop (900ms) |
+| `--motion-sweep` | calc(var(--motion-base) * 8) | Indeterminate and skeleton sweep (1440ms) |
+| `--motion-pulse` | calc(var(--motion-base) * 8) | Active live pulse (1440ms) |
+| `--motion-flash` | calc(var(--motion-fast) * 5) | Accent wash (600ms) |
+| `--ease-standard` | cubic-bezier(0.2, 0.8, 0.2, 1) | Enter and state changes |
+| `--ease-exit` | cubic-bezier(0.4, 0, 1, 1) | Exits |
 | `--z-content` | 1 | Content |
 | `--z-popover` | 20 | Popovers |
 | `--z-overlay` | 80 | Backdrops |
@@ -117,6 +134,8 @@ Spacing follows a 4px rhythm. Use `xs` (4), `sm` (8), `lg` (12), `xl` (16), `2xl
 | `--z-dialog` | 500 | Dialogs and Arc confirmations |
 
 Do not write literal `z-index` values in feature CSS or inline styles.
+
+Shared recipes and grouped selectors live in `src/styles/motion.css`. UI primitives own base state, press, field, success, spinner, and skeleton motion; features compose shared recipe classes and `data-motion-state="closing"` instead of adding local keyframes or durations.
 
 ### Icons
 

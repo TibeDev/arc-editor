@@ -3,6 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import { useFieldControl } from "./Field";
+import { usePresence } from "./usePresence";
 import "./Select.css";
 
 export type SelectOption = {
@@ -43,6 +44,7 @@ export default function Select({
 }: SelectProps) {
   const field = useFieldControl();
   const [open, setOpen] = useState(false);
+  const { mounted, closing } = usePresence(open, 80);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
@@ -246,10 +248,11 @@ export default function Select({
         <span className="arc-select-value">{selected?.label ?? placeholder}</span>
         <ChevronDown size={12} className="arc-select-caret" aria-hidden="true" />
       </button>
-      {open && createPortal(
+      {mounted && createPortal(
         <div tabIndex={0}
           ref={menuRef}
-          className="arc-select-menu"
+          className="arc-select-menu ui-motion-menu"
+          data-motion-state={closing ? "closing" : undefined}
           id={listId}
           role="listbox"
           aria-label={ariaLabel}

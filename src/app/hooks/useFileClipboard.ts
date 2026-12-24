@@ -7,6 +7,7 @@ import { removeNestedEntries } from "../../lib/files";
 import type { DiskFile } from "../../lib/files";
 import { FILE_DRAG_TYPE, TREE_DIR_DRAG_TYPE } from "../../lib/splitLayout";
 import { copyTreeEntry } from "../fileOps";
+import { MOTION_HOLD_MS } from "../../lib/motion";
 import { parentDirectory, pathRemap } from "../helpers";
 import type { ContextMenuState, FileClipboard, ImportResult } from "../types";
 
@@ -109,7 +110,7 @@ export function useFileClipboard({
               ? ""
               : current,
           ),
-        1800,
+        MOTION_HOLD_MS,
       );
     } catch (error) {
       if (await exists(absoluteDestination).catch(() => false)) {

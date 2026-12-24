@@ -818,26 +818,7 @@
 }
 
 .settings-row[data-setting-highlighted] {
-  animation: settings-row-highlight calc(var(--motion-fast) * 10) var(--ease-standard) forwards;
-}
-
-@keyframes settings-row-highlight {
-  from {
-    background: var(--app-selected);
-  }
-  to {
-    background: transparent;
-  }
-}
-
-.settings-spin {
-  animation: settings-spin calc(var(--motion-base) * 5) linear infinite;
-}
-
-@keyframes settings-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: ui-flash var(--motion-flash) var(--ease-standard) both;
 }
 
 .settings-row .theme-color-popover {
