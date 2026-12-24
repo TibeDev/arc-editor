@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useSidebarThreadMotion } from "./useSidebarThreadMotion";
 import {
   Archive,
   ChevronDown,
@@ -452,6 +453,8 @@ export default function AgentSidebar({
   });
   const menuRef = useRef<HTMLDivElement>(null);
   const menuReturnFocusRef = useRef<HTMLElement | null>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  useSidebarThreadMotion(sidebarRef);
   const search = query.trim().toLowerCase();
 
   useAnchoredPopover({
@@ -776,6 +779,7 @@ export default function AgentSidebar({
     return (
       <li
         key={thread.id}
+        data-thread-id={thread.id}
         className={`agents-thread-item${thread.id === activeThreadId ? " active" : ""}${subagents.length ? " agents-thread-item-has-subagents" : ""}${promptCount ? " agents-thread-item-has-prompt" : ""}`}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -1392,6 +1396,7 @@ export default function AgentSidebar({
 
   return (
     <aside
+      ref={sidebarRef}
       className={`agents-sidebar${closing ? " is-closing" : ""}`}
       aria-label="Agent projects and chats"
       aria-hidden={closing || undefined}

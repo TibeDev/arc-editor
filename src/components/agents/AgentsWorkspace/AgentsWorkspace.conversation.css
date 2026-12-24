@@ -401,7 +401,7 @@
 
 .agents-card {
   border: 1px solid var(--app-border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-xl);
   background: var(--app-surface);
   padding:var(--space-lg);
 }
@@ -415,7 +415,7 @@
 }
 
 .agents-approval {
-  border-color: var(--app-warning);
+  border-color: var(--app-border);
 }
 
 .agents-approval-detail {
@@ -551,18 +551,32 @@
 }
 
 .agents-pending {
+  --agents-pending-inset: var(--space-3xl);
   flex: 0 0 auto;
-  width: 100%;
-  max-width: 960px;
+  width: calc(100% - var(--agents-pending-inset) - var(--agents-pending-inset));
+  max-width: calc(960px - var(--agents-pending-inset) - var(--agents-pending-inset));
   margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap:var(--space-sm);
-  padding:var(--space-sm) var(--space-3xl);
+  padding:var(--space-sm) 0;
   border-top: 1px solid var(--app-border);
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--app-surface) 92%, transparent);
   max-height: 46vh;
   overflow-y: auto;
+}
+
+@container agents (max-width: 760px) {
+  .agents-pending {
+      --agents-pending-inset: var(--space-sm);
+    }
+}
+
+@container agents (max-width: 420px) {
+  .agents-pending {
+      --agents-pending-inset: var(--space-xs);
+    }
 }
 
 .agents-question-source {
@@ -642,10 +656,10 @@
   width: 100%;
   height: auto;
   min-height: 0;
-  padding:var(--space-sm);
-  border: 1px solid var(--app-border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--app-raised);
+  padding:var(--space-xs) var(--space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
   box-shadow: none;
   color: var(--app-text);
   font-size: var(--font-md);
@@ -656,8 +670,8 @@
 }
 
 .agents-question-option.action-button:hover:not(:disabled) {
-  border-color: var(--app-border);
-  background: var(--app-selected);
+  border-color: transparent;
+  background: var(--app-hover);
   color: var(--app-text);
 }
 
@@ -668,7 +682,7 @@
 .agents-question-option.action-button.selected,
 .agents-question-option.action-button.selected:hover:not(:disabled),
 .agents-question-option.action-button.selected:active:not(:disabled) {
-  border-color: var(--app-accent);
+  border-color: transparent;
   background: color-mix(in srgb, var(--app-accent) 16%, transparent);
   color: var(--app-text);
 }

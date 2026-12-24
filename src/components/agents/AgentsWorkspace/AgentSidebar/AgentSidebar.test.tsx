@@ -275,6 +275,75 @@ describe("AgentSidebar", () => {
     expect(screen.queryByText("Approve Second")).toBeNull();
   });
 
+  it("animates a chat moving into and out of Working", () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const threadItem = this.closest<HTMLElement>(".agents-thread-item");
+        if (threadItem?.dataset.threadId === thread.id) {
+          const top = threadItem.closest(".agents-active-working") ? 500 : 100;
+          return {
+            x: 0,
+            y: top,
+            top,
+            left: 0,
+            bottom: top + 32,
+            right: 200,
+            width: 200,
+            height: 32,
+            toJSON: () => ({}),
+          };
+        }
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          bottom: 0,
+          right: 0,
+          width: 0,
+          height: 0,
+          toJSON: () => ({}),
+        };
+      });
+    try {
+      const { view, props } = renderSidebar();
+      view.rerender(
+        <AgentSidebar
+          {...props}
+          threads={[{ ...thread, uiStatus: "working" }]}
+        />,
+      );
+      const workingItem = view.container.querySelector<HTMLElement>(
+        `.agents-active-working .agents-thread-item[data-thread-id="${thread.id}"]`,
+      );
+      const intoWorkingGhost = document.body.querySelector<HTMLElement>(
+        ".agents-thread-move-ghost",
+      );
+      expect(workingItem?.style.visibility).toBe("hidden");
+      expect(intoWorkingGhost?.style.top).toBe("500px");
+      expect(
+        intoWorkingGhost?.style.getPropertyValue("--agents-thread-move-y"),
+      ).toBe("-400px");
+      fireEvent.animationEnd(intoWorkingGhost!);
+      expect(document.body.querySelector(".agents-thread-move-ghost")).toBeNull();
+      expect(workingItem?.style.visibility).toBe("");
+
+      view.rerender(<AgentSidebar {...props} threads={[thread]} />);
+      const backGhost = document.body.querySelector<HTMLElement>(
+        ".agents-thread-move-ghost",
+      );
+      expect(backGhost?.style.top).toBe("100px");
+      expect(backGhost?.style.getPropertyValue("--agents-thread-move-y")).toBe(
+        "400px",
+      );
+      view.unmount();
+      expect(document.body.querySelector(".agents-thread-move-ghost")).toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
   it("toggles one inline prompt at a time for inactive pending rows", async () => {
     const user = userEvent.setup();
     const { props } = renderSidebar({

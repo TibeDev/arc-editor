@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { HelpCircle } from "lucide-react";
 import type {
   AgentQuestion,
   AgentQuestionPrompt,
@@ -170,15 +169,7 @@ export default function AgentQuestionCard({
   };
 
   return (
-    <article className="agents-card agents-question" aria-label="Question from agent" ref={cardRef}>
-      <header>
-        <HelpCircle size={15} />
-        <strong>
-          {question.questions.length > 1
-            ? "Questions from agent"
-            : "Question from agent"}
-        </strong>
-      </header>
+    <article className="agents-card agents-question" aria-label="Question" ref={cardRef}>
       {source ? <p className="agents-question-source">{source}</p> : null}
       {pending ? (
         <>
@@ -188,7 +179,11 @@ export default function AgentQuestionCard({
             const error = showErrors ? errors.find((entry) => entry.id === prompt.id)?.error : "";
             const errorId = `agents-question-error-${prompt.id}`;
             return (
-              <fieldset key={prompt.id} className="agents-question-field" aria-describedby={error ? errorId : undefined}>
+              <fieldset
+                key={prompt.id}
+                className="agents-question-field"
+                aria-describedby={error ? errorId : undefined}
+              >
                 <legend>{prompt.header}</legend>
                 <p>{prompt.question}</p>
                 {kind === "boolean" ? (
@@ -330,7 +325,7 @@ export default function AgentQuestionCard({
               Answer
             </Button>
             <Button
-              variant="secondary"
+              variant="ghost"
               className="agents-danger"
               onClick={onReject}
             >

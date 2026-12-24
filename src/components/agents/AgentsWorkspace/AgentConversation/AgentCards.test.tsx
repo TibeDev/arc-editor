@@ -77,7 +77,8 @@ describe("agent approval and question cards", () => {
         onReject={vi.fn()}
       />,
     );
-    expect(screen.getByText("Question from agent")).toBeTruthy();
+    expect(screen.getByText("Environment")).toBeTruthy();
+    expect(screen.queryByText(/Questions? from agent/)).toBeNull();
     expect(screen.getAllByText("Environment")).toHaveLength(1);
   });
 });

@@ -78,13 +78,14 @@ export default function AgentApprovalCard({
             Allow once
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
             onClick={() => void confirmAlways()}
           >
             Allow always
           </Button>
           <Button
-            variant="secondary" className="agents-danger"
+            variant="ghost"
+            className="agents-danger"
             onClick={() => onRespond("reject")}
           >
             Deny
