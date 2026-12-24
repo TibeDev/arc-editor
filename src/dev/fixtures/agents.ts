@@ -1,5 +1,6 @@
 import type {
   AgentComputer,
+  AgentFolder,
   AgentItem,
   AgentModel,
   AgentProject,
@@ -39,8 +40,7 @@ export const agentComputers: AgentComputer[] = [
   },
 ];
 
-export const agentProjects: AgentProject[] = [
-  {
+export const agentProjects: AgentProject[] = [  {
     id: "project-demo",
     path: PREVIEW_WORKSPACE,
     name: "arc-demo",
@@ -73,6 +73,26 @@ export const agentProjects: AgentProject[] = [
     sourceId: "env-indirect",
     createdAt: minutesAgo(60 * 24 * 20),
     updatedAt: minutesAgo(120),
+  },
+];
+
+export const agentFolders: AgentFolder[] = [
+  {
+    id: "folder-demo-tests",
+    projectId: "project-demo",
+    name: "Tests",
+    sortOrder: 1024,
+    createdAt: minutesAgo(60 * 24),
+    updatedAt: minutesAgo(60 * 24),
+  },
+  {
+    id: "peer:env-peer:folder-api-docs",
+    projectId: "peer:env-peer:project-api",
+    name: "Docs",
+    sortOrder: 0,
+    sourceId: "env-peer",
+    createdAt: minutesAgo(60 * 6),
+    updatedAt: minutesAgo(60 * 6),
   },
 ];
 
@@ -244,6 +264,7 @@ const mainThread: AgentThread = {
   permissionMode: "supervised",
   handoffPending: false,
   uiStatus: "needs-input",
+  sortOrder: 0,
   createdAt: minutesAgo(40),
   updatedAt: minutesAgo(2),
   lastVisitedAt: minutesAgo(2),
@@ -255,6 +276,7 @@ const secondThread: AgentThread = {
   id: "thread-styles",
   title: "Tidy the stylesheet",
   uiStatus: "done",
+  folderId: "folder-demo-tests",
   worktreePath: `${PREVIEW_HOME}/.local/share/dev.arc.ide/agent/worktrees/thread-styles`,
   createdAt: minutesAgo(200),
   updatedAt: minutesAgo(90),
@@ -362,6 +384,8 @@ export const agentThreadSummaries: AgentThreadSummary[] = agentThreads.map((thre
   updatedAt: thread.updatedAt,
   archivedAt: thread.archivedAt,
   lastVisitedAt: thread.lastVisitedAt,
+  folderId: thread.folderId,
+  sortOrder: thread.sortOrder,
   hasMessages: !freshThreadIds.has(thread.id),
   subagents:
     thread.id === "thread-main"

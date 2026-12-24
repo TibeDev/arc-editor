@@ -101,7 +101,6 @@ export default function ProjectSwitcher({
                   aria-checked={project.id === projectId}
                   className={`ui-menu-item agents-start-project-option${project.id === projectId ? " selected" : ""}`}
                   onClick={() => {
-                    menu.closeAndRestore();
                     if (project.id !== projectId) onSwitchProject(project.id);
                   }}
                 >

@@ -46,6 +46,7 @@ const agentsStore = vi.hoisted(() => {
     title: "Initial chat",
     uiStatus: "idle",
     updatedAt: "now",
+    sortOrder: 0,
     hasMessages: true,
     subagents: [],
   };

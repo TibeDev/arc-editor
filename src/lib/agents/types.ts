@@ -8,6 +8,22 @@ export type AgentProject = {
   sourceId?: string;
 };
 
+export type AgentFolder = {
+  id: string;
+  projectId: string;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  sourceId?: string;
+};
+
+export type AgentSidebarEntry = {
+  kind: "folder" | "thread";
+  id: string;
+  folderId?: string;
+};
+
 type AgentProviderKind = "protocol" | "terminal";
 
 export type AgentProviderInstance = {
@@ -51,6 +67,8 @@ export type AgentThread = {
   updatedAt: string;
   lastVisitedAt?: string;
   archivedAt?: string;
+  folderId?: string;
+  sortOrder: number;
   contextUsage?: AgentContextUsage;
   /** Plugin id when a plugin created the chat. */
   owner?: string;
@@ -79,6 +97,8 @@ export type AgentThreadSummary = Pick<
   | "updatedAt"
   | "archivedAt"
   | "lastVisitedAt"
+  | "folderId"
+  | "sortOrder"
 > & { hasMessages: boolean; subagents: AgentSubagentSummary[]; sourceId?: string };
 
 export type AgentSubagent = {

@@ -81,6 +81,8 @@ mod tests {
             last_visited_at: None,
             archived_at: None,
             pinned_at: None,
+            folder_id: None,
+            sort_order: 0.0,
             context_usage: None,
             owner: None,
             instructions: None,

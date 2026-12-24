@@ -137,6 +137,9 @@ pub(crate) async fn local_agent_project_remove(
         return Err("Stop the running agent before removing this project.".to_string());
     }
     state.projects.retain(|project| project.id != project_id);
+    state
+        .folders
+        .retain(|folder| folder.project_id != project_id);
     for thread_id in &thread_ids {
         purge_thread(&mut state, thread_id);
     }
@@ -147,6 +150,7 @@ pub(crate) async fn local_agent_project_remove(
         }
     }
     save_projects(&state)?;
+    save_folders(&state)?;
     save_threads(&state)?;
     for thread_id in &thread_ids {
         let _ = state.store.delete_thread_file(thread_id);
@@ -244,7 +248,11 @@ pub(crate) fn local_agent_thread_list(
             summary
         })
         .collect();
-    threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    threads.sort_by(|a, b| {
+        a.sort_order
+            .total_cmp(&b.sort_order)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
     threads
 }
 
@@ -261,11 +269,20 @@ pub(crate) async fn local_agent_thread_create(
     project_id: String,
     provider_instance_id: String,
     model: Option<AgentModelRef>,
+    folder_id: Option<String>,
 ) -> Result<AgentThread, String> {
     let app = app.clone();
     let state = manager;
 
-    create_thread(&app, state, project_id, provider_instance_id, model, None)
+    create_thread(
+        &app,
+        state,
+        project_id,
+        provider_instance_id,
+        model,
+        folder_id,
+        None,
+    )
 }
 
 pub async fn agent_thread_create(
@@ -274,8 +291,17 @@ pub async fn agent_thread_create(
     project_id: String,
     provider_instance_id: String,
     model: Option<AgentModelRef>,
+    folder_id: Option<String>,
 ) -> Result<AgentThread, String> {
-    local_agent_thread_create(&app, &state, project_id, provider_instance_id, model).await
+    local_agent_thread_create(
+        &app,
+        &state,
+        project_id,
+        provider_instance_id,
+        model,
+        folder_id,
+    )
+    .await
 }
 
 pub(super) struct ThreadOwner {
@@ -289,11 +315,21 @@ pub(super) fn create_thread(
     project_id: String,
     provider_instance_id: String,
     model: Option<AgentModelRef>,
+    folder_id: Option<String>,
     owner: Option<ThreadOwner>,
 ) -> Result<AgentThread, String> {
     let mut state = manager.lock();
     if !project_trusted(&state, &project_id) {
         return Err("Grant trust to this project before creating a chat.".to_string());
+    }
+    if let Some(folder_id) = folder_id.as_deref() {
+        if !state
+            .folders
+            .iter()
+            .any(|folder| folder.id == folder_id && folder.project_id == project_id)
+        {
+            return Err("Folder not found.".to_string());
+        }
     }
     if !state
         .providers
@@ -333,6 +369,7 @@ pub(super) fn create_thread(
         .count();
     let project = project_path(&state, &project_id);
     let worktree_root = state.store.root().join("worktrees");
+    let sort_order = next_sort_order(&state, &project_id, folder_id.as_deref());
     let thread = AgentThread {
         id: thread_id,
         project_id,
@@ -349,6 +386,8 @@ pub(super) fn create_thread(
         last_visited_at: None,
         archived_at: None,
         pinned_at: None,
+        folder_id,
+        sort_order,
         context_usage: None,
         owner: owner.as_ref().map(|owner| owner.plugin_id.clone()),
         instructions: owner.and_then(|owner| owner.instructions),

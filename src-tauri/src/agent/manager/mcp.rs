@@ -279,6 +279,7 @@ pub async fn agent_thread_create_owned(
         project_id,
         provider_instance_id,
         model,
+        None,
         Some(ThreadOwner {
             plugin_id: owner.to_string(),
             instructions: normalize_instructions(instructions),

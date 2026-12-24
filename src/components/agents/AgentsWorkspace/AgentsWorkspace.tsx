@@ -49,6 +49,7 @@ const selectAgentsWorkspace = (state: AgentsState) => ({
   chatSeed: state.chatSeed,
   computers: state.computers,
   error: state.error,
+  folders: state.folders,
   installProviderId: state.installProviderId,
   projects: state.projects,
   providers: state.providers,
@@ -800,6 +801,7 @@ export default function AgentsWorkspace({
             closing={sidebarClosing}
             computers={state.computers}
             projects={state.projects}
+            folders={state.folders}
             threads={state.threads}
             providers={state.providers}
             activeProjectId={state.activeProjectId}
@@ -810,10 +812,6 @@ export default function AgentsWorkspace({
               closeNarrowSidebar();
             }}
             onAddProject={openAddProjectDialog}
-            onSelectProject={(projectId) => {
-              void store.selectProject(projectId);
-              closeNarrowSidebar();
-            }}
             onRemoveProject={(projectId) => void store.removeProject(projectId)}
             onOpenProjectInEditor={(path, editor) =>
               void openInEditorPath(path, editor)
@@ -826,12 +824,22 @@ export default function AgentsWorkspace({
               openThreadInPane(threadId);
               closeNarrowSidebar();
             }}
-            onDeleteThread={(threadId) => void store.deleteThread(threadId)}
+            onDeleteThread={(threadId) => store.deleteThread(threadId)}
             onRenameThread={(threadId, title) =>
               void store.renameThread(threadId, title)
             }
             onArchiveThread={(threadId, archived) =>
               void store.archiveThread(threadId, archived)
+            }
+            onCreateFolder={async (projectId) =>
+              (await store.createFolder(projectId))?.id ?? null
+            }
+            onRenameFolder={(folderId, name) =>
+              void store.renameFolder(folderId, name)
+            }
+            onDeleteFolder={(folderId) => void store.deleteFolder(folderId)}
+            onApplyOrder={(projectId, entries) =>
+              void store.applySidebarOrder(projectId, entries)
             }
             onClose={narrow ? closeNarrowSidebar : undefined}
             showHide={false}

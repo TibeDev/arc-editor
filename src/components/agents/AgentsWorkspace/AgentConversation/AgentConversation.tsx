@@ -31,6 +31,7 @@ import ProviderIcon from "../../../common/ProviderIcon";
 import AgentTranscript from "./AgentTranscript";
 import OpenInEditorButton from "./OpenInEditorButton/OpenInEditorButton";
 import ProjectSwitcher from "./AgentProjectSwitcher";
+import { describeGitBranch, useGitBranch } from "../../common/useGitBranch";
 
 
 function formatWorked(startedAt: string, endedAt: string): string {
@@ -157,6 +158,11 @@ export default function AgentConversation({
   const providerChanged = providerId !== thread.providerInstanceId;
   const host = useAgentsHost();
   const openPath = allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath;
+  const topbarBranchEntry = useGitBranch(openPath);
+  const topbarBranch = describeGitBranch(
+    topbarBranchEntry,
+    allowWorktreeOpen ? thread.worktreePath : undefined,
+  );
   const selectedProvider = providers.find((entry) => entry.id === providerId);
   const terminalProvider =
     selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
@@ -206,6 +212,8 @@ export default function AgentConversation({
           entry.modelID === thread.model?.modelID,
       )
     : undefined;
+  const topbarModelName =
+    conversationModelEntry?.name ?? thread.model?.modelID ?? "No model";
   const child =
     subagentDetail && subagentDetail.subagent.threadId === thread.id
       ? subagentDetail
@@ -409,7 +417,20 @@ export default function AgentConversation({
           ) : null}
           <div className="agents-chat-topbar-heading">
             <span className="agents-chat-topbar-title">{chatTitle}</span>
-            <span className="agents-chat-topbar-project">{projectName}</span>
+            <span className="agents-chat-topbar-meta">
+              <span className="agents-chat-topbar-project" title={projectPath}>
+                {projectPath}
+              </span>
+              <span className="agents-chat-topbar-model">{topbarModelName}</span>
+              {topbarBranch ? (
+                <span
+                  className={`agents-chat-topbar-branch${topbarBranch.worktree ? " is-worktree" : ""}`}
+                  title={topbarBranch.title}
+                >
+                  {topbarBranch.label}
+                </span>
+              ) : null}
+            </span>
           </div>
           {host.openTerminal ? (
             <IconButton

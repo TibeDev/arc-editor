@@ -177,6 +177,27 @@ pub struct AgentProject {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct AgentFolder {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub sort_order: f64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSidebarEntry {
+    pub kind: String,
+    pub id: String,
+    #[serde(default)]
+    pub folder_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentProviderInstance {
     pub id: String,
     pub driver: Driver,
@@ -235,6 +256,10 @@ pub struct AgentThread {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    #[serde(default)]
+    pub sort_order: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_usage: Option<AgentContextUsage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
@@ -258,6 +283,10 @@ pub struct AgentThreadSummary {
     pub last_visited_at: Option<String>,
     pub archived_at: Option<String>,
     pub pinned_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    #[serde(default)]
+    pub sort_order: f64,
     pub has_messages: bool,
     #[serde(default)]
     pub subagents: Vec<AgentSubagentSummary>,
@@ -277,6 +306,8 @@ impl From<&AgentThread> for AgentThreadSummary {
             last_visited_at: thread.last_visited_at.clone(),
             archived_at: thread.archived_at.clone(),
             pinned_at: thread.pinned_at.clone(),
+            folder_id: thread.folder_id.clone(),
+            sort_order: thread.sort_order,
             has_messages: false,
             subagents: Vec::new(),
         }

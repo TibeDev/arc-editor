@@ -27,14 +27,15 @@ use super::permissions::{self, PERMISSION_MODE_SUPERVISED};
 use super::provider_process::{self, ServerHandle};
 use super::recovery;
 use super::store::{
-    apply_item_patch, AgentRecord, AgentStore, ModelCacheEntry, ModelCacheIndex, ProjectsIndex,
-    ProvidersIndex, RawProvidersIndex, RawThreadsIndex, ThreadsIndex, INDEX_VERSION,
+    apply_item_patch, AgentRecord, AgentStore, FoldersIndex, ModelCacheEntry, ModelCacheIndex,
+    ProjectsIndex, ProvidersIndex, RawProvidersIndex, RawThreadsIndex, ThreadsIndex, INDEX_VERSION,
     MODEL_CACHE_FILE, STREAM_EMIT_INTERVAL,
 };
 use super::types::*;
 use crate::sync::MutexExt;
 
 mod commands;
+mod folders;
 #[cfg(test)]
 mod golden;
 mod items;
@@ -53,7 +54,7 @@ mod terminal;
 mod test_support;
 mod worktree;
 
-pub(crate) use self::{commands::*, lifecycle::*, mcp::*, models::*, terminal::*};
+pub(crate) use self::{commands::*, folders::*, lifecycle::*, mcp::*, models::*, terminal::*};
 use self::{
     items::*, ledger::*, questions::*, repair::*, runs::*, runtime::*, state::*, subagents::*,
     worktree::*,
@@ -72,6 +73,7 @@ pub(crate) struct AgentState {
     projects: Vec<AgentProject>,
     providers: Vec<AgentProviderInstance>,
     threads: Vec<AgentThread>,
+    folders: Vec<AgentFolder>,
     runs: HashMap<String, AgentRun>,
     items: HashMap<String, Vec<AgentItem>>,
     approvals: HashMap<String, AgentApproval>,
@@ -247,6 +249,7 @@ impl AgentState {
             projects,
             providers,
             threads,
+            folders: Vec::new(),
             runs: HashMap::new(),
             items: HashMap::new(),
             approvals: HashMap::new(),
@@ -330,6 +333,20 @@ pub(crate) fn load_initial_state(store: AgentStore) -> Result<AgentState, String
             Vec::new()
         }
     };
+    let folders = match store.load_index::<FoldersIndex>("folders.json") {
+        Ok(Some(index)) if index.version <= INDEX_VERSION => index.folders,
+        Ok(Some(index)) => {
+            return Err(format!(
+                "Agent folder index uses unsupported version {}.",
+                index.version
+            ))
+        }
+        Ok(None) => Vec::new(),
+        Err(error) => {
+            warnings.push(error);
+            Vec::new()
+        }
+    };
     let model_cache = match store.load_index::<ModelCacheIndex>(MODEL_CACHE_FILE) {
         Ok(Some(index)) if index.version <= INDEX_VERSION => index.providers,
         Ok(_) => HashMap::new(),
@@ -341,6 +358,7 @@ pub(crate) fn load_initial_state(store: AgentStore) -> Result<AgentState, String
     let seed_changed = seed_providers(&mut providers);
     let mut state = AgentState::new(store, projects, providers, threads, warnings);
     state.model_cache = model_cache;
+    state.folders = folders;
     if let Err(error) = save_providers(&state, seed_changed) {
         state.warnings.push(error);
     }

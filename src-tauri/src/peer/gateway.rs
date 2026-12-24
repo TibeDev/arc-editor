@@ -1,5 +1,5 @@
 use crate::agent::manager;
-use crate::agent::types::AgentModelRef;
+use crate::agent::types::{AgentModelRef, AgentSidebarEntry};
 use crate::agent::AgentManager;
 use crate::peer::graph::SourceCatalog;
 use crate::peer::ids;
@@ -114,6 +114,41 @@ pub(crate) async fn execute_local(
             let trusted = req_bool(&params, "trusted")?;
             value(manager::local_agent_project_set_trust(app, manager, project_id, trusted).await)
         }
+        "agent_folder_list" => {
+            let project_id = opt_str(&params, "projectId");
+            list_value(manager::local_agent_folder_list(manager, project_id))
+        }
+        "agent_folder_create" => {
+            let project_id = req_str(&params, "projectId")?;
+            let name = req_str(&params, "name")?;
+            value(manager::local_agent_folder_create(
+                app, manager, project_id, name,
+            ))
+        }
+        "agent_folder_rename" => {
+            let folder_id = req_str(&params, "folderId")?;
+            let name = req_str(&params, "name")?;
+            value(manager::local_agent_folder_rename(
+                app, manager, folder_id, name,
+            ))
+        }
+        "agent_folder_delete" => {
+            let folder_id = req_str(&params, "folderId")?;
+            value(manager::local_agent_folder_delete(app, manager, folder_id))
+        }
+        "agent_sidebar_order" => {
+            let project_id = req_str(&params, "projectId")?;
+            let entries: Vec<AgentSidebarEntry> = serde_json::from_value(
+                params
+                    .get("entries")
+                    .cloned()
+                    .unwrap_or(Value::Array(Vec::new())),
+            )
+            .map_err(|_| "Invalid parameter: entries".to_string())?;
+            value(manager::local_agent_sidebar_order(
+                app, manager, project_id, entries,
+            ))
+        }
         "agent_provider_list" => list_value(manager::local_agent_provider_list(manager)),
         "agent_provider_status" => value(Ok(manager::local_agent_provider_status(manager))),
         "agent_provider_detect" => {
@@ -140,9 +175,17 @@ pub(crate) async fn execute_local(
             let project_id = req_str(&params, "projectId")?;
             let provider_id = req_str(&params, "providerInstanceId")?;
             let model = opt_model(&params, "model")?;
+            let folder_id = opt_str(&params, "folderId");
             value(
-                manager::local_agent_thread_create(app, manager, project_id, provider_id, model)
-                    .await,
+                manager::local_agent_thread_create(
+                    app,
+                    manager,
+                    project_id,
+                    provider_id,
+                    model,
+                    folder_id,
+                )
+                .await,
             )
         }
         "agent_thread_open" => {

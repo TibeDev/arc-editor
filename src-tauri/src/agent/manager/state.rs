@@ -200,6 +200,47 @@ pub(super) fn save_threads(state: &AgentState) -> Result<(), String> {
     )
 }
 
+pub(super) fn save_folders(state: &AgentState) -> Result<(), String> {
+    state.store.write_index(
+        "folders.json",
+        &FoldersIndex {
+            version: INDEX_VERSION,
+            folders: state.folders.clone(),
+        },
+    )
+}
+
+pub(super) fn next_sort_order(
+    state: &AgentState,
+    project_id: &str,
+    folder_id: Option<&str>,
+) -> f64 {
+    let thread_orders = state
+        .threads
+        .iter()
+        .filter(|thread| {
+            thread.owner.is_none()
+                && thread.project_id == project_id
+                && thread.folder_id.as_deref() == folder_id
+        })
+        .map(|thread| thread.sort_order);
+    let folder_orders = if folder_id.is_none() {
+        state
+            .folders
+            .iter()
+            .filter(|folder| folder.project_id == project_id)
+            .map(|folder| folder.sort_order)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    thread_orders
+        .chain(folder_orders)
+        .reduce(f64::min)
+        .unwrap_or(0.0)
+        - 1024.0
+}
+
 pub(super) fn save_model_cache(state: &AgentState) {
     let index = ModelCacheIndex {
         version: INDEX_VERSION,
@@ -392,6 +433,8 @@ mod tests {
             last_visited_at: None,
             archived_at: None,
             pinned_at: None,
+            folder_id: None,
+            sort_order: 0.0,
             context_usage: None,
             owner: None,
             instructions: None,

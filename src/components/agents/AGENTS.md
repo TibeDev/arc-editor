@@ -14,7 +14,7 @@ One agents UI, used by the desktop app and the remote SPA. Read this before chan
 
 - Questions and approvals dock above the composer, not inside the transcript. Questions are `AgentQuestion` cards with typed prompts (`text`, `number`, `boolean`, `select`, `multiselect`), optional `Other`, required validation, and source labels for subagents.
 - Secret prompts accept answers but history shows "Answer hidden". Answered and rejected questions stay in transcript history by `createdAt`.
-- The sidebar shows every project with its chats nested beneath it and subagent rows nested under chats. Selecting a project opens its most recent unarchived chat (`lastVisitedAt`, then `updatedAt`). Each project has its own new-chat action.
+- The sidebar shows every project with its chats nested beneath it and subagent rows nested under chats. Clicking a project only expands or collapses it; selecting a project (from the project dropdown) lands on that project's start screen. Each project has its own new-chat action, and chats group into one level of folders with a hand-ordered mixed list per project. Working and waiting chats leave the project tree for pinned sections at the bottom. The project dropdown stays open after a pick until Escape, an outside click, or its trigger.
 - Unstarted chats stay out of the list; the first message titles the chat and adds it.
 - The sidebar shows a non-blocking `Untrusted` pill. Trust is confirmed through `ensureProjectTrusted` (see `src/lib/agents/AGENTS.md`).
 - Open in: the conversation top bar opens `thread.worktreePath ?? project.path` in the editor stored in `agentOpenInEditor` (Arc on desktop; VS Code, Cursor, or Zed on remote). Project and chat menus reuse the same helper.

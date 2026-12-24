@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import AgentSidebar from "./AgentSidebar";
 import type {
+  AgentFolder,
   AgentProject,
   AgentProviderInstance,
   AgentThreadSummary,
@@ -30,21 +31,40 @@ const thread: AgentThreadSummary = {
   title: "First chat",
   uiStatus: "idle",
   updatedAt: "now",
+  sortOrder: 0,
   hasMessages: true,
   subagents: [],
 };
+const folder: AgentFolder = {
+  id: "folder-1",
+  projectId: project.id,
+  name: "Docs",
+  sortOrder: 0,
+  createdAt: "now",
+  updatedAt: "now",
+};
 
-function renderSidebar(overrides: { activeProjectId?: string | null; activeThreadId?: string | null } = {}) {
+function renderSidebar(
+  overrides: {
+    activeProjectId?: string | null;
+    activeThreadId?: string | null;
+    threads?: AgentThreadSummary[];
+    folders?: AgentFolder[];
+  } = {},
+) {
   const props = {
     projects: [project],
-    threads: [thread],
+    folders: overrides.folders ?? [],
+    threads: overrides.threads ?? [thread],
     providers: [provider],
-    activeProjectId: overrides.activeProjectId ?? project.id,
+    activeProjectId:
+      overrides.activeProjectId === undefined
+        ? project.id
+        : overrides.activeProjectId,
     activeThreadId: overrides.activeThreadId ?? null,
     activeSubagentId: null,
     onOpenSubagent: vi.fn(),
     onAddProject: vi.fn(),
-    onSelectProject: vi.fn(),
     onRemoveProject: vi.fn(),
     onOpenProjectInEditor: vi.fn(),
     onNewThread: vi.fn(),
@@ -52,6 +72,10 @@ function renderSidebar(overrides: { activeProjectId?: string | null; activeThrea
     onDeleteThread: vi.fn(),
     onRenameThread: vi.fn(),
     onArchiveThread: vi.fn(),
+    onCreateFolder: vi.fn(async () => folder.id),
+    onRenameFolder: vi.fn(),
+    onDeleteFolder: vi.fn(),
+    onApplyOrder: vi.fn(),
     onClose: vi.fn(),
   };
   const view = render(<AgentSidebar {...props} />);
@@ -75,5 +99,43 @@ describe("AgentSidebar", () => {
     expect(screen.queryByText("First chat")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Project One" }));
     expect(screen.getByText("First chat")).toBeTruthy();
+  });
+
+  it("expands a project without opening a chat", async () => {
+    const user = userEvent.setup();
+    const { props } = renderSidebar({ activeProjectId: null });
+    await user.click(screen.getByRole("button", { name: "Project One" }));
+    expect(screen.getByText("First chat")).toBeTruthy();
+    expect(props.onOpenThread).not.toHaveBeenCalled();
+  });
+
+  it("renders folder children and collapses them", async () => {
+    const user = userEvent.setup();
+    renderSidebar({
+      folders: [folder],
+      threads: [{ ...thread, folderId: folder.id }],
+    });
+    expect(screen.getByText("Docs")).toBeTruthy();
+    expect(screen.getByText("First chat")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Collapse Docs" }));
+    expect(screen.queryByText("First chat")).toBeNull();
+    expect(screen.getByText("Docs")).toBeTruthy();
+  });
+
+  it("pins working and waiting chats in their own sections", () => {
+    renderSidebar({
+      threads: [
+        thread,
+        { ...thread, id: "thread-working", title: "Busy chat", uiStatus: "working" },
+        { ...thread, id: "thread-waiting", title: "Waiting chat", uiStatus: "needs-input" },
+      ],
+    });
+    const working = screen.getByRole("region", { name: "Working chats" });
+    expect(within(working).getByText("Busy chat")).toBeTruthy();
+    expect(within(working).queryByText("First chat")).toBeNull();
+    const waiting = screen.getByRole("region", { name: "Waiting chats" });
+    expect(within(waiting).getByText("Waiting chat")).toBeTruthy();
+    expect(screen.getAllByText("Busy chat")).toHaveLength(1);
+    expect(screen.getAllByText("Waiting chat")).toHaveLength(1);
   });
 });

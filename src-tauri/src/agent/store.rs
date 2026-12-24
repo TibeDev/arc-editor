@@ -9,8 +9,8 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use super::ids::now_millis;
 use super::types::{
-    AgentApproval, AgentItem, AgentModel, AgentProject, AgentProviderInstance, AgentQuestion,
-    AgentRun, AgentSubagent, AgentThread,
+    AgentApproval, AgentFolder, AgentItem, AgentModel, AgentProject, AgentProviderInstance,
+    AgentQuestion, AgentRun, AgentSubagent, AgentThread,
 };
 use crate::fsutil::{write_private_file, write_private_file_with};
 use crate::sync::MutexExt;
@@ -21,6 +21,12 @@ pub const INDEX_VERSION: u32 = 1;
 pub struct ProjectsIndex {
     pub version: u32,
     pub projects: Vec<AgentProject>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct FoldersIndex {
+    pub version: u32,
+    pub folders: Vec<AgentFolder>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -637,6 +643,29 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
             .collect();
         assert!(leftovers.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn folder_index_round_trips() {
+        let root = temp_root("folders");
+        let store = AgentStore::new(root.clone()).unwrap();
+        let index = FoldersIndex {
+            version: INDEX_VERSION,
+            folders: vec![AgentFolder {
+                id: "folder-1".into(),
+                project_id: "project-1".into(),
+                name: "Docs".into(),
+                sort_order: 1024.0,
+                created_at: "2026-01-01T00:00:00.000Z".into(),
+                updated_at: "2026-01-01T00:00:00.000Z".into(),
+            }],
+        };
+        store.write_index("folders.json", &index).unwrap();
+        let loaded: FoldersIndex = store.load_index("folders.json").unwrap().unwrap();
+        assert_eq!(loaded.folders.len(), 1);
+        assert_eq!(loaded.folders[0].name, "Docs");
+        assert_eq!(loaded.folders[0].sort_order, 1024.0);
         fs::remove_dir_all(root).unwrap();
     }
 

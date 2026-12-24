@@ -57,6 +57,7 @@ function detailFor(id: string, title: string, withItems: boolean): AgentThreadDe
       permissionMode: "smart",
       handoffPending: false,
       uiStatus: "idle",
+      sortOrder: 0,
       createdAt: "now",
       updatedAt: "now",
     },

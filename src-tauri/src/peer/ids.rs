@@ -119,11 +119,21 @@ pub fn qualify_question(mut value: Value, owner: &str) -> Value {
     value
 }
 
+pub fn qualify_folder(mut value: Value, owner: &str) -> Value {
+    if let Value::Object(object) = &mut value {
+        qualify_field(object, "id", owner);
+        qualify_field(object, "projectId", owner);
+        add_source(object, owner);
+    }
+    value
+}
+
 pub fn qualify_thread(mut value: Value, owner: &str) -> Value {
     if let Value::Object(object) = &mut value {
         qualify_field(object, "id", owner);
         qualify_field(object, "projectId", owner);
         qualify_field(object, "providerInstanceId", owner);
+        qualify_field(object, "folderId", owner);
         add_source(object, owner);
     }
     value
@@ -134,6 +144,7 @@ pub fn qualify_thread_summary(mut value: Value, owner: &str) -> Value {
         qualify_field(object, "id", owner);
         qualify_field(object, "projectId", owner);
         qualify_field(object, "providerInstanceId", owner);
+        qualify_field(object, "folderId", owner);
         add_source(object, owner);
         if let Some(Value::Array(subagents)) = object.get_mut("subagents") {
             for subagent in subagents.iter_mut() {
@@ -209,6 +220,15 @@ pub fn qualify_rpc_response(method: &str, value: Value, owner: &str) -> Value {
             other => other,
         },
         "agent_project_add" | "agent_project_set_trust" => qualify_project(value, owner),
+        "agent_folder_list" => match value {
+            Value::Array(list) => Value::Array(
+                list.into_iter()
+                    .map(|entry| qualify_folder(entry, owner))
+                    .collect(),
+            ),
+            other => other,
+        },
+        "agent_folder_create" | "agent_folder_rename" => qualify_folder(value, owner),
         "agent_provider_list" => match value {
             Value::Array(list) => Value::Array(
                 list.into_iter()
@@ -306,6 +326,9 @@ pub fn qualify_event(event: &str, mut payload: Value, owner: &str) -> Value {
         "agent://models-updated" => {
             qualify_field(object, "providerInstanceId", owner);
         }
+        "agent://sidebar-changed" => {
+            qualify_field(object, "projectId", owner);
+        }
         _ => {}
     }
     add_source(object, owner);
@@ -321,6 +344,7 @@ const ID_FIELDS: &[&str] = &[
     "providerInstanceId",
     "approvalId",
     "questionId",
+    "folderId",
 ];
 
 fn strip_known_ids(value: &mut Value, owner: &str) -> Result<(), String> {
@@ -350,8 +374,24 @@ fn strip_known_ids(value: &mut Value, owner: &str) -> Result<(), String> {
     }
 }
 
+fn strip_sidebar_entries(value: &mut Value, owner: &str) -> Result<(), String> {
+    if let Value::Object(object) = value {
+        if let Some(Value::Array(entries)) = object.get_mut("entries") {
+            for entry in entries {
+                if let Value::Object(entry) = entry {
+                    if let Some(id) = entry.get("id").and_then(Value::as_str) {
+                        entry.insert("id".to_string(), Value::String(strip_own(owner, id)?));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn strip_params(owner: &str, mut params: Value) -> Result<Value, String> {
     strip_known_ids(&mut params, owner)?;
+    strip_sidebar_entries(&mut params, owner)?;
     if let Value::Object(object) = &mut params {
         object.remove("source");
         object.remove("sourceId");
