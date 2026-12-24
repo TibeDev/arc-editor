@@ -968,7 +968,7 @@ export const store = {
         });
         folderCounters.set(entry.folderId, count + 1);
       } else {
-        threadOrders.set(entry.id, { sortOrder: root * 1024 });
+        threadOrders.set(entry.id, { folderId: undefined, sortOrder: root * 1024 });
         root += 1;
       }
     }

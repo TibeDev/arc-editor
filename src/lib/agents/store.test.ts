@@ -517,6 +517,10 @@ describe("folders and project selection", () => {
       store.getSnapshot().threads.find((entry) => entry.id === thread.id)
         ?.sortOrder,
     ).toBe(1024);
+    expect(
+      store.getSnapshot().threads.find((entry) => entry.id === thread.id)
+        ?.folderId,
+    ).toBeUndefined();
     await store.deleteFolder(folder.id);
     expect(store.getSnapshot().folders).toEqual([]);
     expect(

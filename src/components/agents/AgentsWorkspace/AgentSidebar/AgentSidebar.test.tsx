@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import AgentSidebar from "./AgentSidebar";
@@ -120,6 +120,37 @@ describe("AgentSidebar", () => {
     await user.click(screen.getByRole("button", { name: "Collapse Docs" }));
     expect(screen.queryByText("First chat")).toBeNull();
     expect(screen.getByText("Docs")).toBeTruthy();
+  });
+
+  it("renames a folder from its actions menu", async () => {
+    const user = userEvent.setup();
+    const { props } = renderSidebar({
+      folders: [folder],
+      threads: [{ ...thread, folderId: folder.id }],
+    });
+    await user.click(screen.getByRole("button", { name: "Docs actions" }));
+    fireEvent.click(screen.getByText("Rename"));
+    const input = screen.getByRole("textbox", { name: "Folder name" });
+    await user.clear(input);
+    await user.type(input, "New Docs{Enter}");
+    expect(props.onRenameFolder).toHaveBeenCalledWith(folder.id, "New Docs");
+  });
+
+  it("moves a chat to the project root when dropped on the project row", () => {
+    const { props } = renderSidebar({
+      folders: [folder],
+      threads: [{ ...thread, folderId: folder.id }],
+    });
+    const chat = screen.getByText("First chat").closest("button")!;
+    const projectRow = screen.getByRole("button", { name: "Project One" }).closest(".agents-project-row")!;
+    fireEvent.dragStart(chat, { dataTransfer: { setData: vi.fn() } });
+    fireEvent.dragOver(projectRow);
+    expect(projectRow.classList.contains("drop-into")).toBe(true);
+    fireEvent.drop(projectRow);
+    expect(props.onApplyOrder).toHaveBeenCalledWith(project.id, [
+      { kind: "folder", id: folder.id },
+      { kind: "thread", id: thread.id },
+    ]);
   });
 
   it("pins working and waiting chats in their own sections", () => {

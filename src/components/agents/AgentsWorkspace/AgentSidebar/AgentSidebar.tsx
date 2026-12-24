@@ -264,7 +264,7 @@ function FolderActions({
             role="menuitem"
             className="ui-menu-item"
             onClick={() => {
-              menu.closeAndRestore();
+              setOpen(false);
               onRename();
             }}
           >
@@ -385,6 +385,7 @@ export default function AgentSidebar({
     position: "before" | "after";
   } | null>(null);
   const [folderDrop, setFolderDrop] = useState<string | null>(null);
+  const [projectDrop, setProjectDrop] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     threadId: string;
     x: number;
@@ -618,6 +619,7 @@ export default function AgentSidebar({
     setDragging(null);
     setDropHint(null);
     setFolderDrop(null);
+    setProjectDrop(null);
   };
 
   const projectTree = (projectId: string) =>
@@ -1104,7 +1106,26 @@ export default function AgentSidebar({
         key={project.id}
         className={`agents-project-item${project.id === activeProjectId ? " active" : ""}`}
       >
-        <div className="agents-project-row">
+        <div
+          className={`agents-project-row${projectDrop === project.id ? " drop-into" : ""}`}
+          onDragOver={(event) => {
+            if (!dragging || dragging.kind !== "thread" || search) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (projectDrop !== project.id) setProjectDrop(project.id);
+          }}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setProjectDrop((current) => (current === project.id ? null : current));
+          }}
+          onDrop={(event) => {
+            if (!dragging || dragging.kind !== "thread") return;
+            event.preventDefault();
+            event.stopPropagation();
+            reorderThread(project.id, dragging.threadId, { kind: "root-end" });
+            clearDrag();
+          }}
+        >
           <IconButton
             label={isExpanded ? "Collapse chats" : "Expand chats"}
             className="agents-project-chevron"
