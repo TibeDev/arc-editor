@@ -245,6 +245,30 @@ pub(crate) fn local_agent_thread_list(
                 subagents.sort_by(|a, b| a.updated_at.cmp(&b.updated_at));
                 subagents
             };
+            let mut pending_approvals: Vec<AgentApproval> = state
+                .approvals
+                .values()
+                .filter(|approval| approval.thread_id == thread.id && approval.decision.is_none())
+                .cloned()
+                .collect();
+            pending_approvals.sort_by(|a, b| {
+                a.created_at
+                    .cmp(&b.created_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            summary.pending_approvals = pending_approvals;
+            let mut pending_questions: Vec<AgentQuestion> = state
+                .questions
+                .values()
+                .filter(|question| question.thread_id == thread.id && question.status == "pending")
+                .cloned()
+                .collect();
+            pending_questions.sort_by(|a, b| {
+                a.created_at
+                    .cmp(&b.created_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            summary.pending_questions = pending_questions;
             summary
         })
         .collect();
@@ -490,14 +514,22 @@ pub(crate) async fn local_agent_thread_open(
         .filter(|approval| approval.thread_id == thread_id)
         .cloned()
         .collect();
-    approvals.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    approvals.sort_by(|a, b| {
+        a.created_at
+            .cmp(&b.created_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     let mut questions: Vec<AgentQuestion> = state
         .questions
         .values()
         .filter(|question| question.thread_id == thread_id)
         .cloned()
         .collect();
-    questions.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    questions.sort_by(|a, b| {
+        a.created_at
+            .cmp(&b.created_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     let mut subagents: Vec<AgentSubagent> = state
         .subagents
         .values()
@@ -1414,6 +1446,149 @@ pub async fn agent_reconcile(app: AppHandle, state: State<'_, AgentManager>) -> 
 mod tests {
     use super::*;
     use crate::agent::manager::test_support::terminal_test_state;
+
+    fn approval(
+        id: &str,
+        thread_id: &str,
+        created_at: &str,
+        decision: Option<&str>,
+    ) -> AgentApproval {
+        AgentApproval {
+            id: id.into(),
+            thread_id: thread_id.into(),
+            run_id: "run-1".into(),
+            provider_request_id: format!("request-{id}"),
+            title: "Approve".into(),
+            detail: String::new(),
+            action: None,
+            resources: None,
+            decision: decision.map(str::to_string),
+            subagent_id: None,
+            provider_session_id: None,
+            source_title: None,
+            created_at: created_at.into(),
+            resolved_at: decision.map(|_| "later".into()),
+        }
+    }
+
+    fn question(id: &str, thread_id: &str, created_at: &str, status: &str) -> AgentQuestion {
+        AgentQuestion {
+            id: id.into(),
+            thread_id: thread_id.into(),
+            run_id: "run-1".into(),
+            provider_request_id: format!("request-{id}"),
+            questions: Vec::new(),
+            answers: None,
+            status: status.into(),
+            source_subagent_id: None,
+            source_title: None,
+            driver: None,
+            created_at: created_at.into(),
+        }
+    }
+
+    fn manager_with_state(state: AgentState) -> AgentManager {
+        AgentManager {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(state)),
+            provider_lock: std::sync::Mutex::new(()),
+            model_probes: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    #[test]
+    fn thread_list_includes_only_pending_prompts_for_each_chat() {
+        let (mut state, root) = terminal_test_state("thread-list-prompts");
+        let mut other = state.threads[0].clone();
+        other.id = "thread-2".into();
+        state.threads.push(other);
+        state.approvals.insert(
+            "approval-late".into(),
+            approval("approval-late", "thread-1", "2", None),
+        );
+        state.approvals.insert(
+            "approval-early".into(),
+            approval("approval-early", "thread-1", "1", None),
+        );
+        state.approvals.insert(
+            "approval-resolved".into(),
+            approval("approval-resolved", "thread-1", "3", Some("once")),
+        );
+        state.approvals.insert(
+            "approval-other".into(),
+            approval("approval-other", "thread-2", "1", None),
+        );
+        state.questions.insert(
+            "question-late".into(),
+            question("question-late", "thread-1", "2", "pending"),
+        );
+        state.questions.insert(
+            "question-early".into(),
+            question("question-early", "thread-1", "1", "pending"),
+        );
+        state.questions.insert(
+            "question-answered".into(),
+            question("question-answered", "thread-1", "3", "answered"),
+        );
+        state.questions.insert(
+            "question-rejected".into(),
+            question("question-rejected", "thread-1", "4", "rejected"),
+        );
+        state.questions.insert(
+            "question-expired".into(),
+            question("question-expired", "thread-1", "5", "expired"),
+        );
+        state.questions.insert(
+            "question-other".into(),
+            question("question-other", "thread-2", "1", "pending"),
+        );
+        let manager = manager_with_state(state);
+
+        let threads = local_agent_thread_list(&manager, None);
+        let first = threads
+            .iter()
+            .find(|thread| thread.id == "thread-1")
+            .unwrap();
+        assert_eq!(
+            first
+                .pending_approvals
+                .iter()
+                .map(|approval| approval.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["approval-early", "approval-late"]
+        );
+        assert_eq!(
+            first
+                .pending_questions
+                .iter()
+                .map(|question| question.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["question-early", "question-late"]
+        );
+        let second = threads
+            .iter()
+            .find(|thread| thread.id == "thread-2")
+            .unwrap();
+        assert_eq!(
+            second
+                .pending_approvals
+                .iter()
+                .map(|approval| approval.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["approval-other"]
+        );
+        assert_eq!(
+            second
+                .pending_questions
+                .iter()
+                .map(|question| question.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["question-other"]
+        );
+        assert!(local_agent_thread_list(&manager, Some("missing".into())).is_empty());
+
+        drop(manager);
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn switching_provider_drops_old_codex_native_session() {

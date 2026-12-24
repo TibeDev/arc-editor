@@ -1,4 +1,5 @@
 import type {
+  AgentApproval,
   AgentComputer,
   AgentFolder,
   AgentItem,
@@ -318,6 +319,17 @@ const indirectThread: AgentThread = {
   lastVisitedAt: minutesAgo(100),
 };
 
+const workingThread: AgentThread = {
+  ...mainThread,
+  id: "thread-working",
+  title: "Refine project empty states",
+  uiStatus: "working",
+  sortOrder: 1,
+  createdAt: minutesAgo(30),
+  updatedAt: minutesAgo(1),
+  lastVisitedAt: minutesAgo(1),
+};
+
 const freshThreads: AgentThread[] = [
   {
     ...mainThread,
@@ -361,12 +373,47 @@ const freshThreadIds = new Set(freshThreads.map((thread) => thread.id));
 
 const agentThreads: AgentThread[] = [
   mainThread,
+  workingThread,
   secondThread,
   docsThread,
   peerThread,
   indirectThread,
   ...freshThreads,
 ];
+
+const pendingApproval: AgentApproval = {
+  id: "approval-1",
+  threadId: workingThread.id,
+  runId: "run-1",
+  providerRequestId: "request-approval-1",
+  title: "Run command?",
+  detail: "npm test -- src/components/agents",
+  createdAt: minutesAgo(1),
+};
+
+const pendingQuestion: AgentQuestion = {
+  id: "question-1",
+  threadId: mainThread.id,
+  runId: "run-1",
+  providerRequestId: "request-1",
+  status: "pending",
+  driver: "opencode",
+  createdAt: minutesAgo(2),
+  questions: [
+    {
+      id: "runner",
+      header: "Test runner",
+      question: "Which test runner should the project use?",
+      kind: "select",
+      required: true,
+      allowCustom: true,
+      options: [
+        { label: "Vitest", description: "Matches the Vite setup" },
+        { label: "Node test runner", description: "No extra dependency" },
+      ],
+    },
+  ],
+};
 
 export function agentThreadFor(threadId: string): AgentThread {
   return agentThreads.find((thread) => thread.id === threadId) ?? mainThread;
@@ -401,6 +448,8 @@ export const agentThreadSummaries: AgentThreadSummary[] = agentThreads.map((thre
           },
         ]
       : [],
+  pendingApprovals: thread.id === workingThread.id ? [pendingApproval] : [],
+  pendingQuestions: thread.id === mainThread.id ? [pendingQuestion] : [],
 }));
 
 const items: AgentItem[] = [
@@ -433,33 +482,10 @@ const items: AgentItem[] = [
   },
 ];
 
-const pendingQuestion: AgentQuestion = {
-  id: "question-1",
-  threadId: "thread-main",
-  runId: "run-1",
-  providerRequestId: "request-1",
-  status: "pending",
-  driver: "opencode",
-  createdAt: minutesAgo(2),
-  questions: [
-    {
-      id: "runner",
-      header: "Test runner",
-      question: "Which test runner should the project use?",
-      kind: "select",
-      required: true,
-      allowCustom: true,
-      options: [
-        { label: "Vitest", description: "Matches the Vite setup" },
-        { label: "Node test runner", description: "No extra dependency" },
-      ],
-    },
-  ],
-};
-
 export function threadDetail(threadId: string): AgentThreadDetail {
   const thread = agentThreadFor(threadId);
   const isMain = thread.id === mainThread.id;
+  const isWorking = thread.id === workingThread.id;
   const isPeer = Boolean(thread.sourceId);
   const isFresh = freshThreadIds.has(thread.id);
   return {
@@ -470,9 +496,9 @@ export function threadDetail(threadId: string): AgentThreadDetail {
           {
             id: "run-1",
             threadId: thread.id,
-            status: isMain ? "waiting" : "completed",
+            status: isMain ? "waiting" : isWorking ? "running" : "completed",
             startedAt: minutesAgo(12),
-            endedAt: isMain ? undefined : minutesAgo(80),
+            endedAt: isMain || isWorking ? undefined : minutesAgo(80),
           },
         ],
     items: isFresh
@@ -486,7 +512,7 @@ export function threadDetail(threadId: string): AgentThreadDetail {
             threadId: thread.id,
             sourceId: isPeer ? thread.sourceId : undefined,
           })),
-    approvals: [],
+    approvals: isWorking ? [pendingApproval] : [],
     questions: isMain ? [pendingQuestion] : [],
     subagents: [],
   };

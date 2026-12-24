@@ -1,7 +1,9 @@
 ---
-status: draft
+status: done
 updated: 2026-12-24
 ---
+
+> Archived. The code is the source of truth; this plan is history.
 
 # Agents sidebar redesign with inline approval and question prompts
 
@@ -100,4 +102,12 @@ Verified 2026-12-24:
 
 ## Outcome
 
-Not implemented yet.
+Landed on `feature/agents-sidebar-redesign-inline-prompts`.
+
+- Added `pendingApprovals` and `pendingQuestions` to thread summaries in Rust and TypeScript, populated by `local_agent_thread_list` and kept in sync by store events even when a chat detail is not loaded.
+- Replaced the Waiting sidebar section with working-only bottom grouping; needs-input chats remain in their project groups with amber status.
+- Refined sidebar hierarchy, spacing, selected states, and compact row metadata to match the approved grouped-plus-Working mockup.
+- Added inline sidebar approval and question cards under pending chat rows, with active auto-expand, one open panel at a time, compact styling, and store-backed actions synced with the chat prompt dock.
+- Added Rust, store, tree, and React tests; updated preview fixtures, docs, and the scope of the existing e2e form check. Bumped root `AGENTS.md` package version to match `0.1.7`.
+- Verification passed: `npm run verify:fast`, `npm run build`, agent manager Rust tests (59 passed, 2 ignored), clippy with `-D warnings`, `cargo fmt --check`, headless `npm run screenshots -- --grep "agents-"` (6/6), and targeted `e2e/audit-behaviors.pw.ts --grep "forms expose"`.
+- Remaining unrelated issue: existing audit test `agents popovers manage focus and accessible search` fails because ArrowDown in the model picker focuses the provider rail button before `.agents-model-option`.

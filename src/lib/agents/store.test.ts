@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  AgentApproval,
   AgentItem,
+  AgentQuestion,
   AgentSubagent,
   AgentThread,
   AgentThreadDetail,
@@ -106,6 +108,8 @@ function summary() {
     updatedAt: thread.updatedAt,
     hasMessages: false,
     subagents: [],
+    pendingApprovals: [],
+    pendingQuestions: [],
   };
 }
 
@@ -357,6 +361,146 @@ describe("agents store reducers", () => {
     transport.handlers?.onApprovalRequested(approval);
 
     expect(store.getSnapshot().detail?.approvals).toHaveLength(0);
+  });
+
+  it("updates thread summaries for pending prompts without loaded detail", async () => {
+    const store = await openedStore();
+    transport.handlers?.onThread({ ...summary(), id: "thread-2", title: "Other chat" });
+    const approval: AgentApproval = {
+      id: "approval-2",
+      threadId: "thread-2",
+      runId: "run-1",
+      providerRequestId: "request-2",
+      title: "Run command",
+      detail: "npm test",
+      createdAt: "1",
+    };
+    const question: AgentQuestion = {
+      id: "question-2",
+      threadId: "thread-2",
+      runId: "run-1",
+      providerRequestId: "request-3",
+      questions: [],
+      status: "pending",
+      createdAt: "2",
+    };
+
+    transport.handlers?.onApprovalRequested(approval);
+    transport.handlers?.onQuestionRequested(question);
+
+    let snapshot = store.getSnapshot();
+    expect(snapshot.detail?.approvals).toHaveLength(0);
+    expect(snapshot.detail?.questions).toHaveLength(0);
+    expect(
+      snapshot.threads.find((entry) => entry.id === "thread-2")
+        ?.pendingApprovals,
+    ).toEqual([approval]);
+    expect(
+      snapshot.threads.find((entry) => entry.id === "thread-2")
+        ?.pendingQuestions,
+    ).toEqual([question]);
+
+    transport.handlers?.onThread({
+      ...summary(),
+      id: "thread-2",
+      title: "Renamed chat",
+    });
+    snapshot = store.getSnapshot();
+    expect(
+      snapshot.threads.find((entry) => entry.id === "thread-2")?.title,
+    ).toBe("Renamed chat");
+    expect(
+      snapshot.threads.find((entry) => entry.id === "thread-2")
+        ?.pendingApprovals,
+    ).toEqual([approval]);
+    expect(
+      snapshot.threads.find((entry) => entry.id === "thread-2")
+        ?.pendingQuestions,
+    ).toEqual([question]);
+
+    transport.handlers?.onApprovalResolved({ ...approval, decision: "once" });
+    transport.handlers?.onQuestionResolved({ ...question, status: "answered" });
+    snapshot = store.getSnapshot();
+    expect(
+      snapshot.threads.find((entry) => entry.id === "thread-2")
+        ?.pendingApprovals,
+    ).toEqual([]);
+    expect(
+      snapshot.threads.find((entry) => entry.id === "thread-2")
+        ?.pendingQuestions,
+    ).toEqual([]);
+  });
+
+  it("updates both the loaded detail and summary for the open chat prompts", async () => {
+    const store = await openedStore();
+    const approval: AgentApproval = {
+      id: "approval-1",
+      threadId: thread.id,
+      runId: "run-1",
+      providerRequestId: "request-1",
+      title: "Run command",
+      detail: "npm test",
+      createdAt: "1",
+    };
+    transport.handlers?.onApprovalRequested(approval);
+    expect(store.getSnapshot().detail?.approvals).toEqual([approval]);
+    expect(store.getSnapshot().threads[0]?.pendingApprovals).toEqual([approval]);
+
+    transport.handlers?.onApprovalResolved({ ...approval, decision: "reject" });
+    expect(store.getSnapshot().detail?.approvals).toEqual([
+      { ...approval, decision: "reject" },
+    ]);
+    expect(store.getSnapshot().threads[0]?.pendingApprovals).toEqual([]);
+  });
+
+  it("syncs summary pending prompts from loaded thread detail", async () => {
+    const store = await openedStore();
+    const pendingApproval: AgentApproval = {
+      id: "approval-1",
+      threadId: "thread-2",
+      runId: "run-1",
+      providerRequestId: "request-1",
+      title: "Run command",
+      detail: "npm test",
+      createdAt: "1",
+    };
+    const resolvedApproval: AgentApproval = {
+      ...pendingApproval,
+      id: "approval-2",
+      providerRequestId: "request-2",
+      decision: "once",
+      resolvedAt: "2",
+    };
+    const pendingQuestion: AgentQuestion = {
+      id: "question-1",
+      threadId: "thread-2",
+      runId: "run-1",
+      providerRequestId: "request-3",
+      questions: [],
+      status: "pending",
+      createdAt: "2",
+    };
+    const answeredQuestion: AgentQuestion = {
+      ...pendingQuestion,
+      id: "question-2",
+      providerRequestId: "request-4",
+      status: "answered",
+    };
+    transport.handlers?.onThread({ ...summary(), id: "thread-2" });
+    api.openThread.mockResolvedValueOnce({
+      ...detail(),
+      thread: { ...thread, id: "thread-2" },
+      approvals: [pendingApproval, resolvedApproval],
+      questions: [pendingQuestion, answeredQuestion],
+    });
+
+    await store.openThread("thread-2");
+
+    const summary2 = store
+      .getSnapshot()
+      .threads.find((entry) => entry.id === "thread-2");
+    expect(summary2?.pendingApprovals).toEqual([pendingApproval]);
+    expect(summary2?.pendingQuestions).toEqual([pendingQuestion]);
   });
 
   it("leaves a chat deleted on another device and says why", async () => {

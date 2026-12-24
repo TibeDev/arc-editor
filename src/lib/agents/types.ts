@@ -99,7 +99,13 @@ export type AgentThreadSummary = Pick<
   | "lastVisitedAt"
   | "folderId"
   | "sortOrder"
-> & { hasMessages: boolean; subagents: AgentSubagentSummary[]; sourceId?: string };
+> & {
+  hasMessages: boolean;
+  subagents: AgentSubagentSummary[];
+  pendingApprovals: AgentApproval[];
+  pendingQuestions: AgentQuestion[];
+  sourceId?: string;
+};
 
 export type AgentSubagent = {
   id: string;

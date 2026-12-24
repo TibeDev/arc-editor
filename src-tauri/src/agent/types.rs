@@ -290,6 +290,10 @@ pub struct AgentThreadSummary {
     pub has_messages: bool,
     #[serde(default)]
     pub subagents: Vec<AgentSubagentSummary>,
+    #[serde(default)]
+    pub pending_approvals: Vec<AgentApproval>,
+    #[serde(default)]
+    pub pending_questions: Vec<AgentQuestion>,
 }
 
 impl From<&AgentThread> for AgentThreadSummary {
@@ -310,6 +314,8 @@ impl From<&AgentThread> for AgentThreadSummary {
             sort_order: thread.sort_order,
             has_messages: false,
             subagents: Vec::new(),
+            pending_approvals: Vec::new(),
+            pending_questions: Vec::new(),
         }
     }
 }
