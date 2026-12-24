@@ -226,11 +226,10 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap:2px;
+  gap:0;
   min-width: 0;
   min-height: var(--control-height-lg);
   margin-bottom: var(--space-xs);
-  padding-bottom: var(--space-xs);
   border-bottom: 1px solid var(--app-border);
   border-radius: 0;
   transition: background var(--motion-fast) var(--ease-standard);
@@ -366,6 +365,10 @@
   white-space: nowrap;
 }
 
+.agents-project-button {
+  padding-left: 0;
+}
+
 .agents-thread-row {
   position: relative;
   display: flex;
@@ -405,6 +408,10 @@
   column-gap: var(--space-sm);
   padding: var(--space-xs) var(--space-sm);
   font-weight: 400;
+}
+
+.agents-thread-sublist .agents-thread-button.agents-thread-button-root {
+  padding-left: var(--space-lg);
 }
 
 .agents-thread-button .agents-status-icon {

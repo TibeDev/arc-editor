@@ -787,7 +787,7 @@ export default function AgentSidebar({
           )}
           <button
             type="button"
-            className={`agents-thread-button${statusText ? " has-status" : ""}`}
+            className={`agents-thread-button${statusText ? " has-status" : ""}${rootLevel ? " agents-thread-button-root" : ""}`}
             draggable={!inSection && !search && !thread.archivedAt}
             onDragStart={(event) => {
               startThreadDrag(event, thread.id, thread.projectId);
