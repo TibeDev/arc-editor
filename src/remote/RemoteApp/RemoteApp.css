@@ -137,9 +137,9 @@ textarea:focus-visible,
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-height: 52px;
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   border-bottom: 1px solid var(--app-border);
   background: color-mix(in srgb, var(--app-canvas) 88%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
@@ -183,7 +183,7 @@ textarea:focus-visible,
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
-  padding: 6px 8px calc(6px + var(--sab));
+  padding: 6px var(--space-sm) calc(6px + var(--sab));
   border-top: 1px solid var(--app-border);
   background: color-mix(in srgb, var(--app-canvas) 88%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
@@ -201,7 +201,7 @@ textarea:focus-visible,
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 4px 2px;
+  padding: var(--space-xs) 2px;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--app-muted);
@@ -239,7 +239,7 @@ textarea:focus-visible,
   right: calc(50% - 22px);
   min-width: 18px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--app-accent);
   color: var(--app-accent-text);
   font-size: 10px;
@@ -250,7 +250,7 @@ textarea:focus-visible,
 }
 
 .remote-banner {
-  padding: 6px 12px;
+  padding: 6px calc(var(--space-sm) + var(--space-xs));
   background: var(--app-warning);
   color: #241a05;
   font-size: var(--font-sm);
@@ -295,14 +295,14 @@ textarea:focus-visible,
 
 .remote-error {
   color: var(--app-error);
-  padding: 10px 12px;
+  padding: 10px calc(var(--space-sm) + var(--space-xs));
   white-space: pre-wrap;
   font-size: var(--font-sm);
 }
 
 .remote-note {
   color: var(--app-muted);
-  padding: 10px 12px;
+  padding: 10px calc(var(--space-sm) + var(--space-xs));
   font-size: var(--font-sm);
 }
 
@@ -321,7 +321,7 @@ textarea:focus-visible,
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px 6px;
+  padding: var(--space-xs) 6px;
   border-bottom: 1px solid var(--app-border);
   flex-wrap: wrap;
 }
@@ -349,7 +349,7 @@ textarea:focus-visible,
 .remote-list {
   list-style: none;
   margin: 0;
-  padding: 8px;
+  padding: var(--space-sm);
   overflow: auto;
   flex: 1;
 }
@@ -403,7 +403,7 @@ textarea:focus-visible,
 
 .remote-code code {
   display: block;
-  padding: 10px 12px;
+  padding: 10px calc(var(--space-sm) + var(--space-xs));
 }
 
 .remote-tok-keyword {
@@ -430,7 +430,7 @@ textarea:focus-visible,
   align-items: center;
   justify-content: center;
   overflow: auto;
-  padding: 16px;
+  padding: var(--space-lg);
 }
 
 .remote-image img {
@@ -451,8 +451,8 @@ textarea:focus-visible,
 
 .remote-skeleton {
   display: grid;
-  gap: 8px;
-  padding: 8px;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
 }
 
 .remote-skeleton-row {
@@ -464,7 +464,7 @@ textarea:focus-visible,
 .remote-settings {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: calc(var(--space-sm) + var(--space-xs));
 }
 
 .remote-settings-page {
@@ -473,7 +473,7 @@ textarea:focus-visible,
   width: 100%;
   overflow-y: auto;
   gap: 24px;
-  padding: 16px;
+  padding: var(--space-lg);
   background: var(--app-canvas);
 }
 
@@ -517,7 +517,7 @@ textarea:focus-visible,
 }
 
 .remote-settings-danger {
-  margin-top: 4px;
+  margin-top: var(--space-xs);
   min-height: var(--touch-min);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-md);
@@ -573,8 +573,8 @@ textarea:focus-visible,
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 4px;
-    padding: 12px;
+    gap: var(--space-xs);
+    padding: calc(var(--space-sm) + var(--space-xs));
     border-top: 0;
     border-right: 1px solid var(--app-border);
     box-shadow: none;
@@ -586,7 +586,7 @@ textarea:focus-visible,
     align-items: center;
     justify-content: flex-start;
     gap: 11px;
-    padding: 0 12px;
+    padding: 0 calc(var(--space-sm) + var(--space-xs));
     border-radius: var(--radius-md);
     font-size: var(--font-md);
   }

@@ -14,7 +14,7 @@ How Arc should look and feel lives in `docs/design/`: `look-and-feel.md`, `surfa
 
 ## Token contract
 
-Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css`; custom app themes live in a folder with `app-theme.json` and `app-theme.css` and may use only `--app-*` color tokens, never literals.
+Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css` (ordered imports of `src/styles/app-themes/modern.css` and `src/styles/app-themes/sonoma.css`); custom app themes live in a folder with `app-theme.json` and `app-theme.css` and may use only `--app-*` color tokens, never literals.
 
 No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--theme-*` palette. `npm run check:ui` fails on those prefixes.
 
@@ -45,7 +45,7 @@ No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--t
 | `--app-shadow-sm` | Small elevation | fixed scale |
 | `--app-shadow-md` | Menus and dialogs | fixed scale |
 
-Legacy variables such as `--bg`, `--panel`, `--line`, `--text`, `--muted`, `--selected`, `--hover`, `--secondary-text`, `--accent`, `--warning`, `--error`, and `--string` remain in `themeCss()` output for editor and plugin CSS. Do not use them in new app chrome.
+Legacy variables such as `--bg`, `--panel`, `--line`, `--text`, `--muted`, `--selected`, `--hover`, `--secondary-text`, `--accent`, `--warning`, `--error`, and `--string` remain in `themeCss()` output for editor and plugin CSS. Do not use them in new app chrome. App-owned chrome uses `--app-*` only; plugin/editor fallback chains stay in `src/styles/pluginExtensions.css` and feature fallback sites such as BuildWizard's `--ai-danger`/`--ai-success`.
 
 ### Type family
 
@@ -413,8 +413,17 @@ Plugin-facing classes are public API. Never rename `.action-button`, `.icon-butt
 ## Deferred items
 
 - Native `<dialog>` was verified in Chromium during development. Verify WebKitGTK in the packaged Linux build. The public props stay the same if the internals need a portal fallback.
-- The remaining brand and icon hex values in `src/styles/styles.css` are intentional. They are file-type colors and gradient stops.
+- The remaining intentional hex values are ratcheted in `scripts/ui-baseline.json`: file-type colors live in `src/styles/app/file-icons.css`, and backdrop, shadow, and drop-target values live in `src/styles/app/feedback.css`, `src/styles/app/menus.css`, and `src/styles/app/toolbar.css`.
 - `GithubPanel.controls.css` still holds GitHub-specific control layout. The primitive CSS is authoritative for new code.
+
+## CSS file ownership
+
+- `src/styles/styles.css` is an ordered manifest for `src/styles/app/` partials (base, explorer, editor, feedback, file icons, welcome, explorer edit, menus, editor layout, toolbar, terminal, drop, shell).
+- `src/styles/app-themes.css` is an ordered manifest for `src/styles/app-themes/modern.css` and `sonoma.css`, with the global focus suppression last.
+- Feature CSS lives beside its component. `src/components/settings/common/settings.css` stays the shared settings row contract loaded by `src/lib/plugin/controls.tsx`; `AgentsSettings.css` and `RemoteSettings.css` load after it beside their panels.
+- `src/components/agents/AgentsWorkspace/AgentsWorkspace.css` is an ordered manifest for workspace, sidebar, conversation, composer, terminal, and dialog partials.
+- `src/components/common/RenderedMarkdown.css` holds shared plugin-docs and marketplace-readme markdown rules; view-specific markdown rules stay in `PluginPanel.docs.css` and `MarketplaceDetail.css`.
+- Shared motion recipes live in `src/styles/motion.css`; the one global reduced-motion baseline lives in `src/styles/tokens.css`.
 
 ## Checklist
 

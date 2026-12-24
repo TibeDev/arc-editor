@@ -1,0 +1,118 @@
+.message {
+  position: fixed;
+  right: var(--space-lg);
+  bottom: var(--space-lg);
+  z-index: var(--z-toast);
+  width: min(360px, calc(100vw - var(--space-2xl)));
+  display: flex;
+  align-items: center;
+  gap:var(--space-sm);
+  padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--app-raised) 94%, transparent);
+  box-shadow: var(--app-shadow-md);
+  color: var(--app-text);
+  font-size: var(--font-md);
+  line-height: var(--leading-normal);
+  cursor: pointer;
+}
+.message-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-circle);
+  background: var(--app-accent);
+}
+.message-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.message-dismiss {
+  flex: 0 0 auto;
+}
+.message.error {
+  border-color: color-mix(in srgb, var(--app-error) 45%, var(--app-border));
+}
+.message.error .message-dot {
+  background: var(--app-error);
+}
+.update-banner {
+  position: fixed;
+  top: calc(var(--titlebar-height) + 10px);
+  right: 12px;
+  z-index: var(--z-message);
+  width: min(360px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap:var(--space-sm);
+  padding:var(--space-sm) var(--space-lg);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--app-surface) 92%, transparent);
+  box-shadow: 0 8px 24px #0006;
+  color: var(--app-text);
+  font-size: var(--font-sm);
+}
+.update-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap:var(--space-xs);
+}
+.update-banner-copy strong {
+  font-size: var(--font-md);
+  font-weight: 500;
+}
+.update-banner-copy span {
+  color: var(--app-muted);
+}
+.update-banner-actions {
+  display: flex;
+  gap:var(--space-sm);
+}
+.update-banner-actions button {
+  height: 26px;
+  padding:0 var(--space-sm);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-sm);
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+.update-banner-actions button:hover {
+  background: var(--app-hover);
+}
+.update-banner-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.update-banner-actions button.secondary {
+  background: transparent;
+  color: var(--app-muted);
+}
+.update-banner-progress {
+  display: flex;
+  flex-direction: column;
+  gap:var(--space-xs);
+  color: var(--app-muted);
+}
+.update-banner-progress div {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--app-border);
+}
+.update-banner-progress i {
+  display: block;
+  height: 100%;
+  background: var(--app-accent);
+}
+@media (max-width: 760px) {
+  .editor-tab {
+    min-width: 86px;
+    padding: 0;
+  }
+  .editor-tab-main {
+    padding: 0 var(--space-xs) 0 var(--space-sm);
+  }
+}

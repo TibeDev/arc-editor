@@ -1,0 +1,420 @@
+.app-shell.app-theme-arc-modern {
+  --font-xs: 10px;
+  --font-sm: 11px;
+  --font-md: 13px;
+  --font-lg: 15px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+  --titlebar-height: 32px;
+  --tab-strip-height: 36px;
+  font-size: var(--font-lg);
+}
+
+.app-theme-arc-modern button,
+.app-theme-arc-modern input,
+.app-theme-arc-modern .tree-row,
+.app-theme-arc-modern .editor-tab,
+.app-theme-arc-modern .tool-button,
+.app-theme-arc-modern .arc-select-trigger {
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.app-theme-arc-modern .titlebar {
+  background: var(--app-chrome);
+  box-shadow: inset 0 -1px 0 var(--app-highlight);
+}
+.app-theme-arc-modern .titlebar-button {
+  border-radius: var(--radius-sm);
+  margin:calc(var(--space-xs) - 1px) 1px;
+}
+.app-theme-arc-modern .tool-button,
+.app-theme-arc-modern .settings-launch {
+  border-radius: var(--radius-sm);
+}
+.app-theme-arc-modern .explorer-heading {
+  height: 36px;
+  flex-basis: 36px;
+  padding:0 var(--space-sm);
+  font-size: var(--font-lg);
+  font-weight: 500;
+}
+.app-theme-arc-modern .tree-scroll {
+  padding:var(--space-sm);
+}
+.app-theme-arc-modern .tree-row {
+  width: calc(100% - 12px);
+  height: 26px;
+  margin:1px calc(var(--space-xs) + 2px);
+  border-radius: var(--radius-sm);
+}
+.app-theme-arc-modern .search-row {
+  height: 32px;
+  flex-basis: 32px;
+  margin:calc(var(--space-xs) + 2px);
+  border-color: transparent;
+  border-radius: var(--radius-md);
+  background: var(--app-input);
+  box-shadow: none;
+}
+.app-theme-arc-modern .show-file-explorer {
+  border-right-color: var(--app-highlight);
+}
+
+.app-theme-arc-modern .tab-strip {
+  gap:2px;
+  padding:var(--space-xs);
+  border-bottom-color: var(--app-highlight);
+  background-color: var(--app-chrome);
+}
+.app-theme-arc-modern .editor-tab {
+  height: calc(var(--tab-strip-height) - 8px);
+  align-self: center;
+  min-width: 116px;
+  padding:0;
+  border-right: 0;
+  border-radius: var(--radius-sm);
+}
+.app-theme-arc-modern .editor-tab-main {
+  padding:0 var(--space-xs) 0 var(--space-sm);
+}
+.app-theme-arc-modern .editor-tab.active {
+  background: var(--app-hover);
+  box-shadow: inset 0 0 0 1px var(--app-highlight);
+}
+.app-theme-arc-modern .tab-close {
+  border-radius: var(--radius-xs);
+}
+
+.app-theme-arc-modern .editor-pane + .editor-pane {
+  border-left-color: var(--app-highlight);
+}
+.app-theme-arc-modern .editor-footer,
+.app-theme-arc-modern .file-explorer-footer,
+.app-theme-arc-modern .collapsed-file-explorer-footer {
+  height: 28px;
+  flex-basis: 28px;
+  padding:0 var(--space-sm);
+  border-top-color: var(--app-highlight);
+  background-color: var(--app-chrome);
+  box-shadow: inset 0 1px 0 var(--app-highlight);
+}
+.app-theme-arc-modern .welcome-open {
+  border-radius: var(--radius-md);
+  border-color: transparent;
+  color: var(--app-secondary);
+  box-shadow: none;
+}
+.app-theme-arc-modern .welcome-shortcuts kbd {
+  border-radius: var(--radius-xs);
+  border-color: var(--app-highlight);
+  background: var(--app-input);
+  font-family: var(--font-code);
+  font-size: var(--font-sm);
+  box-shadow: inset 0 1px 0 var(--app-highlight);
+}
+.app-theme-arc-modern .terminal-view {
+  padding:var(--space-sm) var(--space-lg);
+}
+.app-theme-arc-modern .monaco-editor,
+.app-theme-arc-modern .suggest-widget {
+  letter-spacing: normal;
+  font-feature-settings: "calt" 0;
+}
+
+.app-theme-arc-modern .context-menu {
+  width: 200px;
+  padding:var(--space-xs);
+  border-color: var(--app-highlight);
+  border-radius: var(--radius-lg);
+  background: var(--app-input);
+  box-shadow:
+    var(--app-shadow-md),
+    inset 0 1px 0 var(--app-highlight);
+}
+.app-theme-arc-modern .context-menu button {
+  height: 28px;
+  padding:0 var(--space-sm);
+  border-radius: var(--radius-xs);
+}
+.app-theme-arc-modern .context-menu kbd {
+  font-family: var(--font-code);
+  font-size: var(--font-sm);
+}
+.app-theme-arc-modern .menu-divider {
+  margin:var(--space-xs) 2px;
+  background: var(--app-highlight);
+}
+.app-theme-arc-modern .command-palette-backdrop {
+  background: rgb(0 0 0 / 0.72);
+}
+.app-theme-arc-modern .command-palette-dialog {
+  border-color: var(--app-highlight);
+  border-radius: var(--radius-xl);
+  background: var(--app-input);
+  box-shadow:
+    var(--app-shadow-md),
+    inset 0 1px 0 var(--app-highlight);
+}
+.app-theme-arc-modern .command-palette-dialog > input {
+  height: 48px;
+  padding:0 var(--space-xl);
+  border-bottom-color: var(--app-highlight);
+  font-family: inherit;
+  font-size: var(--font-xl);
+}
+.app-theme-arc-modern .command-palette-dialog > div {
+  padding:var(--space-sm);
+}
+.app-theme-arc-modern .command-palette-dialog > div > button {
+  min-height: 40px;
+  padding:var(--space-sm);
+  border-radius: var(--radius-sm);
+}
+.app-theme-arc-modern .command-palette-dialog small,
+.app-theme-arc-modern .command-palette-dialog p {
+  font-family: var(--font-code);
+}
+
+.app-theme-arc-modern .search-row .ui-input {
+  font-size: var(--font-xl);
+}
+.app-theme-arc-modern .command-palette-dialog > input,
+.app-theme-arc-modern .tree-inline-input {
+  font-size: var(--font-xl);
+}
+.app-theme-arc-modern .action-button--secondary {
+  border-color: transparent;
+  background: var(--app-input);
+  background-image: none;
+  color: var(--app-text);
+  box-shadow: none;
+}
+.app-theme-arc-modern .action-button--secondary:hover:not(:disabled) {
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+.app-theme-arc-modern .action-button--compact {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  flex: 0 0 28px;
+  padding:0;
+}
+.app-theme-arc-modern .action-button--compact svg {
+  display: block;
+  flex: 0 0 auto;
+}
+.app-theme-arc-modern .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+}
+.app-theme-arc-modern .icon-button:hover:not(:disabled) {
+  background: var(--app-selected);
+  color: var(--app-text);
+}
+.app-theme-arc-modern .arc-select-menu {
+  border-radius: var(--radius-lg);
+}
+.app-theme-arc-modern .arc-select-option {
+  min-height: 28px;
+  border-radius: var(--radius-xs);
+  font-size: var(--font-lg);
+}
+
+.app-shell.app-theme-arc-modern .ui-input:not([aria-invalid="true"]),
+.app-shell.app-theme-arc-modern .arc-select-trigger,
+.app-shell.app-theme-arc-modern .tree-inline-input,
+.app-shell.app-theme-arc-modern .command-palette-dialog > input,
+.app-shell.app-theme-arc-modern .browser-bar input,
+.app-shell.app-theme-arc-modern .theme-picker-hex input,
+.app-shell.app-theme-arc-modern .ui-input:not([aria-invalid="true"]):hover:not(:disabled),
+.app-shell.app-theme-arc-modern .arc-select-trigger:hover:not(:disabled),
+.app-shell.app-theme-arc-modern .action-button,
+.app-shell.app-theme-arc-modern .icon-button,
+.app-shell.app-theme-arc-modern .tool-button,
+.app-shell.app-theme-arc-modern .bw-btn,
+.app-shell.app-theme-arc-modern .ui-badge,
+.app-shell.app-theme-arc-modern .app-theme-choice-tags > span,
+.app-shell.app-theme-arc-modern .agents-untrusted-pill,
+.app-shell.app-theme-arc-modern .agents-repo-badge,
+.app-shell.app-theme-arc-modern .settings-row--toggle input[type="checkbox"] {
+  border-color: transparent;
+}
+.app-shell.app-theme-arc-modern .app-theme-choice-tags > span,
+.app-shell.app-theme-arc-modern .agents-untrusted-pill,
+.app-shell.app-theme-arc-modern .agents-repo-badge {
+  background: var(--app-hover);
+}
+.app-shell.app-theme-arc-modern .agents-add-project-choice {
+  border-color: var(--app-border);
+  background: var(--app-raised);
+}
+
+.app-theme-arc-modern .settings-dialog,
+.app-theme-arc-modern .plugin-tab.action-button.active,
+.app-theme-arc-modern .plugin-type-tabs .plugin-type-tab.action-button.active,
+.app-theme-arc-modern .plugin-filter-button.active,
+.app-theme-arc-modern .plugin-sidebar-tags .plugin-filter-button.action-button.active,
+.app-theme-arc-modern .issues-row,
+.app-theme-arc-modern .issues-row:hover,
+.app-theme-arc-modern .issues-row:focus-within {
+  border-color: transparent;
+}
+
+.app-theme-arc-modern ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.app-theme-arc-modern ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.app-theme-arc-modern ::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--app-muted) 45%, transparent);
+}
+.app-theme-arc-modern ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--app-muted) 65%, transparent);
+}
+
+.app-theme-arc-modern button:focus-visible,
+.app-theme-arc-modern input:focus-visible,
+.app-theme-arc-modern textarea:focus-visible {
+  outline: 1px solid var(--app-accent);
+  outline-offset: 1px;
+}
+
+.app-shell.app-theme-arc-modern * {
+  border-color: transparent;
+}
+.app-shell.app-theme-arc-modern .welcome-shortcuts kbd,
+.app-shell.app-theme-arc-modern .agents-add-project-choice {
+  border-color: transparent;
+}
+.app-shell.app-theme-arc-modern .show-file-explorer {
+  border-right-color: var(--app-highlight);
+}
+.app-shell.app-theme-arc-modern .tab-strip {
+  border-bottom-color: var(--app-highlight);
+}
+.app-shell.app-theme-arc-modern .editor-pane + .editor-pane {
+  border-left-color: var(--app-highlight);
+}
+.app-shell.app-theme-arc-modern .editor-footer,
+.app-shell.app-theme-arc-modern .file-explorer-footer,
+.app-shell.app-theme-arc-modern .collapsed-file-explorer-footer {
+  border-top-color: var(--app-highlight);
+}
+.app-shell.app-theme-arc-modern .command-palette-dialog > input {
+  border-bottom-color: var(--app-highlight);
+}
+.app-shell.app-theme-arc-modern .browser-tabs,
+.app-shell.app-theme-arc-modern .browser-bar,
+.app-shell.app-theme-arc-modern .bw-header,
+.app-shell.app-theme-arc-modern .bw-footer,
+.app-shell.app-theme-arc-modern .github-header,
+.app-shell.app-theme-arc-modern .github-section-heading,
+.app-shell.app-theme-arc-modern .issues-header,
+.app-shell.app-theme-arc-modern .marketplace-detail-hero,
+.app-shell.app-theme-arc-modern .marketplace-detail-preview-side,
+.app-shell.app-theme-arc-modern .marketplace-detail-readme blockquote,
+.app-shell.app-theme-arc-modern .marketplace-detail-readme hr,
+.app-shell.app-theme-arc-modern .plugin-docs-markdown h1,
+.app-shell.app-theme-arc-modern .plugin-docs-markdown h2,
+.app-shell.app-theme-arc-modern .plugin-docs-markdown blockquote,
+.app-shell.app-theme-arc-modern .usage-panel-body,
+.app-shell.app-theme-arc-modern .run-debug-header,
+.app-shell.app-theme-arc-modern .settings-main-header,
+.app-shell.app-theme-arc-modern .settings-nav,
+.app-shell.app-theme-arc-modern .settings-nav-footer,
+.app-shell.app-theme-arc-modern .theme-maker-panel-header,
+.app-shell.app-theme-arc-modern .theme-maker-tabs,
+.app-shell.app-theme-arc-modern .theme-maker-panel-footer,
+.app-shell.app-theme-arc-modern .theme-color-group,
+.app-shell.app-theme-arc-modern .agents-chat-topbar,
+.app-shell.app-theme-arc-modern .agents-activity-group-body,
+.app-shell.app-theme-arc-modern .agents-model-rail,
+.app-shell.app-theme-arc-modern .agents-model-variant-column,
+.app-shell.app-theme-arc-modern .agents-pending,
+.app-shell.app-theme-arc-modern .agents-subagent-breadcrumb,
+.app-shell.app-theme-arc-modern .agents-terminal-header,
+.app-shell.app-theme-arc-modern .plugin-status-bar,
+.app-shell.app-theme-arc-modern .explorer-heading,
+.app-shell.app-theme-arc-modern .disk-conflict {
+  border-color: var(--app-border);
+}
+.app-shell.app-theme-arc-modern .settings-dialog {
+  border-color: color-mix(in srgb, var(--app-border) 42%, transparent);
+  background: color-mix(in srgb, var(--app-canvas) 94%, var(--app-text));
+}
+@media (min-width: 861px) {
+  .app-shell.app-theme-arc-modern .settings-nav {
+    background: transparent;
+  }
+}
+.app-shell.app-theme-arc-modern .settings-card {
+  border-color: color-mix(in srgb, var(--app-border) 38%, transparent);
+  background: color-mix(in srgb, var(--app-surface) 45%, var(--app-canvas));
+}
+.app-shell.app-theme-arc-modern .debug-console-eval,
+.app-shell.app-theme-arc-modern .plugin-header,
+.app-shell.app-theme-arc-modern .plugin-sidebar,
+.app-shell.app-theme-arc-modern .run-debug-config-row,
+.app-shell.app-theme-arc-modern .run-debug-breakpoint-row,
+.app-shell.app-theme-arc-modern .run-debug-scope,
+.app-shell.app-theme-arc-modern .settings-agent-detail,
+.app-shell.app-theme-arc-modern .ui-card-header,
+.app-shell.app-theme-arc-modern .ui-card-footer {
+  border-color: var(--app-border-subtle);
+}
+.app-shell.app-theme-arc-modern .settings-row + .settings-row {
+  border-color: color-mix(in srgb, var(--app-border) 30%, transparent);
+}
+.app-shell.app-theme-arc-modern .github-change {
+  border-bottom-color: color-mix(in srgb, var(--app-border), transparent 40%);
+}
+.app-shell.app-theme-arc-modern .run-debug-frame.action-button {
+  border-bottom-color: var(--app-border-subtle);
+}
+.app-shell.app-theme-arc-modern .ui-button-spinner {
+  border-color: currentColor;
+  border-right-color: transparent;
+}
+.app-shell.app-theme-arc-modern .agents-dictation-spinner {
+  border-color: color-mix(in srgb, var(--app-text) 24%, transparent);
+  border-top-color: var(--app-accent);
+}
+.app-shell.app-theme-arc-modern .ui-input[aria-invalid="true"],
+.app-shell.app-theme-arc-modern .ui-input-wrap.is-invalid .ui-input {
+  border-color: var(--app-error);
+}
+.app-shell.app-theme-arc-modern .theme-choice.active {
+  border-color: var(--app-accent);
+}
+.app-shell.app-theme-arc-modern .theme-maker-segmented .action-button[aria-pressed="true"] {
+  border-color: var(--app-accent);
+}
+.app-shell.app-theme-arc-modern .bw-option.active,
+.app-shell.app-theme-arc-modern .bw-btn-ghost.active {
+  border-color: var(--app-accent);
+}
+.app-shell.app-theme-arc-modern .action-button.issues-choice.is-selected {
+  border-color: var(--app-accent);
+}
+.app-shell.app-theme-arc-modern .agents-question-option.selected {
+  border-color: var(--app-accent);
+}
+.app-shell.app-theme-arc-modern .action-button.agents-model-variant.selected {
+  border-color: var(--app-border);
+}
+.app-shell.app-theme-arc-modern .github-change input[type="checkbox"]:checked {
+  border-color: var(--app-focus-ring);
+}

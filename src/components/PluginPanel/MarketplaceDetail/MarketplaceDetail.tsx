@@ -7,6 +7,7 @@ import { PALETTE_LABELS } from "./ThemePreview";
 import ThemePreview from "./ThemePreview";
 import ReadmeMarkdown from "./MarketplaceReadme";
 import { useMarketplaceDetail } from "./useMarketplaceDetail";
+import "../../common/RenderedMarkdown.css";
 import "./MarketplaceDetail.css";
 
 export type MarketplaceInstallState = "install" | "update" | "installed";

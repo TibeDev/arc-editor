@@ -5,6 +5,7 @@ import { readRememberedSettingsCategory, rememberSettingsCategory, SETTINGS_INDE
 import type { SettingsCategoryId, SettingsIndexEntry } from "../../lib/settingsIndex";
 import { MOTION_HOLD_MS, scrollIntoViewWhenAllowed } from "../../lib/motion";
 import { Button, Dialog, IconButton, Input, useAnchoredPopover } from "../../ui";
+import "./common/settings.css";
 import { useAppStores, usePreferences } from "../../app/state/AppProviders";
 import { useUpdateContext } from "../../app/state/UpdateProvider";
 import AppearanceSettings from "./appearance/AppearanceSettings";
@@ -19,7 +20,6 @@ import { SETTINGS_NAV_GROUPS, SettingsPage as SettingsPageSlot, settingsCategori
 import SpeechToTextSettings from "./speech/SpeechToTextSettings";
 import TerminalSettings from "./terminal/TerminalSettings";
 import UpdatesSettings from "./updates/UpdatesSettings";
-import "./common/settings.css";
 
 export default function SettingsPanel({
   onClose,

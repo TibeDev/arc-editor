@@ -351,9 +351,6 @@
 .marketplace-detail-readme h5,
 .marketplace-detail-readme h6 {
   margin:var(--space-2xl) 0 var(--space-sm);
-  color: var(--app-text);
-  font-weight: 500;
-  line-height: var(--leading-tight);
 }
 
 .marketplace-detail-readme h1 {
@@ -380,8 +377,6 @@
 
 .marketplace-detail-readme a {
   border-radius: var(--radius-xs);
-  color: var(--app-accent);
-  text-underline-offset: 3px;
 }
 
 .marketplace-detail-readme a:hover {
@@ -452,29 +447,16 @@
 }
 
 .marketplace-detail-readme table {
-  display: block;
-  width: 100%;
-  overflow-x: auto;
-  border-collapse: collapse;
   font-size: var(--font-md);
 }
 
 .marketplace-detail-readme th,
 .marketplace-detail-readme td {
   padding:var(--space-sm) var(--space-lg);
-  border: 1px solid var(--app-border);
-  text-align: left;
-  vertical-align: top;
 }
 
 .marketplace-detail-readme th {
   background: var(--app-raised);
-  color: var(--app-text);
-  font-weight: 500;
-}
-
-.marketplace-detail-readme td {
-  color: var(--app-secondary);
 }
 
 .marketplace-detail-readme-empty {
@@ -529,12 +511,5 @@
 
   .marketplace-detail-preview-code {
     padding:var(--space-sm) var(--space-lg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .marketplace-detail a,
-  .marketplace-detail button {
-    transition: none;
   }
 }
