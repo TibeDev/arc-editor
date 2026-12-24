@@ -1,10 +1,12 @@
-import { existsSync } from "node:fs";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 const baselinePath = path.join(root, "scripts/ui-baseline.json");
+const cachePath = path.join(root, "test-results/check-ui-cache.json");
 const update = process.argv.includes("--update");
+const scanStarted = Date.now();
 
 const structuralAllowlist = new Set([
   "src/components/common/ThemeColorPicker/ThemeColorPicker.tsx",
@@ -44,20 +46,31 @@ const rules = {
 
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
-  const files = [];
-  for (const entry of entries) {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...(await walk(full)));
-    else files.push(full);
-  }
-  return files;
+  const nested = await Promise.all(
+    entries.map((entry) => {
+      const full = path.join(directory, entry.name);
+      return entry.isDirectory() ? walk(full) : [full];
+    }),
+  );
+  return nested.flat();
+}
+
+let previousCache = {};
+try {
+  const parsed = JSON.parse(readFileSync(cachePath, "utf8"));
+  if (parsed.version === 1) previousCache = parsed.files ?? {};
+} catch {
+  previousCache = {};
 }
 
 const files = (await walk(path.join(root, "src")))
   .map((file) => path.relative(root, file).split(path.sep).join("/"))
   .sort();
 
-const counts = Object.fromEntries(Object.keys(rules).map((metric) => [metric, {}]));
+const metricNames = Object.keys(rules);
+const counts = Object.fromEntries(metricNames.map((metric) => [metric, {}]));
+const nextCache = {};
+let cacheHits = 0;
 
 function bump(metric, file, amount = 1) {
   if (!amount) return;
@@ -116,39 +129,90 @@ function countIconOffScale(tsx) {
   return [...tsx.matchAll(/\bsize=\{(\d+)\}/g)].filter((match) => !ICON_SCALE.includes(Number(match[1]))).length;
 }
 
-for (const file of files) {
+function scanFile(file, text) {
   const isTsx = file.endsWith(".tsx");
   const isCss = file.endsWith(".css");
-  if (!isTsx && !isCss && !file.endsWith(".ts")) continue;
-  if (file.startsWith("src/dev/")) continue;
-  const raw = await readFile(path.join(root, file), "utf8");
-  const text = isCss ? stripComments(raw) : raw;
+  const metrics = {};
+  const add = (metric, amount = 1) => {
+    if (amount) metrics[metric] = (metrics[metric] ?? 0) + amount;
+  };
+  if (isCss) text = stripComments(text);
   const inUi = file.startsWith("src/ui/");
   const inDesktopCss = ["src/styles/", "src/components/", "src/ui/"].some((prefix) => file.startsWith(prefix));
   if (isTsx && !inUi && !structuralAllowlist.has(file)) {
-    bump("rawButtons", file, (text.match(/<button\b/g) ?? []).length);
-    bump("rawInputs", file, (text.match(/<input\b/g) ?? []).length);
+    add("rawButtons", (text.match(/<button\b/g) ?? []).length);
+    add("rawInputs", (text.match(/<input\b/g) ?? []).length);
   }
   if (isCss && inDesktopCss && !hexScopeAllowlist.has(file)) {
-    bump("hex", file, (text.match(/#[\da-f]{3,8}\b/gi) ?? []).length);
+    add("hex", (text.match(/#[\da-f]{3,8}\b/gi) ?? []).length);
   }
   if (isCss && inDesktopCss) {
-    bump("rawFontSizes", file, (text.match(/font-size:\s*(?!var\()[\w.]+/g) ?? []).length);
+    add("rawFontSizes", (text.match(/font-size:\s*(?!var\()[\w.]+/g) ?? []).length);
   }
-  bump("forbiddenTokens", file, (text.match(/--(settings|macos|bw)-[\w-]+|--theme-[\w-]+/g) ?? []).length);
+  add("forbiddenTokens", (text.match(/--(settings|macos|bw)-[\w-]+|--theme-[\w-]+/g) ?? []).length);
   if (isCss && !tokenFiles.has(file)) {
-    bump("literalSpacing", file, countLiteralSpacing(text));
-    bump("literalRadius", file, countLiteralRadius(text));
-    bump("literalZIndex", file, countLiteralZIndex(text));
-    bump("literalDuration", file, countLiteralDuration(text));
-    bump("fontFamily", file, countFontFamily(text));
-    bump("spaceMdAlias", file, (text.match(/var\(--space-md\)/g) ?? []).length);
+    add("literalSpacing", countLiteralSpacing(text));
+    add("literalRadius", countLiteralRadius(text));
+    add("literalZIndex", countLiteralZIndex(text));
+    add("literalDuration", countLiteralDuration(text));
+    add("fontFamily", countFontFamily(text));
+    add("spaceMdAlias", (text.match(/var\(--space-md\)/g) ?? []).length);
   }
   if (isTsx) {
-    bump("inlineStyleLiterals", file, countInlineStyleLiterals(text));
-    bump("iconOffScale", file, countIconOffScale(text));
-    bump("fontFamily", file, (text.match(/fontFamily:\s*["'`]/g) ?? []).length);
+    add("inlineStyleLiterals", countInlineStyleLiterals(text));
+    add("iconOffScale", countIconOffScale(text));
+    add("fontFamily", (text.match(/fontFamily:\s*["'`]/g) ?? []).length);
   }
+  return metrics;
+}
+
+async function processFile(file) {
+  const isTsx = file.endsWith(".tsx");
+  const isCss = file.endsWith(".css");
+  if (!isTsx && !isCss && !file.endsWith(".ts")) return;
+  if (file.startsWith("src/dev/")) return;
+  const full = path.join(root, file);
+  const info = await stat(full);
+  const cached = previousCache[file];
+  if (
+    cached &&
+    cached.mtimeMs === info.mtimeMs &&
+    cached.ctimeMs === info.ctimeMs &&
+    cached.size === info.size
+  ) {
+    cacheHits += 1;
+    nextCache[file] = cached;
+    for (const [metric, amount] of Object.entries(cached.metrics ?? {})) bump(metric, file, amount);
+    return;
+  }
+  const raw = await readFile(full, "utf8");
+  const metrics = scanFile(file, raw);
+  nextCache[file] = {
+    mtimeMs: info.mtimeMs,
+    ctimeMs: info.ctimeMs,
+    size: info.size,
+    metrics,
+  };
+  for (const [metric, amount] of Object.entries(metrics)) bump(metric, file, amount);
+}
+
+const concurrency = 32;
+let cursor = 0;
+await Promise.all(
+  Array.from({ length: concurrency }, async () => {
+    while (cursor < files.length) {
+      const file = files[cursor];
+      cursor += 1;
+      await processFile(file);
+    }
+  }),
+);
+try {
+  await mkdir(path.dirname(cachePath), { recursive: true });
+  await writeFile(cachePath.replace(/\.json$/, ".tmp.json"), JSON.stringify({ version: 1, files: nextCache }, null, 2));
+  await rename(cachePath.replace(/\.json$/, ".tmp.json"), cachePath);
+} catch {
+  // Cache is best-effort and must not change check results.
 }
 
 const totals = Object.fromEntries(
@@ -222,7 +286,9 @@ for (const [name, value, limit] of targetChecks) {
   if (value > limit) failures.push(`target ${name}: ${value} > ${limit}`);
 }
 
-console.log(Object.entries(totals).map(([metric, value]) => `${metric}: ${value}`).join("\n"));
+console.log(
+  `${Object.entries(totals).map(([metric, value]) => `${metric}: ${value}`).join("\n")}\nui scan: ${files.length} files, ${cacheHits} cached, ${Date.now() - scanStarted}ms`,
+);
 
 if (failures.length) {
   console.error("\nUI ratchet failed:\n" + failures.join("\n"));

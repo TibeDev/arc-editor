@@ -6,6 +6,7 @@ describe("plugin invoke denylist", () => {
     for (const command of [
       "workspace_grant_access",
       "workspace_allow_hidden_paths",
+      "workspace_scan_files",
       "updater_check",
       "updater_install",
       "plugin_secret_get",

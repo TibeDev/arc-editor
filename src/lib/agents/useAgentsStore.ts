@@ -15,6 +15,8 @@ export function shallowEqual<T extends Record<string, unknown>>(
   );
 }
 
+const subscribeAgentsStore = (listener: () => void) => store.subscribe(listener);
+
 export function useAgentsSelector<S>(
   selector: (state: AgentsState) => S,
   isEqual: (left: S, right: S) => boolean = Object.is,
@@ -32,7 +34,7 @@ export function useAgentsSelector<S>(
     return value;
   };
   return useSyncExternalStore(
-    (listener) => store.subscribe(listener),
+    subscribeAgentsStore,
     getSnapshot,
     getSnapshot,
   );

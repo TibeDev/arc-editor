@@ -14,8 +14,6 @@
 
 .ui-dialog.settings-dialog::backdrop {
   background: var(--app-overlay);
-  -webkit-backdrop-filter: var(--glass-overlay-filter);
-  backdrop-filter: var(--glass-overlay-filter);
 }
 
 .settings-dialog > .ui-dialog-header {
@@ -42,8 +40,6 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: var(--glass-settings-filter);
-  -webkit-backdrop-filter: var(--glass-settings-filter);
 }
 
 .settings-nav-toggle {

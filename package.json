@@ -17,6 +17,7 @@
     "check:unused": "knip",
     "verify": "node scripts/verify.mjs",
     "verify:fast": "node scripts/verify.mjs --fast",
+    "perf": "node scripts/perf/run.mjs",
     "screenshots": "playwright test --config playwright.config.ts --project=screenshots",
     "test:visual": "playwright test --config playwright.config.ts --project=visual"
   },

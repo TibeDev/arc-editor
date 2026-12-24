@@ -61,16 +61,25 @@ export function FileExplorer({
   const searchOpen = useFileTree((state) => state.searchOpen);
   const deferredFilter = useDeferredValue(filter);
   const normalizedFilter = deferredFilter.trim().toLowerCase();
+  const searchableFiles = useMemo(
+    () =>
+      files.map((file) => ({
+        file,
+        searchPath: file.path.toLowerCase(),
+      })),
+    [files],
+  );
   const filteredFiles = useMemo(
     () =>
       normalizedFilter
-        ? files.filter(
-            (file) =>
-              file.kind === "file" &&
-              file.path.toLowerCase().includes(normalizedFilter),
-          )
+        ? searchableFiles
+            .filter(
+              ({ file, searchPath }) =>
+                file.kind === "file" && searchPath.includes(normalizedFilter),
+            )
+            .map(({ file }) => file)
         : [],
-    [files, normalizedFilter],
+    [normalizedFilter, searchableFiles],
   );
   const visibleTreeNodes = useMemo(() => {
     const visible: { node: TreeNode; depth: number }[] = [];

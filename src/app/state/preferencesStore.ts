@@ -84,13 +84,17 @@ export function createPreferencesStore(shell: ShellStore) {
     store.setState({ settings: next });
     if (saveTimer !== undefined) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => {
-      localStorage.setItem(
-        "arc.settings",
-        JSON.stringify({
-          ...store.getState().settings,
-          version: APP_SETTINGS_VERSION,
-        }),
-      );
+      try {
+        localStorage.setItem(
+          "arc.settings",
+          JSON.stringify({
+            ...store.getState().settings,
+            version: APP_SETTINGS_VERSION,
+          }),
+        );
+      } catch {
+        // Storage can be unavailable during shutdown or in a full profile.
+      }
     }, 250);
     if ("editorBackgroundImage" in patch)
       void loadEditorBackground(next.editorBackgroundImage);

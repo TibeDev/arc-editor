@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { readDir } from "@tauri-apps/plugin-fs";
 import { makeTree } from "../../lib/files";
+import { perfMark } from "../../lib/perf";
 import type { DiskFile, TreeNode } from "../../lib/files";
 import type { FsEvent } from "../types";
 import { createStore } from "./store";
@@ -39,6 +40,7 @@ export function createWorkspaceStore({
   const activeWatchRoot = { current: "" };
   const watchGeneration = { current: 0 };
   const scanGeneration = { current: 0 };
+  const scanningTree = { current: "" };
   const scannedTree = { current: "" };
   const allowedHiddenPaths = { current: new Set<string>() };
   const fsEventQueue = { current: [] as FsEvent[] };
@@ -48,6 +50,47 @@ export function createWorkspaceStore({
   const refreshWorkspace = async (rootPath: string) => {
     const showHiddenFiles = getShowHiddenFiles();
     const generation = ++scanGeneration.current;
+    const treeKey = `${rootPath}\u0000${showHiddenFiles}`;
+    scanningTree.current = treeKey;
+    const started = performance.now();
+    perfMark("workspace_scan_start", { root: rootPath, showHiddenFiles });
+    if (isTauri()) {
+      try {
+        const result = await invoke<{
+          files: DiskFile[];
+          hiddenGrants: { path: string; directory: boolean }[];
+          reachedLimit: boolean;
+        }>("workspace_scan_files", {
+          root: rootPath,
+          includeHidden: showHiddenFiles,
+        });
+        if (generation !== scanGeneration.current) return;
+        const pendingGrants = result.hiddenGrants.filter(
+          (grant) =>
+            !allowedHiddenPaths.current.has(`${rootPath}:${grant.path}`),
+        );
+        if (pendingGrants.length) {
+          await invoke("workspace_allow_hidden_paths", {
+            root: rootPath,
+            paths: pendingGrants,
+          });
+          if (generation !== scanGeneration.current) return;
+          for (const grant of pendingGrants) {
+            allowedHiddenPaths.current.add(`${rootPath}:${grant.path}`);
+          }
+        }
+        scannedTree.current = treeKey;
+        if (scanningTree.current === treeKey) scanningTree.current = "";
+        store.setState({ files: result.files });
+        perfMark("workspace_scan_end", {
+          entries: result.files.length,
+          ms: Math.round(performance.now() - started),
+        });
+        return;
+      } catch (error) {
+        void error;
+      }
+    }
     const collected: DiskFile[] = [];
     const ignored = new Set([
       "node_modules",
@@ -135,8 +178,13 @@ export function createWorkspaceStore({
       }
     }
     if (generation === scanGeneration.current) {
-      scannedTree.current = `${rootPath}\u0000${showHiddenFiles}`;
+      scannedTree.current = treeKey;
+      if (scanningTree.current === treeKey) scanningTree.current = "";
       store.setState({ files: collected });
+      perfMark("workspace_scan_end", {
+        entries: collected.length,
+        ms: Math.round(performance.now() - started),
+      });
     }
   };
 
@@ -214,6 +262,7 @@ export function createWorkspaceStore({
     activeWatchRoot,
     watchGeneration,
     scanGeneration,
+    scanningTree,
     scannedTree,
     allowedHiddenPaths,
     setWorkspace,

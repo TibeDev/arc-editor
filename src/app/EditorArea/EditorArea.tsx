@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { Fragment } from "react";
+import { Fragment, useEffect } from "react";
 import { X } from "lucide-react";
 import { Button, IconButton } from "../../ui";
 import type { PluginStatusItem } from "../../lib/pluginRuntime";
@@ -8,6 +8,7 @@ import { SplitContainer } from "./SplitContainer";
 import { EditorPane } from "./EditorPane/EditorPane";
 import type { LayoutNode } from "../../lib/splitLayout";
 import { toolbarDropTarget } from "../helpers";
+import { perfMark } from "../../lib/perf";
 
 export function EditorArea({
   pluginStatusItems,
@@ -67,6 +68,9 @@ export function EditorArea({
   onUndoDeletion?: () => void | Promise<void>;
 }) {
   const { editor } = useAppStores();
+  useEffect(() => {
+    perfMark("editor_first_render");
+  }, []);
   const layout = useEditor((state) => state.layout);
   const smoothness = usePreferences((state) => state.settings.resizeSmoothness);
   const renderLayout = (node: LayoutNode): ReactNode => {

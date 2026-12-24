@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { perfMark } from "./perf";
 import { TerminalBuffer } from "./terminalBuffer";
 
 type TerminalOutput = { id: string; data: string };
@@ -9,12 +10,17 @@ const subscribers = new Map<string, Set<Subscriber>>();
 const output = new TerminalBuffer();
 const closedSessions = new Set<string>();
 const closedSessionOrder: string[] = [];
+const markedOutputSessions = new Set<string>();
 let listener: Promise<void> | undefined;
 
 function ensureListener() {
   if (!listener) {
     listener = listen<TerminalOutput>("terminal-output", ({ payload }) => {
       if (closedSessions.has(payload.id)) return;
+      if (!markedOutputSessions.has(payload.id)) {
+        markedOutputSessions.add(payload.id);
+        perfMark("terminal_first_output", { id: payload.id });
+      }
       output.append(payload.id, payload.data);
       for (const subscriber of subscribers.get(payload.id) ?? []) {
         if (!subscriber.active) continue;

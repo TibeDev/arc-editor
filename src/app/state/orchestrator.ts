@@ -260,12 +260,12 @@ export function createOrchestrator(stores: AppStores) {
       }
       if (!(await editor.saveDirtyRef.current())) return;
       editor.flushCurrentSession();
-      await workspace.refreshWorkspace(selected);
       editor.sessionGate.begin();
       localStorage.setItem("arc.lastWorkspace", selected);
       void invoke("workspace_set_current", { root: selected });
       terminals.closeAllTerminals();
       workspace.setWorkspace(selected);
+      workspace.setFiles([]);
       const hadAgentsTab = editor
         .getState()
         .groups.some((group) => group.tabs.includes(AGENTS_TAB_KEY));
@@ -278,6 +278,9 @@ export function createOrchestrator(stores: AppStores) {
           }).catch(() => undefined);
       fileTree.resetForWorkspace();
       shell.setMessage("");
+      void workspace.refreshWorkspace(selected).catch((error: unknown) => {
+        shell.setMessage(`Could not open workspace: ${String(error)}`);
+      });
     } catch (error) {
       shell.setMessage(`Could not open workspace: ${String(error)}`);
     } finally {
@@ -350,9 +353,10 @@ export function useOrchestratorEffects(stores: AppStores) {
 
   useEffect(() => {
     if (!workspacePath) return;
+    const key = `${workspacePath}\u0000${showHiddenFiles}`;
     if (
-      workspace.scannedTree.current ===
-      `${workspacePath}\u0000${showHiddenFiles}`
+      workspace.scannedTree.current === key ||
+      workspace.scanningTree.current === key
     )
       return;
     void workspace.refreshWorkspace(workspacePath);
@@ -488,10 +492,12 @@ export function useOrchestratorEffects(stores: AppStores) {
           shell.setMessage("Folder access declined.");
           return;
         }
-        await workspace.refreshWorkspace(previousWorkspace);
-        void invoke("workspace_set_current", { root: previousWorkspace });
         workspace.setWorkspace(previousWorkspace);
+        void invoke("workspace_set_current", { root: previousWorkspace });
         shell.setMessage("");
+        void workspace.refreshWorkspace(previousWorkspace).catch(() => {
+          localStorage.removeItem("arc.lastWorkspace");
+        });
       } catch {
         localStorage.removeItem("arc.lastWorkspace");
       }

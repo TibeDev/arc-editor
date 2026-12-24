@@ -70,6 +70,7 @@ import { ProfileBar } from "./ProfileBar/ProfileBar";
 import { ContextMenus } from "./ContextMenus";
 import { FileExplorer } from "./FileExplorer";
 import { useCommandPalette } from "./useCommandPalette";
+import { perfMark } from "../../lib/perf";
 import { useKeyboard } from "./useKeyboard";
 import { useMarketplaceDeepLinks } from "./useMarketplaceDeepLinks";
 import { useProfileSync } from "./useProfileSync";
@@ -159,6 +160,13 @@ function AppShell() {
     toggleBreakpointAtActiveLine,
   } = useDebugContext();
   const { orchestrator: actions } = stores;
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      perfMark("first_interactive_shell");
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   const savedActiveTheme =
     themes.find((entry) => entry.id === settings.selectedTheme) ??
