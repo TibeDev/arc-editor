@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { APP_SETTINGS_VERSION, DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss } from './settings';
+import { APP_SETTINGS_VERSION, DEFAULT_SETTINGS, DEFAULT_THEME, loadSettings, themeCss, validateSettings } from './settings';
 import type { ThemeDefinition } from './settings';
 
 const storage = new Map<string, string>();
@@ -25,7 +25,7 @@ describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
-    expect(APP_SETTINGS_VERSION).toBe(17);
+    expect(APP_SETTINGS_VERSION).toBe(18);
   });
 
   it("validates debug settings and defaults", () => {
@@ -176,6 +176,7 @@ describe("loadSettings", () => {
       panelZoom: 2,
       agentCli: "claude",
       agentCommand: "x",
+      themeTransitionEnabled: false,
     });
     const settings = loadSettings() as Record<string, unknown>;
     expect(settings.frameRateMode).toBeUndefined();
@@ -183,6 +184,8 @@ describe("loadSettings", () => {
     expect(settings.panelZoom).toBeUndefined();
     expect(settings.agentCli).toBeUndefined();
     expect(settings.agentCommand).toBeUndefined();
+    expect(settings.themeTransitionEnabled).toBeUndefined();
+    expect(validateSettings({ ...DEFAULT_SETTINGS, themeTransitionEnabled: false })).toEqual(DEFAULT_SETTINGS);
   });
 
   it("truncates over-long strings", () => {

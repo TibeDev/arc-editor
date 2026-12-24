@@ -200,7 +200,7 @@ const described = api.settings.describe();
 // [{ id: "wordWrap", label: "Word wrap", section: "Display", description: "...", value: false }, ...]
 ```
 
-`settings.update` accepts partial app settings. `themes.set(id)` returns `false` when theme ID does not exist. Theme changes through `themes.set` or `settings.update` (`selectedTheme`, `appTheme`) play the theme switch animation when the user has it on. `themes.install` and `themes.installAppTheme` validate with the same rules as the Theme Maker and app theme loader, save the result, and reload it at once; `apply` switches to it and `replace` overwrites an existing custom theme with the same id. They reject built-in ids and throw a readable error for a broken theme. `settings.describe()` returns each setting from the Settings panel with its label, section, description, and current value; `selectedTheme` and `appTheme` also list their `options`.
+`settings.update` accepts partial app settings. `themes.set(id)` returns `false` when theme ID does not exist. `themes.install` and `themes.installAppTheme` validate with the same rules as the Theme Maker and app theme loader, save the result, and reload it at once; `apply` switches to it and `replace` overwrites an existing custom theme with the same id. They reject built-in ids and throw a readable error for a broken theme. `settings.describe()` returns each setting from the Settings panel with its label, section, description, and current value; `selectedTheme` and `appTheme` also list their `options`.
 
 ## Dialogs and clipboard
 

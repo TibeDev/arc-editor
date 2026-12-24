@@ -35,7 +35,6 @@ import type {
   AppThemeDefinition,
   ThemeDefinition,
 } from "../../lib/settings";
-import { revealThemeChange } from "../../lib/themeReveal";
 import { showArcDialog } from "../../lib/dialog";
 
 export function useThemes({
@@ -44,7 +43,6 @@ export function useThemes({
   commitSettings,
   themeMakerOpen,
   setThemeMakerOpen,
-  settingsOpen,
   setSettingsOpen,
   setMessage,
 }: {
@@ -53,7 +51,6 @@ export function useThemes({
   commitSettings: (patch: Partial<AppSettings>) => void;
   themeMakerOpen: boolean;
   setThemeMakerOpen: (open: boolean) => void;
-  settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
   setMessage: (update: string | ((current: string) => string)) => void;
 }) {
@@ -182,23 +179,7 @@ export function useThemes({
     DEFAULT_THEME;
   const activeTheme =
     themeMakerOpen && themePreview ? themePreview : savedActiveTheme;
-  const updateSettings = (patch: Partial<AppSettings>) => {
-    const themeChanged =
-      ("selectedTheme" in patch &&
-        patch.selectedTheme !== settings.selectedTheme) ||
-      ("appTheme" in patch && patch.appTheme !== settings.appTheme);
-    if (settings.themeTransitionEnabled && themeChanged && !settingsOpen)
-      void revealThemeChange(
-        () => commitSettings(patch),
-        (
-          themes.find(
-            (theme) =>
-              theme.id === (patch.selectedTheme ?? settings.selectedTheme),
-          ) ?? DEFAULT_THEME
-        ).colors,
-      );
-    else commitSettings(patch);
-  };
+  const updateSettings = commitSettings;
 
   const handleThemePreview = useCallback(
     (theme: ThemeDefinition | null) => setThemePreview(theme),

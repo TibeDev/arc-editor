@@ -1554,7 +1554,6 @@ export default function SettingsPanel({
                     <Button size="sm" variant="ghost" loading={themesRefreshing} onClick={() => void refreshThemes()}><RefreshCw size={14} /> Refresh</Button>
                   </div>
                 </SettingRow>
-                {toggle("themeTransitionEnabled")}
               </SettingsSection>
               <SettingsSection title="Interface">
                 <FontFamilySetting id="interfaceFontFamily" value={settings.interfaceFontFamily} options={availableFonts.interface} fallback="sans-serif" themeDefault={appThemeDefinition(settings.appTheme).interfaceFont} onChange={(interfaceFontFamily) => onChange({ interfaceFontFamily })} />

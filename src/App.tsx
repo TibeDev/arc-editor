@@ -283,7 +283,6 @@ function App() {
     commitSettings,
     themeMakerOpen,
     setThemeMakerOpen,
-    settingsOpen,
     setSettingsOpen,
     setMessage,
   });

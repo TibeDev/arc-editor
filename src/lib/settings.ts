@@ -98,7 +98,6 @@ export type AppSettings = {
   selectedTheme: string;
   appTheme: AppTheme;
   titleBarEnabled: boolean;
-  themeTransitionEnabled: boolean;
   editorBackgroundImage: string;
   editorBackgroundTransparency: number;
   editorBackgroundBlur: number;
@@ -126,7 +125,7 @@ const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 17;
+export const APP_SETTINGS_VERSION = 18;
 
 export type ThemeColors = {
   background: string;
@@ -236,7 +235,6 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   selectedTheme: str(120),
   appTheme: str(120),
   titleBarEnabled: bool(),
-  themeTransitionEnabled: bool(),
   editorBackgroundImage: str(4096),
   editorBackgroundTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
   editorBackgroundBlur: num(SETTINGS_LIMITS.editorBackgroundBlur.min, SETTINGS_LIMITS.editorBackgroundBlur.max),
@@ -293,7 +291,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   selectedTheme: "dark",
   appTheme: "arc-modern",
   titleBarEnabled: true,
-  themeTransitionEnabled: true,
   editorBackgroundImage: "",
   editorBackgroundTransparency: 55,
   editorBackgroundBlur: 6,
@@ -502,6 +499,7 @@ type StoredSettings = Partial<AppSettings> & {
   frameRateMode?: unknown;
   frameRateLimit?: unknown;
   panelZoom?: unknown;
+  themeTransitionEnabled?: unknown;
 };
 
 /** Rename legacy ids and drop retired fields before validation. */
@@ -511,6 +509,7 @@ function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
   delete saved.frameRateMode;
   delete saved.frameRateLimit;
   delete saved.panelZoom;
+  delete saved.themeTransitionEnabled;
   if (saved.appTheme === "classic") saved.appTheme = "arc-classic";
   else if (saved.appTheme === "modern" || saved.appTheme === "t3") saved.appTheme = "arc-modern";
   if (saved.selectedTheme === "t3-code" || saved.selectedTheme === "modern") saved.selectedTheme = "obsidian";
@@ -580,7 +579,7 @@ export function validateSettings(value: unknown): AppSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Profile settings must be an object.");
   }
-  const stored = value as Record<string, unknown>;
+  const stored = migrateSettings(value) as Record<string, unknown>;
   for (const key of Object.keys(stored)) {
     if (!(key in SETTING_RULES)) {
       throw new Error(`Profile settings contain unsupported field "${key}".`);
