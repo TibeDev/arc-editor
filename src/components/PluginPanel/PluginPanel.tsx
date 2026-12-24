@@ -18,6 +18,7 @@ import type { MarketplaceEntry, MarketplaceIndex, ThemeSwatches } from '../../li
 import { Button, EmptyState, IconButton, Input, ViewSwitch } from "../../ui";
 import { showArcDialog } from "../../lib/dialog";
 import { rovingIndex } from "../../lib/a11y";
+import "../common/RenderedMarkdown.css";
 import MarketplaceDetail from "./MarketplaceDetail/MarketplaceDetail";
 import type { MarketplaceInstallState } from "./MarketplaceDetail/MarketplaceDetail";
 import "./PluginPanel.css";

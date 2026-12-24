@@ -1,0 +1,214 @@
+.settings-launch {
+  position: fixed;
+  z-index: var(--z-tools);
+  top: calc(var(--titlebar-height) + 7px);
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  padding:0;
+  display: grid;
+  place-items: center;
+  line-height: 0;
+  background: transparent;
+  color: var(--app-muted);
+  border: 0;
+}
+.settings-launch svg {
+  display: block;
+}
+.settings-launch:hover {
+  color: var(--app-text);
+  background: transparent;
+}
+.file-explorer-resizer {
+  position: relative;
+  z-index: var(--z-resizer);
+  width: 2px;
+  flex: 0 0 2px;
+  background: var(--app-border);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+.file-explorer-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+.file-explorer-resizer span {
+  display: none;
+}
+.file-explorer-resizer:hover,
+.file-explorer-resizer:active,
+.file-explorer-resizer:focus-visible {
+  background: var(--app-accent);
+}
+.theme-swatches {
+  display: flex;
+  gap:var(--space-xs);
+}
+.theme-swatches i {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-sm);
+}
+.editor-footer .settings-launch {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: 0;
+  color: var(--app-muted);
+}
+.editor-footer .settings-launch.toolbar-drop-before::before,
+.editor-footer .settings-launch.toolbar-drop-after::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  z-index: var(--z-content);
+  width: 2px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  background: var(--app-accent);
+  transform: translateY(-50%);
+}
+.editor-footer .settings-launch.toolbar-drop-before::before {
+  left: -2px;
+}
+.editor-footer .settings-launch.toolbar-drop-after::after {
+  right: -2px;
+}
+.editor-footer .settings-launch:hover {
+  background: transparent;
+  color: var(--app-text);
+}
+.editor-footer .settings-launch.icon-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--app-text);
+  transition: none;
+}
+.editor-footer .settings-launch[draggable="true"] {
+  cursor: pointer;
+}
+.editor-footer .settings-launch[draggable="true"]:active {
+  cursor: grabbing;
+}
+.toolbar-group-count {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  min-width: 10px;
+  height: 10px;
+  padding: 0 2px;
+  border-radius: var(--radius-pill);
+  background: var(--app-accent);
+  color: var(--app-accent-text);
+  font-family: var(--font-ui);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  line-height: 10px;
+  text-align: center;
+  pointer-events: none;
+}
+.toolbar-group-popup {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  box-shadow: var(--app-shadow-md);
+}
+.toolbar-group-popup .settings-launch {
+  position: relative;
+  top: auto;
+  right: auto;
+  width: 26px;
+  height: 26px;
+}
+.toolbar-context-menu {
+  left: 0;
+  top: 0;
+  visibility: hidden;
+}
+.toolbar-icon-picker {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 268px;
+  padding: var(--space-sm);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  box-shadow: var(--app-shadow-md);
+}
+.toolbar-icon-picker-search.ui-input {
+  width: 100%;
+}
+.toolbar-icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-xs);
+  max-height: 220px;
+  overflow-y: auto;
+}
+.toolbar-icon-picker-item.icon-button {
+  width: 100%;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--app-muted);
+}
+.toolbar-icon-picker-item.icon-button:hover,
+.toolbar-icon-picker-item.icon-button:focus-visible,
+.toolbar-icon-picker-item.icon-button.is-active {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+.toolbar-icon-picker-item.icon-button.is-active {
+  color: var(--app-accent);
+}
+.editor-footer .settings-launch.toolbar-drop-group {
+  border-radius: var(--radius-sm);
+  background: var(--app-hover);
+  box-shadow: 0 0 0 2px var(--app-accent);
+}
+.editor-footer {
+  min-width: 0;
+  height: 28px;
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  gap:2px;
+  padding:0 var(--space-sm);
+  border-top: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+.tree-row.drop-target-row {
+  outline: 1px solid #8fa5ba;
+  outline-offset: -1px;
+  background: #8fa5ba20;
+}
+.tree-row[draggable="true"] {
+  cursor: pointer;
+}
+.tree-row[draggable="true"]:active {
+  cursor: grabbing;
+}
+.context-menu button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.context-menu button:disabled:hover {
+  background: transparent;
+  color: inherit;
+}

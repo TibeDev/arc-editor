@@ -290,11 +290,6 @@
   animation: ui-menu-in var(--motion-fast) var(--ease-standard) both;
 }
 
-.ui-menu-item,
-.arc-select-option,
-.toolbar-icon-picker-item,
-.agents-mode-option,
-.agents-open-in-option,
 .agents-row-menu button,
 .settings-search-result {
   transition:
@@ -376,26 +371,19 @@
   transform: scale(var(--motion-scale-emphasis));
 }
 
-.editor-tab,
-.browser-tab,
 .plugin-tab,
 .plugin-type-tab,
 .theme-maker-tabs .action-button,
 .usage-tab,
-.settings-nav-button,
-.remote-nav-item,
 .agents-thread-row,
 .agents-project-row,
-.tree-row,
 .github-change-row,
 .issue-row,
 .plugin-card,
 .theme-choice,
-.ui-menu-item,
 .ui-dialog-close,
 .titlebar-button,
-.toolbar-group-button,
-.toolbar-icon-picker-item {
+.toolbar-group-button {
   transition:
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),

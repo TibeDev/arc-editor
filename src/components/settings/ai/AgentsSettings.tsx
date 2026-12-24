@@ -6,6 +6,7 @@ import ProviderIcon from "../../common/ProviderIcon";
 import ProviderUsage from "./ProviderUsage/ProviderUsage";
 import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
 import { SettingsSection, SettingsToggleInput, TERMINAL_PROVIDER_NOTE } from "../common/shared";
+import "./AgentsSettings.css";
 
 function focusAfterRender(selector: string) {
   window.requestAnimationFrame(() => {

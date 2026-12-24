@@ -16,6 +16,7 @@ import {
   SettingsSection,
   SettingToggleRow,
 } from "../common/shared";
+import "./RemoteSettings.css";
 
 let remoteStopped = false;
 

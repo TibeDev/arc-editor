@@ -1,0 +1,202 @@
+.remote-share-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.remote-share-main {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-xl);
+  padding: var(--space-xl);
+}
+
+.remote-share-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.remote-link-row {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.remote-route-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--app-border) 38%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--app-canvas);
+}
+
+.remote-route-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-lg);
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border) 32%, transparent);
+  background: var(--app-raised);
+}
+
+.remote-route-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-text);
+  font-size: var(--font-md);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remote-route-kind {
+  color: var(--app-muted);
+  font-family: var(--font-code);
+  font-size: var(--font-xs);
+}
+
+.remote-route-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-xs) 0 var(--space-lg);
+}
+
+.remote-route-link {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--app-text);
+  font-family: var(--font-code);
+  font-size: var(--font-md);
+  line-height: var(--control-height-lg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remote-route-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.remote-route-actions .is-active {
+  color: var(--app-accent);
+}
+
+.remote-route-empty {
+  padding: var(--space-lg);
+  border: 1px solid color-mix(in srgb, var(--app-border) 38%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--app-canvas);
+  color: var(--app-muted);
+  font-size: var(--font-md);
+  line-height: var(--leading-normal);
+}
+
+.remote-qr {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--app-border) 38%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--app-raised);
+  line-height: 0;
+}
+
+.remote-qr svg {
+  display: block;
+}
+
+.remote-qr-placeholder svg {
+  filter: blur(4px);
+  opacity: 0.4;
+}
+
+.remote-share-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-lg) var(--space-xl);
+  border-top: 1px solid color-mix(in srgb, var(--app-border) 32%, transparent);
+}
+
+.remote-hint {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+  line-height: var(--leading-normal);
+}
+
+.remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.remote-error {
+  padding: var(--space-sm) var(--space-lg);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--app-error) 16%, var(--app-raised));
+  color: color-mix(in srgb, var(--app-error) 55%, var(--app-text));
+  font-size: var(--font-md);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.remote-connect-fields {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.remote-connect-fields .ui-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.remote-text-button {
+  color: var(--app-secondary);
+}
+
+.remote-text-button:hover:not(:disabled) {
+  color: var(--app-text);
+}
+
+.remote-card-note {
+  margin: 0;
+  padding: 0 var(--space-xl) var(--space-lg);
+  color: var(--app-muted);
+  font-size: var(--font-md);
+  line-height: var(--leading-normal);
+}
+
+.remote-card-note:first-child {
+  padding-top: var(--space-xl);
+}
+
+.settings-card > .remote-card-note + .settings-row {
+  border-top: 1px solid color-mix(in srgb, var(--app-border) 32%, transparent);
+}
+
+@media (max-width: 560px) {
+  .remote-share-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .remote-qr {
+    justify-self: center;
+  }
+
+  .remote-share-footer {
+    justify-content: flex-start;
+  }
+}

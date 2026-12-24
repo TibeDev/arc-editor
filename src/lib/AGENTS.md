@@ -8,7 +8,7 @@ Plain TypeScript used by `App.tsx`, the components, and (for some files) the rem
 | --- | --- |
 | `pluginRuntime.ts` | Plugin loader and the full plugin API (`api.files`, `api.editor`, `api.terminal`, `api.ui`, `api.events`, `api.storage`, `api.process`, `api.mcp`, ...). ZIP import, built-in plugin inlining through `import.meta.glob`, language and editor contributions |
 | `plugin/api.ts` | Shared plugin host bridge: `track`, `isLive`, and `subscribeHostHandler` |
-| `plugin/controls.tsx` | `api.ui.controls`: mounts Arc's `Select`, `ThemeColorPicker`, and `ShortcutRecorder` into plugin DOM and loads the settings row CSS for plugin panels |
+| `plugin/controls.tsx` | `api.ui.controls`: mounts Arc's `Select`, `ThemeColorPicker`, and `ShortcutRecorder` into plugin DOM and loads the settings row CSS contract (`src/components/settings/common/settings.css`) for plugin panels |
 | `plugin/agents.ts`, `plugin/speech.ts` | `api.agents` (chats a plugin created or opened, events filtered by chat, MCP servers cleared on disable) and `api.speech` (one dictation session at a time on the user's speech settings) |
 | `files.ts` | Shared file-tree, formatting, fingerprint, and nested-entry helpers used by the editor shell |
 | `paths.ts` | One path helper set: `extensionOf`, `basename`, `parentPath`, `matchGlob`, `uriToPath`, `pathToUri`, Windows detection |

@@ -525,6 +525,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 100%;
 }
 .plugin-card-open::after {
   content: "";
@@ -542,9 +543,6 @@
 .plugin-marketplace-card .plugin-card-open:focus-visible::after {
   outline: 1px solid var(--app-focus-ring);
   outline-offset: -1px;
-}
-.plugin-card-open .ui-button-content {
-  max-width: 100%;
 }
 .plugin-docs-content {
   scrollbar-color: var(--app-border) transparent;
@@ -612,10 +610,5 @@
   }
   .plugin-search .ui-input {
     width: 140px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .plugin-card {
-    transition: none;
   }
 }

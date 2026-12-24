@@ -446,15 +446,6 @@
   background: var(--app-selected);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bw-question,
-  .bw-progress i,
-  .bw-disabled {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-
 .bw-option .ui-button-content {
   width: 100%;
   gap:inherit;

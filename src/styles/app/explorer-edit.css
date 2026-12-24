@@ -1,0 +1,28 @@
+.tree-row.tree-edit-row {
+  background: var(--app-hover);
+  color: var(--app-text);
+}
+.tree-inline-input {
+  min-width: 0;
+  flex: 1;
+  height: 22px;
+  padding:0 var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-sm);
+  outline: 0;
+  background: var(--app-input);
+  color: var(--app-text);
+  font: inherit;
+  font-size: var(--font-md);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    outline-color var(--motion-fast) var(--ease-standard);
+}
+.tree-inline-input::placeholder {
+  color: var(--app-muted);
+}
+.tree-inline-input:focus-visible {
+  border-color: var(--app-focus-ring);
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 0;
+}
