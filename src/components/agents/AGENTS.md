@@ -8,7 +8,7 @@ One agents UI, used by the desktop app and the remote SPA. Read this before chan
 - Speech to text: the composer shows a mic only when `host.speechToText` is set (desktop, setting on). Partial text stays in the dictation strip; final text is inserted at the caret and never auto-sent. Escape cancels. `host.speechToText.shortcut` (setting `agentSpeechToTextShortcut`) starts dictation from the keyboard while the composer is on screen and follows the same hold or toggle activation.
 - `DesktopAgentsWorkspace/DesktopAgentsWorkspace.tsx` builds the desktop host and is the only module here that imports `@tauri-apps/*`. Oxlint fails on a Tauri import in any other file in this folder.
 - The remote SPA uses `browserAgentsHost` from `host.tsx`. Never import the plugin runtime, terminal WASM, or updater from here except through the host.
-- `App.tsx` opens Agents as an editor tab (`internal:agents`) from the footer toolbar, the command palette, or Ctrl+Shift+A.
+- Desktop opens Agents as a screen beside Editor. The title-bar toggle (or floating toggle when the title bar is off), command palette, plugin API, and Ctrl+Shift+A switch screens. Shared sidebar settings and account chrome and the terminal dock come from optional desktop wrapper slots; remote and mobile omit them and keep their layout.
 
 ## Behavior that must survive changes
 
@@ -23,7 +23,7 @@ One agents UI, used by the desktop app and the remote SPA. Read this before chan
 - `ProviderInstallDialog` shows the detected install command with Copy and an install-guide link and re-detects when the user checks again. Arc never runs the install itself.
 - Provider switching requires a new chat.
 - Split panes: drag a chat from the sidebar onto the conversation to split (edges) or replace a pane (center). Layouts are per project (`paneLayouts` in `AgentsWorkspace`, reusing `src/lib/splitLayout.ts`), so chats of different projects never share a split. Drags carry the project id in the drag type (`agentPanes.ts`) and other projects' chats are refused. The focused pane is the store's open chat; other panes render `paneDetails`. Only the focused composer listens for the dictation shortcut.
-- Desktop host `openTerminal` adds a terminal button left of Open in; it opens a terminal at the chat's working path in a new editor split below Agents.
+- Desktop host `openTerminal` adds a terminal button left of Open in; it opens the Agents terminal dock for the chat's working path without switching to Editor.
 
 ## Arc Mobile parity
 

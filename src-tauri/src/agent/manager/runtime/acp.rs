@@ -668,6 +668,7 @@ pub(in crate::agent::manager) fn acp_tool_item(item: &Value, run_id: &str) -> Op
         ),
         message: None,
         subagent_id: None,
+        attachments: None,
         created_at: iso_now(),
     })
 }
@@ -678,6 +679,7 @@ pub(in crate::agent::manager) fn acp_send(
     thread_id: String,
     text: String,
     model: Option<AgentModelRef>,
+    attachments: Vec<AgentAttachment>,
 ) -> Result<String, String> {
     let (run_id, thread, project, client, session, seed, servers, label) = {
         let mut state = manager.lock();
@@ -720,7 +722,7 @@ pub(in crate::agent::manager) fn acp_send(
             state.threads[index].model = model.clone();
         }
         state.acp_segments.remove(&thread_id);
-        let opened = open_run(app, &mut state, &thread_id, &text, "user")?;
+        let opened = open_run(app, &mut state, &thread_id, &text, "user", &attachments)?;
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
         let session = state.acp_sessions.get(&thread_id).cloned();
         let servers = state
@@ -812,11 +814,19 @@ pub(in crate::agent::manager) fn acp_send(
         handoff::compose(seed.as_ref(), &text),
     );
     thread::spawn(move || {
+        let mut prompt = vec![json!({ "type": "text", "text": outgoing })];
+        for attachment in &attachments {
+            prompt.push(json!({
+                "type": "image",
+                "mimeType": attachment.mime,
+                "data": attachment.base64_payload(),
+            }));
+        }
         let result = prompt_client.request_wait(
             "session/prompt",
             json!({
                 "sessionId": prompt_session,
-                "prompt": [{ "type": "text", "text": outgoing }],
+                "prompt": prompt,
             }),
         );
         match result {

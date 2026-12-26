@@ -10,7 +10,9 @@ use serde_json::{json, Value};
 
 use super::ids::{base64, percent_encode_path};
 use super::permissions::{supervised_ruleset, supervised_ruleset_v2};
-use super::types::{AgentModel, AgentModelRef, AgentOption, ProviderCommand, ProviderSkill};
+use super::types::{
+    AgentAttachment, AgentModel, AgentModelRef, AgentOption, ProviderCommand, ProviderSkill,
+};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(60);
@@ -254,9 +256,17 @@ pub fn send_prompt(
     session_id: &str,
     text: &str,
     model: Option<&AgentModelRef>,
+    attachments: &[AgentAttachment],
 ) -> Result<Option<String>, String> {
     let (path, body) = if api.v2() {
         let mut body = json!({ "text": text });
+        if !attachments.is_empty() {
+            let files: Vec<Value> = attachments
+                .iter()
+                .map(|attachment| json!({ "uri": attachment.data_url, "name": attachment.name }))
+                .collect();
+            body["files"] = json!(files);
+        }
         if let Some(variant) = model
             .and_then(|model| model.variant.as_deref())
             .filter(|variant| !variant.is_empty())
@@ -265,9 +275,16 @@ pub fn send_prompt(
         }
         (format!("/api/session/{session_id}/prompt"), body)
     } else {
-        let mut body = json!({
-            "parts": [{ "type": "text", "text": text }],
-        });
+        let mut parts = vec![json!({ "type": "text", "text": text })];
+        for attachment in attachments {
+            parts.push(json!({
+                "type": "file",
+                "mime": attachment.mime,
+                "filename": attachment.name,
+                "url": attachment.data_url,
+            }));
+        }
+        let mut body = json!({ "parts": parts });
         if let Some(model) = model {
             body["model"] = json!({
                 "providerID": model.provider_id,

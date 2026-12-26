@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS } from "../../../lib/settings";
-import { Button } from "../../../ui";
-import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
+import type { StartupScreen } from "../../../lib/machinePreferences";
+import { Button, Select } from "../../../ui";
+import { useAppStores, usePreferences, useShell } from "../../../app/state/AppProviders";
 import {
   SettingRow,
   SettingsSection,
@@ -9,11 +10,28 @@ import {
 
 export default function GeneralSettings() {
   const settings = usePreferences((state) => state.settings);
-  const { preferences } = useAppStores();
+  const startupScreen = useShell((state) => state.startupScreen);
+  const { preferences, shell } = useAppStores();
   const onChange = preferences.updateSettings;
   const toggle = (key: Parameters<typeof toggleSetting>[2]) =>
     toggleSetting(settings, onChange, key);
   return <>
+              <SettingsSection title="Startup">
+                <SettingRow id="startupScreen">
+                  <Select
+                    ariaLabel="Startup screen"
+                    value={startupScreen}
+                    onChange={(value) =>
+                      shell.setStartupScreen(value as StartupScreen)
+                    }
+                    options={[
+                      { value: "editor", label: "Editor" },
+                      { value: "agents", label: "Agents" },
+                      { value: "last", label: "Last used" },
+                    ]}
+                  />
+                </SettingRow>
+              </SettingsSection>
               <SettingsSection title="Editor">
                 {toggle("activatePaneOnHover")}
               </SettingsSection>

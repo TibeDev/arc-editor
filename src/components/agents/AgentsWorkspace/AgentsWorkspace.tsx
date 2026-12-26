@@ -200,6 +200,9 @@ export default function AgentsWorkspace({
   showSidebarToggle = true,
   host,
   lightSurface = false,
+  sidebarTopAction,
+  sidebarFooter,
+  renderTerminalDock,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -223,6 +226,9 @@ export default function AgentsWorkspace({
   showSidebarToggle?: boolean;
   host: AgentsHost;
   lightSurface?: boolean;
+  sidebarTopAction?: ReactNode;
+  sidebarFooter?: ReactNode;
+  renderTerminalDock?: () => ReactNode;
 }) {
   const state = useAgentsSelector(selectAgentsWorkspace, shallowEqual);
   const pageRef = useRef<HTMLElement>(null);
@@ -776,6 +782,34 @@ export default function AgentsWorkspace({
     );
   };
 
+  const sidebarChromeVisible = sidebarTopAction ?? sidebarFooter;
+  const mainPane =
+    paneLayout && activeThread && activeProject ? (
+      <div className="agents-panes">{renderPane(paneLayout, true)}</div>
+    ) : !baseProviders.length ? (
+      <section className="agents-empty-conversation">
+        <MessagesSquare size={32} />
+        <h2>Enable a provider</h2>
+        <p>Enable an AI provider in Settings before starting a chat.</p>
+      </section>
+    ) : !activeProject ? (
+      <section className="agents-empty-conversation">
+        <MessagesSquare size={32} />
+        <h2>Add a project to begin</h2>
+        <p>
+          Chats are stored by Arc in app data. Skills and MCP configuration
+          stay provider-native. Arc does not sandbox the agent.
+        </p>
+        <Button
+          variant="primary"
+          onClick={openAddProjectDialog}
+        >
+          <Plus size={16} />
+          Add a project
+        </Button>
+      </section>
+    ) : null;
+
   return (
     <AgentsHostProvider value={host}>
     <main ref={pageRef} className="agents-workspace-page agents-workspace-embedded">
@@ -796,6 +830,12 @@ export default function AgentsWorkspace({
         className={`agents-workspace-body ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
         style={{ "--agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
       >
+        {!sidebarOpen && !collapsedDuringDrag && sidebarChromeVisible ? (
+          <aside className="agents-sidebar-rail" aria-label="Arc sidebar">
+            <div className="agents-sidebar-rail-top">{sidebarTopAction}</div>
+            <div className="agents-sidebar-rail-footer">{sidebarFooter}</div>
+          </aside>
+        ) : null}
         {(sidebarPresent || sidebarMounted) && !collapsedDuringDrag ? (
           <AgentSidebar
             closing={sidebarClosing}
@@ -852,6 +892,8 @@ export default function AgentsWorkspace({
             }
             onClose={narrow ? closeNarrowSidebar : undefined}
             showHide={false}
+            topAction={!narrow ? sidebarTopAction : undefined}
+            footer={!narrow ? sidebarFooter : undefined}
           />
         ) : null}
         {!narrow && (
@@ -868,31 +910,12 @@ export default function AgentsWorkspace({
             onKeyDown={resizeWithKeyboard}
           />
         )}
-        {paneLayout && activeThread && activeProject ? (
-          <div className="agents-panes">{renderPane(paneLayout, true)}</div>
-        ) : !baseProviders.length ? (
-          <section className="agents-empty-conversation">
-            <MessagesSquare size={32} />
-            <h2>Enable a provider</h2>
-            <p>Enable an AI provider in Settings before starting a chat.</p>
-          </section>
-        ) : !activeProject ? (
-          <section className="agents-empty-conversation">
-            <MessagesSquare size={32} />
-            <h2>Add a project to begin</h2>
-            <p>
-              Chats are stored by Arc in app data. Skills and MCP configuration
-              stay provider-native. Arc does not sandbox the agent.
-            </p>
-            <Button
-              variant="primary"
-              onClick={openAddProjectDialog}
-            >
-              <Plus size={16} />
-              Add a project
-            </Button>
-          </section>
-        ) : null}
+        {renderTerminalDock ? (
+          <div className="agents-main-pane">
+            {mainPane}
+            {renderTerminalDock()}
+          </div>
+        ) : mainPane}
       </div>
       {addProjectDialogOpen ? (
         <AddProjectDialog

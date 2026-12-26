@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { PreviewBrowserTab, PreviewTab } from "../../components/Browser/Browser";
 import type { GroupId } from "../../lib/splitLayout";
 import { forgetTerminalOutput } from "../../lib/terminalOutput";
-import { AGENTS_TAB_KEY, PREVIEW_PREFIX, TERMINAL_PREFIX } from "../constants";
+import { PREVIEW_PREFIX, TERMINAL_PREFIX } from "../constants";
 import type { EditorGroup, TerminalSession } from "../types";
 import { createStore } from "./store";
 import type { Store } from "./store";
@@ -10,6 +10,8 @@ import type { Store } from "./store";
 export type TerminalState = {
   terminals: TerminalSession[];
   previews: PreviewTab[];
+  agentsDockTerminalId: string | null;
+  agentsDockFocusNonce: number;
 };
 
 export function createTerminalStore({
@@ -20,6 +22,7 @@ export function createTerminalStore({
   createSplitGroup,
   emitEvent,
   setMessage,
+  showEditor,
 }: {
   getWorkspace: () => string;
   getActiveGroupId: () => GroupId;
@@ -32,10 +35,13 @@ export function createTerminalStore({
   ) => GroupId;
   emitEvent: (event: string, payload: unknown) => void;
   setMessage: (update: string | ((current: string) => string)) => void;
+  showEditor?: () => void;
 }) {
   const store: Store<TerminalState> = createStore<TerminalState>({
     terminals: [],
     previews: [],
+    agentsDockTerminalId: null,
+    agentsDockFocusNonce: 0,
   });
   let previewCounter = 0;
   let browserTabCounter = 0;
@@ -90,23 +96,51 @@ export function createTerminalStore({
     setTerminals((current) => [...current, session]);
     showTab(session.key, targetGroupId);
     emitEvent("terminal:opened", { id });
+    showEditor?.();
     return id;
   };
 
-  const openProjectTerminal = (path: string) => {
+  const openAgentsDockTerminal = (path: string): string | null => {
     if (!isTauri()) {
       setMessage("Terminal sessions are available in Arc desktop.");
-      return;
+      return null;
     }
-    const groups = getGroups();
-    const agentsGroup = groups.find(
-      (group) => group.activePath === AGENTS_TAB_KEY,
-    );
-    const targetGroupId = createSplitGroup(
-      agentsGroup?.id ?? getActiveGroupId(),
-      { direction: "horizontal", after: true },
-    );
-    openTerminal(undefined, "Terminal", path, targetGroupId);
+    const current = store.getState();
+    const existing = current.agentsDockTerminalId
+      ? current.terminals.find(
+          (terminal) => terminal.id === current.agentsDockTerminalId,
+        )
+      : undefined;
+    if (existing) {
+      if (existing.cwd === path) {
+        store.setState({
+          agentsDockFocusNonce: current.agentsDockFocusNonce + 1,
+        });
+        return existing.id;
+      }
+      closeTerminalForTab(existing.key);
+    }
+    const id = `terminal-${Date.now()}-${++terminalCounter}`;
+    const session: TerminalSession = {
+      id,
+      key: `${TERMINAL_PREFIX}${id}`,
+      cwd: path,
+      title: "Terminal",
+    };
+    setTerminals((entries) => [...entries, session]);
+    store.setState({ agentsDockTerminalId: id });
+    emitEvent("terminal:opened", { id });
+    return id;
+  };
+
+  const closeAgentsDockTerminal = () => {
+    const id = store.getState().agentsDockTerminalId;
+    if (!id) return;
+    const terminal = store
+      .getState()
+      .terminals.find((entry) => entry.id === id);
+    if (terminal) closeTerminalForTab(terminal.key);
+    else store.setState({ agentsDockTerminalId: null });
   };
 
   const openRunTerminal = (
@@ -164,6 +198,7 @@ export function createTerminalStore({
         ),
       );
       showTab(existing.key, existingGroup?.id);
+      showEditor?.();
       return;
     }
     const key = `${PREVIEW_PREFIX}${Date.now()}-${++previewCounter}`;
@@ -172,6 +207,7 @@ export function createTerminalStore({
       { key, tabs: [browserTab], activeId: browserTab.id },
     ]);
     showTab(key);
+    showEditor?.();
   };
 
   const addPreviewTab = (key: string, url = "") => {
@@ -188,6 +224,7 @@ export function createTerminalStore({
       ),
     );
     showTab(key);
+    showEditor?.();
   };
 
   const updatePreview = (
@@ -237,6 +274,7 @@ export function createTerminalStore({
       ),
     );
     showTab(key);
+    showEditor?.();
   };
 
   const closeTerminalForTab = (key: string) => {
@@ -247,6 +285,9 @@ export function createTerminalStore({
     setTerminals((current) =>
       current.filter((entry) => entry.id !== terminal.id),
     );
+    if (store.getState().agentsDockTerminalId === terminal.id) {
+      store.setState({ agentsDockTerminalId: null });
+    }
     forgetTerminalOutput(terminal.id);
     void invoke("terminal_close", { id: terminal.id }).catch(
       (error: unknown) =>
@@ -267,6 +308,7 @@ export function createTerminalStore({
       void invoke("terminal_close", { id: terminal.id });
     }
     setTerminals([]);
+    store.setState({ agentsDockTerminalId: null });
   };
 
   return {
@@ -276,7 +318,8 @@ export function createTerminalStore({
     setPreviews,
     updateTerminalTitle,
     openTerminal,
-    openProjectTerminal,
+    openAgentsDockTerminal,
+    closeAgentsDockTerminal,
     openRunTerminal,
     openPreview,
     addPreviewTab,

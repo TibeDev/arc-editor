@@ -16,6 +16,7 @@ mod preview_browser;
 mod process;
 mod push;
 mod remote;
+mod startup;
 mod stt;
 mod sync;
 mod terminal;
@@ -309,6 +310,8 @@ pub fn run() {
             preview_webview_action,
             preview_webview_set_zoom,
             preview_webview_close,
+            startup::startup_screen_check,
+            startup::startup_screen_confirm,
             open_external_url,
             open_folder,
             open_project_in_editor,
@@ -388,6 +391,9 @@ pub fn run() {
         ])
         .setup(|app| {
             perf::mark("process_setup_start");
+            let startup = startup::StartupState::capture(app.handle())
+                .unwrap_or_else(startup::StartupState::failed);
+            app.manage(startup);
             start_tool_path_capture();
             restore_workspace_access(app.handle());
             perf::mark("workspace_access_restored");

@@ -32,11 +32,11 @@ import { useStoreSelector } from "../state/store";
 export function FileExplorer({
   fileExplorerRef,
   beginViewerResize,
-  profileBar,
+  sidebarFooter,
 }: {
   fileExplorerRef: RefObject<HTMLElement | null>;
   beginViewerResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  profileBar?: ReactNode;
+  sidebarFooter?: ReactNode;
 }) {
   const stores = useAppStores();
   const { workspace: workspaceStore, editor, fileTree, preferences, shell, orchestrator } = stores;
@@ -712,7 +712,7 @@ export function FileExplorer({
               <div className="empty-hint">No visible files.</div>
             )}
           </div>
-          <div className="file-explorer-footer">{profileBar}</div>
+          <div className="file-explorer-footer">{sidebarFooter}</div>
         </aside>
       )}
       {workspace && (
@@ -751,7 +751,7 @@ export function FileExplorer({
           >
             <PanelLeftOpen size={15} />
           </button>
-          <div className="collapsed-file-explorer-footer">{profileBar}</div>
+          <div className="collapsed-file-explorer-footer">{sidebarFooter}</div>
         </div>
       )}
     </>

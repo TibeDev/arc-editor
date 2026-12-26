@@ -22,13 +22,15 @@
   color: var(--app-text);
 }
 
-.collapsed-file-explorer .profile-bar {
+.collapsed-file-explorer .profile-bar,
+.agents-sidebar-rail .profile-bar {
   flex: 0 0 auto;
   width: 100%;
   justify-content: center;
 }
 
-.collapsed-file-explorer .profile-chip.action-button {
+.collapsed-file-explorer .profile-chip.action-button,
+.agents-sidebar-rail .profile-chip.action-button {
   width: var(--space-2xl);
   padding: 0;
   gap: var(--space-xs);
@@ -38,11 +40,16 @@
 .collapsed-file-explorer .profile-login,
 .collapsed-file-explorer .profile-sign-in-label,
 .collapsed-file-explorer .profile-loading-label,
-.collapsed-file-explorer .profile-chevron {
+.collapsed-file-explorer .profile-chevron,
+.agents-sidebar-rail .profile-login,
+.agents-sidebar-rail .profile-sign-in-label,
+.agents-sidebar-rail .profile-loading-label,
+.agents-sidebar-rail .profile-chevron {
   display: none;
 }
 
-.collapsed-file-explorer .profile-status-dot {
+.collapsed-file-explorer .profile-status-dot,
+.agents-sidebar-rail .profile-status-dot {
   display: none;
 }
 

@@ -313,10 +313,17 @@
 }
 .app-theme-arc-sonoma .editor-footer,
 .app-theme-arc-sonoma .file-explorer-footer,
-.app-theme-arc-sonoma .collapsed-file-explorer-footer {
+.app-theme-arc-sonoma .agents-sidebar-footer {
   height: 32px;
   flex-basis: 32px;
   padding: 0 var(--space-sm);
+  border-top: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.app-theme-arc-sonoma .collapsed-file-explorer-footer,
+.app-theme-arc-sonoma .agents-sidebar-rail-footer {
   border-top: 0;
   background: transparent;
   box-shadow: none;

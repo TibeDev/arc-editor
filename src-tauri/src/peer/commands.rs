@@ -1,4 +1,4 @@
-use crate::agent::types::AgentModelRef;
+use crate::agent::types::{AgentAttachment, AgentModelRef};
 use crate::peer::gateway;
 use crate::peer::protocol::PeerOverview;
 use crate::remote::RemoteState;
@@ -345,11 +345,17 @@ pub async fn agent_thread_send(
     thread_id: String,
     text: String,
     model: Option<AgentModelRef>,
+    attachments: Option<Vec<AgentAttachment>>,
 ) -> Result<Value, String> {
     gateway::default_dispatch(
         &app,
         "agent_thread_send",
-        json!({ "threadId": thread_id, "text": text, "model": model }),
+        json!({
+            "threadId": thread_id,
+            "text": text,
+            "model": model,
+            "attachments": attachments,
+        }),
     )
     .await
 }

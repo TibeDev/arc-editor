@@ -98,10 +98,17 @@
 }
 .app-theme-arc-modern .editor-footer,
 .app-theme-arc-modern .file-explorer-footer,
-.app-theme-arc-modern .collapsed-file-explorer-footer {
+.app-theme-arc-modern .agents-sidebar-footer {
   height: 28px;
   flex-basis: 28px;
   padding:0 var(--space-sm);
+  border-top-color: var(--app-highlight);
+  background-color: var(--app-chrome);
+  box-shadow: inset 0 1px 0 var(--app-highlight);
+}
+
+.app-theme-arc-modern .collapsed-file-explorer-footer,
+.app-theme-arc-modern .agents-sidebar-rail-footer {
   border-top-color: var(--app-highlight);
   background-color: var(--app-chrome);
   box-shadow: inset 0 1px 0 var(--app-highlight);
@@ -310,7 +317,9 @@
 }
 .app-shell.app-theme-arc-modern .editor-footer,
 .app-shell.app-theme-arc-modern .file-explorer-footer,
-.app-shell.app-theme-arc-modern .collapsed-file-explorer-footer {
+.app-shell.app-theme-arc-modern .agents-sidebar-footer,
+.app-shell.app-theme-arc-modern .collapsed-file-explorer-footer,
+.app-shell.app-theme-arc-modern .agents-sidebar-rail-footer {
   border-top-color: var(--app-highlight);
 }
 .app-shell.app-theme-arc-modern .command-palette-dialog > input {

@@ -8,6 +8,12 @@ import {
 } from "../helpers";
 import { parseToolbarLayout, TOOLBAR_GROUPS_KEY, TOOLBAR_ORDER_KEY } from "../toolbarGroups";
 import type { ToolbarLayout } from "../toolbarGroups";
+import {
+  loadMachinePreferences,
+  resolveStartupScreen,
+  saveMachinePreferences,
+} from "../../lib/machinePreferences";
+import type { AppScreen, StartupScreen } from "../../lib/machinePreferences";
 
 export type ShellState = {
   message: string;
@@ -20,9 +26,13 @@ export type ShellState = {
   hiddenPluginActionIds: string[];
   commandPaletteOpen: boolean;
   commandQuery: string;
+  screen: AppScreen;
+  startupScreen: StartupScreen;
+  lastScreen: AppScreen;
 };
 
 export function createShellStore() {
+  const machinePreferences = loadMachinePreferences();
   const store: Store<ShellState> = createStore<ShellState>({
     message: "",
     settingsOpen: false,
@@ -39,6 +49,9 @@ export function createShellStore() {
     ),
     commandPaletteOpen: false,
     commandQuery: "",
+    screen: resolveStartupScreen(machinePreferences),
+    startupScreen: machinePreferences.startupScreen,
+    lastScreen: machinePreferences.lastScreen,
   });
 
   const messageHovered = { current: false };
@@ -68,10 +81,38 @@ export function createShellStore() {
       ),
     );
   };
+  const setScreen = (screen: AppScreen) => {
+    const current = store.getState();
+    if (current.screen === screen && current.lastScreen === screen) return;
+    saveMachinePreferences({
+      startupScreen: current.startupScreen,
+      lastScreen: screen,
+    });
+    store.setState({ screen, lastScreen: screen });
+  };
+  const setStartupScreen = (startupScreen: StartupScreen) => {
+    const current = store.getState();
+    if (current.startupScreen === startupScreen) return;
+    saveMachinePreferences({
+      startupScreen,
+      lastScreen: current.lastScreen,
+    });
+    store.setState({ startupScreen });
+  };
+  const chooseStartupScreen = (screen: AppScreen) => {
+    saveMachinePreferences({ startupScreen: screen, lastScreen: screen });
+    store.setState({ screen, startupScreen: screen, lastScreen: screen });
+  };
   return {
     ...store,
     messageHovered,
     setMessage,
+    setScreen,
+    toggleScreen() {
+      setScreen(store.getState().screen === "editor" ? "agents" : "editor");
+    },
+    setStartupScreen,
+    chooseStartupScreen,
     setSettingsOpen(open: boolean) {
       if (store.getState().settingsOpen !== open)
         store.setState({ settingsOpen: open });

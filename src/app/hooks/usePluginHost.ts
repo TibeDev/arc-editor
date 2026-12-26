@@ -83,6 +83,8 @@ export function usePluginHost({
   getAppCommands,
   showTab,
   lastActiveEditorPath,
+  showEditor,
+  isAgentsScreen,
 }: {
   workspace: string;
   setMessage: (update: string | ((current: string) => string)) => void;
@@ -141,14 +143,18 @@ export function usePluginHost({
   getAppCommands: () => PluginCommandDefinition[];
   showTab: (key: string, groupId?: GroupId) => void;
   lastActiveEditorPath: MutableRefObject<string>;
+  showEditor: () => void;
+  isAgentsScreen: () => boolean;
 }) {
   const [pluginLanguageOverrides, setPluginLanguageOverrides] = useState<
     Record<string, string>
   >({});
   const previousOpenPaths = useRef(new Set<string>());
 
-  const openPluginView = (id: string) =>
+  const openPluginView = (id: string) => {
     showTab(`${PLUGIN_VIEW_PREFIX}${id}`);
+    showEditor();
+  };
 
   const activeEditorPath = () => {
     const activePath = groups.find(
@@ -261,7 +267,6 @@ export function usePluginHost({
       : path.replaceAll("\\", "/").replace(/^\.\//, "");
 
   const VIEW_OPENERS: Record<keyof typeof VIEW_TABS, () => void> = {
-    agents: openAgentsPanel,
     github: openGithubPanel,
     issues: openIssuesPanel,
     plugins: openPluginPanel,
@@ -329,6 +334,7 @@ export function usePluginHost({
         settings: settingsOpen,
         themeMaker: themeMakerOpen,
         preview: hasTab((key) => key.startsWith(PREVIEW_PREFIX)),
+        agents: isAgentsScreen(),
         ...Object.fromEntries(
           Object.entries(VIEW_TABS).map(([view, key]) => [
             view,
@@ -339,14 +345,27 @@ export function usePluginHost({
       } as Record<PluginAppView, boolean>;
     },
     setView: (view, open) => {
-      if (view === "explorer") setViewerOpen((visible) => open ?? !visible);
-      else if (view === "search") setSearchOpen((visible) => open ?? !visible);
-      else if (view === "settings") {
+      if (view === "agents") {
+        const visible = isAgentsScreen();
+        const next = open ?? !visible;
+        if (next) openAgentsPanel();
+        else if (visible) showEditor();
+      } else if (view === "explorer") {
+        const next = open ?? !viewerOpen;
+        setViewerOpen(next);
+        if (next) showEditor();
+      } else if (view === "search") {
+        const next = open ?? !searchOpen;
+        setSearchOpen(next);
+        if (next) showEditor();
+      } else if (view === "settings") {
         setSettingsOpen((visible) => open ?? !visible);
         setThemeMakerOpen(false);
       } else if (view === "themeMaker") {
-        setThemeMakerOpen((visible) => open ?? !visible);
+        const next = open ?? !themeMakerOpen;
+        setThemeMakerOpen(next);
         setSettingsOpen(false);
+        if (next) showEditor();
       } else if (view === "remote") {
         const visible = settingsOpen && readRememberedSettingsCategory() === "remote";
         if (open ?? !visible) openRemoteSettings();
@@ -362,8 +381,10 @@ export function usePluginHost({
         if (open ?? tabs.length === 0) {
           if (view === "preview") {
             const tab = tabs[0];
-            if (tab) setActiveTab(tab.groupId, tab.key);
-            else openPreview();
+            if (tab) {
+              setActiveTab(tab.groupId, tab.key);
+              showEditor();
+            } else openPreview();
           } else VIEW_OPENERS[view]();
         } else for (const tab of tabs) void closeTab(tab.groupId, tab.key);
       }

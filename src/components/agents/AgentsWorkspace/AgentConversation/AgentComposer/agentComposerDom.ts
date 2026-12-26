@@ -1,9 +1,21 @@
-import type { AgentsHostFiles } from "../../../host";
 import { pathsFromUriList } from "../../../../../lib/agents/paths";
 
 export const ARC_FILE_MIME = "application/x-arc-file";
 export const DICTATION_PREVIEW_CHARS = 160;
 export const DICTATION_BARS = [0.55, 0.85, 1, 0.72, 0.95, 0.62, 0.8];
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+const IMAGE_EXTENSIONS = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+  "image/bmp": "bmp",
+  "image/avif": "avif",
+} as const satisfies Record<string, string>;
+
+type ImageMime = keyof typeof IMAGE_EXTENSIONS;
 
 export function formatCompactTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
@@ -48,25 +60,56 @@ export function pathsFromTransfer(
   return [...paths];
 }
 
-
-export type PendingAttachment = {
-  key: string;
-  name: string;
-  path?: string;
-  thumbnail?: string;
-};
-
-export type Attachment = PendingAttachment & { id: string };
-
-export function imageKey(file: File): string {
-  const path = (file as File & { path?: string }).path;
-  return path
-    ? `path:${path}`
-    : `image:${file.name}:${file.size}:${file.type}`;
+export function normalizeImageMime(type: string): string {
+  return type.split(";")[0].trim().toLowerCase();
 }
 
-export const FILE_ICON_SVG =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>';
+export function isSupportedImageMime(mime: string): boolean {
+  return Object.hasOwn(IMAGE_EXTENSIONS, mime);
+}
+
+export function imageExtension(mime: string): string | undefined {
+  return Object.hasOwn(IMAGE_EXTENSIONS, mime)
+    ? IMAGE_EXTENSIONS[mime as ImageMime]
+    : undefined;
+}
+
+export function pastedImageName(file: File, mime: string): string {
+  const trimmed = file.name?.trim().split(/[\\/]/).pop();
+  if (trimmed) return trimmed;
+  return `pasted-image-${Date.now()}.${imageExtension(mime) ?? "png"}`;
+}
+
+export function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? new Error("Image read failed"));
+    reader.onabort = () => reject(new Error("Image read aborted"));
+    reader.onload = () => {
+      const result = reader.result;
+      if (typeof result === "string" && result.startsWith("data:")) {
+        resolve(result);
+        return;
+      }
+      reject(new Error("Image read failed"));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export type Attachment = {
+  id: string;
+  name: string;
+  path?: string;
+  mime?: string;
+  dataUrl?: string;
+};
+
+export function isImageAttachment(
+  attachment: Attachment,
+): attachment is Attachment & { mime: string; dataUrl: string } {
+  return Boolean(attachment.mime && attachment.dataUrl);
+}
 
 export function newAttachmentId(): string {
   return (
@@ -75,73 +118,8 @@ export function newAttachmentId(): string {
   );
 }
 
-export async function savePastedImage(
-  file: File,
-  files: AgentsHostFiles | undefined,
-): Promise<PendingAttachment> {
-  const thumbnail = URL.createObjectURL(file);
-  const existingPath = (file as File & { path?: string }).path;
-  const extension = file.type.split("/")[1] || "png";
-  const name = file.name || `pasted-image-${Date.now()}.${extension}`;
-  if (existingPath) {
-    return { key: `path:${existingPath}`, name, path: existingPath, thumbnail };
-  }
-  const path = files
-    ? await files.saveImage(file, name).catch(() => undefined)
-    : undefined;
-  return path
-    ? { key: imageKey(file), name, path, thumbnail }
-    : { key: imageKey(file), name, thumbnail };
-}
-
-export function tokenLeftOfText(range: Range): { node: Text; token: HTMLElement } | null {
-  if (range.startContainer.nodeType !== Node.TEXT_NODE) return null;
-  const node = range.startContainer as Text;
-  let previous = node.previousSibling;
-  while (previous?.nodeType === Node.TEXT_NODE && !previous.textContent) {
-    previous = previous.previousSibling;
-  }
-  if (previous instanceof HTMLElement && previous.dataset.fileId) {
-    return { node, token: previous };
-  }
-  return null;
-}
-
-export function tokenBeforeCaret(range: Range): HTMLElement | null {
-  const inside =
-    range.startContainer.nodeType === Node.ELEMENT_NODE
-      ? (range.startContainer as HTMLElement)
-      : range.startContainer.parentElement;
-  const directlyInside = inside?.closest<HTMLElement>("[data-file-id]");
-  if (directlyInside) return directlyInside;
-  let node: Node | null = null;
-  if (range.startContainer.nodeType === Node.TEXT_NODE) {
-    if (range.startOffset === 0) node = range.startContainer.previousSibling;
-  } else {
-    node = range.startContainer.childNodes[range.startOffset - 1] ?? null;
-  }
-  while (node) {
-    if (node instanceof HTMLElement && node.dataset.fileId) return node;
-    if (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) {
-      node = node.previousSibling;
-      continue;
-    }
-    break;
-  }
-  return null;
-}
-
 export function selectRange(range: Range) {
   const selection = window.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);
 }
-
-export function placeCaretAfter(token: HTMLElement) {
-  const range = document.createRange();
-  range.setStartAfter(token);
-  range.collapse(true);
-  selectRange(range);
-  return range;
-}
-

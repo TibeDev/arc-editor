@@ -1,27 +1,22 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   ClipboardEvent as ReactClipboardEvent,
   DragEvent as ReactDragEvent,
-  FormEvent as ReactFormEvent,
-  KeyboardEvent as ReactKeyboardEvent,
-  MouseEvent as ReactMouseEvent,
   RefObject,
 } from "react";
 import type { AgentsHostFiles } from "../../../host";
 import { basename } from "../../../../../lib/paths";
 import {
   ARC_FILE_MIME,
-  FILE_ICON_SVG,
-  imageKey,
+  MAX_IMAGE_BYTES,
+  isSupportedImageMime,
   newAttachmentId,
+  normalizeImageMime,
   pathsFromTransfer,
-  placeCaretAfter,
-  savePastedImage,
-  selectRange,
-  tokenBeforeCaret,
-  tokenLeftOfText,
+  pastedImageName,
+  readFileAsDataUrl,
 } from "./agentComposerDom";
-import type { Attachment, PendingAttachment } from "./agentComposerDom";
+import type { Attachment } from "./agentComposerDom";
 
 function handleComposerDragOver(event: ReactDragEvent<HTMLDivElement>) {
   if (
@@ -33,205 +28,149 @@ function handleComposerDragOver(event: ReactDragEvent<HTMLDivElement>) {
   }
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest("input, textarea, select, [contenteditable]"));
+}
+
+function clipboardFiles(data: DataTransfer): File[] {
+  const files = Array.from(data.files ?? []);
+  if (!files.length && data.items) {
+    for (const item of Array.from(data.items)) {
+      if (item.kind !== "file") continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  return files;
+}
+
 export function useComposerAttachments({
   editorRef,
   boxRef,
   hostFiles,
-  syncValue,
-  getRange,
   insertText,
 }: {
   editorRef: RefObject<HTMLDivElement | null>;
   boxRef: RefObject<HTMLDivElement | null>;
   hostFiles: AgentsHostFiles | undefined;
-  syncValue: () => void;
-  getRange: () => Range | null;
   insertText: (text: string) => void;
 }) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const attachmentsRef = useRef<Attachment[]>([]);
-  const pendingSelectionRef = useRef<Range | null>(null);
-  const skipBeforeInputRef = useRef(false);
   const pickingFilesRef = useRef(false);
+  const lifecycleRef = useRef({ mounted: false, generation: 0 });
+  const hostFilesRef = useRef(hostFiles);
+  const insertTextRef = useRef(insertText);
+
+  useEffect(() => {
+    const lifecycle = lifecycleRef.current;
+    lifecycle.mounted = true;
+    return () => {
+      lifecycle.mounted = false;
+      lifecycle.generation += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    hostFilesRef.current = hostFiles;
+    insertTextRef.current = insertText;
+  }, [hostFiles, insertText]);
 
   const applyAttachments = (next: Attachment[]) => {
     attachmentsRef.current = next;
     setAttachments(next);
   };
 
-  useLayoutEffect(() => {
-    const range = pendingSelectionRef.current;
-    const editor = editorRef.current;
-    if (!range || !editor) return;
-    pendingSelectionRef.current = null;
-    if (!editor.contains(range.startContainer)) return;
-    editor.focus({ preventScroll: true });
-    selectRange(range);
-  }, [attachments, editorRef]);
-
   const removeAttachment = (id: string, focusEditor = false) => {
-    const editor = editorRef.current;
-    const token = editor
-      ? [...editor.querySelectorAll<HTMLElement>("[data-file-id]")].find(
-          (entry) => entry.dataset.fileId === id,
-        )
-      : null;
-    let caret: Range | null = null;
-    if (token) {
-      caret = document.createRange();
-      caret.setStartBefore(token);
-      caret.collapse(true);
-      token.remove();
-    }
-    applyAttachments(attachmentsRef.current.filter((entry) => entry.id !== id));
-    if (focusEditor && editor && caret) {
-      editor.focus({ preventScroll: true });
-      selectRange(caret);
-      pendingSelectionRef.current = caret.cloneRange();
-    }
-    syncValue();
+    applyAttachments(
+      attachmentsRef.current.filter((attachment) => attachment.id !== id),
+    );
+    setError(null);
+    if (focusEditor) editorRef.current?.focus({ preventScroll: true });
   };
 
-  const insertAttachments = (pending: PendingAttachment[]) => {
-    const editor = editorRef.current;
-    if (!editor || !pending.length) return;
-    const existing = new Set([
-      ...attachmentsRef.current.map((entry) => entry.key),
-      ...[...editor.querySelectorAll<HTMLElement>("[data-file-key]")].flatMap(
-        (token) => {
-          const key = token.dataset.fileKey;
-          return key ? [key] : [];
-        },
+  const insertFiles = (paths: string[], focusEditor = true) => {
+    const existing = new Set(
+      attachmentsRef.current.flatMap((attachment) =>
+        attachment.path ? [attachment.path] : [],
       ),
-    ]);
-    const unique = pending.filter((entry) => {
-      if (!entry.key || existing.has(entry.key)) return false;
-      existing.add(entry.key);
-      return true;
-    });
-    if (!unique.length) return;
-    const added = unique.map((entry) => ({
-      ...entry,
-      id: newAttachmentId(),
-    }));
-    applyAttachments([...attachmentsRef.current, ...added]);
-    editor.focus();
-    const range = getRange();
-    if (!range) return;
-    range.deleteContents();
-    let lastToken: HTMLElement | null = null;
-    for (const attachment of added) {
-      const token = document.createElement("span");
-      token.className = "agents-file-token agents-image-token";
-      token.contentEditable = "false";
-      token.dataset.fileId = attachment.id;
-      token.dataset.fileKey = attachment.key;
-      if (attachment.path) token.dataset.filePath = attachment.path;
-      if (attachment.thumbnail) {
-        const image = document.createElement("img");
-        image.className = "agents-file-thumb";
-        image.src = attachment.thumbnail;
-        image.alt = "";
-        token.append(image);
-      } else {
-        const icon = document.createElement("span");
-        icon.className = "agents-file-thumb agents-file-kind-icon";
-        icon.innerHTML = FILE_ICON_SVG;
-        token.append(icon);
-      }
-      const label = document.createElement("span");
-      label.className = "agents-file-name";
-      label.textContent = attachment.name;
-      const remove = document.createElement("span");
-      remove.className = "agents-file-remove";
-      remove.textContent = "×";
-      remove.setAttribute("role", "button");
-      remove.setAttribute("aria-label", `Remove ${attachment.name}`);
-      remove.tabIndex = 0;
-      remove.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        removeAttachment(attachment.id, true);
-      });
-      token.append(label, remove);
-      range.insertNode(token);
-      range.setStartAfter(token);
-      range.collapse(true);
-      lastToken = token;
-    }
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    syncValue();
-    if (lastToken) {
-      const caret = placeCaretAfter(lastToken);
-      pendingSelectionRef.current = caret.cloneRange();
-    }
-  };
-
-  const handledInKeyDown = () => {
-    skipBeforeInputRef.current = true;
-    window.setTimeout(() => {
-      skipBeforeInputRef.current = false;
-    }, 0);
-  };
-
-  const deleteTextBeforeCaret = (
-    node: Text,
-    offset: number,
-    token: HTMLElement,
-  ) => {
-    const editor = editorRef.current;
-    if (!editor || offset < 1) return;
-    const text = node.textContent ?? "";
-    const next = text.slice(0, offset - 1) + text.slice(offset);
-    node.textContent = next;
-    const range = document.createRange();
-    if (next) {
-      range.setStart(node, offset - 1);
-    } else {
-      node.remove();
-      range.setStartAfter(token);
-    }
-    range.collapse(true);
-    editor.focus({ preventScroll: true });
-    selectRange(range);
-    pendingSelectionRef.current = range.cloneRange();
-    syncValue();
-  };
-
-  const insertFiles = (paths: string[]) => {
-    insertAttachments(
-      [...new Set(paths.filter(Boolean))].map((path) => ({
-        key: `path:${path}`,
+    );
+    const added: Attachment[] = [];
+    for (const path of paths) {
+      if (!path || existing.has(path)) continue;
+      existing.add(path);
+      added.push({
+        id: newAttachmentId(),
         name: basename(path) || path,
         path,
-      })),
-    );
+      });
+    }
+    if (!added.length) return;
+    applyAttachments([...attachmentsRef.current, ...added]);
+    setError(null);
+    if (focusEditor) editorRef.current?.focus({ preventScroll: true });
   };
 
-  const insertFilesEvent = useEffectEvent((paths: string[]) => {
+  const insertImages = async (files: File[], focusEditor: boolean) => {
+    const generation = lifecycleRef.current.generation;
+    const valid: Array<{ name: string; mime: string; file: File }> = [];
+    const errors: string[] = [];
+    for (const file of files) {
+      const mime = normalizeImageMime(file.type);
+      if (!isSupportedImageMime(mime)) {
+        errors.push(`Unsupported image type${mime ? `: ${mime}` : ""}.`);
+        continue;
+      }
+      const name = pastedImageName(file, mime);
+      if (file.size > MAX_IMAGE_BYTES) {
+        errors.push(`${name} is too large. Maximum size is 10 MiB.`);
+        continue;
+      }
+      valid.push({ name, mime, file });
+    }
+    const results = await Promise.all(
+      valid.map(async (entry) => {
+        try {
+          return { ...entry, dataUrl: await readFileAsDataUrl(entry.file) };
+        } catch {
+          return { ...entry, dataUrl: null };
+        }
+      }),
+    );
+    const lifecycle = lifecycleRef.current;
+    if (!lifecycle.mounted || lifecycle.generation !== generation) return;
+    const seen = new Set(
+      attachmentsRef.current.flatMap((attachment) =>
+        attachment.dataUrl ? [attachment.dataUrl] : [],
+      ),
+    );
+    const added: Attachment[] = [];
+    for (const result of results) {
+      if (!result.dataUrl) {
+        errors.push(`Could not read ${result.name}.`);
+        continue;
+      }
+      if (seen.has(result.dataUrl)) continue;
+      seen.add(result.dataUrl);
+      added.push({
+        id: newAttachmentId(),
+        name: result.name,
+        mime: result.mime,
+        dataUrl: result.dataUrl,
+      });
+    }
+    if (added.length) {
+      applyAttachments([...attachmentsRef.current, ...added]);
+      if (focusEditor) editorRef.current?.focus({ preventScroll: true });
+    }
+    setError(errors.length ? errors.join(" ") : null);
+  };
+
+  const dropFilesEvent = useEffectEvent((paths: string[]) => {
     insertFiles(paths);
   });
-
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    const observer = new MutationObserver(() => {
-      const live = new Set(
-        [...editor.querySelectorAll<HTMLElement>("[data-file-id]")].map(
-          (token) => token.dataset.fileId,
-        ),
-      );
-      const next = attachmentsRef.current.filter((entry) => live.has(entry.id));
-      if (next.length !== attachmentsRef.current.length) {
-        attachmentsRef.current = next;
-        setAttachments(next);
-      }
-    });
-    observer.observe(editor, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [editorRef]);
 
   useEffect(() => {
     if (!hostFiles) return;
@@ -240,7 +179,7 @@ export function useComposerAttachments({
       if (!box) return;
       if (x < box.left || x > box.right || y < box.top || y > box.bottom)
         return;
-      insertFilesEvent(paths);
+      dropFilesEvent(paths);
     });
   }, [boxRef, hostFiles]);
 
@@ -263,118 +202,76 @@ export function useComposerAttachments({
     insertFiles(paths);
   };
 
-  const handleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    const token = target.closest<HTMLElement>("[data-file-id]");
-    if (target.closest(".agents-file-remove") && token?.dataset.fileId) {
-      event.preventDefault();
-      event.stopPropagation();
-      removeAttachment(token.dataset.fileId, true);
+  const handlePasteData = (
+    data: DataTransfer,
+    preventDefault: () => void,
+    fromEditor: boolean,
+  ) => {
+    const files = clipboardFiles(data);
+    const images = files.filter((file) =>
+      normalizeImageMime(file.type).startsWith("image/"),
+    );
+    if (images.length) {
+      preventDefault();
+      void insertImages(images, fromEditor);
       return;
     }
-    const file = target.closest<HTMLElement>("[data-file-path]");
-    if (!file?.dataset.filePath) return;
-    event.preventDefault();
-    hostFiles?.reveal(file.dataset.filePath);
+    const paths = pathsFromTransfer({
+      getData: (type) => data.getData(type),
+      files,
+    });
+    if (paths.length) {
+      preventDefault();
+      insertFiles(paths, fromEditor);
+      return;
+    }
+    const text = data.getData("text/plain");
+    if (!text) return;
+    setError(null);
+    if (!fromEditor) insertTextRef.current(text);
   };
+
+  const onGlobalPaste = useEffectEvent((event: ClipboardEvent) => {
+    if (event.defaultPrevented) return;
+    const editor = editorRef.current;
+    const target = event.target;
+    if (
+      editor &&
+      target instanceof Node &&
+      (target === editor || editor.contains(target))
+    ) {
+      return;
+    }
+    if (isEditableTarget(target)) return;
+    const data = event.clipboardData;
+    if (!data) return;
+    handlePasteData(data, () => event.preventDefault(), false);
+  });
+
+  useEffect(() => {
+    const listener = (event: ClipboardEvent) => onGlobalPaste(event);
+    document.addEventListener("paste", listener);
+    return () => document.removeEventListener("paste", listener);
+  }, []);
 
   const handlePaste = (event: ReactClipboardEvent<HTMLDivElement>) => {
-    const imageFiles = Array.from(event.clipboardData.files).filter((file) =>
-      file.type.startsWith("image/"),
-    );
-    if (imageFiles.length) {
-      event.preventDefault();
-      const existingKeys = new Set([
-        ...attachmentsRef.current.map((entry) => entry.key),
-        ...[
-          ...(editorRef.current?.querySelectorAll<HTMLElement>(
-            "[data-file-key]",
-          ) ?? []),
-        ].flatMap((token) => {
-          const key = token.dataset.fileKey;
-          return key ? [key] : [];
-        }),
-      ]);
-      const images = imageFiles.filter((file) => {
-        const key = imageKey(file);
-        if (existingKeys.has(key)) return false;
-        existingKeys.add(key);
-        return true;
-      });
-      if (images.length) {
-        void Promise.all(
-          images.map((image) => savePastedImage(image, hostFiles)),
-        ).then(insertAttachments);
-      }
-      return;
-    }
-    const paths = pathsFromTransfer(event.clipboardData);
-    if (paths.length) {
-      event.preventDefault();
-      insertFiles(paths);
-      return;
-    }
-    const text = event.clipboardData.getData("text/plain");
-    if (text) {
-      event.preventDefault();
-      insertText(text);
-    }
-  };
-
-  const handleBeforeInput = (event: ReactFormEvent<HTMLDivElement>) => {
-    if (skipBeforeInputRef.current) {
-      skipBeforeInputRef.current = false;
-      event.preventDefault();
-      return;
-    }
-    const input = event.nativeEvent as InputEvent;
-    if (input.inputType !== "deleteContentBackward") return;
-    const selection = window.getSelection();
-    if (!selection?.rangeCount || !selection.isCollapsed) return;
-    const range = selection.getRangeAt(0);
-    const token = tokenBeforeCaret(range);
-    if (token?.dataset.fileId) {
-      event.preventDefault();
-      handledInKeyDown();
-      removeAttachment(token.dataset.fileId, true);
-      return;
-    }
-    const text = tokenLeftOfText(range);
-    if (text && range.startOffset > 0) {
-      event.preventDefault();
-      handledInKeyDown();
-      deleteTextBeforeCaret(text.node, range.startOffset, text.token);
-    }
-  };
-
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Backspace") return;
-    const selection = window.getSelection();
-    if (!selection?.rangeCount || !selection.isCollapsed) return;
-    const range = selection.getRangeAt(0);
-    const token = tokenBeforeCaret(range);
-    if (token?.dataset.fileId) {
-      event.preventDefault();
-      removeAttachment(token.dataset.fileId, true);
-      return;
-    }
-    const text = tokenLeftOfText(range);
-    if (text && range.startOffset > 0) {
-      event.preventDefault();
-      deleteTextBeforeCaret(text.node, range.startOffset, text.token);
-    }
+    const data = event.clipboardData;
+    if (!data) return;
+    handlePasteData(data, () => event.preventDefault(), true);
   };
 
   return {
     attachments,
+    error,
+    clearError: () => setError(null),
     pickFiles,
     removeAttachment,
-    clearAttachments: () => applyAttachments([]),
+    clearAttachments: () => {
+      applyAttachments([]);
+      setError(null);
+    },
     handleDragOver: handleComposerDragOver,
     handleDrop,
-    handleClick,
     handlePaste,
-    handleBeforeInput,
-    handleKeyDown,
   };
 }

@@ -90,3 +90,77 @@
   min-height: 0;
   overflow: hidden;
 }
+
+.agents-terminal-dock {
+  flex: 0 0 auto;
+  min-height: 0;
+  height: var(--agents-terminal-dock-height, 240px);
+  max-height: calc(100% - 120px);
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+
+.agents-terminal-dock-resizer {
+  flex: 0 0 8px;
+  position: relative;
+  cursor: row-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.agents-terminal-dock-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 36px;
+  height: 2px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-pill);
+  background: var(--app-border);
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.agents-terminal-dock-resizer:hover::after,
+.agents-terminal-dock-resizer:active::after,
+.agents-terminal-dock-resizer:focus-visible::after {
+  background: var(--app-accent);
+}
+
+.agents-terminal-dock-resizer:focus-visible {
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: -1px;
+}
+
+.agents-terminal-dock-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-sm) 0 var(--space-xl);
+  border-bottom: 1px solid var(--app-border);
+  color: var(--app-secondary);
+  font-size: var(--font-md);
+  font-weight: 500;
+}
+
+.agents-terminal-dock-title {
+  color: var(--app-text);
+}
+
+.agents-terminal-dock-header .agents-terminal-path {
+  flex: 1;
+}
+
+.agents-terminal-dock-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.agents-terminal-dock-body .terminal-view {
+  height: 100%;
+}

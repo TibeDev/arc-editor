@@ -14,12 +14,12 @@ import type { AppSettings } from "../../lib/settings";
 import { askDirtyChoice, editorFlushDelay, isImageName } from "../helpers";
 import {
   EditorSessionGate,
-  loadEditorSession,
+  loadEditorSessionWithMigration,
   restoreEditorSession,
   saveEditorSession,
 } from "../editorSession";
 import { applyingExternalModelEdit } from "../EditorArea/EditorPane/EditorPane";
-import { AGENTS_TAB_KEY, PREVIEW_PREFIX } from "../constants";
+import { PREVIEW_PREFIX } from "../constants";
 import { isPanelTabKey } from "../tabs";
 import type { EditorFile, EditorGroup, OpenFile, TerminalSession } from "../types";
 import { createStore } from "./store";
@@ -59,6 +59,8 @@ export type EditorStoreDeps = {
   closeTerminalForTab: (key: string) => void;
   removePreview: (key: string) => void;
   onShowTab?: () => void;
+  showEditor?: () => void;
+  showAgentsScreen?: () => void;
 };
 
 export function createEditorStore(deps: EditorStoreDeps) {
@@ -207,14 +209,14 @@ export function createEditorStore(deps: EditorStoreDeps) {
     store.setState({ diskConflicts: next });
   };
 
-  const resetWorkspaceEditor = (hadAgentsTab: boolean) => {
+  const resetWorkspaceEditor = () => {
     store.setState({
       openFiles: [],
       groups: [
         {
           id: "group-1",
-          activePath: hadAgentsTab ? AGENTS_TAB_KEY : "",
-          tabs: hadAgentsTab ? [AGENTS_TAB_KEY] : [],
+          activePath: "",
+          tabs: [],
         },
       ],
       layout: { type: "group", groupId: "group-1" },
@@ -269,6 +271,7 @@ export function createEditorStore(deps: EditorStoreDeps) {
     };
     if (existing || openingPaths.has(file.path)) {
       assignToGroup();
+      deps.showEditor?.();
       setMessage("");
       return;
     }
@@ -285,6 +288,7 @@ export function createEditorStore(deps: EditorStoreDeps) {
         return;
       if (store.getState().openFiles.some((entry) => entry.path === file.path)) {
         assignToGroup();
+        deps.showEditor?.();
         setMessage("");
         return;
       }
@@ -297,6 +301,7 @@ export function createEditorStore(deps: EditorStoreDeps) {
         { path: file.path, name: file.name, revision: 0, dirty: false },
       ]);
       assignToGroup();
+      deps.showEditor?.();
       setMessage("");
     } catch (error) {
       setMessage(`Could not open ${file.name}: ${String(error)}`);
@@ -566,37 +571,41 @@ export function createEditorStore(deps: EditorStoreDeps) {
     }
   };
 
+  const sessionSnapshot = () => {
+    const state = store.getState();
+    return {
+      version: 1 as const,
+      groups: state.groups.map((group) => ({
+        ...group,
+        tabs: group.tabs.filter((tab) => tab !== "internal:agents"),
+        activePath:
+          group.activePath === "internal:agents" ? "" : group.activePath,
+      })),
+      layout: state.layout,
+      activeGroupId: state.activeGroupId,
+    };
+  };
+
   const flushCurrentSession = () => {
     const workspace = deps.getWorkspace();
     if (!workspace || !sessionGate.canSave(workspace)) return;
-    const state = store.getState();
-    saveEditorSession(workspace, {
-      version: 1,
-      groups: state.groups,
-      layout: state.layout,
-      activeGroupId: state.activeGroupId,
-    });
+    saveEditorSession(workspace, sessionSnapshot());
   };
 
   const saveSession = (workspace: string) => {
     if (!workspace || !sessionGate.canSave(workspace)) return;
-    const state = store.getState();
-    saveEditorSession(workspace, {
-      version: 1,
-      groups: state.groups,
-      layout: state.layout,
-      activeGroupId: state.activeGroupId,
-    });
+    saveEditorSession(workspace, sessionSnapshot());
   };
 
   const restoreWorkspaceSession = async (workspace: string) => {
     const token = sessionGate.begin();
     if (!workspace) return;
-    const session = loadEditorSession(workspace);
-    const restored = session
-      ? await restoreEditorSession(workspace, session)
+    const loaded = loadEditorSessionWithMigration(workspace);
+    const restored = loaded
+      ? await restoreEditorSession(workspace, loaded.session)
       : null;
     if (!sessionGate.isCurrent(token)) return;
+    if (loaded?.openAgentsScreen) deps.showAgentsScreen?.();
     if (restored) {
       store.setState({
         contents: restored.contents,
@@ -620,7 +629,9 @@ export function createEditorStore(deps: EditorStoreDeps) {
         0,
       );
     }
-    sessionGate.complete(workspace, token);
+    if (sessionGate.complete(workspace, token) && loaded?.migrated) {
+      saveEditorSession(workspace, loaded.session);
+    }
   };
 
   const openDroppedFile = (

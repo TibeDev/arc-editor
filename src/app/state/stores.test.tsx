@@ -192,4 +192,106 @@ describe("app stores", () => {
     preferences.setThemePreview(null);
     expect(preferences.getState().themePreview).toBeNull();
   });
+
+  it("persists machine-local screen preferences and screen changes", () => {
+    const shell = createShellStore();
+    expect(shell.getState().screen).toBe("editor");
+    shell.setScreen("agents");
+    expect(shell.getState().screen).toBe("agents");
+    expect(shell.getState().lastScreen).toBe("agents");
+    shell.toggleScreen();
+    expect(shell.getState().screen).toBe("editor");
+    shell.setStartupScreen("last");
+    shell.setScreen("agents");
+    const reloaded = createShellStore();
+    expect(reloaded.getState().startupScreen).toBe("last");
+    expect(reloaded.getState().lastScreen).toBe("agents");
+    expect(reloaded.getState().screen).toBe("agents");
+    reloaded.chooseStartupScreen("editor");
+    expect(reloaded.getState().startupScreen).toBe("editor");
+    expect(reloaded.getState().lastScreen).toBe("editor");
+    expect(reloaded.getState().screen).toBe("editor");
+    expect(JSON.parse(localStorage.getItem("arc.machine-preferences") ?? "null")).toEqual({
+      version: 1,
+      startupScreen: "editor",
+      lastScreen: "editor",
+    });
+  });
+
+  it("routes Agents actions and editor surface actions to matching screens", async () => {
+    const stores = createAppStores();
+    stores.shell.setScreen("editor");
+    stores.orchestrator.openAgentsPanel();
+    expect(stores.shell.getState().screen).toBe("agents");
+    stores.orchestrator.openIssuesPanel();
+    expect(stores.shell.getState().screen).toBe("editor");
+
+    stores.shell.setScreen("agents");
+    stores.workspace.setWorkspace("/ws");
+    await stores.orchestrator.openWorkspaceAtPath("/ws");
+    expect(stores.shell.getState().screen).toBe("editor");
+
+    stores.shell.setScreen("agents");
+    const blocked = createAppStores();
+    blocked.shell.setScreen("agents");
+    blocked.editor.saveDirtyRef.current = async () => false;
+    await blocked.orchestrator.openWorkspaceAtPath("/other");
+    expect(blocked.shell.getState().screen).toBe("agents");
+    expect(blocked.workspace.getState().workspace).toBe("");
+
+    stores.shell.setScreen("agents");
+    stores.workspace.setWorkspace("/ws");
+    await stores.editor.openFile(file);
+    expect(stores.shell.getState().screen).toBe("editor");
+  });
+
+  it("migrates a restored active Agents tab to the Agents screen and drops the tab", async () => {
+    const stores = createAppStores();
+    localStorage.setItem(
+      "arc.editorSession:/ws",
+      JSON.stringify({
+        version: 1,
+        groups: [
+          { id: "group-1", activePath: "src/a.txt", tabs: ["src/a.txt"] },
+          { id: "group-2", activePath: "internal:agents", tabs: ["internal:agents"] },
+        ],
+        layout: {
+          type: "split",
+          id: "split-1",
+          direction: "vertical",
+          ratio: 0.5,
+          first: { type: "group", groupId: "group-1" },
+          second: { type: "group", groupId: "group-2" },
+        },
+        activeGroupId: "group-2",
+      }),
+    );
+    await stores.editor.restoreWorkspaceSession("/ws");
+    expect(stores.shell.getState().screen).toBe("agents");
+    expect(stores.editor.getState().groups.map((group) => group.tabs)).toEqual([
+      ["src/a.txt"],
+    ]);
+    expect(stores.editor.getState().groups[0].activePath).toBe("src/a.txt");
+    const saved = localStorage.getItem("arc.editorSession:/ws") ?? "";
+    expect(saved).not.toContain("internal:agents");
+  });
+
+  it("drops an inactive Agents tab from a restored session without switching screens", async () => {
+    const stores = createAppStores();
+    localStorage.setItem(
+      "arc.editorSession:/ws",
+      JSON.stringify({
+        version: 1,
+        groups: [
+          { id: "group-1", activePath: "src/a.txt", tabs: ["src/a.txt", "internal:agents"] },
+        ],
+        layout: { type: "group", groupId: "group-1" },
+        activeGroupId: "group-1",
+      }),
+    );
+    await stores.editor.restoreWorkspaceSession("/ws");
+    expect(stores.shell.getState().screen).toBe("editor");
+    expect(stores.editor.getState().groups[0].tabs).toEqual(["src/a.txt"]);
+    expect(localStorage.getItem("arc.editorSession:/ws")).not.toContain("internal:agents");
+  });
 });

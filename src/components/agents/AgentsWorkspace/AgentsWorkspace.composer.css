@@ -4,7 +4,7 @@
   max-width: 960px;
   margin-inline: auto;
   padding:var(--space-sm) var(--space-3xl) var(--space-xl);
-  background: var(--app-canvas);
+  background: transparent;
   position: relative;
 }
 
@@ -12,9 +12,11 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--app-border-subtle);
+  border: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent);
   border-radius: var(--radius-xl);
-  background: var(--app-surface);
+  background: color-mix(in srgb, var(--app-surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
   overflow: visible;
 }
 
@@ -50,90 +52,38 @@
   pointer-events: none;
 }
 
-.agents-file-token {
-  display: inline-flex;
+.agents-composer-error {
+  display: flex;
   align-items: center;
-  gap:var(--space-xs);
-  max-width: min(240px, 100%);
-  margin-right:var(--space-xs);
-  color: var(--app-accent-strong, var(--app-accent));
-  font-weight: 500;
-  vertical-align: middle;
-  cursor: pointer;
-}
-
-.agents-file-token:hover {
-  text-decoration: underline;
-}
-
-.agents-file-remove {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: var(--radius-circle);
-  color: var(--app-muted);
-  font-size: var(--font-md);
-  line-height: 1;
-  text-decoration: none;
-}
-
-.agents-file-remove:hover {
-  background: var(--app-hover);
-  color: var(--app-error);
-  text-decoration: none;
-}
-
-.agents-image-token {
-  display: inline-flex;
-  align-items: center;
-  gap:var(--space-xs);
-  max-width: 200px;
-  margin:1px var(--space-xs) 1px 0;
-  padding:2px var(--space-sm) 2px 2px;
-  border: 1px solid var(--app-border);
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-lg);
-  background: var(--app-raised);
-  vertical-align: middle;
-  line-height: 1.2;
-  text-decoration: none;
+  background: color-mix(in srgb, var(--app-error) 12%, var(--app-raised));
+  color: var(--app-error);
+  font-size: var(--font-sm);
+  line-height: 1.4;
 }
 
-.agents-image-token:hover {
-  border-color: var(--app-accent);
-  text-decoration: none;
-}
-
-.agents-file-thumb {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-  border-radius: var(--radius-xs);
-  object-fit: cover;
-  display: block;
-}
-
-.agents-file-name {
+.agents-composer-error-text {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .agents-composer-files {
   display: flex;
   flex-wrap: wrap;
-  gap:var(--space-sm);
-  margin-bottom:calc(var(--space-sm) - 1px);
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 
 .agents-file-chip {
   display: inline-flex;
   align-items: center;
-  gap:var(--space-xs);
+  gap: var(--space-xs);
   max-width: min(240px, 100%);
-  padding:var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
   border: 1px solid var(--app-border);
   border-radius: var(--radius-lg);
   background: var(--app-raised);
@@ -141,9 +91,9 @@
 }
 
 .agents-file-chip-thumb {
-  width: 20px;
-  height: 20px;
-  flex: 0 0 20px;
+  width: var(--space-xl);
+  height: var(--space-xl);
+  flex: 0 0 var(--space-xl);
   border-radius: var(--radius-xs);
   object-fit: cover;
 }
@@ -156,36 +106,40 @@
 }
 
 .agents-file-kind-icon svg {
-  width: 14px;
-  height: 14px;
+  width: var(--font-md);
+  height: var(--font-md);
 }
 
 .agents-file-chip-name {
   min-width: 0;
   overflow: hidden;
-  padding:0;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--app-accent-strong, var(--app-accent));
+  font: inherit;
   font-size: var(--font-sm);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.agents-file-chip-name:hover {
+button.agents-file-chip-name:hover {
   text-decoration: underline;
 }
 
 .agents-file-chip-remove {
   flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
+  width: var(--space-xl);
+  height: var(--space-xl);
   display: inline-grid;
   place-items: center;
-  padding:0;
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--app-muted);
+  line-height: 1;
 }
 
 .agents-file-chip-remove:hover {

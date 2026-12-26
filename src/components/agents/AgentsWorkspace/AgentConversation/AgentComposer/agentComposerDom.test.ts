@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { pathsFromTransfer, tokenBeforeCaret, tokenLeftOfText } from "./agentComposerDom";
+import {
+  isSupportedImageMime,
+  normalizeImageMime,
+  pastedImageName,
+  pathsFromTransfer,
+} from "./agentComposerDom";
 
 describe("agent composer DOM helpers", () => {
   it("parses arc paths and uri lists from a transfer", () => {
@@ -14,21 +19,26 @@ describe("agent composer DOM helpers", () => {
     expect(paths).toEqual(["/tmp/arc.txt", "/tmp/a.txt", "/tmp/b.txt"]);
   });
 
-  it("finds a file token before the caret or left of text", () => {
-    document.body.innerHTML =
-      '<div id="editor"><span data-file-id="f1"></span>hello</div>';
-    const editor = document.getElementById("editor")!;
-    const token = editor.querySelector<HTMLElement>("[data-file-id]")!;
-    const range = document.createRange();
-    range.setStart(editor.childNodes[1], 0);
-    range.collapse(true);
-    expect(tokenBeforeCaret(range)).toBe(token);
-    expect(tokenLeftOfText(range)).toEqual({
-      node: editor.childNodes[1],
-      token,
-    });
-    range.setStart(editor.childNodes[1], 2);
-    range.collapse(true);
-    expect(tokenBeforeCaret(range)).toBeNull();
+  it("normalizes and validates supported image mimes", () => {
+    expect(normalizeImageMime(" Image/PNG; charset=binary ")).toBe("image/png");
+    expect(isSupportedImageMime("image/png")).toBe(true);
+    expect(isSupportedImageMime("image/svg+xml")).toBe(true);
+    expect(isSupportedImageMime("image/tiff")).toBe(false);
+    expect(isSupportedImageMime("text/plain")).toBe(false);
+  });
+
+  it("builds safe fallback names from image mimes", () => {
+    expect(
+      pastedImageName(new File([], "", { type: "image/svg+xml" }), "image/svg+xml"),
+    ).toMatch(/^pasted-image-\d+\.svg$/);
+    expect(
+      pastedImageName(new File([], "  ", { type: "image/jpeg" }), "image/jpeg"),
+    ).toMatch(/^pasted-image-\d+\.jpg$/);
+    expect(
+      pastedImageName(
+        new File([], "/tmp/photo.png", { type: "image/png" }),
+        "image/png",
+      ),
+    ).toBe("photo.png");
   });
 });

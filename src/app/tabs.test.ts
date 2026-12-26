@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  AGENTS_TAB_KEY,
   GITHUB_TAB_KEY,
   ISSUES_TAB_KEY,
   PLUGIN_TAB_KEY,
@@ -34,11 +33,11 @@ describe("tab classification", () => {
   it("restores internal views and plugin views only", () => {
     expect(isRestorableViewTab(GITHUB_TAB_KEY)).toBe(true);
     expect(isRestorableViewTab(ISSUES_TAB_KEY)).toBe(true);
-    expect(isRestorableViewTab(AGENTS_TAB_KEY)).toBe(true);
     expect(isRestorableViewTab(PLUGIN_TAB_KEY)).toBe(true);
     expect(isRestorableViewTab(`${PLUGIN_VIEW_PREFIX}clock`)).toBe(true);
     expect(isRestorableViewTab(`${PREVIEW_PREFIX}1`)).toBe(false);
     expect(isRestorableViewTab(`${TERMINAL_PREFIX}1`)).toBe(false);
+    expect(isRestorableViewTab("internal:agents")).toBe(false);
     expect(isRestorableViewTab("src/app.ts")).toBe(false);
   });
 });

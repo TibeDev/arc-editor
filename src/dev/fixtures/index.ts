@@ -55,6 +55,21 @@ const pathDirs = new Map<number, string>([
 ]);
 
 export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line quality/no-known-value-widening -- commands are looked up by their string id.
+  startup_screen_check: () => {
+    try {
+      return localStorage.getItem("arc.preview.startupChooser") === "true";
+    } catch {
+      return false;
+    }
+  },
+  startup_screen_confirm: () => {
+    try {
+      localStorage.removeItem("arc.preview.startupChooser");
+    } catch {
+      // The preview can run without storage.
+    }
+    return null;
+  },
   workspace_access_allowed: () => true,
   workspace_grant_access: () => true,
   workspace_set_current: () => null,

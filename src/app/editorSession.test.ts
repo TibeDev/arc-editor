@@ -3,7 +3,9 @@ import { readTextFile, stat } from "@tauri-apps/plugin-fs";
 import {
   EditorSessionGate,
   loadEditorSession,
+  loadEditorSessionWithMigration,
   parseEditorSession,
+  parseEditorSessionWithMigration,
   restoreEditorSession,
   saveEditorSession,
 } from "./editorSession";
@@ -39,7 +41,7 @@ const session: EditorSession = {
   version: 1,
   groups: [
     { id: "group-1", activePath: "src/app.ts", tabs: ["src/app.ts"] },
-    { id: "group-2", activePath: "internal:agents", tabs: ["internal:agents"] },
+    { id: "group-2", activePath: "README.md", tabs: ["README.md"] },
   ],
   layout: {
     type: "split",
@@ -97,6 +99,84 @@ describe("editor session storage", () => {
         }),
       ),
     ).toBeNull();
+  });
+
+  it("removes an active legacy Agents tab and reports the Agents screen", () => {
+    const legacy = {
+      ...session,
+      groups: [
+        { id: "group-1", activePath: "src/app.ts", tabs: ["src/app.ts"] },
+        {
+          id: "group-2",
+          activePath: "internal:agents",
+          tabs: ["internal:agents", "internal:plugins"],
+        },
+      ],
+    };
+    const loaded = parseEditorSessionWithMigration(JSON.stringify(legacy));
+    expect(loaded?.openAgentsScreen).toBe(true);
+    expect(loaded?.migrated).toBe(true);
+    expect(loaded?.session.groups[1]).toEqual({
+      id: "group-2",
+      activePath: "internal:plugins",
+      tabs: ["internal:plugins"],
+    });
+    expect(JSON.stringify(loaded?.session)).not.toContain("internal:agents");
+    expect(parseEditorSession(JSON.stringify(legacy))?.groups[1].tabs).toEqual([
+      "internal:plugins",
+    ]);
+  });
+
+  it("drops an inactive legacy Agents tab without opening Agents", () => {
+    const legacy = {
+      ...session,
+      groups: [
+        { id: "group-1", activePath: "src/app.ts", tabs: ["src/app.ts"] },
+        {
+          id: "group-2",
+          activePath: "README.md",
+          tabs: ["internal:agents", "README.md"],
+        },
+      ],
+    };
+    const loaded = parseEditorSessionWithMigration(JSON.stringify(legacy));
+    expect(loaded?.openAgentsScreen).toBe(false);
+    expect(loaded?.migrated).toBe(true);
+    expect(loaded?.session.groups[1]).toEqual({
+      id: "group-2",
+      activePath: "README.md",
+      tabs: ["README.md"],
+    });
+  });
+
+  it("keeps an empty group when the legacy Agents tab was its only tab", () => {
+    const legacy = {
+      ...session,
+      groups: [
+        { id: "group-1", activePath: "internal:agents", tabs: ["internal:agents"] },
+      ],
+      layout: { type: "group", groupId: "group-1" },
+      activeGroupId: "group-1",
+    };
+    const loaded = parseEditorSessionWithMigration(JSON.stringify(legacy));
+    expect(loaded?.openAgentsScreen).toBe(true);
+    expect(loaded?.session.groups).toEqual([
+      { id: "group-1", activePath: "", tabs: [] },
+    ]);
+  });
+
+  it("loads migration metadata from storage", () => {
+    const legacy = {
+      ...session,
+      groups: [
+        { id: "group-1", activePath: "src/app.ts", tabs: ["src/app.ts"] },
+        { id: "group-2", activePath: "internal:agents", tabs: ["internal:agents"] },
+      ],
+    };
+    saveEditorSession("/tmp/legacy", legacy);
+    const loaded = loadEditorSessionWithMigration("/tmp/legacy");
+    expect(loaded?.openAgentsScreen).toBe(true);
+    expect(loaded?.session.groups[1].tabs).toEqual([]);
   });
 
   it("keeps separate split layouts and ratios per workspace", () => {

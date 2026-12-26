@@ -27,6 +27,13 @@ export type RestoredEditorSession = {
 const SESSION_VERSION = 1;
 const SESSION_KEY_PREFIX = "arc.editorSession:";
 const MAX_RESTORED_FILE_BYTES = 5 * 1024 * 1024;
+const LEGACY_AGENTS_TAB_KEY = "internal:agents";
+
+export type LoadedEditorSession = {
+  session: EditorSession;
+  openAgentsScreen: boolean;
+  migrated: boolean;
+};
 
 /** Keeps a workspace restore from being overwritten by stale saves or restores. */
 export class EditorSessionGate {
@@ -79,7 +86,7 @@ function normalizeGroup(group: EditorGroup): EditorGroup {
   };
 }
 
-export function parseEditorSession(raw: string | null): EditorSession | null {
+function parseEditorSessionEntry(raw: string | null): LoadedEditorSession | null {
   if (!raw) return null;
   let value: unknown;
   try {
@@ -100,10 +107,26 @@ export function parseEditorSession(raw: string | null): EditorSession | null {
   }
   const ids = new Set<string>();
   const groups: EditorGroup[] = [];
+  let openAgentsScreen = false;
+  let migrated = false;
   for (const value of session.groups) {
     if (!isGroup(value) || ids.has(value.id)) return null;
     ids.add(value.id);
-    groups.push(normalizeGroup(value));
+    const hadAgentsTab = value.tabs.includes(LEGACY_AGENTS_TAB_KEY);
+    const agentsActive =
+      value.activePath === LEGACY_AGENTS_TAB_KEY && hadAgentsTab;
+    if (hadAgentsTab) migrated = true;
+    if (agentsActive) openAgentsScreen = true;
+    groups.push(
+      normalizeGroup({
+        ...value,
+        tabs: hadAgentsTab
+          ? value.tabs.filter((tab) => tab !== LEGACY_AGENTS_TAB_KEY)
+          : value.tabs,
+        activePath:
+          value.activePath === LEGACY_AGENTS_TAB_KEY ? "" : value.activePath,
+      }),
+    );
   }
   const layoutIds = new Set(collectGroupIds(session.layout));
   const kept = groups.filter((group) => layoutIds.has(group.id));
@@ -111,18 +134,44 @@ export function parseEditorSession(raw: string | null): EditorSession | null {
   const layout = pruneLayout(session.layout, keptIds);
   if (kept.length === 0 || !layout) return null;
   return {
-    version: SESSION_VERSION,
-    groups: kept,
-    layout,
-    activeGroupId: keptIds.has(session.activeGroupId)
-      ? session.activeGroupId
-      : kept[0].id,
+    session: {
+      version: SESSION_VERSION,
+      groups: kept,
+      layout,
+      activeGroupId: keptIds.has(session.activeGroupId)
+        ? session.activeGroupId
+        : kept[0].id,
+    },
+    openAgentsScreen,
+    migrated,
   };
+}
+
+export function parseEditorSession(raw: string | null): EditorSession | null {
+  return parseEditorSessionEntry(raw)?.session ?? null;
+}
+
+export function parseEditorSessionWithMigration(
+  raw: string | null,
+): LoadedEditorSession | null {
+  return parseEditorSessionEntry(raw);
 }
 
 export function loadEditorSession(workspace: string): EditorSession | null {
   try {
     return parseEditorSession(localStorage.getItem(sessionKey(workspace)));
+  } catch {
+    return null;
+  }
+}
+
+export function loadEditorSessionWithMigration(
+  workspace: string,
+): LoadedEditorSession | null {
+  try {
+    return parseEditorSessionWithMigration(
+      localStorage.getItem(sessionKey(workspace)),
+    );
   } catch {
     return null;
   }
