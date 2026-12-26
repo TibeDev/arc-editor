@@ -74,6 +74,12 @@ export const fixtureHandlers: Record<string, Handler> = { // eslint-disable-line
   workspace_grant_access: () => true,
   workspace_set_current: () => null,
   workspace_pick: () => PREVIEW_WORKSPACE,
+  workspace_read_file: (args) => {
+    const path = arg(args, "path");
+    const content = readFixtureFile(path);
+    if (content === null) throw new Error(`Could not read ${path}: file not found`);
+    return { size: encoder.encode(content).length, content };
+  },
   workspace_scan_files: (args) => {
     const root = arg(args, "root");
     const includeHidden = Boolean(args?.includeHidden);

@@ -195,8 +195,15 @@ fn app_hide_to_tray(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn hide_main_window_for_quit(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
 #[tauri::command]
 fn app_quit(app: tauri::AppHandle) {
+    hide_main_window_for_quit(&app);
     app.exit(0);
 }
 
@@ -275,6 +282,7 @@ pub fn run() {
             plugin_secret_get,
             plugin_secret_delete,
             plugin_trash_path,
+            workspace_read_file,
             workspace_save_file,
             github_diff,
             terminal_spawn,
@@ -442,6 +450,7 @@ pub fn run() {
         .expect("error while running Arc");
     app.run(|app_handle, event| match event {
         tauri::RunEvent::Exit => {
+            hide_main_window_for_quit(app_handle);
             if let Some(agents) = app_handle.try_state::<agent::AgentManager>() {
                 agents.flush_transcripts();
             }

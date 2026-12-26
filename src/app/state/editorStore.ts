@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { readTextFile, stat } from "@tauri-apps/plugin-fs";
 import type * as Monaco from "monaco-editor";
 import { collectSplitIds, insertSplit, pruneLayout, resizeLayout } from "../../lib/splitLayout";
 import type { GroupId, LayoutNode, SplitPlacement } from "../../lib/splitLayout";
@@ -276,34 +275,75 @@ export function createEditorStore(deps: EditorStoreDeps) {
       return;
     }
     openingPaths.add(file.path);
+    let addedPlaceholder = false;
+    const removePlaceholder = () => {
+      if (!addedPlaceholder) return;
+      const state = store.getState();
+      if (!state.openFiles.some((entry) => entry.path === file.path)) return;
+      state.contents.delete(file.path);
+      setOpenFiles((current) =>
+        current.filter((entry) => entry.path !== file.path),
+      );
+      const nextGroups = state.groups.map((group) => {
+        if (!group.tabs.includes(file.path)) return group;
+        const tabs = group.tabs.filter((tab) => tab !== file.path);
+        return {
+          ...group,
+          tabs,
+          activePath:
+            group.activePath === file.path
+              ? (tabs.at(-1) ?? "")
+              : group.activePath,
+        };
+      });
+      normalizeGroups(nextGroups, groupId);
+    };
     try {
-      const absolutePath = `${workspace}/${file.path}`;
-      const metadata = await stat(absolutePath);
-      if (
-        metadata.size > 5 * 1024 * 1024 &&
-        !window.confirm(
-          `${file.name} is ${(metadata.size / (1024 * 1024)).toFixed(1)} MB. Opening it may use substantial memory. Continue?`,
-        )
-      )
-        return;
-      if (store.getState().openFiles.some((entry) => entry.path === file.path)) {
-        assignToGroup();
-        deps.showEditor?.();
-        setMessage("");
-        return;
+      if (!store.getState().openFiles.some((entry) => entry.path === file.path)) {
+        setOpenFiles((current) => [
+          ...current,
+          { path: file.path, name: file.name, revision: 0, dirty: false },
+        ]);
+        addedPlaceholder = true;
       }
-      const content = isImageName(file.name)
-        ? null
-        : await readTextFile(absolutePath);
-      if (content !== null) store.getState().contents.set(file.path, content);
-      setOpenFiles((current) => [
-        ...current,
-        { path: file.path, name: file.name, revision: 0, dirty: false },
-      ]);
       assignToGroup();
       deps.showEditor?.();
       setMessage("");
+      const absolutePath = `${workspace}/${file.path}`;
+      const loaded = isImageName(file.name)
+        ? null
+        : await invoke<{ size: number; content: string }>("workspace_read_file", {
+            path: absolutePath,
+          });
+      const entry = store
+        .getState()
+        .openFiles.find((candidate) => candidate.path === file.path);
+      if (!entry) return;
+      if (
+        loaded &&
+        loaded.size > 5 * 1024 * 1024 &&
+        !window.confirm(
+          `${file.name} is ${(loaded.size / (1024 * 1024)).toFixed(1)} MB. Opening it may use substantial memory. Continue?`,
+        )
+      ) {
+        removePlaceholder();
+        return;
+      }
+      if (entry.dirty) return;
+      if (loaded !== null) {
+        store.getState().contents.set(file.path, loaded.content);
+        setOpenFiles((current) =>
+          current.map((candidate) =>
+            candidate.path === file.path
+              ? { ...candidate, revision: candidate.revision + 1 }
+              : candidate,
+          ),
+        );
+      }
+      deps.showEditor?.();
+      setMessage("");
     } catch (error) {
+      removePlaceholder();
       setMessage(`Could not open ${file.name}: ${String(error)}`);
     } finally {
       openingPaths.delete(file.path);
@@ -516,7 +556,10 @@ export function createEditorStore(deps: EditorStoreDeps) {
       .openFiles.find((entry) => entry.path === path);
     if (!file) return;
     try {
-      const content = await readTextFile(`${workspace}/${path}`);
+      const { content } = await invoke<{ size: number; content: string }>(
+        "workspace_read_file",
+        { path: `${workspace}/${path}` },
+      );
       store.getState().contents.set(path, content);
       setOpenFiles((current) =>
         current.map((entry) =>

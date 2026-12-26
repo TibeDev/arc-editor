@@ -16,6 +16,7 @@ const fsMocks = vi.hoisted(() => ({
 const invokeMock = vi.hoisted(() =>
   vi.fn(async (command: string) => {
     if (command === "workspace_access_allowed") return true;
+    if (command === "workspace_read_file") return { size: 5, content: "hello" };
     return null;
   }),
 );
@@ -87,6 +88,7 @@ beforeEach(() => {
   fsMocks.open.mockResolvedValue({ close: vi.fn(async () => undefined) });
   invokeMock.mockImplementation(async (command: string) => {
     if (command === "workspace_access_allowed") return true;
+    if (command === "workspace_read_file") return { size: 5, content: "hello" };
     return null;
   });
 });
@@ -108,6 +110,31 @@ describe("app stores", () => {
     expect(stores.editor.getState().openFiles[0].dirty).toBe(false);
     await stores.editor.closeTab(stores.editor.getState().activeGroupId, file.path);
     expect(stores.editor.getState().openFiles).toHaveLength(0);
+  });
+
+  it("shows the tab before file content finishes loading", async () => {
+    const stores = createAppStores();
+    stores.workspace.setWorkspace("/ws");
+    let resolveRead: ((value: { size: number; content: string }) => void) | undefined;
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "workspace_access_allowed") return true as const;
+      if (command === "workspace_read_file") {
+        return new Promise<{ size: number; content: string }>((resolve) => {
+          resolveRead = resolve;
+        });
+      }
+      return null;
+    });
+    const opening = stores.editor.openFile(file);
+    expect(stores.editor.getState().openFiles.map((entry) => entry.path)).toEqual([
+      file.path,
+    ]);
+    expect(stores.editor.getState().groups[0].tabs).toContain(file.path);
+    expect(stores.editor.getState().contents.has(file.path)).toBe(false);
+    resolveRead?.({ size: 5, content: "hello" });
+    await opening;
+    expect(stores.editor.getState().contents.get(file.path)).toBe("hello");
+    expect(stores.editor.getState().openFiles[0].revision).toBe(1);
   });
 
   it("restores a saved editor layout", async () => {

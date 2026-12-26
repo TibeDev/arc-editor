@@ -275,6 +275,7 @@ impl AgentStore {
         self.save_summaries();
     }
 
+    #[cfg(test)]
     pub fn flush_summaries(&self) {
         self.save_summaries();
     }

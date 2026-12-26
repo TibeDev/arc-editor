@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type * as Monaco from "monaco-editor";
 import { Circle, X } from "lucide-react";
@@ -46,7 +46,11 @@ const Browser = lazy(() => import("../../../components/Browser/Browser"));
 
 export const applyingExternalModelEdit = { active: false };
 
-export function EditorPane({ groupId }: { groupId: GroupId }) {
+export const EditorPane = memo(function EditorPane({
+  groupId,
+}: {
+  groupId: GroupId;
+}) {
   const { editor, terminals: terminalStore } = useAppStores();
   const editorState = useEditor((state) => state);
   const settings = usePreferences((state) => state.settings);
@@ -906,4 +910,4 @@ export function EditorPane({ groupId }: { groupId: GroupId }) {
       />
     </section>
   );
-}
+});

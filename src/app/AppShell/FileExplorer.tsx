@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -29,7 +29,7 @@ import { makeTree } from "../../lib/files";
 import { useAppStores, useFileTree, usePreferences, useWorkspace } from "../state/AppProviders";
 import { useStoreSelector } from "../state/store";
 
-export function FileExplorer({
+export const FileExplorer = memo(function FileExplorer({
   fileExplorerRef,
   beginViewerResize,
   sidebarFooter,
@@ -756,4 +756,4 @@ export function FileExplorer({
       )}
     </>
   );
-}
+});

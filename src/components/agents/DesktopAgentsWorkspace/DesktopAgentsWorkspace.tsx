@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { ComponentProps } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -136,7 +136,7 @@ export function DesktopIssuesPanel(
   return <IssuesPanel {...props} host={desktopAgentsHost} />;
 }
 
-export default function DesktopAgentsWorkspace({
+export default memo(function DesktopAgentsWorkspace({
   theme,
   terminalSettings,
   onOpenTerminal,
@@ -155,4 +155,4 @@ export default function DesktopAgentsWorkspace({
       lightSurface={isLightTheme(theme)}
     />
   );
-}
+});

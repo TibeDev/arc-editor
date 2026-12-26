@@ -136,6 +136,7 @@ function AppShell() {
     (state) => state.hiddenPluginActionIds,
   );
   const screen = useShell((state) => state.screen);
+  const [agentsMounted, setAgentsMounted] = useState(screen === "agents");
   const {
     startupPhase,
     startupReady,
@@ -183,6 +184,38 @@ function AppShell() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
+
+  useEffect(() => {
+    let idleId = 0;
+    const preload = () => {
+      void import("../../components/settings/SettingsPanel");
+      void import("../../components/ThemeMaker/ThemeMaker");
+    };
+    const timer = window.setTimeout(() => {
+      if (window.requestIdleCallback) {
+        idleId = window.requestIdleCallback(preload, { timeout: 1000 });
+      } else preload();
+    }, 1000);
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId) window.cancelIdleCallback(idleId);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (agentsMounted) return;
+    let idleId = 0;
+    const mount = () => setAgentsMounted(true);
+    const timer = window.setTimeout(() => {
+      if (window.requestIdleCallback) {
+        idleId = window.requestIdleCallback(mount, { timeout: 800 });
+      } else mount();
+    }, 1000);
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId) window.cancelIdleCallback(idleId);
+    };
+  }, [agentsMounted]);
 
   const savedActiveTheme =
     themes.find((entry) => entry.id === settings.selectedTheme) ??
@@ -404,22 +437,25 @@ function AppShell() {
     if (viewerPreviewWidth !== null) applyViewerWidth(viewerPreviewWidth);
   }, [viewerPreviewWidth]);
   const viewerSmoother = useRef<ResizeSmoother | null>(null);
-  const beginViewerResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const startWidth = viewerOpen ? settings.sidebarWidth : 30;
-    const collapsed = startWidth < MIN_VIEWER_WIDTH;
-    viewerDrag.current = {
-      startX: event.clientX,
-      startWidth,
-      pointerId: event.pointerId,
-      pendingWidth: startWidth,
-      targetWidth: collapsed ? 0 : startWidth,
-      collapsed,
-      mounted: viewerOpen,
-    };
-    viewerSmoother.current?.reset(collapsed ? 0 : startWidth);
-    setResizeCursor("col-resize");
-  };
+  const beginViewerResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startWidth = viewerOpen ? settings.sidebarWidth : 30;
+      const collapsed = startWidth < MIN_VIEWER_WIDTH;
+      viewerDrag.current = {
+        startX: event.clientX,
+        startWidth,
+        pointerId: event.pointerId,
+        pendingWidth: startWidth,
+        targetWidth: collapsed ? 0 : startWidth,
+        collapsed,
+        mounted: viewerOpen,
+      };
+      viewerSmoother.current?.reset(collapsed ? 0 : startWidth);
+      setResizeCursor("col-resize");
+    },
+    [settings.sidebarWidth, viewerOpen],
+  );
 
   useEffect(() => {
     const resizeSmoother = createResizeSmoother(
@@ -1046,26 +1082,50 @@ function AppShell() {
   ) : null;
 
   const lightTheme = isLightTheme(activeTheme);
-  const renderSidebarFooter = (forScreen: AppScreen) => (
-    <div className="sidebar-footer-content">
-      <ProfileBar
-        account={profileSync.account}
-        accountLoading={profileSync.accountLoading}
-        status={profileSync.status}
-        error={profileSync.error}
-        signInOpen={profileSync.signInOpen && screen === forScreen}
-        userCode={profileSync.userCode}
-        onSignIn={profileSync.signIn}
-        onCancelSignIn={profileSync.cancelSignIn}
-        onSignOut={profileSync.signOut}
-        onSyncNow={profileSync.syncNow}
-      />
-      <ScreenToggle
-        screen={screen}
-        onChange={(next) => shell.setScreen(next)}
-        compact
-      />
-    </div>
+  const renderSidebarFooter = useCallback(
+    (forScreen: AppScreen) => (
+      <div className="sidebar-footer-content">
+        <ProfileBar
+          account={profileSync.account}
+          accountLoading={profileSync.accountLoading}
+          status={profileSync.status}
+          error={profileSync.error}
+          signInOpen={profileSync.signInOpen && screen === forScreen}
+          userCode={profileSync.userCode}
+          onSignIn={profileSync.signIn}
+          onCancelSignIn={profileSync.cancelSignIn}
+          onSignOut={profileSync.signOut}
+          onSyncNow={profileSync.syncNow}
+        />
+        <ScreenToggle
+          screen={screen}
+          onChange={shell.setScreen}
+          compact
+        />
+      </div>
+    ),
+    [
+      profileSync.account,
+      profileSync.accountLoading,
+      profileSync.status,
+      profileSync.error,
+      profileSync.signInOpen,
+      profileSync.userCode,
+      profileSync.signIn,
+      profileSync.cancelSignIn,
+      profileSync.signOut,
+      profileSync.syncNow,
+      screen,
+      shell,
+    ],
+  );
+  const editorSidebarFooter = useMemo(
+    () => renderSidebarFooter("editor"),
+    [renderSidebarFooter],
+  );
+  const agentsSidebarFooter = useMemo(
+    () => renderSidebarFooter("agents"),
+    [renderSidebarFooter],
   );
   const editorTerminals = terminals.filter(
     (terminal) => terminal.id !== agentsDockTerminalId,
@@ -1161,7 +1221,7 @@ function AppShell() {
             <FileExplorer
               fileExplorerRef={fileExplorerRef}
               beginViewerResize={beginViewerResize}
-              sidebarFooter={renderSidebarFooter("editor")}
+              sidebarFooter={editorSidebarFooter}
             />
             {!workspacePath && (
               <div className="terminal-global-tools">
@@ -1381,17 +1441,19 @@ function AppShell() {
           </>
         )}
         </section>
-        <section
-          className="app-screen app-screen-agents"
-          hidden={screen !== "agents"}
-          inert={screen !== "agents"}
-          aria-hidden={screen !== "agents" || undefined}
-        >
-          <AgentsScreen
-            visible={screen === "agents"}
-            sidebarFooter={renderSidebarFooter("agents")}
-          />
-        </section>
+        {(agentsMounted || screen === "agents") && (
+          <section
+            className="app-screen app-screen-agents"
+            hidden={screen !== "agents"}
+            inert={screen !== "agents"}
+            aria-hidden={screen !== "agents" || undefined}
+          >
+            <AgentsScreen
+              visible={screen === "agents"}
+              sidebarFooter={agentsSidebarFooter}
+            />
+          </section>
+        )}
         <CommandPalette
           open={commandPaletteOpen}
           query={commandQuery}
