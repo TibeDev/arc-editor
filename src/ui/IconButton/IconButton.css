@@ -24,7 +24,6 @@
 .icon-button:active:not(:disabled) {
   background: var(--app-selected);
   color: var(--app-text);
-  transform: scale(var(--motion-scale-press-compact));
 }
 
 .icon-button--secondary {

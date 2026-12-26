@@ -29,7 +29,6 @@
 .action-button:active:not(:disabled) {
   background: color-mix(in srgb, var(--app-selected) 72%, var(--app-text) 8%);
   border-color: var(--app-border);
-  transform: translateY(1px) scale(var(--motion-scale-press));
 }
 
 .action-button--primary {

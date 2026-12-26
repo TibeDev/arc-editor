@@ -102,7 +102,6 @@
 .editor-tab .icon-button.tab-close:active:not(:disabled) {
   background: transparent;
   color: var(--app-text);
-  transform: translateX(0) scale(var(--motion-scale-press-compact));
 }
 .editor-tab .tab-close:disabled {
   opacity: 0.4;

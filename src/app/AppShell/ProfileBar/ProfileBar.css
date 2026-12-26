@@ -114,6 +114,23 @@
   min-width: 0;
 }
 
+.profile-menu.ui-menu {
+  transform-origin: bottom center;
+  animation-name: profile-menu-in;
+}
+
+@keyframes profile-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-xs)) scale(var(--motion-scale-surface));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .profile-menu .ui-menu-item {
   justify-content: flex-start;
 }

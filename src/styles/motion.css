@@ -15,14 +15,6 @@
     transform var(--motion-fast) var(--ease-standard);
 }
 
-.ui-pressable:active:not(:disabled) {
-  transform: scale(var(--motion-scale-press));
-}
-
-.ui-pressable--compact:active:not(:disabled) {
-  transform: scale(var(--motion-scale-press-compact));
-}
-
 .ui-motion-field {
   transition:
     border-color var(--motion-fast) var(--ease-standard),
@@ -761,20 +753,6 @@
     color var(--motion-fast) var(--ease-standard),
     opacity var(--motion-fast) var(--ease-standard),
     transform var(--motion-fast) var(--ease-standard);
-}
-
-.ui-menu-item:active:not(:disabled),
-.arc-select-option:active:not(:disabled),
-.toolbar-icon-picker-item:active:not(:disabled),
-.agents-mode-option:active:not(:disabled),
-.agents-open-in-option:active:not(:disabled),
-.settings-nav-button:active:not(:disabled),
-.remote-nav-item:active:not(:disabled),
-.tree-row:active:not(:disabled),
-.editor-tab:active:not(:disabled),
-.browser-tab:active:not(:disabled),
-.issues-choice:active:not(:disabled) {
-  transform: scale(var(--motion-scale-press));
 }
 
 @media (prefers-reduced-motion: reduce) {
