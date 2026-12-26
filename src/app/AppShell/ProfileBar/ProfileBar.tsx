@@ -17,7 +17,17 @@ import type {
   GithubAccount,
   ProfileSyncStatus,
 } from "../../../lib/profileSync";
-import "./ProfileBar.css";
+
+const CHIP_CLASS =
+  "profile-chip h-2xl min-h-2xl max-w-full min-w-0 px-xs gap-xs text-app-secondary text-sm enabled:hover:bg-app-hover enabled:hover:text-app-text";
+
+const STATUS_DOT_CLASSES: Record<ProfileSyncStatus, string> = {
+  idle: "bg-app-muted",
+  syncing: "bg-app-accent",
+  pending: "bg-app-warning",
+  error: "bg-app-error",
+  synced: "bg-app-success",
+};
 
 function statusLabel(status: ProfileSyncStatus): string {
   switch (status) {
@@ -136,12 +146,12 @@ export function ProfileBar({
   const initials = account?.login.slice(0, 2).toUpperCase() ?? "";
 
   return (
-    <div className="profile-bar" ref={rootRef}>
+    <div className="profile-bar relative flex items-center flex-1 min-w-0" ref={rootRef}>
       {accountLoading ? (
         <Button
           variant="ghost"
           size="sm"
-          className="profile-chip"
+          className={CHIP_CLASS}
           aria-label="Checking GitHub account"
           disabled
         >
@@ -154,7 +164,7 @@ export function ProfileBar({
             ref={triggerRef}
             variant="ghost"
             size="sm"
-            className="profile-chip"
+            className={CHIP_CLASS}
             aria-label={`GitHub account ${account.login}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
@@ -162,20 +172,20 @@ export function ProfileBar({
           >
             {showAvatar ? (
               <img
-                className="profile-avatar"
+                className="profile-avatar w-xl h-xl flex-none rounded-circle object-cover"
                 src={account.avatarUrl}
                 alt=""
                 onError={() => setFailedAvatar(account.avatarUrl)}
               />
             ) : (
-              <span className="profile-avatar profile-avatar-fallback" aria-hidden="true">
+              <span className="profile-avatar profile-avatar-fallback w-xl h-xl flex-none rounded-circle grid place-items-center bg-app-selected text-app-text text-xs font-medium" aria-hidden="true">
                 {initials || <Github size={14} />}
               </span>
             )}
-            <span className="profile-login">{account.login}</span>
+            <span className="profile-login max-w-[120px] min-w-0 flex-initial overflow-hidden text-ellipsis whitespace-nowrap">{account.login}</span>
             {status !== "idle" && (
               <span
-                className={`profile-status-dot is-${status}`}
+                className={`profile-status-dot is-${status} w-sm h-sm flex-none rounded-circle ${STATUS_DOT_CLASSES[status]}`}
                 aria-hidden="true"
               />
             )}
@@ -190,18 +200,18 @@ export function ProfileBar({
               <div
                 ref={menuRef}
                 popover="manual"
-                className="ui-menu profile-menu"
+                className="ui-menu profile-menu fixed bottom-[calc(var(--control-height-sm)+var(--space-sm))] left-sm right-auto z-popover w-fit max-w-[min(260px,calc(100vw_-_var(--space-xl)))] min-w-0"
                 role="menu"
                 aria-label="GitHub account"
               >
                 {showStatus && (
                   <>
                     <div
-                      className={`profile-menu-status${status === "error" ? " is-error" : ""}`}
+                      className={`profile-menu-status flex items-start gap-sm px-sm py-xs text-app-secondary text-sm leading-normal wrap-anywhere${status === "error" ? " is-error text-app-error" : ""}`}
                       role="status"
                     >
                       <span
-                        className={`profile-status-dot is-${status}`}
+                        className={`profile-status-dot is-${status} w-sm h-sm flex-none rounded-circle mt-xs ${STATUS_DOT_CLASSES[status]}`}
                         aria-hidden="true"
                       />
                       <span>{statusText}</span>
@@ -248,7 +258,7 @@ export function ProfileBar({
           ref={triggerRef}
           variant="ghost"
           size="sm"
-          className="profile-chip"
+          className={CHIP_CLASS}
           aria-label="Sign in to GitHub"
           onClick={handleSignIn}
         >
@@ -270,9 +280,9 @@ export function ProfileBar({
         closeOnBackdrop
       >
         {userCode && (
-          <div className="profile-auth">
-            <div className="profile-device-code" aria-live="polite">
-              <code>{userCode}</code>
+          <div className="profile-auth flex flex-col gap-lg">
+            <div className="profile-device-code flex items-center gap-sm p-sm border border-app-border rounded-sm bg-app-canvas" aria-live="polite">
+              <code className="flex-1 text-app-text font-code text-2xl font-medium tracking-[0.15em] text-center">{userCode}</code>
               <Button variant="secondary" size="sm" onClick={copyCode}>
                 <Copy size={14} />
                 {copied ? "Copied" : "Copy code"}

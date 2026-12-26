@@ -19,7 +19,7 @@ export default function ScreenToggle({
   ];
   return (
     <div
-      className={`screen-toggle${floating ? " screen-toggle-floating" : ""}${compact ? " screen-toggle-compact" : ""}`}
+      className={`screen-toggle inline-flex items-center gap-0.5 p-0.5 border border-app-border rounded-md bg-app-raised shadow-sm${floating ? " screen-toggle-floating fixed top-sm left-1/2 -translate-x-1/2 z-titlebar" : ""}${compact ? " screen-toggle-compact flex-none gap-0 p-0 border-0 rounded-sm bg-transparent shadow-none" : ""}`}
       role="group"
       aria-label="Arc screens"
     >
@@ -31,13 +31,13 @@ export default function ScreenToggle({
             key={option.screen}
             variant="ghost"
             size="sm"
-            className={`screen-toggle-option${active ? " is-selected" : ""}`}
+            className={`screen-toggle-option${compact ? " w-2xl h-2xl min-h-2xl p-0 gap-0 justify-center border-0 rounded-sm" : " min-h-2xl px-sm gap-xs border-transparent bg-transparent text-app-secondary text-sm"}${active ? " is-selected" : ""}`}
             aria-label={compact ? `${option.label} screen` : undefined}
             aria-pressed={active}
             onClick={() => onChange(option.screen)}
           >
             <Icon size={14} />
-            <span className="screen-toggle-label">{option.label}</span>
+            <span className={`screen-toggle-label${compact ? " hidden" : ""}`}>{option.label}</span>
           </Button>
         );
       })}

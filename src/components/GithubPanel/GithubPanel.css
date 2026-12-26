@@ -386,3 +386,35 @@
 .publish-card .ui-card-body {
   display: contents;
 }
+
+.github-field .arc-select {
+  width: 100%;
+}
+
+.github-field .arc-select-trigger {
+  height: var(--control-height-md);
+  padding: 0 var(--space-3xl) 0 var(--space-sm);
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in srgb, var(--app-text) 7%, var(--app-canvas));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='m3 4.5 3 3 3-3' stroke='%23999fa8' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 9px center;
+  background-repeat: no-repeat;
+  background-size: 12px;
+  color: var(--app-text);
+  font-size: var(--font-md);
+}
+
+.github-field .arc-select-trigger .arc-select-caret {
+  display: none;
+}
+
+.github-field .arc-select-trigger:hover:not(:disabled) {
+  border-color: var(--app-muted);
+}
+
+.github-field .arc-select-trigger:focus-visible {
+  border-color: var(--app-accent);
+  outline: 2px solid color-mix(in srgb, var(--app-accent) 45%, transparent);
+  outline-offset: 2px;
+}

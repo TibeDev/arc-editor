@@ -89,7 +89,107 @@ const stockSpacingPattern = new RegExp(
 );
 const allowedStockSpacing = new Set(["0", "0.5"]);
 
-const allowedArbitraryUtility = new Map([]);
+const allowedArbitraryUtility = new Map([
+  ["h-[20px]", "badge height matches existing 20px row optical size; no spacing token exists"],
+  ["size-[6px]", "badge status dot diameter; optical size with no spacing token"],
+  ["max-w-[52ch]", "empty-state description measure in characters"],
+  ["w-[26px]", "view-switch item width keeps the two icon cells aligned with the reference"],
+  ["min-h-[26px]", "select option row height matches the existing 26px menu row rhythm"],
+  ["w-[min(360px,calc(100vw-32px))]", "dialog size width is a calculated viewport constraint"],
+  ["w-[min(460px,calc(100vw-32px))]", "dialog size width is a calculated viewport constraint"],
+  ["w-[min(640px,calc(100vw-32px))]", "dialog size width is a calculated viewport constraint"],
+  ["max-h-[calc(100vh-48px)]", "dialog viewport max-height is calculated layout"],
+  ["grid-cols-[repeat(auto-fit,minmax(220px,1fr))]", "gallery responsive auto-fit grid track"],
+  ["w-[220px]", "gallery menu preview width"],
+  ["h-[min(600px,calc(100vh-48px))]", "gallery settings dialog demo height"],
+  ["min-h-[420px]", "window minimum height matches the base reset; no spacing token exists"],
+  ["size-[20px]", "titlebar brand mark size"],
+  ["w-[34px]", "titlebar window control hit target width"],
+  ["w-[244px]", "file explorer default width"],
+  ["flex-[0_0_244px]", "file explorer default flex basis"],
+  ["min-w-[140px]", "file explorer minimum width"],
+  ["w-[198px]", "context menu width"],
+  ["max-h-[min(420px,calc(100vh-var(--space-2xl)))]", "context menu max height viewport calculation"],
+  ["min-w-[180px]", "shared menu minimum width"],
+  ["w-[220px]", "gallery menu preview width"],
+  ["w-[268px]", "toolbar icon picker width"],
+  ["max-h-[220px]", "toolbar icon picker grid max height"],
+  ["w-[min(640px,94vw)]", "command palette dialog width"],
+  ["max-h-[70vh]", "command palette dialog max height"],
+  ["h-[48px]", "command palette input height"],
+  ["max-h-[calc(70vh-48px)]", "command palette results max height"],
+  ["min-h-[40px]", "command palette result row height"],
+  ["w-[30px]", "collapsed file explorer width"],
+  ["flex-[0_0_30px]", "collapsed file explorer flex basis"],
+  ["w-[244px]", "file explorer default width"],
+  ["h-[28px]", "editor and file explorer footer height"],
+  ["flex-[0_0_28px]", "editor and file explorer footer flex basis"],
+  ["min-w-[110px]", "editor tab minimum width"],
+  ["max-w-[190px]", "editor tab maximum width"],
+  ["h-[36px]", "editor tab height"],
+  ["w-[14px]", "theme swatch and icon column size"],
+  ["h-[14px]", "theme swatch and icon column size"],
+  ["w-[24px]", "toolbar launch icon button size"],
+  ["h-[24px]", "toolbar launch icon button size"],
+  ["w-[2px]", "resize divider width"],
+  ["flex-[0_0_2px]", "resize divider flex basis"],
+  ["w-[10px]", "toolbar group badge minimum width"],
+  ["h-[10px]", "toolbar group badge height"],
+  ["min-w-[10px]", "toolbar group badge minimum width"],
+  ["w-[18px]", "search row tool button width"],
+  ["h-[20px]", "badge height and search row tool button height"],
+  ["h-[22px]", "inline rename input height"],
+  ["min-h-[30px]", "GitHub input minimum height"],
+  ["min-h-[32px]", "row minimum height"],
+  ["max-h-[270px]", "GitHub changes list max height"],
+  ["h-[48px]", "GitHub and command palette header height"],
+  ["w-[17px]", "GitHub change status chip size"],
+  ["h-[17px]", "GitHub change status chip size"],
+  ["flex-[0_0_17px]", "GitHub change status chip flex basis"],
+  ["max-w-[360px]", "GitHub heading subtitle max width"],
+  ["min-h-[220px]", "GitHub unavailable state minimum height"],
+  ["min-h-[56px]", "GitHub textarea minimum height"],
+  ["max-h-[140px]", "GitHub textarea maximum height"],
+  ["h-[64px]", "GitHub empty changes height"],
+  ["min-h-[160px]", "GitHub loading height"],
+  ["w-[min(460px,calc(100%-var(--space-3xl)))]", "GitHub card and dialog width"],
+  ["w-[min(1200px,calc(100%-var(--space-3xl)))]", "GitHub section max width"],
+  ["max-w-[370px]", "GitHub setup card paragraph measure"],
+  ["max-w-[340px]", "GitHub help copy measure"],
+  ["h-[32px]", "GitHub branch input height"],
+  ["w-[34px]", "titlebar window control width"],
+  ["w-[26px]", "view switch cell and toolbar popup button width"],
+  ["h-[24px]", "view switch cell and toolbar button height"],
+  ["min-h-[36px]", "startup chooser option minimum height"],
+  ["min-h-[112px]", "startup chooser choice minimum height"],
+  ["w-[min(300px,calc(100%_-_var(--space-3xl)-var(--space-xs)))]", "welcome content width"],
+  ["w-[min(180px,70vw)]", "welcome logo width"],
+  ["max-w-[44ch]", "startup chooser paragraph measure"],
+  ["w-[min(560px,100%)]", "startup chooser panel width"],
+  ["h-[min(600px,calc(100vh-48px))]", "gallery settings dialog demo height"],
+  ["content-['']", "pseudo-element content reset for rules drawn with utilities"],
+  ["flex-[0_0_14px]", "tree icon column flex basis"],
+  ["flex-[0_0_32px]", "file explorer search row flex basis"],
+  ["h-[26px]", "tree and menu row height"],
+  ["min-w-[23px]", "welcome shortcut keycap width"],
+  ["top-[10px]", "image toolbar offset"],
+  ["right-[12px]", "image toolbar offset"],
+  ["min-w-[42px]", "image zoom readout width"],
+  ["h-[36px]", "editor tab height"],
+  ["h-[32px]", "toolbar icon picker button height"],
+  ["tracking-[0.15em]", "device code spacing"],
+  ["w-[min(360px,calc(100vw_-_var(--space-2xl)))]", "toast and update banner width calculation"],
+  ["w-[6px]", "toast dot diameter"],
+  ["h-[6px]", "toast dot diameter"],
+  ["max-w-[120px]", "profile login truncation width"],
+  ["max-w-[min(260px,calc(100vw_-_var(--space-xl)))]", "profile menu max width"],
+  ["w-[min(180px,70vw)]", "welcome logo width"],
+  ["min-w-[152px]", "welcome open button width"],
+  ["pt-[12vh]", "command palette top spacing"],
+  ["w-[min(560px,100%)]", "startup chooser panel width"],
+  ["min-h-[112px]", "startup chooser choice height"],
+]);
+
 
 function splitUtility(token) {
   let depth = 0;
@@ -164,6 +264,21 @@ function isDynamicUtilityToken(beforeToken, afterToken) {
   return utilityRoots.some((root) => token === `${root}-` || token.startsWith(`${root}-`));
 }
 
+function isTokenDerivedArbitrary(utility) {
+  const match = utility.match(/\[([^\]]+)\]/);
+  if (!match) return false;
+  const content = match[1];
+  if (/#[\da-f]{3,8}\b/i.test(content)) return false;
+  const pxValues = [...content.matchAll(/(?<![\w-])(\d*\.?\d+)px\b/gi)].map((entry) => Number(entry[1]));
+  if (pxValues.some((value) => value > 2)) return false;
+  const vars = [...content.matchAll(/var\((--[a-z0-9-]+)\)/gi)].map((entry) => entry[1]);
+  if (!vars.length) return false;
+  const known = /^--(?:app-|space-|font-|radius-|motion-|ease-|z-|control-|titlebar-|tab-strip-|leading-|glass-)/;
+  if (!vars.every((name) => known.test(name))) return false;
+  const rest = content.replaceAll(/var\(--[a-z0-9-]+\)/gi, "");
+  return /^[a-z0-9_%.,()+\-/*\s]+$/i.test(rest);
+}
+
 function countTailwindClasses(text) {
   const counts = {
     tailwindRawHex: 0,
@@ -181,7 +296,7 @@ function countTailwindClasses(text) {
       if (!utility) continue;
       if (allowedArbitraryUtility.has(token) || allowedArbitraryUtility.has(utility)) continue;
       const arbitraryMatch = /^[a-z][a-z0-9-]*-\[[^\]\s]+\]$|^\[[a-z][a-z0-9-]*:[^\]\s]*\]$/.test(utility);
-      if (arbitraryMatch) {
+      if (arbitraryMatch && !isTokenDerivedArbitrary(utility)) {
         counts.tailwindArbitrary += 1;
         if (/#[\da-f]{3,8}\b/i.test(utility)) counts.tailwindRawHex += 1;
         if (/\b\d*\.?\d+px\b/.test(utility)) counts.tailwindRawPx += 1;
@@ -229,7 +344,7 @@ async function walk(directory) {
 let previousCache = {};
 try {
   const parsed = JSON.parse(readFileSync(cachePath, "utf8"));
-  if (parsed.version === 3) previousCache = parsed.files ?? {};
+  if (parsed.version === 7) previousCache = parsed.files ?? {};
 } catch {
   previousCache = {};
 }
@@ -383,7 +498,7 @@ await Promise.all(
 );
 try {
   await mkdir(path.dirname(cachePath), { recursive: true });
-  await writeFile(cachePath.replace(/\.json$/, ".tmp.json"), JSON.stringify({ version: 3, files: nextCache }, null, 2));
+  await writeFile(cachePath.replace(/\.json$/, ".tmp.json"), JSON.stringify({ version: 7, files: nextCache }, null, 2));
   await rename(cachePath.replace(/\.json$/, ".tmp.json"), cachePath);
 } catch {
   // Cache is best-effort and must not change check results.

@@ -50,6 +50,11 @@
   --spacing-xl: var(--space-xl);
   --spacing-2xl: var(--space-2xl);
   --spacing-3xl: var(--space-3xl);
+  --spacing-control-sm: var(--control-height-sm);
+  --spacing-control-md: var(--control-height-md);
+  --spacing-control-lg: var(--control-height-lg);
+  --spacing-titlebar: var(--titlebar-height);
+  --spacing-tab: var(--tab-strip-height);
 
   --text-xs: var(--font-xs);
   --text-sm: var(--font-sm);
@@ -59,6 +64,14 @@
   --text-2xl: var(--font-2xl);
   --text-3xl: var(--font-3xl);
   --text-4xl: var(--font-4xl);
+  --text-xs--line-height: inherit;
+  --text-sm--line-height: inherit;
+  --text-md--line-height: inherit;
+  --text-lg--line-height: inherit;
+  --text-xl--line-height: inherit;
+  --text-2xl--line-height: inherit;
+  --text-3xl--line-height: inherit;
+  --text-4xl--line-height: inherit;
   --leading-tight: var(--leading-tight);
   --leading-normal: var(--leading-normal);
 
@@ -101,4 +114,166 @@
 @utility ui-glass {
   -webkit-backdrop-filter: var(--glass-settings-filter);
   backdrop-filter: var(--glass-settings-filter);
+}
+
+@utility ui-menu {
+  min-width: 180px;
+  padding: var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  color: var(--app-text);
+  box-shadow: var(--app-shadow-md);
+  font-size: var(--font-md);
+}
+
+@utility ui-menu-item {
+  width: 100%;
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--app-text);
+  font: inherit;
+  font-size: var(--font-md);
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 1px solid var(--app-focus-ring);
+    outline-offset: 1px;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--app-hover);
+  }
+
+  &[data-selected="true"] {
+    background: var(--app-selected);
+    color: var(--app-text);
+  }
+
+  &:active:not(:disabled) {
+    background: var(--app-selected);
+  }
+
+  &.is-danger {
+    color: var(--app-error);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+@utility ui-menu-shortcut {
+  margin-left: auto;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+}
+
+@utility ui-menu-separator {
+  height: 1px;
+  margin: var(--space-xs) 0;
+  background: var(--app-border);
+}
+
+@utility theme-swatches {
+  display: flex;
+  gap: var(--space-xs);
+
+  & i {
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--radius-sm);
+  }
+}
+
+@utility context-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 198px;
+  max-height: min(420px, calc(100vh - var(--space-2xl)));
+  overflow-y: auto;
+  padding: var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  box-shadow: var(--app-shadow-md);
+
+  & button {
+    width: 100%;
+    min-height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    padding: 0 var(--space-sm);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--app-text);
+    text-align: left;
+    font: inherit;
+    font-size: var(--font-md);
+    cursor: pointer;
+  }
+
+  & .ui-menu-item .ui-button-content {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+  }
+
+  & button:hover,
+  & button:focus-visible {
+    background: var(--app-hover);
+    color: var(--app-text);
+  }
+
+  & button:focus-visible {
+    outline: 1px solid var(--app-focus-ring);
+    outline-offset: -1px;
+  }
+
+  & button.danger-item,
+  & button.is-danger {
+    color: var(--app-error);
+  }
+
+  & button.danger-item:hover,
+  & button.is-danger:hover {
+    color: var(--app-error);
+  }
+
+  & kbd {
+    margin: auto;
+    color: var(--app-muted);
+    font-family: var(--font-code);
+    font-size: var(--font-xs);
+  }
+
+  & button:disabled {
+    opacity: 0.38;
+    cursor: default;
+  }
+
+  & button:disabled:hover {
+    background: transparent;
+    color: inherit;
+  }
+}
+
+@utility menu-divider {
+  height: 1px;
+  margin: var(--space-xs) 0;
+  background: var(--app-border);
 }

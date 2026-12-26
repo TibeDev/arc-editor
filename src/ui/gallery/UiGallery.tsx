@@ -24,16 +24,15 @@ import {
 } from "../index";
 import type { ViewMode } from "../ViewSwitch/ViewSwitch";
 import { APP_THEMES, BUILTIN_THEMES, DEFAULT_THEME, loadSettings, themeCss } from "../../lib/settings";
-import "./UiGallery.css";
 
 function Example({ code }: { code: string }) {
-  return <pre className="ui-gallery-example">{code}</pre>;
+  return <pre className="ui-gallery-example m-0 p-lg overflow-auto border border-app-border rounded-md bg-app-input text-app-secondary text-sm leading-normal">{code}</pre>;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="ui-gallery-section">
-      <h2>{title}</h2>
+    <section className="ui-gallery-section py-2xl border-b border-app-border">
+      <h2 className="mt-0 mb-lg text-app-secondary text-lg">{title}</h2>
       {children}
     </section>
   );
@@ -53,17 +52,17 @@ export default function UiGallery() {
   return (
     <>
       <style>{themeCss(theme, settings)}</style>
-      <main className={`app-shell ui-gallery app-theme-${appTheme.id}`}>
-        <header className="ui-gallery-header">
+      <main className={`app-shell ui-gallery block h-auto min-h-screen overflow-auto p-3xl bg-app-canvas text-app-text app-theme-${appTheme.id}`}>
+        <header className="ui-gallery-header flex items-start justify-between gap-lg pb-xl border-b border-app-border">
           <div>
-            <h1>Arc UI gallery</h1>
-            <p>Dev-only. Rendered with the active app and editor theme tokens.</p>
+            <h1 className="mt-0 mb-xs text-2xl">Arc UI gallery</h1>
+            <p className="m-0 text-app-muted text-md">Dev-only. Rendered with the active app and editor theme tokens.</p>
           </div>
           <Badge tone="accent">?ui</Badge>
         </header>
 
         <Section title="Button">
-          <div className="ui-gallery-row">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <Button variant="primary">Primary</Button>
             <Button variant="secondary">Secondary</Button>
             <Button variant="ghost">Ghost</Button>
@@ -72,7 +71,7 @@ export default function UiGallery() {
             <Button variant="secondary" disabled>Disabled</Button>
             <Button variant="primary" size="sm">Small</Button>
           </div>
-          <div className="ui-gallery-row">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <Button variant="secondary" iconOnly aria-label="Add"><Plus size={14} /></Button>
             <Button variant="primary" iconOnly aria-label="Upload"><Upload size={14} /></Button>
           </div>
@@ -80,7 +79,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="IconButton">
-          <div className="ui-gallery-row">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <IconButton label="Add"><Plus size={15} /></IconButton>
             <IconButton label="Search" variant="secondary"><Search size={15} /></IconButton>
             <IconButton label="Delete" active><Trash2 size={15} /></IconButton>
@@ -91,7 +90,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="Input and Field">
-          <div className="ui-gallery-grid">
+          <div className="ui-gallery-grid grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-lg mb-lg">
             <Field label="Repository" hint="Owner/name">
               <Input placeholder="openai/whisper" />
             </Field>
@@ -109,7 +108,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="Select">
-          <div className="ui-gallery-grid">
+          <div className="ui-gallery-grid grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-lg mb-lg">
             <Field label="Branch">
               <Select
                 ariaLabel="Branch"
@@ -136,7 +135,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="Dialog">
-          <div className="ui-gallery-row">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <Button onClick={() => setDialog("sm")}>Small</Button>
             <Button onClick={() => setDialog("md")}>Medium</Button>
             <Button onClick={() => setDialog("lg")}>Large</Button>
@@ -146,7 +145,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="Badge">
-          <div className="ui-gallery-row">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <Badge>Neutral</Badge>
             <Badge tone="accent">Accent</Badge>
             <Badge tone="success" dot>Passing</Badge>
@@ -157,7 +156,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="ViewSwitch">
-          <div className="ui-gallery-row">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <ViewSwitch value={viewMode} onChange={setViewMode} />
             <ViewSwitch value="grid" onChange={() => undefined} />
           </div>
@@ -165,7 +164,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="EmptyState">
-          <div className="ui-gallery-grid">
+          <div className="ui-gallery-grid grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-lg mb-lg">
             <EmptyState
               icon={<Inbox size={22} />}
               title="No plugins installed"
@@ -179,7 +178,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="Card">
-          <div className="ui-gallery-grid">
+          <div className="ui-gallery-grid grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-lg mb-lg">
             <Card header="Identity" actions={<Button size="sm">Edit</Button>} footer={<Button size="sm" variant="ghost">Cancel</Button>}>
               <p>user@example.com</p>
             </Card>
@@ -192,7 +191,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="Menu pattern (CSS only)">
-          <div className="ui-menu ui-gallery-menu" role="menu">
+          <div className="ui-menu ui-gallery-menu w-[220px]" role="menu">
             <button type="button" className="ui-menu-item" role="menuitem">New file<span className="ui-menu-shortcut">Ctrl+N</span></button>
             <button type="button" className="ui-menu-item" data-selected="true" role="menuitem">Open</button>
             <button type="button" className="ui-menu-item" role="menuitem" disabled>Disabled</button>
@@ -202,18 +201,8 @@ export default function UiGallery() {
           <Example code={`<div className="ui-menu" role="menu">\n  <button className="ui-menu-item" role="menuitem">Open</button>\n  <div className="ui-menu-separator" role="separator" />\n  <button className="ui-menu-item is-danger" role="menuitem">Delete</button>\n</div>`} />
         </Section>
 
-        <Section title="Tailwind tokens">
-          <div className="ui-gallery-row">
-            <button type="button" className="ui-gallery-token-smoke ui-glass flex items-center gap-sm rounded-lg border border-app-border bg-app-raised p-lg text-md text-app-text shadow-sm z-popover hover:bg-app-hover focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-1" data-state="open" aria-expanded="true">
-              <span className="text-app-muted">Token utilities</span>
-              <span className="font-code text-sm text-app-accent">bg-app-raised</span>
-            </button>
-          </div>
-          <Example code={`<div className="ui-glass flex items-center gap-sm rounded-lg border border-app-border bg-app-raised p-lg text-md text-app-text shadow-sm z-popover hover:bg-app-hover">...</div>`} />
-        </Section>
-
         <Section title="Motion recipes">
-          <div className="ui-gallery-row">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <Spinner size="sm" />
             <Spinner />
             <Skeleton width="120px" height="20px" />
@@ -225,7 +214,7 @@ export default function UiGallery() {
             </Button>
             <Button variant="primary" onClick={showSaved}>{saved ? "Saved" : "Save"}</Button>
           </div>
-          <div className="ui-gallery-row">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <div className="ui-motion-panel">Panel recipe</div>
             <div className="ui-motion-banner">Banner recipe</div>
             <div className="ui-motion-list-item">List item recipe</div>
@@ -235,12 +224,22 @@ export default function UiGallery() {
 <IconSwap stateKey={on ? "on" : "off"}>{on ? <Check size={16} /> : <Plus size={16} />}</IconSwap>
 const { active, show } = useTransientState();`} />
         </Section>
+        <Section title="Tailwind tokens">
+          <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
+            <button type="button" className="ui-gallery-token-smoke ui-glass flex items-center gap-sm rounded-lg border border-app-border bg-app-raised p-lg text-md text-app-text shadow-sm z-popover hover:bg-app-hover focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-1" data-state="open" aria-expanded="true">
+              <span className="text-app-muted">Token utilities</span>
+              <span className="font-code text-sm text-app-accent">bg-app-raised</span>
+            </button>
+          </div>
+          <Example code={`<div className="ui-glass flex items-center gap-sm rounded-lg border border-app-border bg-app-raised p-lg text-md text-app-text shadow-sm z-popover hover:bg-app-hover">...</div>`} />
+        </Section>
+
       <Dialog
         open={dialog !== null}
         title={dialog === "settings" ? "Settings variant" : "Dialog title"}
         description="Escape, backdrop click, and focus return follow the shared dialog behavior."
         size={dialog === "settings" ? "lg" : dialog ?? "md"}
-        className={dialog === "settings" ? "ui-dialog-settings-demo" : undefined}
+        className={dialog === "settings" ? "ui-dialog-settings-demo h-[min(600px,calc(100vh-48px))]" : undefined}
         closeButton
         onClose={() => setDialog(null)}
         footer={<><Button variant="ghost" onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary" onClick={() => setDialog(null)}>Confirm</Button></>}

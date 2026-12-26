@@ -1,14 +1,3 @@
 @import "./app/base.css";
-@import "./app/explorer.css";
-@import "./app/editor.css";
-@import "./app/feedback.css";
 @import "./app/file-icons.css";
-@import "./app/welcome.css";
-@import "./app/explorer-edit.css";
-@import "./app/menus.css";
-@import "./app/editor-layout.css";
-@import "./app/toolbar.css";
-@import "./app/terminal.css";
-@import "./app/editor-drop.css";
-@import "./app/shell.css";
-@import "./app/screen.css";
+@import "./app/editor.css";

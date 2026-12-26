@@ -808,3 +808,23 @@
     transition: none;
   }
 }
+
+.settings-row .arc-select-trigger {
+  height: var(--control-height-md);
+  padding: 0 var(--space-sm);
+  border-color: var(--app-border);
+  border-radius: var(--radius-sm);
+  background: var(--app-input);
+  color: var(--app-text);
+  font-size: var(--font-lg);
+}
+
+.settings-row .arc-select-trigger:hover:not(:disabled) {
+  border-color: var(--app-focus-ring);
+}
+
+.settings-row .arc-select-trigger:focus-visible {
+  border-color: var(--app-focus-ring);
+  outline: 1px solid var(--app-focus-ring);
+  outline-offset: 1px;
+}

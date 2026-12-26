@@ -2,7 +2,7 @@
   "totals": {
     "rawButtons": 40,
     "rawInputs": 7,
-    "hex": 20,
+    "hex": 15,
     "forbiddenTokens": 0,
     "rawFontSizes": 0,
     "literalSpacing": 23,
@@ -49,10 +49,7 @@
       "src/components/settings/common/shared.tsx": 2
     },
     "hex": {
-      "src/styles/app/feedback.css": 1,
       "src/styles/app/file-icons.css": 13,
-      "src/styles/app/menus.css": 2,
-      "src/styles/app/toolbar.css": 2,
       "src/styles/pluginExtensions.css": 2
     },
     "forbiddenTokens": {},

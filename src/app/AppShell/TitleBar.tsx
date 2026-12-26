@@ -30,6 +30,17 @@ const resizeHandles: Array<{ direction: ResizeDirection; className: string }> = 
   { direction: 'SouthWest', className: 'south-west' },
 ];
 
+const resizeHandleClasses = {
+  north: 'top-0 left-sm right-sm h-xs cursor-ns-resize',
+  south: 'bottom-0 left-sm right-sm h-xs cursor-ns-resize',
+  east: 'top-sm right-0 bottom-sm w-xs cursor-ew-resize',
+  west: 'top-sm left-0 bottom-sm w-xs cursor-ew-resize',
+  'north-east': 'top-0 right-0 w-sm h-sm cursor-nesw-resize',
+  'north-west': 'top-0 left-0 w-sm h-sm cursor-nwse-resize',
+  'south-east': 'bottom-0 right-0 w-sm h-sm cursor-nwse-resize',
+  'south-west': 'bottom-0 left-0 w-sm h-sm cursor-nesw-resize',
+} as const;
+
 export default function TitleBar({ light, center }: { light: boolean; center?: ReactNode }) {
   const [fullscreen, setFullscreen] = useState(false);
   const brand = brandAssets(light);
@@ -59,22 +70,22 @@ export default function TitleBar({ light, center }: { light: boolean; center?: R
 
   return (
     <>
-      <header className="titlebar" data-tauri-drag-region>
-        <div className="titlebar-brand" data-tauri-drag-region>
-          <img src={brand.mark} alt="Arc" draggable={false} />
+      <header className="titlebar fixed top-0 left-0 right-0 h-titlebar flex items-stretch bg-transparent select-none z-titlebar" data-tauri-drag-region>
+        <div className="titlebar-brand flex-none flex items-center pl-lg pr-sm pointer-events-none" data-tauri-drag-region>
+          <img className="block size-[20px]" src={brand.mark} alt="Arc" draggable={false} />
         </div>
-        {center ? <div className="titlebar-center">{center}</div> : null}
-        <div className="titlebar-drag" data-tauri-drag-region />
-        <div className="titlebar-controls">
+        {center ? <div className="titlebar-center absolute top-0 bottom-0 left-1/2 -translate-x-1/2 flex items-center pointer-events-auto">{center}</div> : null}
+        <div className="titlebar-drag flex-1 min-w-0" data-tauri-drag-region />
+        <div className="titlebar-controls flex items-stretch flex-none">
           <button type="button"
-            className="titlebar-button"
+            className="titlebar-button w-[34px] grid place-items-center bg-transparent text-app-muted border-0 hover:text-app-text"
             aria-label="Minimize window"
             onClick={() => withWindow((window) => void window.minimize())}
           >
             <Minus size={14} />
           </button>
           <button type="button"
-            className="titlebar-button"
+            className="titlebar-button w-[34px] grid place-items-center bg-transparent text-app-muted border-0 hover:text-app-text"
             aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             aria-pressed={fullscreen}
             onClick={() =>
@@ -84,7 +95,7 @@ export default function TitleBar({ light, center }: { light: boolean; center?: R
             {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
           <button type="button"
-            className="titlebar-button titlebar-close"
+            className="titlebar-button titlebar-close w-[34px] grid place-items-center bg-transparent text-app-muted border-0 hover:text-app-error"
             aria-label="Close window"
             onClick={() => withWindow((window) => void window.close())}
           >
@@ -96,7 +107,7 @@ export default function TitleBar({ light, center }: { light: boolean; center?: R
         {resizeHandles.map((handle) => (
           <span
             key={handle.direction}
-            className={`window-resize-handle ${handle.className}`}
+            className={`window-resize-handle fixed z-window-resize bg-transparent ${handle.className} ${resizeHandleClasses[handle.className as keyof typeof resizeHandleClasses]}`}
             onPointerDown={(event) => {
               event.preventDefault();
               withWindow((window) =>
