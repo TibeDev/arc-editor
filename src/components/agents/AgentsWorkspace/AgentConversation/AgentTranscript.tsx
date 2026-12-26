@@ -178,9 +178,24 @@ function CopyButton({ text }: { text: string }) {
 
 function ItemView({ item }: { item: AgentItem }) {
   if (item.kind === "user") {
+    const attachments = item.attachments ?? [];
     return (
       <article className="agents-message agents-message-user">
-        <div className="agents-message-bubble">{item.text}</div>
+        <div className="agents-message-bubble">
+          {item.text ? item.text : null}
+          {attachments.length ? (
+            <div className="agents-message-attachments">
+              {attachments.map((attachment, index) => (
+                <img
+                  key={`${attachment.name}-${index}`}
+                  className="agents-message-image"
+                  src={attachment.dataUrl}
+                  alt={attachment.name.trim() || "Attached image"}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
       </article>
     );
   }

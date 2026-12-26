@@ -22,7 +22,6 @@ import {
   touchesRename,
 } from "../fsEvents";
 import {
-  AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
   GITHUB_TAB_KEY,
   ISSUES_TAB_KEY,
@@ -48,15 +47,20 @@ export type AppStores = {
 export function createOrchestrator(stores: AppStores) {
   const { shell, preferences, workspace, editor, terminals, fileTree } = stores;
 
+  const showEditor = () => shell.setScreen("editor");
   const openGithubPanel = () => {
     if (!workspace.getState().workspace) {
       shell.setMessage("Open a folder first.");
       return;
     }
     editor.showTab(GITHUB_TAB_KEY);
+    showEditor();
   };
-  const openIssuesPanel = () => editor.showTab(ISSUES_TAB_KEY);
-  const openAgentsPanel = () => editor.showTab(AGENTS_TAB_KEY);
+  const openIssuesPanel = () => {
+    editor.showTab(ISSUES_TAB_KEY);
+    showEditor();
+  };
+  const openAgentsPanel = () => shell.setScreen("agents");
   const startIssueChat = (seed: IssueChatSeed) => {
     agentsStore.queueChatSeed(seed);
     openAgentsPanel();
@@ -65,10 +69,14 @@ export function createOrchestrator(stores: AppStores) {
     rememberSettingsCategory("remote");
     shell.setSettingsOpen(true);
   };
-  const openPluginPanel = () => editor.showTab(PLUGIN_TAB_KEY);
+  const openPluginPanel = () => {
+    editor.showTab(PLUGIN_TAB_KEY);
+    showEditor();
+  };
   const openBuilderPanel = () => {
     shell.setBuilderIntent(undefined, true);
     editor.showTab(BUILDER_TAB_KEY);
+    showEditor();
   };
   const openBuilderForTheme = () => {
     openBuilderPanel();
@@ -251,6 +259,7 @@ export function createOrchestrator(stores: AppStores) {
         : path;
       if (!selected) return;
       if (selected === workspace.getState().workspace) {
+        showEditor();
         shell.setMessage("");
         return;
       }
@@ -259,6 +268,7 @@ export function createOrchestrator(stores: AppStores) {
         return;
       }
       if (!(await editor.saveDirtyRef.current())) return;
+      showEditor();
       editor.flushCurrentSession();
       editor.sessionGate.begin();
       localStorage.setItem("arc.lastWorkspace", selected);
@@ -266,10 +276,7 @@ export function createOrchestrator(stores: AppStores) {
       terminals.closeAllTerminals();
       workspace.setWorkspace(selected);
       workspace.setFiles([]);
-      const hadAgentsTab = editor
-        .getState()
-        .groups.some((group) => group.tabs.includes(AGENTS_TAB_KEY));
-      editor.resetWorkspaceEditor(hadAgentsTab);
+      editor.resetWorkspaceEditor();
       workspace.allowedHiddenPaths.current.clear();
       for (const batch of fileTree.getState().undoStack)
         for (const entry of batch.entries)

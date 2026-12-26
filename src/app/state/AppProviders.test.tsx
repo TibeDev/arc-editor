@@ -51,7 +51,7 @@ vi.mock("../../lib/appThemes", () => ({
 }));
 
 function Harness() {
-  const { editor, shell } = useAppStores();
+  const { shell } = useAppStores();
   const message = useShell((state) => state.message);
   const activePath = useEditor((state) => state.groups[0].activePath);
   return (
@@ -59,7 +59,7 @@ function Harness() {
       <span data-testid="message">{message}</span>
       <Button
         onClick={() => {
-          editor.showTab("internal:agents");
+          shell.setScreen("agents");
           shell.setMessage("opened");
         }}
       >

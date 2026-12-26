@@ -118,6 +118,8 @@ export function PluginHostProvider({ children }: { children: ReactNode }) {
       stores.appCommandsRef.current as PluginCommandDefinition[],
     showTab: editor.showTab,
     lastActiveEditorPath,
+    showEditor: () => shell.setScreen("editor"),
+    isAgentsScreen: () => shell.getState().screen === "agents",
   });
 
   useEffect(() => {

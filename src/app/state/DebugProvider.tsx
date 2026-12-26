@@ -19,22 +19,26 @@ export function DebugProvider({ children }: { children: ReactNode }) {
     (editorState.openFiles.some((file) => file.path === lastActivePath)
       ? lastActivePath
       : undefined);
+  const showEditorTab = (key: string) => {
+    editor.showTab(key);
+    shell.setScreen("editor");
+  };
   const debug = useDebugController({
     workspace: workspacePath,
     activeFile,
     settings,
     debugAdapters: plugin.pluginRuntime.debugAdapters,
-    showTab: editor.showTab,
+    showTab: showEditorTab,
     openTerminal: terminals.openRunTerminal,
     openFile: (file) => editor.openFile(file),
     revealLine: (relativePath, line) => editor.setRevealLine(relativePath, line),
     setMessage: shell.setMessage,
   });
   const openRunDebugPanel = () => {
-    editor.showTab(RUN_DEBUG_TAB_KEY);
+    showEditorTab(RUN_DEBUG_TAB_KEY);
     void debug.refreshConfigs();
   };
-  const openDebugConsole = () => editor.showTab(DEBUG_CONSOLE_TAB_KEY);
+  const openDebugConsole = () => showEditorTab(DEBUG_CONSOLE_TAB_KEY);
   const toggleBreakpointAtActiveLine = () => {
     const state = editor.getState();
     const group = state.groups.find(

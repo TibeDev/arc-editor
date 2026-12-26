@@ -400,6 +400,7 @@ pub(in crate::agent::manager) fn flush_pending(
                     status: None,
                     message: None,
                     subagent_id,
+                    attachments: None,
                     created_at: iso_now(),
                 });
                 items.len() - 1
@@ -583,6 +584,7 @@ pub(in crate::agent::manager) fn apply_subagent_event(
                     status: None,
                     message: None,
                     subagent_id: None,
+                    attachments: None,
                     created_at: iso_now(),
                 },
             );
@@ -609,6 +611,7 @@ pub(in crate::agent::manager) fn apply_subagent_event(
                     status: None,
                     message: None,
                     subagent_id: None,
+                    attachments: None,
                     created_at: iso_now(),
                 },
             );
@@ -893,6 +896,7 @@ pub(in crate::agent::manager) fn apply_event(
                 status: None,
                 message: None,
                 subagent_id: None,
+                attachments: None,
                 created_at: iso_now(),
             };
             append_item(sink, &mut state, &thread_id, item);
@@ -915,6 +919,7 @@ pub(in crate::agent::manager) fn apply_event(
                 status: None,
                 message: None,
                 subagent_id: None,
+                attachments: None,
                 created_at: iso_now(),
             };
             append_item(sink, &mut state, &thread_id, item);

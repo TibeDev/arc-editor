@@ -50,6 +50,7 @@ pub(super) fn open_run(
     thread_id: &str,
     text: &str,
     item_prefix: &str,
+    attachments: &[AgentAttachment],
 ) -> Result<OpenedRun, String> {
     let index = thread_index(state, thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     let now = iso_now();
@@ -86,6 +87,11 @@ pub(super) fn open_run(
         status: None,
         message: None,
         subagent_id: None,
+        attachments: if attachments.is_empty() {
+            None
+        } else {
+            Some(attachments.to_vec())
+        },
         created_at: iso_now(),
     };
     state
@@ -517,6 +523,7 @@ pub(super) fn fail_run(
             status: None,
             message: Some(error.to_string()),
             subagent_id: None,
+            attachments: None,
             created_at: iso_now(),
         },
     );
@@ -711,6 +718,7 @@ mod tests {
             status: None,
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: "now".into(),
         };
         append_item(&sink, &mut state, "thread-1", item.clone());

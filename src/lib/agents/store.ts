@@ -10,6 +10,7 @@ import { errorMessage } from "../errors";
 import { lastFolderFor } from "./folders";
 import type {
   AgentApproval,
+  AgentAttachment,
   AgentComputer,
   AgentFolder,
   AgentItem,
@@ -1522,7 +1523,12 @@ export const store = {
     await agentsApi.terminalSession(threadId, true);
     return store.launchTerminal(threadId, true);
   },
-  async send(threadId: string, text: string, model?: AgentModelRef) {
+  async send(
+    threadId: string,
+    text: string,
+    model?: AgentModelRef,
+    attachments?: AgentAttachment[],
+  ) {
     const thread = state.threads.find((entry) => entry.id === threadId);
     if (isTerminalProvider(thread?.providerInstanceId)) {
       return;
@@ -1559,7 +1565,7 @@ export const store = {
       }
     }
     try {
-      await agentsApi.send(threadId, text, model);
+      await agentsApi.send(threadId, text, model, attachments);
       setState({ error: "" });
     } catch (error) {
       const message = errorMessage(error);
@@ -1586,7 +1592,7 @@ export const store = {
           setState({ status });
         }
         await loadCatalog(status.instanceId, peer);
-        await agentsApi.send(threadId, text, model);
+        await agentsApi.send(threadId, text, model, attachments);
         setState({ error: "" });
       } catch (retryError) {
         setIdle(threadId);

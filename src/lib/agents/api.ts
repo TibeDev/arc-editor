@@ -1,6 +1,7 @@
 import { invoke, listen } from "../transport";
 import type {
   AgentApproval,
+  AgentAttachment,
   AgentComputer,
   AgentFolder,
   AgentItem,
@@ -128,11 +129,17 @@ export const agentsApi = {
     invoke<void>("agent_thread_archive", { threadId, archived }),
   deleteThread: (threadId: string) =>
     invoke<void>("agent_thread_delete", { threadId }),
-  send: (threadId: string, text: string, model?: AgentModelRef) =>
+  send: (
+    threadId: string,
+    text: string,
+    model?: AgentModelRef,
+    attachments?: AgentAttachment[],
+  ) =>
     invoke<string>("agent_thread_send", {
       threadId,
       text,
       model: model ?? null,
+      attachments: attachments?.length ? attachments : null,
     }),
   terminalLaunch: (threadId: string, fresh = false) =>
     invoke<AgentTerminalLaunch>("agent_terminal_launch", { threadId, fresh }),

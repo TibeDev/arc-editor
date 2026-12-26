@@ -3,16 +3,12 @@ import { IconButton } from "../../ui";
 import { brandAssets } from "../brand";
 
 export function WelcomeScreen({
-  message,
-  notificationsEnabled,
   light,
   onOpenTerminal,
   onOpenPlugins,
   onOpenSettings,
   onOpenWorkspace,
 }: {
-  message: string;
-  notificationsEnabled: boolean;
   light: boolean;
   onOpenTerminal: () => void;
   onOpenPlugins: () => void;
@@ -126,13 +122,6 @@ export function WelcomeScreen({
             <span>New folder</span>
           </div>
         </div>
-        {message && notificationsEnabled && (
-          <div
-            className={`welcome-message ${message.startsWith("Could not") ? "error" : ""}`}
-          >
-            {message}
-          </div>
-        )}
       </div>
     </section>
   );

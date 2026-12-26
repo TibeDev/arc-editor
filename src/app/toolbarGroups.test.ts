@@ -57,6 +57,32 @@ describe("parseToolbarLayout", () => {
     });
     expect(parseToolbarLayout(raw, null).order).toEqual(["group:g:one"]);
   });
+
+  it("strips the retired agents toolbar item from stored layouts", () => {
+    const raw = JSON.stringify({
+      version: 1,
+      groups: [{ id: "g:one", label: "Views", items: ["agents", "github", "issues"] }],
+      order: ["agents", "group:g:one", "terminal", "agents"],
+    });
+    expect(parseToolbarLayout(raw, null)).toEqual({
+      version: 1,
+      groups: [{ id: "g:one", label: "Views", items: ["github", "issues"] }],
+      order: ["group:g:one", "terminal"],
+    });
+    expect(
+      parseToolbarLayout(null, JSON.stringify(["terminal", "agents", "github"])).order,
+    ).toEqual(["terminal", "github"]);
+    expect(
+      parseToolbarLayout(
+        JSON.stringify({
+          version: 1,
+          groups: [{ id: "g:only", label: "Agents", items: ["agents"] }],
+          order: ["group:g:only"],
+        }),
+        null,
+      ),
+    ).toEqual({ version: 1, groups: [], order: [] });
+  });
 });
 
 describe("toolbar group helpers", () => {

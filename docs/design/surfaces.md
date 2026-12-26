@@ -2,9 +2,9 @@
 
 Anatomy of each surface type, measured from the code on 2026-12-04. Copy the reference file's structure and classes; do not invent a new layout. Reference images live in `screens/` as `<surface>-<theme>-<wide|narrow>.png`.
 
-## Editor-tab panel (Git, Plugins, Build, Agents)
+## Editor-tab panel (Git, Plugins, Build)
 
-Opens as an editor tab inside `.editor-pane`.
+Opens as an editor tab inside `.editor-pane`. Agents is a separate screen with the shared title bar and sidebar chrome.
 
 | Part | Value |
 | --- | --- |
@@ -36,9 +36,10 @@ Reference: `src/components/settings/SettingsPanel.tsx`. New settings follow `.cl
 | --- | --- |
 | File explorer | 244 px default, 140 px minimum, heading 36 px |
 | Tree row | 26 px tall, padding `0 8px`, `--space-sm` gap, 14 px icons |
-| Agents sidebar | padding 16 px, `--space-xl` between blocks, search row 44 px, rows nested by project, inline row actions appear on hover |
+| Agents sidebar | padding 16 px, `--space-xl` between blocks, search row 44 px, rows nested by project, inline row actions appear on hover; desktop adds settings top action, account footer, and a collapsed 30 px rail |
+| Agents terminal dock | below the conversation beside the sidebar, 240 px default, visible header with close button and horizontal resizer |
 
-References: the file tree region in `src/App.tsx` (`grep -n "#region File tree" src/App.tsx`) and `src/components/agents/AgentsWorkspace/AgentSidebar/AgentSidebar.tsx`. Screens: `screens/app-*.png`, `screens/agents-*.png`.
+References: `src/app/AppShell/FileExplorer.tsx` and `src/components/agents/AgentsWorkspace/AgentSidebar/AgentSidebar.tsx`. Screens: `screens/app-*.png`, `screens/agents-*.png`.
 
 ## Dialog
 

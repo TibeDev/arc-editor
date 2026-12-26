@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   PanelLeftClose,
   PanelLeftOpen,
@@ -8,6 +8,7 @@ import {
 import { Button, IconButton } from "../../../../ui";
 import { showArcDialog } from "../../../../lib/dialog";
 import type {
+  AgentAttachment,
   AgentComputer,
   AgentModel,
   AgentModelRef,
@@ -31,7 +32,6 @@ import ProviderIcon from "../../../common/ProviderIcon";
 import AgentTranscript from "./AgentTranscript";
 import OpenInEditorButton from "./OpenInEditorButton/OpenInEditorButton";
 import ProjectSwitcher from "./AgentProjectSwitcher";
-import { describeGitBranch, useGitBranch } from "../../common/useGitBranch";
 
 
 function formatWorked(startedAt: string, endedAt: string): string {
@@ -158,11 +158,6 @@ export default function AgentConversation({
   const providerChanged = providerId !== thread.providerInstanceId;
   const host = useAgentsHost();
   const openPath = allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath;
-  const topbarBranchEntry = useGitBranch(openPath);
-  const topbarBranch = describeGitBranch(
-    topbarBranchEntry,
-    allowWorktreeOpen ? thread.worktreePath : undefined,
-  );
   const selectedProvider = providers.find((entry) => entry.id === providerId);
   const terminalProvider =
     selectedProvider?.kind === "terminal" ? selectedProvider : undefined;
@@ -212,8 +207,6 @@ export default function AgentConversation({
           entry.modelID === thread.model?.modelID,
       )
     : undefined;
-  const topbarModelName =
-    conversationModelEntry?.name ?? thread.model?.modelID ?? "No model";
   const child =
     subagentDetail && subagentDetail.subagent.threadId === thread.id
       ? subagentDetail
@@ -300,7 +293,7 @@ export default function AgentConversation({
     !child && !terminalProvider && !started && pending.length === 0;
   const chatTitle = thread.title.trim() || "New chat";
 
-  const send = async (text: string) => {
+  const send = async (text: string, attachments?: AgentAttachment[]) => {
     if (!(await ensureProjectTrusted(project))) return;
     if (
       confirmDirtyFiles &&
@@ -330,7 +323,7 @@ export default function AgentConversation({
       if (providerChanged) {
         await store.setThreadProvider(thread.id, providerId);
       }
-      await store.send(thread.id, text, selectedModel);
+      await store.send(thread.id, text, selectedModel, attachments);
     } catch (error) {
       setHandoffState((current) =>
         current.threadId === thread.id ? { ...current, active: false } : current,
@@ -359,7 +352,7 @@ export default function AgentConversation({
     <AgentComposer
       seedText={composerInsert}
       shortcutEnabled={focused}
-      onSend={(text) => void send(text)}
+      onSend={(text, attachments) => void send(text, attachments)}
       onStop={() => void store.interrupt(thread.id)}
       busy={busy}
       commands={catalogs[providerId]?.commands ?? []}
@@ -395,6 +388,44 @@ export default function AgentConversation({
     />
   );
 
+  const stageRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const stageKey = showStartScreen
+    ? "start"
+    : child
+      ? "child"
+      : terminalProvider
+        ? "terminal"
+        : "conversation";
+  useEffect(() => {
+    const stage = stageRef.current;
+    const dock = dockRef.current;
+    if (!stage || !dock) return;
+    const update = () => {
+      const transcript = stage.querySelector<HTMLElement>(".agents-transcript");
+      const atBottom =
+        transcript !== null &&
+        transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 48;
+      stage.style.setProperty(
+        "--agents-dock-height",
+        `${Math.ceil(dock.getBoundingClientRect().height)}px`,
+      );
+      if (atBottom && transcript) transcript.scrollTop = transcript.scrollHeight;
+    };
+    update();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(update);
+    observer?.observe(dock);
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      stage.style.removeProperty("--agents-dock-height");
+    };
+  }, [stageKey]);
+
   return (
     <section
       className={`agents-conversation${showStartScreen ? " agents-conversation-start" : ""}`}
@@ -417,20 +448,6 @@ export default function AgentConversation({
           ) : null}
           <div className="agents-chat-topbar-heading">
             <span className="agents-chat-topbar-title">{chatTitle}</span>
-            <span className="agents-chat-topbar-meta">
-              <span className="agents-chat-topbar-project" title={projectPath}>
-                {projectPath}
-              </span>
-              <span className="agents-chat-topbar-model">{topbarModelName}</span>
-              {topbarBranch ? (
-                <span
-                  className={`agents-chat-topbar-branch${topbarBranch.worktree ? " is-worktree" : ""}`}
-                  title={topbarBranch.title}
-                >
-                  {topbarBranch.label}
-                </span>
-              ) : null}
-            </span>
           </div>
           {host.openTerminal ? (
             <IconButton
@@ -519,7 +536,7 @@ export default function AgentConversation({
           </div>
         </div>
       ) : (
-        <>
+        <div className="agents-conversation-stage" ref={stageRef}>
           <AgentTranscript
             items={detail.items}
             questions={detail.questions}
@@ -538,34 +555,36 @@ export default function AgentConversation({
             }
             workedFor={busy ? "" : workedFor}
           />
-          {pending.length ? (
-            <div className="agents-pending">
-              {pending.map((entry) =>
-                entry.kind === "approval" ? (
-                  <AgentApprovalCard
-                    key={entry.approval.id}
-                    approval={entry.approval}
-                    onRespond={(decision) =>
-                      void store.respondApproval(entry.approval.id, decision)
-                    }
-                  />
-                ) : (
-                  <AgentQuestionCard
-                    key={entry.question.id}
-                    question={entry.question}
-                    onRespond={(answers) =>
-                      void store.respondQuestion(entry.question.id, answers)
-                    }
-                    onReject={() =>
-                      void store.rejectQuestion(entry.question.id)
-                    }
-                  />
-                ),
-              )}
-            </div>
-          ) : null}
-          {renderComposer(false)}
-        </>
+          <div className="agents-conversation-dock" ref={dockRef}>
+            {pending.length ? (
+              <div className="agents-pending">
+                {pending.map((entry) =>
+                  entry.kind === "approval" ? (
+                    <AgentApprovalCard
+                      key={entry.approval.id}
+                      approval={entry.approval}
+                      onRespond={(decision) =>
+                        void store.respondApproval(entry.approval.id, decision)
+                      }
+                    />
+                  ) : (
+                    <AgentQuestionCard
+                      key={entry.question.id}
+                      question={entry.question}
+                      onRespond={(answers) =>
+                        void store.respondQuestion(entry.question.id, answers)
+                      }
+                      onReject={() =>
+                        void store.rejectQuestion(entry.question.id)
+                      }
+                    />
+                  ),
+                )}
+              </div>
+            ) : null}
+            {renderComposer(false)}
+          </div>
+        </div>
       )}
     </section>
   );

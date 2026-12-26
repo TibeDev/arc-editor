@@ -253,6 +253,7 @@ export function createFileTreeStore({
       setMessage("Open a folder first.");
       return;
     }
+    shell.setScreen("editor");
     setViewerOpen(true);
     if (directory) {
       setExpanded((current) => {

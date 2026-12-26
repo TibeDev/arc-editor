@@ -1,7 +1,5 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 import { Fragment, useEffect } from "react";
-import { X } from "lucide-react";
-import { Button, IconButton } from "../../ui";
 import type { PluginStatusItem } from "../../lib/pluginRuntime";
 import { useAppStores, useEditor, usePreferences } from "../state/AppProviders";
 import { SplitContainer } from "./SplitContainer";
@@ -17,11 +15,6 @@ export function EditorArea({
   setToolbarDrag,
   orderedToolbarItems,
   dropToolbar,
-  message,
-  notificationsEnabled,
-  messageHoveredRef,
-  setMessage,
-  onUndoDeletion,
 }: {
   pluginStatusItems: PluginStatusItem[];
   runPluginStatusItem: (item: PluginStatusItem) => Promise<void>;
@@ -61,11 +54,6 @@ export function EditorArea({
     after: boolean,
     group: boolean,
   ) => void;
-  message: string;
-  notificationsEnabled: boolean;
-  messageHoveredRef: RefObject<boolean>;
-  setMessage: (update: string | ((current: string) => string)) => void;
-  onUndoDeletion?: () => void | Promise<void>;
 }) {
   const { editor } = useAppStores();
   useEffect(() => {
@@ -165,59 +153,6 @@ export function EditorArea({
           <Fragment key={item.key}>{item.node}</Fragment>
         ))}
       </div>
-      {message && notificationsEnabled && (
-        <div
-          className={`message ${message.startsWith("Could not") ? "error" : ""}`}
-          role={message.startsWith("Could not") ? "alert" : "status"}
-          onMouseDown={(event) => {
-            event.currentTarget.style.cursor = "default";
-          }}
-          onClick={() => {
-            messageHoveredRef.current = false;
-            setMessage("");
-          }}
-          onMouseEnter={() => {
-            messageHoveredRef.current = true;
-          }}
-          onMouseLeave={() => {
-            messageHoveredRef.current = false;
-            const leaving = message;
-            window.setTimeout(
-              () =>
-                setMessage((current) => (current === leaving ? "" : current)),
-              900,
-            );
-          }}
-        >
-          <span className="message-dot" aria-hidden="true" />
-          <span className="message-text">{message}</span>
-          {onUndoDeletion && message.startsWith("Deleted ") && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="message-action"
-              onClick={(event) => {
-                event.stopPropagation();
-                messageHoveredRef.current = false;
-                void onUndoDeletion();
-              }}
-            >
-              Undo
-            </Button>
-          )}
-          <IconButton
-            className="message-dismiss"
-            label="Dismiss notification"
-            size="sm"
-            onClick={(event) => {
-              event.stopPropagation();
-              setMessage("");
-            }}
-          >
-            <X size={13} />
-          </IconButton>
-        </div>
-      )}
     </section>
   );
 }

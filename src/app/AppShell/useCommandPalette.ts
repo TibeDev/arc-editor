@@ -85,6 +85,7 @@ export function useCommandPalette({
   restartDebugging: () => void;
 }) {
   const { shell } = useAppStores();
+  const showEditor = () => shell.setScreen("editor");
   const commandPaletteOpen = useShell((state) => state.commandPaletteOpen);
   const commandQuery = useShell((state) => state.commandQuery);
   const setCommandPaletteOpen: Dispatch<SetStateAction<boolean>> = (update) =>
@@ -161,42 +162,66 @@ export function useCommandPalette({
     {
       id: "toggle-file-explorer",
       title: "Toggle File Viewer",
-      run: () => setViewerOpen((visible) => !visible),
+      run: () => {
+        showEditor();
+        setViewerOpen((visible) => !visible);
+      },
     },
     {
       id: "plugin-go-to-definition",
       title: "Go to Definition",
-      run: () => runMonacoAction("editor.action.revealDefinition"),
+      run: () => {
+        showEditor();
+        runMonacoAction("editor.action.revealDefinition");
+      },
     },
     {
       id: "plugin-find-references",
       title: "Find References",
-      run: () => runMonacoAction("editor.action.referenceSearch.trigger"),
+      run: () => {
+        showEditor();
+        runMonacoAction("editor.action.referenceSearch.trigger");
+      },
     },
     {
       id: "plugin-rename-symbol",
       title: "Rename Symbol",
-      run: () => runMonacoAction("editor.action.rename"),
+      run: () => {
+        showEditor();
+        runMonacoAction("editor.action.rename");
+      },
     },
     {
       id: "plugin-document-symbols",
       title: "Go to Document Symbol",
-      run: () => runMonacoAction("editor.action.quickOutline"),
+      run: () => {
+        showEditor();
+        runMonacoAction("editor.action.quickOutline");
+      },
     },
     {
       id: "plugin-workspace-symbols",
       title: "Go to Workspace Symbol",
-      run: () => workspaceSymbols(),
+      run: () => {
+        showEditor();
+        void workspaceSymbols();
+      },
     },
     {
       id: "plugin-code-actions",
       title: "Show Code Actions",
-      run: () => runMonacoAction("editor.action.quickFix"),
+      run: () => {
+        showEditor();
+        runMonacoAction("editor.action.quickFix");
+      },
     },
     {
       id: "plugin-signature-help",
       title: "Show Signature Help",
-      run: () => runMonacoAction("editor.action.triggerParameterHints"),
+      run: () => {
+        showEditor();
+        runMonacoAction("editor.action.triggerParameterHints");
+      },
     },
     {
       id: "save-all",
@@ -216,12 +241,16 @@ export function useCommandPalette({
     {
       id: "toggle-search",
       title: "Toggle Search",
-      run: () => setSearchOpen((visible) => !visible),
+      run: () => {
+        showEditor();
+        setSearchOpen((visible) => !visible);
+      },
     },
     {
       id: "split-editor-right",
       title: "Split Editor Right",
       run: () => {
+        showEditor();
         createSplitGroup(activeGroupId, { direction: "vertical", after: true });
       },
     },
@@ -229,6 +258,7 @@ export function useCommandPalette({
       id: "split-editor-down",
       title: "Split Editor Down",
       run: () => {
+        showEditor();
         createSplitGroup(activeGroupId, {
           direction: "horizontal",
           after: true,
@@ -239,14 +269,29 @@ export function useCommandPalette({
       id: "open-theme-maker",
       title: "Open Theme Maker",
       run: () => {
+        showEditor();
         setSettingsOpen(false);
         setThemeMakerOpen(true);
       },
     },
-    { id: "run-active-file", title: "Run Active File", run: runActiveFile },
-    { id: "debug-active-file", title: "Debug Active File", run: debugActiveFile },
-    { id: "open-run-debug", title: "Open Run & Debug", run: openRunDebugPanel },
-    { id: "open-debug-console", title: "Open Debug Console", run: openDebugConsole },
+    {
+      id: "run-active-file",
+      title: "Run Active File",
+      run: () => {
+        showEditor();
+        runActiveFile();
+      },
+    },
+    {
+      id: "debug-active-file",
+      title: "Debug Active File",
+      run: () => {
+        showEditor();
+        debugActiveFile();
+      },
+    },
+    { id: "open-run-debug", title: "Open Run & Debug", run: () => { showEditor(); openRunDebugPanel(); } },
+    { id: "open-debug-console", title: "Open Debug Console", run: () => { showEditor(); openDebugConsole(); } },
     { id: "toggle-breakpoint", title: "Toggle Breakpoint", run: toggleBreakpoint },
     { id: "stop-debugging", title: "Stop Debugging", run: stopDebugging },
     { id: "restart-debugging", title: "Restart Debugging", run: restartDebugging },

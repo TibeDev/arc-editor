@@ -217,6 +217,7 @@ mod tests {
             status: None,
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: "now".into(),
         }
     }

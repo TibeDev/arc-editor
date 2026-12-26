@@ -860,7 +860,38 @@ describe("multi-computer sources", () => {
     ]);
     await store.openThread(peerSummary.id);
     await store.send(peerSummary.id, "hello peer");
-    expect(api.send).toHaveBeenCalledWith(peerSummary.id, "hello peer", undefined);
+    expect(api.send).toHaveBeenCalledWith(
+      peerSummary.id,
+      "hello peer",
+      undefined,
+      undefined,
+    );
+  });
+
+  it("forwards attachments on send and provider restart retry", async () => {
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    await store.openThread("thread-local");
+    const attachments = [
+      { name: "shot.png", mime: "image/png", dataUrl: "data:image/png;base64,AAA" },
+    ];
+    api.send.mockRejectedValueOnce(new Error("provider not running"));
+    api.providerRestart.mockResolvedValue(status);
+    await store.send("thread-local", "see image", undefined, attachments);
+    expect(api.send).toHaveBeenNthCalledWith(
+      1,
+      "thread-local",
+      "see image",
+      undefined,
+      attachments,
+    );
+    expect(api.send).toHaveBeenNthCalledWith(
+      2,
+      "thread-local",
+      "see image",
+      undefined,
+      attachments,
+    );
   });
 
   it("starts a stopped provider on its owner computer", async () => {

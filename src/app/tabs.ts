@@ -1,5 +1,4 @@
 import {
-  AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
   GITHUB_TAB_KEY,
   ISSUES_TAB_KEY,
@@ -21,7 +20,6 @@ export type TabKind =
 export type TabIconName =
   | "git"
   | "issues"
-  | "agents"
   | "plugins"
   | "builder"
   | "run-debug"
@@ -38,7 +36,6 @@ type TabDefinition = {
 const TAB_DEFINITIONS: readonly TabDefinition[] = [
   { key: GITHUB_TAB_KEY, kind: "internal", label: "Git", icon: "git", restorable: true },
   { key: ISSUES_TAB_KEY, kind: "internal", label: "Issues", icon: "issues", restorable: true },
-  { key: AGENTS_TAB_KEY, kind: "internal", label: "Agents", icon: "agents", restorable: true },
   { key: PLUGIN_TAB_KEY, kind: "internal", label: "Plugins", icon: "plugins", restorable: true },
   { key: BUILDER_TAB_KEY, kind: "internal", label: "Build", icon: "builder", restorable: true },
   { key: RUN_DEBUG_TAB_KEY, kind: "internal", label: "Run & Debug", icon: "run-debug", restorable: false },

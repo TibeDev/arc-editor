@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Maximize2, Minimize2, Minus, X } from 'lucide-react';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -29,7 +30,7 @@ const resizeHandles: Array<{ direction: ResizeDirection; className: string }> = 
   { direction: 'SouthWest', className: 'south-west' },
 ];
 
-export default function TitleBar({ light }: { light: boolean }) {
+export default function TitleBar({ light, center }: { light: boolean; center?: ReactNode }) {
   const [fullscreen, setFullscreen] = useState(false);
   const brand = brandAssets(light);
 
@@ -62,6 +63,7 @@ export default function TitleBar({ light }: { light: boolean }) {
         <div className="titlebar-brand" data-tauri-drag-region>
           <img src={brand.mark} alt="Arc" draggable={false} />
         </div>
+        {center ? <div className="titlebar-center">{center}</div> : null}
         <div className="titlebar-drag" data-tauri-drag-region />
         <div className="titlebar-controls">
           <button type="button"

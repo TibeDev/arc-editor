@@ -180,6 +180,7 @@ pub(super) fn record_terminal_start(
         status: None,
         message: None,
         subagent_id: None,
+        attachments: None,
         created_at: now.clone(),
     };
     state

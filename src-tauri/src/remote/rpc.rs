@@ -1,5 +1,5 @@
 use crate::agent::manager;
-use crate::agent::types::{AgentModelRef, AgentSidebarEntry};
+use crate::agent::types::{AgentAttachment, AgentModelRef, AgentSidebarEntry};
 use crate::agent::AgentManager;
 use crate::process::ProcessManager;
 use crate::push::PushState;
@@ -284,6 +284,8 @@ struct ThreadSendArgs {
     text: String,
     #[serde(default)]
     model: Option<AgentModelRef>,
+    #[serde(default)]
+    attachments: Option<Vec<AgentAttachment>>,
 }
 
 #[derive(Deserialize)]
@@ -703,6 +705,7 @@ rpc!(
                 args.thread_id,
                 args.text,
                 args.model,
+                args.attachments,
             )
             .await,
         )
@@ -1272,11 +1275,26 @@ mod tests {
         assert_eq!(error, "Missing parameter: threadId");
         let args: ThreadArgs = decode(json!({ "threadId": "thread-1" })).unwrap();
         assert_eq!(args.thread_id, "thread-1");
-        assert!(decode::<ThreadSendArgs>(json!({
+        let args: ThreadSendArgs = decode(json!({
             "threadId": "thread-1",
             "text": "hi"
         }))
-        .is_ok());
+        .unwrap();
+        assert!(args.attachments.is_none());
+        let args: ThreadSendArgs = decode(json!({
+            "threadId": "thread-1",
+            "text": "",
+            "attachments": [{
+                "name": "shot.png",
+                "mime": "image/png",
+                "dataUrl": "data:image/png;base64,QUJD"
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            args.attachments.unwrap()[0].data_url,
+            "data:image/png;base64,QUJD"
+        );
         assert!(decode::<NoArgs>(Value::Null).is_ok());
     }
 

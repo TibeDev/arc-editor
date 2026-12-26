@@ -383,6 +383,87 @@ pub struct AgentRun {
     pub error: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAttachment {
+    pub name: String,
+    pub mime: String,
+    pub data_url: String,
+}
+
+impl AgentAttachment {
+    pub fn base64_payload(&self) -> &str {
+        self.data_url
+            .split_once(";base64,")
+            .map(|(_, payload)| payload)
+            .unwrap_or("")
+    }
+}
+
+pub const MAX_ATTACHMENTS: usize = 8;
+pub const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
+
+pub fn normalize_attachments(
+    attachments: Vec<AgentAttachment>,
+) -> Result<Vec<AgentAttachment>, String> {
+    if attachments.len() > MAX_ATTACHMENTS {
+        return Err(format!("Attach at most {MAX_ATTACHMENTS} images."));
+    }
+    attachments.into_iter().map(normalize_attachment).collect()
+}
+
+fn normalize_attachment(mut attachment: AgentAttachment) -> Result<AgentAttachment, String> {
+    use base64::Engine as _;
+
+    let mime = attachment.mime.trim().to_ascii_lowercase();
+    let Some((kind, subtype)) = mime.split_once('/') else {
+        return Err("Only images can be attached.".to_string());
+    };
+    if kind != "image"
+        || subtype.is_empty()
+        || subtype
+            .chars()
+            .any(|ch| !ch.is_ascii_alphanumeric() && !matches!(ch, '.' | '+' | '-'))
+    {
+        return Err("Only images can be attached.".to_string());
+    }
+    let data_url = attachment.data_url.trim();
+    let Some(rest) = data_url.strip_prefix("data:") else {
+        return Err("Attachment must be a data URL.".to_string());
+    };
+    let Some((url_mime, payload)) = rest.split_once(";base64,") else {
+        return Err("Attachment must be a base64 data URL.".to_string());
+    };
+    if !url_mime.eq_ignore_ascii_case(&mime) {
+        return Err("Attachment MIME type does not match its data URL.".to_string());
+    }
+    if payload.is_empty() {
+        return Err("Attachment is empty.".to_string());
+    }
+    if payload.len() > MAX_ATTACHMENT_BYTES.div_ceil(3) * 4 {
+        return Err("Each image must be 10 MB or smaller.".to_string());
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(payload)
+        .map_err(|_| "Attachment data is not valid base64.".to_string())?;
+    if decoded.is_empty() {
+        return Err("Attachment is empty.".to_string());
+    }
+    if decoded.len() > MAX_ATTACHMENT_BYTES {
+        return Err("Each image must be 10 MB or smaller.".to_string());
+    }
+    if base64::engine::general_purpose::STANDARD.encode(&decoded) != payload {
+        return Err("Attachment data is not valid base64.".to_string());
+    }
+    attachment.name = match attachment.name.trim() {
+        "" => "Image".to_string(),
+        name => name.to_string(),
+    };
+    attachment.mime = mime;
+    attachment.data_url = format!("data:{};base64,{}", attachment.mime, payload);
+    Ok(attachment)
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentItem {
@@ -405,6 +486,8 @@ pub struct AgentItem {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<AgentAttachment>>,
     pub created_at: String,
 }
 
@@ -564,4 +647,94 @@ pub struct ProviderStatus {
     pub active_runs: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    use super::*;
+    use base64::Engine as _;
+    use serde_json::json;
+
+    fn image(mime: &str, payload: &str) -> AgentAttachment {
+        AgentAttachment {
+            name: " photo.png ".to_string(),
+            mime: mime.to_string(),
+            data_url: format!("data:{mime};base64,{payload}"),
+        }
+    }
+
+    #[test]
+    fn normalizes_valid_attachment() {
+        let normalized = normalize_attachments(vec![AgentAttachment {
+            name: "  ".to_string(),
+            mime: " IMAGE/PNG ".to_string(),
+            data_url: "data:image/png;base64,QUJD".to_string(),
+        }])
+        .unwrap();
+        assert_eq!(
+            normalized,
+            vec![AgentAttachment {
+                name: "Image".to_string(),
+                mime: "image/png".to_string(),
+                data_url: "data:image/png;base64,QUJD".to_string(),
+            }]
+        );
+        assert_eq!(normalized[0].base64_payload(), "QUJD");
+        let single = normalize_attachments(vec![image("image/jpeg", "QUJD")]).unwrap();
+        assert_eq!(single[0].name, "photo.png");
+    }
+
+    #[test]
+    fn rejects_invalid_attachments() {
+        assert!(
+            normalize_attachments(vec![image("image/png", "QUJD"); MAX_ATTACHMENTS + 1]).is_err()
+        );
+        for attachment in [
+            image("application/pdf", "QUJD"),
+            image("image/", "QUJD"),
+            image("image/png", ""),
+            image("image/png", "not base64!"),
+            image("image/png", "QUE"),
+            AgentAttachment {
+                name: "x".to_string(),
+                mime: "image/png".to_string(),
+                data_url: "data:image/jpeg;base64,QUJD".to_string(),
+            },
+            AgentAttachment {
+                name: "x".to_string(),
+                mime: "image/png".to_string(),
+                data_url: "https://example.com/x.png".to_string(),
+            },
+        ] {
+            assert!(normalize_attachments(vec![attachment]).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_oversized_attachment() {
+        let payload = "A".repeat(MAX_ATTACHMENT_BYTES.div_ceil(3) * 4 + 4);
+        assert!(normalize_attachments(vec![image("image/png", &payload)]).is_err());
+        let payload =
+            base64::engine::general_purpose::STANDARD.encode(vec![0u8; MAX_ATTACHMENT_BYTES + 1]);
+        assert!(normalize_attachments(vec![image("image/png", &payload)]).is_err());
+    }
+
+    #[test]
+    fn attachment_wire_shape_is_camel_case() {
+        let value = serde_json::to_value(AgentAttachment {
+            name: "a.png".to_string(),
+            mime: "image/png".to_string(),
+            data_url: "data:image/png;base64,QUJD".to_string(),
+        })
+        .unwrap();
+        assert_eq!(
+            value,
+            json!({
+                "name": "a.png",
+                "mime": "image/png",
+                "dataUrl": "data:image/png;base64,QUJD"
+            })
+        );
+        assert!(serde_json::from_value::<AgentAttachment>(value).is_ok());
+    }
 }

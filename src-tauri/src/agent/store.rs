@@ -713,6 +713,7 @@ mod tests {
             status: None,
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: "2026-01-01T00:00:00.000Z".into(),
         }
     }
