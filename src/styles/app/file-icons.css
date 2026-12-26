@@ -50,28 +50,28 @@
   color: var(--app-accent);
 }
 .icon-archive {
-  color: #ffb13b;
+  color: var(--app-warning);
 }
 .icon-shell {
-  color: #4ec9b0;
+  color: var(--app-success);
 }
 .icon-audio {
-  color: #c586c0;
+  color: var(--app-syntax-string);
 }
 .icon-video {
-  color: #4fc1ff;
+  color: var(--app-accent);
 }
 .icon-pdf {
-  color: #e05252;
+  color: var(--app-error);
 }
 .icon-document {
-  color: #519aba;
+  color: var(--app-accent);
 }
 .icon-spreadsheet {
-  color: #21a366;
+  color: var(--app-success);
 }
 .icon-presentation {
-  color: #d24726;
+  color: var(--app-warning);
 }
 .editor-pane.drop-target .editor-empty {
   color: var(--app-text);

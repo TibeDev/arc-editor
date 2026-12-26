@@ -54,17 +54,17 @@ const PRESENTATION_EXTENSIONS = new Set(["ppt", "pptx", "pptm", "pps", "ppsx", "
 
 function FileIcon({ path }: { path: string }) {
   const extension = extensionOf(path);
-  if (isImagePath(path)) return <FileImage size={17} />;
-  if (AUDIO_EXTENSIONS.has(extension)) return <FileAudio size={17} />;
-  if (VIDEO_EXTENSIONS.has(extension)) return <FileVideo size={17} />;
-  if (extension === "pdf") return <FileText size={17} />;
-  if (DOCUMENT_EXTENSIONS.has(extension)) return <FileText size={17} />;
-  if (SPREADSHEET_EXTENSIONS.has(extension)) return <FileSpreadsheet size={17} />;
-  if (PRESENTATION_EXTENSIONS.has(extension)) return <Presentation size={17} />;
-  if (CODE_EXTENSIONS.has(extension)) return <FileCode size={17} />;
-  if (TEXT_EXTENSIONS.has(extension)) return <FileText size={17} />;
-  if (ARCHIVE_EXTENSIONS.has(extension)) return <FileArchive size={17} />;
-  return <File size={17} />;
+  if (isImagePath(path)) return <FileImage size={16} />;
+  if (AUDIO_EXTENSIONS.has(extension)) return <FileAudio size={16} />;
+  if (VIDEO_EXTENSIONS.has(extension)) return <FileVideo size={16} />;
+  if (extension === "pdf") return <FileText size={16} />;
+  if (DOCUMENT_EXTENSIONS.has(extension)) return <FileText size={16} />;
+  if (SPREADSHEET_EXTENSIONS.has(extension)) return <FileSpreadsheet size={16} />;
+  if (PRESENTATION_EXTENSIONS.has(extension)) return <Presentation size={16} />;
+  if (CODE_EXTENSIONS.has(extension)) return <FileCode size={16} />;
+  if (TEXT_EXTENSIONS.has(extension)) return <FileText size={16} />;
+  if (ARCHIVE_EXTENSIONS.has(extension)) return <FileArchive size={16} />;
+  return <File size={16} />;
 }
 
 function formatSize(size: number) {
@@ -423,7 +423,7 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
               className="remote-entry"
               onClick={() => setPath(parentPath(path))}
             >
-              <Folder size={17} /> ..
+              <Folder size={16} /> ..
             </button>
           </li>
         )}
@@ -439,7 +439,7 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
                 }}
               >
                 {entry.kind === "directory" ? (
-                  <Folder size={17} />
+                  <Folder size={16} />
                 ) : (
                   <FileIcon path={entry.path} />
                 )}
