@@ -63,7 +63,7 @@ Installed AppImages update automatically. Pick Stable or Beta under **Settings â
 | `Ctrl+Shift+P` | Open the command palette |
 | `Ctrl+Shift+A` | Toggle Editor and Agents screens |
 | `Ctrl+\\` / `Ctrl+Shift+\\` | Split editor vertically / horizontally |
-| `Ctrl+B` | Show or hide the file browser |
+| `Ctrl+B` | Show or hide the file browser (Editor) or sidebar (Agents) |
 | `Ctrl+Tab` | Next tab or pane |
 | `Ctrl+S` / `Ctrl+W` | Save / save and close |
 | `Ctrl+,` | Open Settings |

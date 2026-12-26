@@ -686,6 +686,7 @@ function AppShell() {
     fileClipboard,
     undoStack,
     workspace: workspacePath,
+    screen,
     pluginCommands: pluginRuntime.commands,
     pluginKeybindings: pluginRuntime.keybindings,
     conditionMatches: pluginRuntime.conditionMatches,
