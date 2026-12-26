@@ -641,7 +641,7 @@ export const EditorPane = memo(function EditorPane({
 
   return (
     <section
-      className={`editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas ${dropPreview.visible ? "drop-target" : ""}`}
+      className={`editor-pane relative isolate min-w-0 min-h-0 w-full h-full flex-1 flex flex-col bg-app-canvas ${dropPreview.visible ? "drop-target" : ""}`}
       onMouseDown={() => onActivate(group.id)}
       onPointerEnter={(event) => {
         const root = event.currentTarget.ownerDocument.documentElement;
@@ -842,7 +842,7 @@ export const EditorPane = memo(function EditorPane({
         return (
           <div
             key={key}
-            className={`preview-host ${group.activePath === key ? "active" : ""}`}
+            className={`preview-host flex-1 min-h-0 ${group.activePath === key ? "flex" : "hidden"}`}
             aria-hidden={group.activePath !== key}
           >
             <Suspense fallback={<div className="editor-empty flex-1 flex flex-col items-center justify-center gap-sm text-app-secondary" />}>
@@ -867,7 +867,7 @@ export const EditorPane = memo(function EditorPane({
       })}
       {group.tabs.includes(BUILDER_TAB_KEY) && (
         <div
-          className={`builder-host ${group.activePath === BUILDER_TAB_KEY ? "active" : ""}`}
+          className={`builder-host min-w-0 min-h-0 flex-1 ${group.activePath === BUILDER_TAB_KEY ? "flex" : "hidden"}`}
           aria-hidden={group.activePath !== BUILDER_TAB_KEY}
         >
           <BuildTab />

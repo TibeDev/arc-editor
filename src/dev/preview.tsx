@@ -117,7 +117,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
     case "agents":
       return (
         <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
-          <div className="agents-host active">
+          <div className="agents-host active flex min-w-0 min-h-0 flex-1">
             <DesktopAgentsWorkspace
               visible
               editorWorkspace={PREVIEW_WORKSPACE}
@@ -143,7 +143,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
     case "build":
       return (
         <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
-          <div className="builder-host active">
+          <div className="builder-host active min-w-0 min-h-0 flex-1 flex">
             <BuildWizard onLaunch={noop} onCreateStarter={noop} />
           </div>
         </section>

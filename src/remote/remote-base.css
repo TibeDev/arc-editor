@@ -1,0 +1,115 @@
+:root {
+  color-scheme: dark;
+  --app-canvas: #08090a;
+  --app-surface: #08090a;
+  --app-raised: #0f1011;
+  --app-secondary: #d0d6e0;
+  --app-border: #23252a;
+  --app-text: #f7f8f8;
+  --app-muted: #9aa0a9;
+  --app-hover: #141516;
+  --app-selected: #232326;
+  --app-accent: #5e6ad2;
+  --app-accent-strong: #8a94ec;
+  --app-accent-text: #ffffff;
+  --app-input: #1c1c1f;
+  --app-error: #eb5757;
+  --app-warning: #f0bf00;
+  --app-highlight: rgb(255 255 255 / 0.08);
+  --app-syntax-keyword: #c792ea;
+  --app-syntax-string: #a5d6a7;
+  --app-syntax-number: #f0bf00;
+  --editor-font: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo,
+    Consolas, monospace;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --font-xs: 12px;
+  --font-sm: 13px;
+  --font-md: 14px;
+  --font-lg: 15px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --touch-min: 44px;
+  --bg: var(--app-canvas);
+  --panel: var(--app-surface);
+  --line: var(--app-border);
+  --muted: var(--app-muted);
+  --text: var(--app-text);
+  --subtle: var(--app-muted);
+  --selected: var(--app-selected);
+  --hover: var(--app-hover);
+  --accent: var(--app-accent);
+  background: var(--app-canvas);
+  color: var(--app-text);
+  font-family: var(--font-ui);
+  font-size: var(--font-lg);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    background: var(--app-canvas);
+  }
+
+  body {
+    overscroll-behavior: none;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  [contenteditable] {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    border: 0;
+    cursor: pointer;
+  }
+
+  button:active:not(:disabled),
+  [role="button"]:active {
+    filter: brightness(0.92);
+  }
+
+  button,
+  input {
+    transition:
+      background-color var(--motion-fast) var(--ease-standard),
+      color var(--motion-fast) var(--ease-standard),
+      border-color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  [contenteditable]:focus-visible {
+    outline: 2px solid var(--app-accent-strong);
+    outline-offset: 2px;
+  }
+}

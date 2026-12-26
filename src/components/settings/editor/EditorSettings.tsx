@@ -3,6 +3,8 @@ import { Select } from "../../../ui";
 import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
 import {
   FontFamilySetting,
+  SETTINGS_KBD_CLASSES,
+  SETTINGS_NOTE_CLASSES,
   SettingRow,
   SettingsSection,
   SettingSlider,
@@ -40,8 +42,8 @@ export default function EditorSettings() {
               </SettingsSection>
               <SettingsSection title="Formatting">
                 {toggle("prettierOnSave")}
-                <div className="settings-note">Format current file: <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></div>
+                <div className={SETTINGS_NOTE_CLASSES}>Format current file: <kbd className={SETTINGS_KBD_CLASSES}>Alt</kbd> + <kbd className={SETTINGS_KBD_CLASSES}>Shift</kbd> + <kbd className={SETTINGS_KBD_CLASSES}>F</kbd></div>
               </SettingsSection>
-              <p className="settings-note"><kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> zooms the app, or changes editor font size when a code editor is focused.</p>
+              <p className={SETTINGS_NOTE_CLASSES}><kbd className={SETTINGS_KBD_CLASSES}>Ctrl</kbd> <kbd className={SETTINGS_KBD_CLASSES}>+</kbd> / <kbd className={SETTINGS_KBD_CLASSES}>-</kbd> / <kbd className={SETTINGS_KBD_CLASSES}>0</kbd> zooms the app, or changes editor font size when a code editor is focused.</p>
               </>;
 }

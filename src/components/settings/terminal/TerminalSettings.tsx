@@ -32,7 +32,7 @@ export default function TerminalSettings() {
                   <Select value={settings.terminalCursorStyle} ariaLabel="Cursor shape" onChange={(next) => onChange({ terminalCursorStyle: next as AppSettings["terminalCursorStyle"] })} options={[{ value: "block", label: "Block" }, { value: "underline", label: "Underline" }, { value: "bar", label: "Bar" }]} />
                 </SettingRow>
                 <SettingRow id="terminalSelectionColor">
-                  <div className="settings-inline">
+                  <div className="settings-inline flex flex-wrap items-center gap-sm">
                     <ThemeColorPicker label="Selection color" value={terminalSelectionColor} onChange={(value) => onChange({ terminalSelectionColor: value })} align="start" />
                     {settings.terminalSelectionColor && <Button size="sm" variant="ghost" onClick={() => onChange({ terminalSelectionColor: "" })}>Use theme selection color</Button>}
                   </div>

@@ -243,21 +243,21 @@ export default function AgentMermaid({ code }: { code: string }) {
   }, [code, renderId, revision]);
 
   return (
-    <div className="agents-mermaid" ref={containerRef}>
+    <div className="agents-mermaid my-lg p-sm overflow-x-auto border border-app-border-subtle rounded-md bg-app-surface" ref={containerRef}>
       {svg ? (
         <div
-          className="agents-mermaid-diagram"
+          className="agents-mermaid-diagram *:block *:max-w-full *:h-auto *:mx-auto"
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : error ? (
-        <div className="agents-mermaid-error">
+        <div className="agents-mermaid-error flex flex-col gap-sm text-app-muted text-sm">
           <span>Diagram could not be rendered.</span>
-          <pre>
+          <pre className="m-0 overflow-x-auto p-lg rounded-md border-0 bg-transparent font-code text-md leading-[calc(var(--leading-normal)*1.033333)]">
             <code>{code}</code>
           </pre>
         </div>
       ) : (
-        <div className="agents-mermaid-status">Rendering diagram…</div>
+        <div className="agents-mermaid-status text-app-muted text-sm">Rendering diagram…</div>
       )}
     </div>
   );

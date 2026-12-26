@@ -5,9 +5,22 @@
 
 @source "../**/*.{ts,tsx}";
 
+@custom-variant max-860 (@media (max-width: 860px));
+@custom-variant max-820 (@media (max-width: 820px));
+@custom-variant max-760 (@media (max-width: 760px));
+@custom-variant max-720 (@media (max-width: 720px));
+@custom-variant max-600 (@media (max-width: 600px));
+@custom-variant max-560 (@media (max-width: 560px));
+@custom-variant agents-max-760 (@container agents (max-width: 760px));
+@custom-variant agents-max-620 (@container agents (max-width: 620px));
+@custom-variant agents-max-520 (@container agents (max-width: 520px));
+@custom-variant agents-max-420 (@container agents (max-width: 420px));
+@custom-variant agents-sidebar-max-220 (@container agents-sidebar (max-width: 220px));
+
 @theme inline {
   --font-ui: var(--font-ui);
   --font-code: var(--font-code);
+  --font-glyph: var(--font-glyph);
 
   --color-app-canvas: var(--app-canvas);
   --color-app-surface: var(--app-surface);
@@ -24,6 +37,7 @@
   --color-app-accent-text: var(--app-accent-text);
   --color-app-input: var(--app-input);
   --color-app-warning: var(--app-warning);
+  --color-app-warning-ink: var(--app-warning-ink);
   --color-app-error: var(--app-error);
   --color-app-success: var(--app-success);
   --color-app-highlight: var(--app-highlight);
@@ -44,6 +58,7 @@
   --color-app-syntax-invalid: var(--app-syntax-invalid);
   --color-app-syntax-invalid-bg: var(--app-syntax-invalid-bg);
 
+  --spacing: 4px;
   --spacing-xs: var(--space-xs);
   --spacing-sm: var(--space-sm);
   --spacing-lg: var(--space-lg);
@@ -94,6 +109,10 @@
   --duration-base: var(--motion-base);
   --duration-hold: var(--motion-hold);
   --duration-stagger: var(--motion-stagger);
+
+  --animate-agents-sidebar: agents-sidebar-in var(--motion-fast) var(--ease-standard) both;
+  --animate-agents-thread-move: agents-thread-move var(--motion-base) var(--ease-standard) both;
+  --animate-agents-drawer: ui-drawer-in var(--motion-fast) var(--ease-standard) both;
 
   --z-index-content: var(--z-content);
   --z-index-split: var(--z-split);
@@ -270,6 +289,10 @@
     background: transparent;
     color: inherit;
   }
+}
+
+@utility ligatures-none {
+  font-variant-ligatures: none;
 }
 
 @utility menu-divider {

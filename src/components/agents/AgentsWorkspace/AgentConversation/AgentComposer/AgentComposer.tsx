@@ -54,6 +54,8 @@ export default function AgentComposer({
   shortcutEnabled = true,
   initialText = "",
   onDraftChange,
+  className = "",
+  dock = false,
 }: {
   onSend: (text: string, attachments: AgentAttachment[]) => void;
   onStop: () => void;
@@ -83,6 +85,8 @@ export default function AgentComposer({
   shortcutEnabled?: boolean;
   initialText?: string;
   onDraftChange?: (text: string) => void;
+  className?: string;
+  dock?: boolean;
 }) {
   const [value, setValue] = useState(initialText);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
@@ -348,14 +352,23 @@ export default function AgentComposer({
     Boolean(value.trim()) || attachments.some(isImageAttachment);
 
   return (
-    <div className="agents-composer">
+    <div
+      className={[
+        "agents-composer flex-none w-full max-w-[calc(var(--space-3xl)*30)] mx-auto pt-sm px-3xl pb-xl bg-transparent relative agents-max-760:p-sm agents-max-420:px-xs agents-max-420:pt-xs agents-max-420:pb-sm",
+        dock ? "pointer-events-none *:pointer-events-auto" : "",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {hints.length ? (
-        <div className="agents-composer-hints" role="listbox">
+        <div className="agents-composer-hints absolute bottom-[calc(100%-var(--space-xs))] left-xl right-xl max-h-[calc(var(--space-xs)*47.5)] overflow-y-auto flex flex-col p-xs border border-app-border rounded-md bg-app-raised shadow-[0_calc(var(--space-sm))_calc(var(--space-2xl)-2px)_rgba(0,0,0,0.35)] z-split agents-max-760:left-sm agents-max-760:right-sm" role="listbox">
           {hints.map((hint) => (
             <button
               type="button"
               role="option"
               aria-selected={false}
+              className="flex items-baseline gap-sm px-sm py-xs rounded-sm bg-transparent text-app-text text-left text-md hover:bg-app-hover"
               key={hint.key}
               onMouseDown={(event) => {
                 event.preventDefault();
@@ -363,30 +376,30 @@ export default function AgentComposer({
               }}
             >
               <strong>{hint.label}</strong>
-              <small>{hint.hint}</small>
+              <small className="text-app-muted">{hint.hint}</small>
             </button>
           ))}
         </div>
       ) : null}
       {attachments.length ? (
-        <div className="agents-composer-files">
+        <div className="agents-composer-files flex flex-wrap gap-sm mb-sm">
           {attachments.map((attachment) => (
-            <div className="agents-file-chip" key={attachment.id}>
+            <div className="agents-file-chip inline-flex items-center gap-xs max-w-[min(calc(var(--space-xs)*60),100%)] pl-sm pr-xs py-xs border border-app-border rounded-lg bg-app-raised text-app-muted" key={attachment.id}>
               {attachment.dataUrl && attachment.mime?.startsWith("image/") ? (
                 <img
-                  className="agents-file-chip-thumb"
+                  className="agents-file-chip-thumb w-xl h-xl flex-none rounded-xs object-cover"
                   src={attachment.dataUrl}
                   alt=""
                 />
               ) : (
-                <span className="agents-file-chip-thumb agents-file-kind-icon">
+                <span className="agents-file-chip-thumb agents-file-kind-icon w-xl h-xl flex-none grid place-items-center rounded-xs bg-app-surface text-app-muted *:size-[calc(var(--font-md))]">
                   <FileText size={15} />
                 </span>
               )}
               {hostFiles && attachment.path ? (
                 <button
                   type="button"
-                  className="agents-file-chip-name"
+                  className="agents-file-chip-name min-w-0 overflow-hidden p-0 border-0 bg-transparent text-app-accent-strong text-sm font-medium truncate hover:underline"
                   onClick={() => {
                     if (attachment.path) hostFiles.reveal(attachment.path);
                   }}
@@ -394,13 +407,13 @@ export default function AgentComposer({
                   {attachment.name}
                 </button>
               ) : (
-                <span className="agents-file-chip-name">
+                <span className="agents-file-chip-name min-w-0 overflow-hidden p-0 border-0 bg-transparent text-app-accent-strong text-sm font-medium truncate">
                   {attachment.name}
                 </span>
               )}
               <button
                 type="button"
-                className="agents-file-chip-remove"
+                className="agents-file-chip-remove flex-none w-xl h-xl inline-grid place-items-center p-0 border-0 rounded-sm bg-transparent text-app-muted leading-none hover:bg-app-hover hover:text-app-error"
                 aria-label={`Remove ${attachment.name}`}
                 onClick={() => removeAttachment(attachment.id, true)}
               >
@@ -411,23 +424,23 @@ export default function AgentComposer({
         </div>
       ) : null}
       {error ? (
-        <div className="agents-composer-error" role="alert">
-          <span className="agents-composer-error-text">{error}</span>
+        <div className="agents-composer-error flex items-center gap-sm mb-sm px-sm py-xs rounded-lg bg-[color-mix(in_srgb,var(--app-error)_12%,var(--app-raised))] text-app-error text-sm leading-[calc(var(--leading-normal)*0.933333)]" role="alert">
+          <span className="agents-composer-error-text flex-1 min-w-0 wrap-anywhere">{error}</span>
           <IconButton size="sm" label="Dismiss attachment error" onClick={clearError}>
             <X size={14} />
           </IconButton>
         </div>
       ) : null}
       {host.speechToText && speech.state.error ? (
-        <div className="agents-dictation is-error" role="alert">
-          <span className="agents-dictation-text">{speech.state.error}</span>
+        <div className="agents-dictation is-error flex items-center gap-sm min-h-control-md mb-sm pl-lg pr-xs py-xs border border-app-border rounded-xl bg-app-raised text-app-error text-md leading-[calc(var(--leading-normal)*0.933333)]" role="alert">
+          <span className="agents-dictation-text flex-1 min-w-0 wrap-anywhere">{speech.state.error}</span>
           <IconButton size="sm" label="Dismiss" onClick={speech.dismissError}>
             <X size={14} />
           </IconButton>
         </div>
       ) : host.speechToText && dictationActive ? (
         <div
-          className="agents-dictation-pill"
+          className="agents-dictation-pill flex items-center gap-sm w-fit max-w-full mx-auto mt-0 mb-sm px-lg py-xs border border-app-border rounded-pill bg-[color-mix(in_srgb,var(--app-canvas)_88%,transparent)] text-app-muted text-md leading-[calc(var(--leading-normal)*0.933333)] shadow-sm"
           role="status"
           aria-label={
             speech.state.phase === "starting"
@@ -439,19 +452,19 @@ export default function AgentComposer({
         >
           {speech.state.phase === "starting" ? (
             <>
-              <span className="agents-dictation-spinner" aria-hidden="true" />
-              <span className="agents-dictation-label">
+              <span className="agents-dictation-spinner ui-motion-spin flex-none w-lg h-lg border-2 border-[color-mix(in_srgb,var(--app-text)_24%,transparent)] border-t-app-accent rounded-circle" aria-hidden="true" />
+              <span className="agents-dictation-label flex-none text-app-text">
                 Loading speech model…
               </span>
             </>
           ) : speech.state.phase === "stopping" ? (
-            <span className="agents-dictation-spinner" aria-hidden="true" />
+            <span className="agents-dictation-spinner ui-motion-spin flex-none w-lg h-lg border-2 border-[color-mix(in_srgb,var(--app-text)_24%,transparent)] border-t-app-accent rounded-circle" aria-hidden="true" />
           ) : (
-            <span className="agents-dictation-wave" aria-hidden="true">
+            <span className="agents-dictation-wave flex-none flex items-center gap-0.5 h-xl" aria-hidden="true">
               {DICTATION_BARS.map((scale, index) => (
                 <span
                   key={index}
-                  className="agents-dictation-bar"
+                  className="agents-dictation-bar w-0.5 h-[calc(var(--space-xs)*0.75)] rounded-pill bg-current transition-all duration-fast ease-standard"
                   style={{
                     height: `${3 + speech.state.level * scale * 13}px`,
                   }}
@@ -460,19 +473,19 @@ export default function AgentComposer({
             </span>
           )}
           {dictationPreview ? (
-            <span className="agents-dictation-preview">{dictationPreview}</span>
+            <span className="agents-dictation-preview min-w-0 truncate text-app-muted">{dictationPreview}</span>
           ) : null}
         </div>
       ) : null}
       <div
         ref={boxRef}
-        className="agents-composer-box"
+        className="agents-composer-box relative flex flex-col border border-[color-mix(in_srgb,var(--app-text)_14%,transparent)] rounded-xl bg-[color-mix(in_srgb,var(--app-surface)_82%,transparent)] backdrop-blur-[calc(var(--space-xl)+2px)] backdrop-saturate-140 overflow-visible"
         onDragOver={composer.handleDragOver}
         onDrop={composer.handleDrop}
       >
         <div tabIndex={0}
           ref={editorRef}
-          className="agents-composer-input"
+          className="agents-composer-input w-full min-h-[calc(var(--space-xs)*19)] max-h-[220px] overflow-x-hidden overflow-y-auto whitespace-pre-wrap wrap-anywhere pt-lg px-xl pb-sm border-0 bg-transparent text-app-text font-ui text-lg leading-normal outline-none agents-max-520:min-h-[calc(var(--space-xs)*15)] agents-max-520:px-sm agents-max-520:pt-sm agents-max-520:pb-xs agents-max-420:p-sm"
           contentEditable
           role="textbox"
           aria-multiline="true"
@@ -532,7 +545,15 @@ export default function AgentComposer({
             }
           }}
         />
-        <div className="agents-composer-toolbar">
+        {!value ? (
+          <span
+            className="agents-composer-placeholder absolute left-xl top-lg text-app-muted text-lg leading-normal pointer-events-none select-none agents-max-520:left-sm agents-max-520:top-sm"
+            aria-hidden="true"
+          >
+            Ask anything. @ files, $ skills, / commands
+          </span>
+        ) : null}
+        <div className="agents-composer-toolbar relative flex items-center flex-wrap gap-sm p-sm agents-max-520:gap-xs agents-max-520:px-xs agents-max-520:pt-xs agents-max-520:pb-sm">
           {hostFiles && (
             <IconButton
               label="Attach files"
@@ -541,7 +562,7 @@ export default function AgentComposer({
               <Paperclip size={15} />
             </IconButton>
           )}
-          <div className="agents-composer-controls">
+          <div className="agents-composer-controls ml-auto flex items-center flex-wrap justify-end min-w-0 gap-sm agents-max-520:gap-xs">
             <AgentModelPicker
               providers={providers}
               providerId={providerId}
@@ -564,7 +585,7 @@ export default function AgentComposer({
                       ? "Stop dictation"
                       : "Start dictation"
                 }${shortcut ? ` (${formatShortcut(shortcut)})` : ""}`}
-                className="agents-composer-mic"
+                className={`agents-composer-mic ${dictating ? "[html_&]:text-app-error" : ""}`.trim()}
                 active={dictating}
                 disabled={speech.state.phase === "stopping"}
                 onMouseDown={(event) => event.preventDefault()}
@@ -611,7 +632,7 @@ export default function AgentComposer({
             {busy ? (
               <IconButton
                 label="Stop"
-                className="agents-composer-send agents-composer-stop"
+                className="agents-composer-send agents-composer-stop inline-flex! items-center! justify-center! w-control-md! h-control-md! border-0! rounded-circle! bg-app-error! text-app-accent-text! enabled:hover:bg-app-error! enabled:hover:text-app-accent-text! disabled:opacity-40! disabled:cursor-not-allowed!"
                 onClick={onStop}
               >
                 <Square size={14} />
@@ -619,7 +640,7 @@ export default function AgentComposer({
             ) : (
               <IconButton
                 label="Send"
-                className="agents-composer-send"
+                className="agents-composer-send inline-flex! items-center! justify-center! w-control-md! h-control-md! border-0! rounded-circle! bg-app-accent! text-app-accent-text! enabled:hover:bg-app-accent! enabled:hover:text-app-accent-text! disabled:opacity-40! disabled:cursor-not-allowed!"
                 onClick={submit}
                 disabled={!canSubmit}
               >
@@ -629,10 +650,10 @@ export default function AgentComposer({
           </div>
         </div>
       </div>
-      <div className="agents-composer-footer">
+      <div className={`agents-composer-footer flex flex-wrap items-center justify-end gap-sm mt-sm agents-max-520:gap-xs ${dock ? "pointer-events-none! *:pointer-events-auto" : ""}`.trim()}>
         {contextText ? (
           <div
-            className="agents-context-usage"
+            className="agents-context-usage mr-auto text-app-muted text-md leading-tight"
             aria-label={contextTitle}
           >
             {contextText}

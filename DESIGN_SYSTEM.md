@@ -370,7 +370,7 @@ Persist the choice per panel in `localStorage` (`arc.plugins-view`, `arc.issues-
 
 ### Menu pattern, CSS only
 
-`src/ui/ui.css` provides `.ui-menu`, `.ui-menu-item`, `.ui-menu-item.is-danger`, `.ui-menu-shortcut`, `.ui-menu-separator`, and `data-selected="true"`. There is no Menu component in v1 because positioning differs per caller.
+`src/styles/tailwind.css` provides `.ui-menu`, `.ui-menu-item`, `.ui-menu-item.is-danger`, `.ui-menu-shortcut`, `.ui-menu-separator`, and `data-selected="true"`. There is no Menu component in v1 because positioning differs per caller.
 
 ```tsx
 <div className="ui-menu" role="menu">
@@ -440,7 +440,7 @@ npm run screenshots
 npm run verify
 ```
 
-`npm run check:ui` is part of `npm run verify` and `npm run build`. It fails when raw buttons, raw inputs, CSS hex literals, raw font sizes, forbidden token prefixes, literal spacing, radius, z-index, or durations, inline style literals, off-scale icon sizes, font families, or `--space-md` usage rise, and when the baseline lists a file that no longer exists. Oxlint (`npm run lint`, configured in `oxlint.config.ts`) fails on hook rule violations, icon-only buttons without an accessible name, Tauri imports in `src/components/agents/` outside the host files, and plugin runtime, terminal, or updater imports in `src/remote/`. Run `node scripts/check-ui.mjs --update` only to lower the baseline. It refuses increases.
+`npm run check:ui` is part of `npm run verify` and `npm run build`. It fails when raw buttons, raw inputs, CSS hex literals, raw font sizes, forbidden token prefixes, literal spacing, radius, z-index, or durations, inline style literals, off-scale icon sizes, font families, Tailwind violations, unapproved CSS files, component selectors in `tailwind.css`, or `--space-md` usage rise, and when the baseline lists a file that no longer exists. Oxlint (`npm run lint`, configured in `oxlint.config.ts`) fails on hook rule violations, icon-only buttons without an accessible name, Tauri imports in `src/components/agents/` outside the host files, and plugin runtime, terminal, or updater imports in `src/remote/`. Run `node scripts/check-ui.mjs --update` only to lower the baseline. It refuses increases.
 
 Structural allowlist for raw controls: file tree rows, editor tabs, split dividers, resize handles, terminal controls, theme color pickers, title bar window chrome, and plugin host chrome. The script lists these files in `structuralAllowlist`.
 
@@ -473,17 +473,19 @@ Plugin-facing classes are public API. Never rename `.action-button`, `.icon-butt
 ## Deferred items
 
 - Native `<dialog>` was verified in Chromium during development. Verify WebKitGTK in the packaged Linux build. The public props stay the same if the internals need a portal fallback.
-- The remaining intentional hex values are ratcheted in `scripts/ui-baseline.json`: file-type colors live in `src/styles/app/file-icons.css`, and backdrop, shadow, and drop-target values live in `src/styles/app/feedback.css`, `src/styles/app/menus.css`, and `src/styles/app/toolbar.css`.
-- `GithubPanel.controls.css` still holds GitHub-specific control layout. The primitive CSS is authoritative for new code.
+- The remaining intentional hex values are ratcheted in `scripts/ui-baseline.json`: file-type colors live in `src/styles/app/file-icons.css`, plugin/editor fallback colors in `src/styles/pluginExtensions.css`, and the remote surface token palette in `src/remote/remote-base.css`.
 
 ## CSS file ownership
 
-- `src/styles/styles.css` is an ordered manifest for `src/styles/app/` partials (base, explorer, editor, feedback, file icons, welcome, explorer edit, menus, editor layout, toolbar, terminal, drop, shell).
-- `src/styles/app-themes.css` is an ordered manifest for `src/styles/app-themes/modern.css` and `sonoma.css`, with the global focus suppression last.
-- Feature CSS lives beside its component. `src/components/settings/common/settings.css` stays the shared settings row contract loaded by `src/lib/plugin/controls.tsx`; `AgentsSettings.css` and `RemoteSettings.css` load after it beside their panels.
-- `src/components/agents/AgentsWorkspace/AgentsWorkspace.css` is an ordered manifest for workspace, sidebar, conversation, composer, terminal, and dialog partials.
-- `src/components/common/RenderedMarkdown.css` holds shared plugin-docs and marketplace-readme markdown rules; view-specific markdown rules stay in `PluginPanel.docs.css` and `MarketplaceDetail.css`.
-- Shared motion recipes live in `src/styles/motion.css`; the one global reduced-motion baseline lives in `src/styles/tokens.css`.
+- Components and feature surfaces use Tailwind utilities in TSX. Do not add a component CSS file for a new surface.
+- `src/styles/tailwind.css` is the Tailwind v4 entry: layer order, `@theme inline` mappings for `--app-*` and scale tokens, and shared `@utility` recipes. It must not hold component selectors.
+- `src/styles/styles.css` is an ordered manifest for the remaining app layer (`app/base.css` reset, `app/file-icons.css`, `app/editor.css`).
+- `src/styles/tokens.css` owns runtime token scales and the reduced-motion baseline. `src/styles/app-themes.css` is an ordered manifest for `src/styles/app-themes/modern.css` and `src/styles/app-themes/sonoma.css`, with the global focus suppression last.
+- `src/styles/motion.css` holds keyframes and shared motion recipes; components compose them with utilities.
+- `src/styles/pluginExtensions.css` holds plugin/editor fallback chains. `src/components/settings/common/settings-contract.css` is the shared settings row and control contract loaded by `src/lib/plugin/controls.tsx` for plugin panels that render raw class hooks instead of TSX utilities.
+- `src/remote/remote-base.css` holds remote-only runtime palette overrides and the base reset layer. Remote component styling uses utilities.
+- `src/components/ThemeMaker/ThemeMaker.css` and `src/components/common/ThemeColorPicker/ThemeColorPicker.css` are surface exceptions for native range thumbs and multi-stop gradients that utilities do not express cleanly.
+- `src/dev/preview.css` belongs to the dev preview harness only and is not shipped in production surfaces.
 
 ## Checklist
 

@@ -131,12 +131,78 @@ function isFontAvailable(stack: string) {
 
 const SETTINGS_BY_ID = new Map(SETTINGS_INDEX.map((entry) => [entry.id, entry]));
 
+const SETTINGS_ROW_BASE_CLASSES = [
+  "settings-row min-h-[calc(13*var(--space-xs))] grid",
+  "[&+&]:border-t [&+&]:border-[color-mix(in_srgb,var(--app-border)_30%,transparent)]",
+  "[&_.ui-input]:text-lg",
+  "[&_.arc-select]:w-full",
+  "[&_.arc-select-trigger]:h-control-md [&_.arc-select-trigger]:px-sm [&_.arc-select-trigger]:py-0 [&_.arc-select-trigger]:border-app-border [&_.arc-select-trigger]:rounded-sm [&_.arc-select-trigger]:bg-app-input [&_.arc-select-trigger]:text-app-text [&_.arc-select-trigger]:text-lg [&_.arc-select-trigger]:enabled:hover:border-app-focus-ring [&_.arc-select-trigger]:focus-visible:border-app-focus-ring [&_.arc-select-trigger]:focus-visible:outline-1 [&_.arc-select-trigger]:focus-visible:outline-app-focus-ring [&_.arc-select-trigger]:focus-visible:outline-offset-1",
+  "[&_.theme-color-popover]:left-0 [&_.theme-color-popover]:right-auto!",
+  "data-[setting-highlighted]:animate-[ui-flash_var(--motion-flash)_var(--ease-standard)_both] motion-reduce:data-[setting-highlighted]:animate-none motion-reduce:data-[setting-highlighted]:bg-app-selected",
+].join(" ");
+
+export const SETTINGS_ROW_CLASSES = [
+  SETTINGS_ROW_BASE_CLASSES,
+  "grid-cols-[minmax(calc(0*var(--space-xs)),1fr)_auto] items-center gap-2xl px-xl py-lg max-720:grid-cols-1 max-720:items-stretch max-720:gap-sm",
+].join(" ");
+
+export const SETTINGS_ROW_WIDE_CLASSES = [
+  SETTINGS_ROW_BASE_CLASSES,
+  "grid-cols-1 items-stretch gap-sm p-xl max-720:grid-cols-1 max-720:items-stretch max-720:gap-sm",
+].join(" ");
+
+export const SETTINGS_ROW_TOGGLE_CLASSES = [
+  SETTINGS_ROW_BASE_CLASSES,
+  "grid-cols-[minmax(calc(0*var(--space-xs)),1fr)_auto] cursor-pointer items-center gap-2xl px-xl py-lg",
+].join(" ");
+
+export const SETTINGS_ROW_LABEL_CLASSES = "settings-row-label min-w-0 flex flex-col gap-xs";
+export const SETTINGS_ROW_TITLE_CLASSES = "settings-row-title text-app-text text-lg font-medium";
+export const SETTINGS_ROW_DESCRIPTION_CLASSES = "settings-row-description text-app-muted text-md leading-normal max-w-[calc(60ch_-_0*var(--space-xs))]";
+
+const SETTINGS_ROW_CONTROL_BASE_CLASSES = "settings-row-control min-w-0 flex items-center justify-end gap-sm";
+
+export const SETTINGS_ROW_CONTROL_CLASSES = [
+  SETTINGS_ROW_CONTROL_BASE_CLASSES,
+  "w-[calc(6*var(--space-3xl)_+_var(--control-height-sm))] max-720:w-full max-720:justify-start",
+].join(" ");
+
+export const SETTINGS_ROW_CONTROL_WIDE_CLASSES = [
+  SETTINGS_ROW_CONTROL_BASE_CLASSES,
+  "w-full flex-col items-stretch justify-start",
+].join(" ");
+
+const SETTINGS_ROW_CONTROL_TOGGLE_CLASSES = [SETTINGS_ROW_CONTROL_BASE_CLASSES, "w-auto"].join(" ");
+
+export const SETTINGS_NOTE_CLASSES = "settings-note mt-sm mb-0 text-app-muted text-md leading-normal";
+export const SETTINGS_NOTE_ERROR_CLASSES = "settings-note settings-note-error mt-sm mb-0 text-app-error text-md leading-normal";
+export const SETTINGS_KBD_CLASSES = "px-xs py-0.5 border border-app-border rounded-sm text-app-text font-code text-sm";
+
+const SETTINGS_TOGGLE_INPUT_CLASSES = [
+  "relative m-0 p-0 flex-none appearance-none w-[calc(8*var(--space-xs)_+_2px)] h-[calc(5*var(--space-xs))]",
+  "border border-app-border rounded-pill bg-[color-mix(in_srgb,var(--app-border)_55%,transparent)] cursor-pointer",
+  "transition-colors duration-fast ease-standard",
+  "checked:border-app-accent checked:bg-app-accent",
+  "after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-[calc(var(--space-lg)_+_2px)] after:h-[calc(var(--space-lg)_+_2px)] after:rounded-circle after:bg-app-text after:transition-transform after:duration-fast after:ease-standard",
+  "checked:after:bg-app-accent-text checked:after:translate-x-[calc(var(--space-lg)_+_2px)]",
+  "focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-2",
+].join(" ");
+
+const SETTINGS_SLIDER_INPUT_CLASSES = [
+  "flex-1 min-w-0 w-full h-control-sm m-0 p-0 border-0 rounded-pill bg-transparent accent-app-accent appearance-none cursor-pointer",
+  "[&::-webkit-slider-runnable-track]:h-xs [&::-webkit-slider-runnable-track]:rounded-pill [&::-webkit-slider-runnable-track]:bg-app-border",
+  "[&::-webkit-slider-thumb]:w-xl [&::-webkit-slider-thumb]:h-xl [&::-webkit-slider-thumb]:mt-[calc((var(--space-xs)_-_var(--space-xl))/2)] [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-app-text [&::-webkit-slider-thumb]:rounded-circle [&::-webkit-slider-thumb]:bg-app-accent [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:cursor-grab",
+  "[&::-moz-range-track]:h-xs [&::-moz-range-track]:rounded-pill [&::-moz-range-track]:bg-app-border",
+  "[&::-moz-range-thumb]:w-xl [&::-moz-range-thumb]:h-xl [&::-moz-range-thumb]:box-border [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-app-text [&::-moz-range-thumb]:rounded-circle [&::-moz-range-thumb]:bg-app-accent [&::-moz-range-thumb]:cursor-grab",
+  "focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-[calc(var(--space-xs))]",
+].join(" ");
+
 export function SettingsPage({ title, hidden, children }: {
   title: string;
   hidden: boolean;
   children: ReactNode;
 }) {
-  return <section className="settings-page" aria-label={title} hidden={hidden}>
+  return <section className="settings-page max-w-[calc(24*var(--space-3xl)_-_var(--space-sm))] mx-auto [&[hidden]]:hidden" aria-label={title} hidden={hidden}>
     {children}
   </section>;
 }
@@ -148,13 +214,13 @@ export function SettingsSection({ title, description, action, hidden = false, ch
   hidden?: boolean;
   children: ReactNode;
 }) {
-  return <section className="settings-section" hidden={hidden}>
-    <div className="settings-section-head">
-      <h3 className="settings-section-title">{title}</h3>
+  return <section className="settings-section [&+&]:mt-3xl" hidden={hidden}>
+    <div className="settings-section-head flex items-center justify-between gap-lg mb-sm">
+      <h3 className="settings-section-title m-0 text-app-secondary text-md font-medium">{title}</h3>
       {action}
     </div>
-    {description && <p className="settings-section-description">{description}</p>}
-    <div className="settings-card">{children}</div>
+    {description && <p className="settings-section-description -mt-xs mb-sm text-app-muted text-md">{description}</p>}
+    <div className="settings-card overflow-hidden border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-lg bg-app-surface [&>.settings-note]:px-xl [&>.settings-note]:pb-lg">{children}</div>
   </section>;
 }
 
@@ -168,12 +234,12 @@ export function SettingRow({ id, label, description, wide = false, children }: {
   const meta = SETTINGS_BY_ID.get(id);
   const title = label ?? meta?.label ?? id;
   const detail = description ?? meta?.description;
-  return <div className={`settings-row${wide ? " settings-row--wide" : ""}`} data-setting-id={id}>
-    <div className="settings-row-label">
-      <span className="settings-row-title">{title}</span>
-      {detail && <span className="settings-row-description">{detail}</span>}
+  return <div className={wide ? [SETTINGS_ROW_WIDE_CLASSES, "settings-row--wide"].join(" ") : SETTINGS_ROW_CLASSES} data-setting-id={id}>
+    <div className={SETTINGS_ROW_LABEL_CLASSES}>
+      <span className={SETTINGS_ROW_TITLE_CLASSES}>{title}</span>
+      {detail && <span className={SETTINGS_ROW_DESCRIPTION_CLASSES}>{detail}</span>}
     </div>
-    <div className="settings-row-control">{children}</div>
+    <div className={wide ? SETTINGS_ROW_CONTROL_WIDE_CLASSES : SETTINGS_ROW_CONTROL_CLASSES}>{children}</div>
   </div>;
 }
 
@@ -183,7 +249,7 @@ export function SettingsToggleInput({ checked, disabled = false, ariaLabel, onCh
   ariaLabel?: string;
   onChange: (checked: boolean) => void;
 }) {
-  return <input type="checkbox" checked={checked} disabled={disabled} aria-label={ariaLabel} onChange={(event) => onChange(event.target.checked)} />;
+  return <input type="checkbox" className={SETTINGS_TOGGLE_INPUT_CLASSES} checked={checked} disabled={disabled} aria-label={ariaLabel} onChange={(event) => onChange(event.target.checked)} />;
 }
 
 export function SettingToggleRow({ id, label, description, checked, disabled = false, onChange }: {
@@ -197,12 +263,12 @@ export function SettingToggleRow({ id, label, description, checked, disabled = f
   const meta = SETTINGS_BY_ID.get(id);
   const title = label ?? meta?.label ?? id;
   const detail = description ?? meta?.description;
-  return <label className="settings-row settings-row--toggle" data-setting-id={id}>
-    <span className="settings-row-label">
-      <span className="settings-row-title">{title}</span>
-      {detail && <span className="settings-row-description">{detail}</span>}
+  return <label className={[SETTINGS_ROW_TOGGLE_CLASSES, "settings-row--toggle"].join(" ")} data-setting-id={id}>
+    <span className={SETTINGS_ROW_LABEL_CLASSES}>
+      <span className={SETTINGS_ROW_TITLE_CLASSES}>{title}</span>
+      {detail && <span className={SETTINGS_ROW_DESCRIPTION_CLASSES}>{detail}</span>}
     </span>
-    <span className="settings-row-control">
+    <span className={SETTINGS_ROW_CONTROL_TOGGLE_CLASSES}>
       <SettingsToggleInput checked={checked} disabled={disabled} onChange={onChange} />
     </span>
   </label>;
@@ -219,8 +285,8 @@ export function SettingSlider({ id, value, min, max, step, display, onChange }: 
 }) {
   const label = SETTINGS_BY_ID.get(id)?.label ?? id;
   return <SettingRow id={id}>
-    <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={display} onChange={(event) => onChange(Number(event.target.value))} />
-    <output className="settings-slider-value">{display ?? value}</output>
+    <input type="range" className={SETTINGS_SLIDER_INPUT_CLASSES} min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={display} onChange={(event) => onChange(Number(event.target.value))} />
+    <output className="settings-slider-value flex-[0_0_calc(6ch_-_0*var(--space-xs))] text-app-muted text-md text-center font-normal tabular-nums">{display ?? value}</output>
   </SettingRow>;
 }
 
@@ -243,7 +309,7 @@ export function FontFamilySetting({ id, value, options, fallback, themeDefault, 
     label={label}
     wide
   >
-    <div className="settings-font-controls">
+    <div className="settings-font-controls flex flex-col gap-sm w-full">
       <Select
         value={preset ? value : "__custom"}
         ariaLabel={`${label} preset`}
@@ -263,7 +329,7 @@ export function FontFamilySetting({ id, value, options, fallback, themeDefault, 
         setEdit(null);
         if (!customDraft.trim() && !preset) onChange("");
       }} />
-      <div className="settings-font-preview" style={{ fontFamily: value || themeDefault }}>Aa Bb Cc 0123</div>
+      <div className="settings-font-preview p-xl overflow-hidden border border-app-border rounded-sm bg-app-raised text-app-text text-2xl text-ellipsis whitespace-nowrap" style={{ fontFamily: value || themeDefault }}>Aa Bb Cc 0123</div>
     </div>
   </SettingRow>;
 }

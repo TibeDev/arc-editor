@@ -5,13 +5,13 @@
     "hex": 15,
     "forbiddenTokens": 0,
     "rawFontSizes": 0,
-    "literalSpacing": 23,
+    "literalSpacing": 0,
     "literalRadius": 0,
     "literalZIndex": 0,
     "literalDuration": 0,
     "inlineStyleLiterals": 2,
     "iconOffScale": 24,
-    "fontFamily": 2,
+    "fontFamily": 0,
     "spaceMdAlias": 0,
     "tailwindRawHex": 0,
     "tailwindRawPx": 0,
@@ -54,9 +54,7 @@
     },
     "forbiddenTokens": {},
     "rawFontSizes": {},
-    "literalSpacing": {
-      "src/remote/RemoteApp/RemoteApp.css": 23
-    },
+    "literalSpacing": {},
     "literalRadius": {},
     "literalZIndex": {},
     "literalDuration": {},
@@ -78,10 +76,7 @@
       "src/ui/gallery/UiGallery.tsx": 2,
       "src/ui/Select/Select.tsx": 2
     },
-    "fontFamily": {
-      "src/components/PluginPanel/PluginPanel.css": 1,
-      "src/remote/RemoteApp/RemoteApp.css": 1
-    },
+    "fontFamily": {},
     "spaceMdAlias": {},
     "tailwindRawHex": {},
     "tailwindRawPx": {},

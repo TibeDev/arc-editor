@@ -94,12 +94,16 @@ export default function AgentPaneSplit({ node, first, second, onResize, smoothne
   return (
     <div
       ref={ref}
-      className={`agents-pane-split ${node.direction}`}
+      className={`agents-pane-split ${node.direction} flex-1 min-w-0 min-h-0 grid`}
       style={vertical ? { gridTemplateColumns: template } : { gridTemplateRows: template }}
     >
-      <div className="agents-pane-slot">{first}</div>
+      <div className="agents-pane-slot min-w-0 min-h-0 flex">{first}</div>
       <div
-        className={`agents-pane-divider ${node.direction}`}
+        className={`agents-pane-divider ${node.direction} relative z-split bg-app-border touch-none select-none transition-colors duration-fast ease-standard hover:bg-app-accent active:bg-app-accent focus-visible:bg-app-accent focus-visible:outline-none ${
+          vertical
+            ? "cursor-col-resize before:content-[''] before:absolute before:inset-y-0 before:left-[calc(var(--space-xs)*0.875*-1)] before:right-[calc(var(--space-xs)*0.875*-1)]"
+            : "cursor-row-resize before:content-[''] before:absolute before:inset-x-0 before:top-[calc(var(--space-xs)*0.875*-1)] before:bottom-[calc(var(--space-xs)*0.875*-1)]"
+        }`}
         role="separator"
         tabIndex={0}
         aria-label="Resize chats"
@@ -108,7 +112,7 @@ export default function AgentPaneSplit({ node, first, second, onResize, smoothne
         onMouseDown={beginResize}
         onKeyDown={resizeWithKeyboard}
       />
-      <div className="agents-pane-slot">{second}</div>
+      <div className="agents-pane-slot min-w-0 min-h-0 flex">{second}</div>
     </div>
   );
 }

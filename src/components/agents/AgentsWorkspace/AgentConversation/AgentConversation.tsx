@@ -385,6 +385,8 @@ export default function AgentConversation({
       }
       initialText={startMode ? initialDraft : ""}
       onDraftChange={startMode ? onDraftChange : undefined}
+      className={startMode ? "p-0! bg-transparent!" : undefined}
+      dock={!startMode}
     />
   );
 
@@ -410,6 +412,10 @@ export default function AgentConversation({
         "--agents-dock-height",
         `${Math.ceil(dock.getBoundingClientRect().height)}px`,
       );
+      stage.style.setProperty(
+        "--space-agents-dock-height",
+        `${Math.ceil(dock.getBoundingClientRect().height)}px`,
+      );
       if (atBottom && transcript) transcript.scrollTop = transcript.scrollHeight;
     };
     update();
@@ -423,20 +429,21 @@ export default function AgentConversation({
       observer?.disconnect();
       window.removeEventListener("resize", update);
       stage.style.removeProperty("--agents-dock-height");
+      stage.style.removeProperty("--space-agents-dock-height");
     };
   }, [stageKey]);
 
   return (
     <section
-      className={`agents-conversation${showStartScreen ? " agents-conversation-start" : ""}`}
+      className={`agents-conversation flex-1 min-w-0 flex flex-col bg-app-canvas${showStartScreen ? " agents-conversation-start" : ""}`}
       aria-label="Conversation"
     >
       {!showStartScreen ? (
-        <div className="agents-chat-topbar">
+        <div className="agents-chat-topbar flex items-center gap-sm min-h-[calc(var(--space-xs)*12)] px-xl py-xs border-b border-app-border">
           {onToggleSidebar ? (
             <IconButton
               label={sidebarOpen ? "Hide projects" : "Show projects"}
-              className="agents-chat-sidebar-toggle"
+              className="agents-chat-sidebar-toggle flex-none!"
               onClick={onToggleSidebar}
             >
               {sidebarOpen ? (
@@ -446,8 +453,8 @@ export default function AgentConversation({
               )}
             </IconButton>
           ) : null}
-          <div className="agents-chat-topbar-heading">
-            <span className="agents-chat-topbar-title">{chatTitle}</span>
+          <div className="agents-chat-topbar-heading flex-1 min-w-0 flex items-center">
+            <span className="agents-chat-topbar-title min-w-0 truncate text-app-text text-lg font-medium leading-tight">{chatTitle}</span>
           </div>
           {host.openTerminal ? (
             <IconButton
@@ -474,7 +481,7 @@ export default function AgentConversation({
       ) : null}
       {child ? (
         <>
-          <div className="agents-subagent-breadcrumb">
+          <div className="agents-subagent-breadcrumb flex items-center gap-sm px-xl py-[calc(var(--space-xs)+2px)] border-b border-app-border text-app-muted text-md">
             <Button variant="ghost" size="sm" onClick={onCloseSubagent}>
               Back
             </Button>
@@ -497,19 +504,19 @@ export default function AgentConversation({
             })}
           </Fragment>
         ) : (
-          <section className="agents-empty-conversation">
+          <section className="agents-empty-conversation flex-1 flex flex-col items-center justify-center gap-sm p-[calc(var(--space-3xl)-2px)] text-center text-app-secondary agents-max-760:px-xl agents-max-760:py-[calc(var(--space-xl)+var(--space-xs))] agents-max-420:px-sm agents-max-420:py-xl">
             <ProviderIcon driver={terminalProvider.driver} size={28} />
-            <h2>{terminalProvider.label}</h2>
-            <p>
+            <h2 className="m-0 text-2xl text-app-text">{terminalProvider.label}</h2>
+            <p className="max-w-[calc(var(--space-xs)*110)] m-0 text-xl leading-[calc(var(--leading-normal)*1.066667)] text-app-muted">
               {terminalProvider.label} chats run in a terminal on the desktop.
               Open this chat in Arc on your computer.
             </p>
           </section>
         )
       ) : showStartScreen ? (
-        <div className="agents-start-screen">
+        <div className="agents-start-screen relative flex-1 min-h-0 overflow-y-auto flex p-2xl agents-max-760:p-xl agents-max-520:px-lg agents-max-520:py-xl">
           {onToggleSidebar ? (
-            <div className="agents-start-actions">
+            <div className="agents-start-actions absolute top-sm left-sm z-content">
               <IconButton
                 label={sidebarOpen ? "Hide projects" : "Show projects"}
                 onClick={onToggleSidebar}
@@ -522,8 +529,8 @@ export default function AgentConversation({
               </IconButton>
             </div>
           ) : null}
-          <div className="agents-start-inner">
-            <h1 className="agents-start-title">
+          <div className="agents-start-inner w-[min(100%,calc(var(--space-xs)*180))] m-auto flex flex-col gap-xl">
+            <h1 className="agents-start-title m-0 flex items-center justify-center flex-wrap gap-xs text-app-text text-3xl font-medium leading-tight text-center agents-max-520:text-2xl">
               <ProjectSwitcher
                 projects={projects}
                 computers={computers}
@@ -536,8 +543,9 @@ export default function AgentConversation({
           </div>
         </div>
       ) : (
-        <div className="agents-conversation-stage" ref={stageRef}>
+        <div className="agents-conversation-stage relative flex-1 min-w-0 min-h-0 flex flex-col" ref={stageRef}>
           <AgentTranscript
+            className="pb-[calc(var(--space-agents-dock-height,calc(var(--space-3xl)*4))_+_var(--space-xl))]!"
             items={detail.items}
             questions={detail.questions}
             activity={
@@ -555,9 +563,9 @@ export default function AgentConversation({
             }
             workedFor={busy ? "" : workedFor}
           />
-          <div className="agents-conversation-dock" ref={dockRef}>
+          <div className="agents-conversation-dock absolute right-0 bottom-0 left-0 z-message flex flex-col pointer-events-none" ref={dockRef}>
             {pending.length ? (
-              <div className="agents-pending">
+              <div className="agents-pending pointer-events-auto flex-none flex flex-col gap-sm mx-auto px-0 py-sm border-t border-app-border rounded-xl bg-[color-mix(in_srgb,var(--app-surface)_92%,transparent)] max-h-[calc(46vh_+_var(--space-xs)*0)] overflow-y-auto w-[calc(100%_-_var(--space-3xl)*2)] max-w-[calc(var(--space-xs)*240_-_var(--space-3xl)*2)] agents-max-760:w-[calc(100%_-_var(--space-sm)*2)] agents-max-760:max-w-[calc(var(--space-xs)*240_-_var(--space-sm)*2)] agents-max-420:w-[calc(100%_-_var(--space-xs)*2)] agents-max-420:max-w-[calc(var(--space-xs)*240_-_var(--space-xs)*2)]">
                 {pending.map((entry) =>
                   entry.kind === "approval" ? (
                     <AgentApprovalCard

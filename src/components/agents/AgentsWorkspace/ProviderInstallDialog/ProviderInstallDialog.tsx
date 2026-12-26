@@ -10,7 +10,6 @@ import type {
 } from "../../../../lib/agents/types";
 import { Badge, Button, Dialog } from "../../../../ui";
 import ProviderIcon from "../../../common/ProviderIcon";
-import "./ProviderInstallDialog.css";
 
 type Phase = "idle" | "checking" | "done";
 
@@ -41,8 +40,8 @@ function CommandBlock({
   onCopy: () => void;
 }) {
   return (
-    <div className="agents-install-command">
-      <code>{step.command}</code>
+    <div className="agents-install-command flex items-center gap-sm min-w-0 px-xs py-xs pl-lg border border-app-border rounded-md bg-app-input">
+      <code className="flex-1 min-w-0 overflow-x-auto font-code text-md text-app-text whitespace-pre select-text">{step.command}</code>
       <Button
         variant="ghost"
         size="sm"
@@ -125,7 +124,7 @@ export default function ProviderInstallDialog({
       open
       size="lg"
       title={
-        <span className="agents-install-title">
+        <span className="agents-install-title inline-flex items-center gap-sm">
           <ProviderIcon driver={provider.driver} size={16} />
           {installed ? label : `Install ${label}?`}
         </span>
@@ -160,14 +159,14 @@ export default function ProviderInstallDialog({
         </>
       }
     >
-      <div className="agents-install-body">
+      <div className="agents-install-body flex flex-col gap-lg min-w-0">
         {needsNode && showProviderStep ? (
-          <section className="agents-install-step">
-            <h3>
+          <section className="agents-install-step flex flex-col gap-sm min-w-0">
+            <h3 className="flex items-center gap-sm m-0 text-md font-medium text-app-secondary">
               <Badge tone="warning">Step 1</Badge>
               Install Node.js
             </h3>
-            <p>
+            <p className="m-0 text-md leading-normal text-app-secondary">
               {label} installs with npm, and Arc can&apos;t find npm. Install Node.js
               first, then check again.
             </p>
@@ -178,7 +177,7 @@ export default function ProviderInstallDialog({
                 onCopy={() => copy("node", nodeInstall.command)}
               />
             ) : null}
-            <div className="agents-install-step-actions">
+            <div className="agents-install-step-actions flex flex-wrap gap-sm">
               <Button
                 size="sm"
                 variant="ghost"
@@ -193,8 +192,8 @@ export default function ProviderInstallDialog({
           </section>
         ) : null}
         {showProviderStep && install ? (
-          <section className="agents-install-step">
-            <h3>
+          <section className="agents-install-step flex flex-col gap-sm min-w-0">
+            <h3 className="flex items-center gap-sm m-0 text-md font-medium text-app-secondary">
               {needsNode ? <Badge>Step 2</Badge> : null}
               {install.shell === "powershell"
                 ? "Runs in PowerShell"
@@ -206,30 +205,30 @@ export default function ProviderInstallDialog({
               onCopy={() => copy("provider", install.command)}
             />
             {provider.driver === "cursor" ? (
-              <p className="agents-install-note">
+              <p className="agents-install-note m-0 text-md leading-normal text-app-muted">
                 This downloads and runs Cursor&apos;s install script from
                 cursor.com.
               </p>
             ) : null}
-            {npmNote ? <p className="agents-install-note">{npmNote}</p> : null}
+            {npmNote ? <p className="agents-install-note m-0 text-md leading-normal text-app-muted">{npmNote}</p> : null}
           </section>
         ) : null}
         {!install && !installed ? (
-          <p className="agents-install-note">
+          <p className="agents-install-note m-0 text-md leading-normal text-app-muted">
             Arc can&apos;t install {label} for you. Follow its install guide, then
             check again.
           </p>
         ) : null}
         {availability?.loginHint && !checking ? (
-          <p className="agents-install-note">{availability.loginHint}</p>
+          <p className="agents-install-note m-0 text-md leading-normal text-app-muted">{availability.loginHint}</p>
         ) : null}
         {result ? (
-          <p className="agents-install-result" role="status">
+          <p className="agents-install-result m-0 text-md leading-normal text-app-text" role="status">
             {result}
           </p>
         ) : null}
         {error ? (
-          <p className="agents-install-error" role="alert">
+          <p className="agents-install-error m-0 text-md leading-normal text-app-error" role="alert">
             {error}
           </p>
         ) : null}

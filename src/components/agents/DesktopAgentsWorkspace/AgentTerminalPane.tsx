@@ -92,22 +92,22 @@ export default function AgentTerminalPane({
 
   if (!launch) {
     return (
-      <div className="agents-terminal-intro">
+      <div className="agents-terminal-intro flex-1 flex flex-col items-center justify-center gap-sm px-xl py-3xl text-center text-app-secondary">
         <ProviderIcon driver={provider.driver} size={28} />
-        <h2>{provider.label}</h2>
-        <p className="agents-terminal-path">
+        <h2 className="m-0 text-xl font-medium leading-tight text-app-text">{provider.label}</h2>
+        <p className="agents-terminal-path m-0 max-w-full min-w-0 font-code text-lg leading-normal text-app-muted overflow-hidden text-ellipsis whitespace-nowrap">
           {workingPath}
         </p>
-        <p>
+        <p className="m-0 max-w-[calc(var(--space-xs)*105)] text-lg leading-normal">
           {provider.label} runs in its own terminal. Arc does not record its
           messages or send notifications for it.
         </p>
         {error ? (
-          <p className="agents-terminal-error" role="alert">
+          <p className="agents-terminal-error m-0 max-w-[calc(var(--space-xs)*105)] text-lg leading-normal text-app-error" role="alert">
             {error}
           </p>
         ) : null}
-        <div className="agents-terminal-actions">
+        <div className="agents-terminal-actions flex items-center gap-sm mt-sm">
           {started ? (
             <Button variant="primary" disabled={busy} onClick={reopen}>
               <SquareTerminal size={16} />
@@ -139,15 +139,15 @@ export default function AgentTerminalPane({
   }
 
   return (
-    <div className="agents-terminal-pane">
-      <div className="agents-terminal-header">
+    <div className="agents-terminal-pane flex-1 min-h-0 flex flex-col">
+      <div className="agents-terminal-header flex items-center gap-sm min-h-control-md py-xs pl-xl pr-lg border-b border-app-border text-app-secondary">
         <ProviderIcon driver={provider.driver} size={15} />
-        <span className="agents-terminal-label">{provider.label}</span>
-        <span className="agents-terminal-path">
+        <span className="agents-terminal-label text-md font-medium text-app-text">{provider.label}</span>
+        <span className="agents-terminal-path min-w-0 flex-1 truncate font-code text-sm text-app-muted">
           {launch.cwd}
         </span>
         {error ? (
-          <span className="agents-terminal-error" role="alert">
+          <span className="agents-terminal-error overflow-hidden text-ellipsis whitespace-nowrap text-app-error text-md" role="alert">
             {error}
           </span>
         ) : null}
@@ -159,7 +159,7 @@ export default function AgentTerminalPane({
           <RotateCcw size={15} />
         </IconButton>
       </div>
-      <div className="agents-terminal-host">
+      <div className="agents-terminal-host relative flex-1 min-h-0 overflow-hidden [&_.terminal-view]:h-full">
         <Suspense fallback={<div className="terminal-view" />}>
           <TerminalView
             key={launch.sessionId}

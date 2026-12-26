@@ -188,6 +188,52 @@ const allowedArbitraryUtility = new Map([
   ["pt-[12vh]", "command palette top spacing"],
   ["w-[min(560px,100%)]", "startup chooser panel width"],
   ["min-h-[112px]", "startup chooser choice height"],
+  ["max-w-[220px]", "browser tab title truncation width"],
+  ["min-h-[18px]", "debug console line minimum height"],
+  ["min-h-[26px]", "run debug variable row height"],
+  ["min-h-[48px]", "run debug header height"],
+  ["w-[min(760px,calc(100%-var(--space-3xl)))]", "run debug content width"],
+  ["backdrop-blur-[16px]", "remote mobile topbar and bottom nav glass blur"],
+  ["backdrop-saturate-[1.2]", "remote mobile chrome glass saturation"],
+  ["gap-[3px]", "remote compact meta spacing"],
+  ["gap-[7px]", "remote setting row gap"],
+  ["gap-[9px]", "remote skeleton and badge gap"],
+  ["gap-[10px]", "remote touch control gap"],
+  ["gap-[11px]", "remote file row gap"],
+  ["grid-cols-[216px_minmax(0,1fr)]", "remote wide settings two-column layout"],
+  ["grid-rows-[auto_auto_minmax(0,1fr)]", "remote shell row layout"],
+  ["h-[40px]", "remote topbar control height"],
+  ["h-[44px]", "remote touch target minimum"],
+  ["h-[var(--app-vh,100dvh)]", "remote shell viewport height with runtime keyboard inset"],
+  ["leading-[1.6]", "remote note line height"],
+  ["leading-[18px]", "remote compact code line height"],
+  ["max-w-[420px]", "remote narrow content measure"],
+  ["min-h-[34px]", "remote compact control minimum"],
+  ["min-h-[44px]", "remote touch target minimum"],
+  ["min-h-[46px]", "remote banner minimum"],
+  ["min-h-[48px]", "remote list row minimum"],
+  ["min-h-[52px]", "remote nav target minimum"],
+  ["min-w-[18px]", "remote badge minimum width"],
+  ["pb-[calc(6px_+_var(--sab))]", "remote bottom nav safe-area padding"],
+  ["pb-[var(--sab)]", "remote bottom safe-area inset"],
+  ["pl-[var(--sal)]", "remote left safe-area inset"],
+  ["pr-[var(--sar)]", "remote right safe-area inset"],
+  ["pt-[6px]", "remote compact top padding"],
+  ["pt-[var(--sat)]", "remote top safe-area inset"],
+  ["px-[10px]", "remote compact horizontal padding"],
+  ["px-[20px]", "remote wide topbar horizontal padding"],
+  ["px-[32px]", "remote wide content horizontal padding"],
+  ["px-[5px]", "remote badge horizontal padding"],
+  ["px-[6px]", "remote compact chip horizontal padding"],
+  ["py-[10px]", "remote compact vertical padding"],
+  ["py-[28px]", "remote empty state vertical padding"],
+  ["py-[2px]", "remote badge vertical padding"],
+  ["py-[6px]", "remote compact vertical padding"],
+  ["right-[calc(50%_-_22px)]", "remote toast centering offset"],
+  ["shadow-[0_1px_3px_rgba(0,0,0,0.5)]", "remote nav badge shadow matches original"],
+  ["text-[10px]", "remote nav badge micro label size"],
+  ["top-[5px]", "remote file row optical offset"],
+  ["w-[min(760px,100%)]", "remote wide content max width"],
 ]);
 
 
@@ -548,6 +594,40 @@ if (!baseline) {
 }
 
 const failures = [];
+
+const allowedCssFiles = new Set([
+  "src/components/ThemeMaker/ThemeMaker.css",
+  "src/components/common/ThemeColorPicker/ThemeColorPicker.css",
+  "src/components/settings/common/settings-contract.css",
+  "src/dev/preview.css",
+  "src/remote/remote-base.css",
+  "src/styles/app/base.css",
+  "src/styles/app/editor.css",
+  "src/styles/app/file-icons.css",
+  "src/styles/app-themes.css",
+  "src/styles/app-themes/modern.css",
+  "src/styles/app-themes/sonoma.css",
+  "src/styles/fonts.css",
+  "src/styles/layout-overrides.css",
+  "src/styles/motion.css",
+  "src/styles/pluginExtensions.css",
+  "src/styles/styles.css",
+  "src/styles/tailwind.css",
+  "src/styles/tokens.css",
+]);
+for (const file of files) {
+  if (file.endsWith(".css") && !allowedCssFiles.has(file)) {
+    failures.push(`css file: ${file} is not in the approved CSS layer. Use Tailwind utilities in TSX; add only an intentional exception to allowedCssFiles.`);
+  }
+}
+
+const tailwindCss = stripComments(await readFile(path.join(root, "src/styles/tailwind.css"), "utf8"));
+for (const line of tailwindCss.split(/\r?\n/)) {
+  if (/^\s*\.[A-Za-z_-][\w-]*(?:[^,{]*)?[,{]\s*$/.test(line)) {
+    failures.push(`tailwind.css: found raw component selector "${line.trim()}". Component styles belong in TSX utilities, not tailwind.css.`);
+  }
+}
+
 for (const metric of Object.keys(counts)) {
   for (const [file, value] of Object.entries(counts[metric])) {
     const previous = baseline.files?.[metric]?.[file] ?? 0;

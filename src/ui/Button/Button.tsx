@@ -3,8 +3,8 @@ import Spinner from "../Spinner";
 
 /* eslint-disable react/button-has-type -- The component forwards a defaulted type prop. */
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
-export type ButtonSize = "sm" | "md";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-outline";
+export type ButtonSize = "sm" | "md" | "touch";
 
 export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title"> & {
   variant?: ButtonVariant;
@@ -16,7 +16,7 @@ export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title">
 };
 
 const BASE =
-  "action-button ui-pressable inline-flex items-center justify-center border rounded-sm font-ui font-medium whitespace-nowrap cursor-pointer focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-1";
+  "action-button ui-pressable inline-flex items-center justify-center border font-ui font-medium whitespace-nowrap cursor-pointer focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-1";
 
 const VARIANT_CLASSES = {
   primary:
@@ -27,6 +27,8 @@ const VARIANT_CLASSES = {
     "action-button--ghost border-transparent bg-transparent text-app-secondary enabled:hover:bg-app-hover enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text disabled:border-app-border disabled:bg-app-hover disabled:text-app-muted",
   danger:
     "action-button--danger bg-app-error text-app-accent-text enabled:hover:bg-[color-mix(in_srgb,var(--app-error)_84%,var(--app-text))] enabled:active:bg-[color-mix(in_srgb,var(--app-error)_74%,var(--app-text))] enabled:active:border-app-border disabled:border-[color-mix(in_srgb,var(--app-border)_70%,var(--app-error))] disabled:bg-[color-mix(in_srgb,var(--app-error)_18%,var(--app-raised))] disabled:text-app-text",
+  "danger-outline":
+    "action-button--danger-outline border-app-border bg-transparent text-app-error disabled:border-app-border disabled:bg-transparent disabled:text-app-error",
 } as const;
 
 const LOADING_VARIANT_CLASSES = {
@@ -38,16 +40,20 @@ const LOADING_VARIANT_CLASSES = {
     "action-button--ghost border-transparent bg-transparent text-transparent disabled:border-app-border disabled:bg-app-hover",
   danger:
     "action-button--danger bg-app-error text-transparent disabled:border-transparent disabled:bg-app-error",
+  "danger-outline":
+    "action-button--danger-outline border-app-border bg-transparent text-transparent disabled:border-app-border disabled:bg-transparent",
 } as const;
 
 const SIZE_CLASSES = {
-  md: "min-h-control-md px-lg gap-sm text-md",
-  sm: "min-h-control-sm px-sm gap-xs text-sm",
+  md: "min-h-control-md rounded-sm px-lg gap-sm text-md",
+  sm: "min-h-control-sm rounded-sm px-sm gap-xs text-sm",
+  touch: "min-h-[44px] rounded-md px-lg gap-sm text-lg",
 } as const;
 
 const ICON_SIZE_CLASSES = {
-  md: "action-button--compact w-control-md h-control-md min-h-control-md flex-none p-0",
-  sm: "action-button--sm action-button--compact w-control-sm h-control-sm min-h-control-sm flex-none p-0",
+  md: "action-button--compact w-control-md h-control-md min-h-control-md rounded-sm flex-none p-0",
+  sm: "action-button--sm action-button--compact w-control-sm h-control-sm min-h-control-sm rounded-sm flex-none p-0",
+  touch: "action-button--compact w-control-md h-control-md min-h-control-md rounded-md flex-none p-0",
 } as const;
 
 const DISABLED_CLASSES = "disabled:cursor-not-allowed disabled:opacity-100";
@@ -70,7 +76,9 @@ export function buttonClasses({
     loading ? LOADING_VARIANT_CLASSES[variant] : VARIANT_CLASSES[variant],
     iconOnly ? ICON_SIZE_CLASSES[size] : SIZE_CLASSES[size],
     !iconOnly && size === "sm" ? "action-button--sm" : "",
-    DISABLED_CLASSES,
+    variant === "danger-outline"
+      ? "disabled:cursor-not-allowed disabled:opacity-50"
+      : DISABLED_CLASSES,
     loading ? "is-loading relative text-transparent" : "",
     className,
   ]

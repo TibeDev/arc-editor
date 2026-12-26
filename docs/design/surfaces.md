@@ -14,7 +14,7 @@ Opens as an editor tab inside `.editor-pane`. Agents is a separate screen with t
 | Section gap | `--space-xl` (16 px) between groups, `--space-sm` inside a group |
 | Narrow width | Header actions stay on one row; secondary text truncates with ellipsis; columns stack |
 
-Reference: `src/components/GithubPanel/GithubPanel.tsx` with `GithubPanel.css`. For a list-plus-actions panel copy `src/components/PluginPanel/PluginPanel.tsx`. Screens: `screens/github-*.png`, `screens/plugins-*.png`, `screens/build-*.png`.
+Reference: `src/components/GithubPanel/GithubPanel.tsx` and the nearest migrated primitives in `src/ui/`. For a list-plus-actions panel copy `src/components/PluginPanel/PluginPanel.tsx`. Screens: `screens/github-*.png`, `screens/plugins-*.png`, `screens/build-*.png`.
 
 ## Settings-like panel
 

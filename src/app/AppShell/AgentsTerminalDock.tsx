@@ -81,12 +81,12 @@ export default function AgentsTerminalDock({
   return (
     <section
       ref={rootRef}
-      className="agents-terminal-dock"
+      className="agents-terminal-dock flex-none min-h-0 h-[var(--space-agents-terminal-dock-height,calc(var(--space-xs)*60))] max-h-[calc(100%-var(--space-xs)*30)] flex flex-col border-t border-app-border bg-app-surface"
       aria-label="Agents terminal"
-      style={{ "--agents-terminal-dock-height": `${height}px` } as CSSProperties}
+      style={{ "--agents-terminal-dock-height": `${height}px`, "--space-agents-terminal-dock-height": `${height}px` } as CSSProperties}
     >
       <div
-        className="agents-terminal-dock-resizer"
+        className="agents-terminal-dock-resizer relative shrink-0 grow-0 basis-sm cursor-row-resize touch-none bg-transparent after:content-[''] after:absolute after:left-1/2 after:top-1/2 after:w-control-lg after:h-[calc(var(--space-xs)*0.5)] after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-pill after:bg-app-border after:transition-colors after:duration-fast after:ease-standard hover:after:bg-app-accent active:after:bg-app-accent focus-visible:after:bg-app-accent focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:-outline-offset-1"
         role="separator"
         tabIndex={0}
         aria-orientation="horizontal"
@@ -97,15 +97,15 @@ export default function AgentsTerminalDock({
         onPointerDown={beginResize}
         onKeyDown={resizeWithKeyboard}
       />
-      <header className="agents-terminal-dock-header">
+      <header className="agents-terminal-dock-header flex items-center gap-sm min-h-control-md py-0 pr-sm pl-xl border-b border-app-border text-app-secondary text-md font-medium">
         <SquareTerminal size={14} />
-        <span className="agents-terminal-dock-title">Terminal</span>
-        <span className="agents-terminal-path">{session.cwd}</span>
+        <span className="agents-terminal-dock-title text-app-text">Terminal</span>
+        <span className="agents-terminal-path min-w-0 flex-1 truncate font-code text-sm text-app-muted">{session.cwd}</span>
         <IconButton label="Close terminal dock" onClick={onClose}>
           <X size={16} />
         </IconButton>
       </header>
-      <div className="agents-terminal-dock-body">
+      <div className="agents-terminal-dock-body relative flex-1 min-h-0 overflow-hidden [&_.terminal-view]:h-full">
         <Suspense fallback={<div className="terminal-view" />}>
           <TerminalView
             session={session}

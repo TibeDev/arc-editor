@@ -806,6 +806,9 @@
   .agents-project-menu,
   .agents-start-project-menu,
   .agents-open-in-menu,
+  .agents-sidebar,
+  .agents-thread-item-moving,
+  .agents-thread-move-ghost,
   .arc-plugin-overlay,
   .arc-plugin-modal,
   .arc-plugin-diff,
@@ -881,5 +884,27 @@
     width: var(--collapsed-file-explorer-width);
     flex-basis: var(--collapsed-file-explorer-width);
     opacity: 0;
+  }
+}
+
+@keyframes agents-sidebar-in {
+  from {
+    flex-basis: 0;
+    padding-left: 0;
+    padding-right: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes agents-thread-move {
+  from {
+    transform: translate(
+      var(--agents-thread-move-x, 0),
+      var(--agents-thread-move-y, 0)
+    );
+  }
+
+  to {
+    transform: translate(0, 0);
   }
 }

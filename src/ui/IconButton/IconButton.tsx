@@ -6,7 +6,7 @@ export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "tit
   label: string;
   size?: "sm" | "md";
   active?: boolean;
-  variant?: "ghost" | "secondary";
+  variant?: "ghost" | "secondary" | "nav";
   children: ReactNode;
   ref?: Ref<HTMLButtonElement>;
 };
@@ -32,6 +32,9 @@ const SIZE_CLASSES = {
   sm: "icon-button--sm w-control-sm h-control-sm",
 } as const;
 
+const NAV_CLASSES =
+  "icon-button relative w-full h-auto min-h-[52px] flex flex-col items-center justify-center gap-[3px] px-xs py-[2px] rounded-md bg-transparent text-xs font-medium text-app-muted hover:bg-app-hover hover:text-app-text aria-[current=page]:bg-app-selected aria-[current=page]:text-app-text aria-[current=page]:hover:bg-app-selected aria-[current=page]:hover:text-app-text aria-[current=page]:shadow-[inset_0_1px_0_var(--app-highlight)] disabled:opacity-50 disabled:cursor-default min-[1000px]:min-h-[46px] min-[1000px]:flex-row min-[1000px]:justify-start min-[1000px]:gap-[11px] min-[1000px]:px-[calc(var(--space-sm)_+_var(--space-xs))] min-[1000px]:py-0 min-[1000px]:text-md";
+
 export default function IconButton({
   label,
   size = "md",
@@ -43,12 +46,11 @@ export default function IconButton({
   ref,
   ...props
 }: IconButtonProps) {
-  const classes = [
-    BASE,
-    VARIANT_CLASSES[variant][active ? "active" : "idle"],
-    SIZE_CLASSES[size],
-    className,
-  ]
+  const classes = (
+    variant === "nav"
+      ? [NAV_CLASSES, className]
+      : [BASE, VARIANT_CLASSES[variant][active ? "active" : "idle"], SIZE_CLASSES[size], className]
+  )
     .filter(Boolean)
     .join(" ");
   return (
