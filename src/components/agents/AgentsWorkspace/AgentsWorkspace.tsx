@@ -37,7 +37,6 @@ import GithubCloneDialog from "./GithubCloneDialog";
 import ProviderInstallDialog from "./ProviderInstallDialog/ProviderInstallDialog";
 import { AgentsHostProvider } from '../host';
 import type { AgentsHost } from '../host';
-import "./AgentsWorkspace.css";
 
 const MIN_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.min;
 const MAX_SIDEBAR_WIDTH = SETTINGS_LIMITS.agentSidebarWidth.max;
@@ -122,7 +121,7 @@ function AgentPane({
     statusBySource: snapshot.statusBySource,
   }), shallowEqual);
   const detail = state.detail?.thread.id === threadId ? state.detail : null;
-  if (!detail) return <div className="agents-pane-loading" />;
+  if (!detail) return <div className="agents-pane-loading flex-1 bg-app-canvas" />;
   const source = detail.sourceId ?? detail.thread.sourceId ?? sourceOfId(detail.thread.id) ?? activeProject.sourceId ?? sourceOfId(activeProject.id);
   const scoped = source
     ? state.providers.filter((provider) => provider.sourceId === source || sourceOfId(provider.id) === source || provider.id.startsWith(`peer:${source}:`))
@@ -240,6 +239,7 @@ export default function AgentsWorkspace({
     const smoother = createResizeSmoother((width) => {
       liveSidebarWidth.current = width;
       bodyRef.current?.style.setProperty("--agents-sidebar-width", `${width}px`);
+    bodyRef.current?.style.setProperty("--space-agents-sidebar-width", `${width}px`);
     }, resizeSmoothness / 100);
     sidebarSmoother.current = smoother;
     return () => {
@@ -269,6 +269,7 @@ export default function AgentsWorkspace({
     const width = liveSidebarWidth.current;
     if (width === null) return;
     bodyRef.current?.style.setProperty("--agents-sidebar-width", `${width}px`);
+    bodyRef.current?.style.setProperty("--space-agents-sidebar-width", `${width}px`);
   });
   const sidebarOpen =
     narrow && showSidebarToggle ? narrowSidebarOpen : !sidebarHidden;
@@ -316,6 +317,7 @@ export default function AgentsWorkspace({
       sidebarSmoother.current?.finish();
       liveSidebarWidth.current = null;
       bodyRef.current?.style.removeProperty("--agents-sidebar-width");
+      bodyRef.current?.style.removeProperty("--space-agents-sidebar-width");
       setResizeCursor(null);
       const { collapsed, pending } = drag.current;
       setCollapsedDuringDrag(false);
@@ -718,7 +720,14 @@ export default function AgentsWorkspace({
     return (
       <div
         key={threadId}
-        className={`agents-pane${focused && paneThreadIds.length > 1 ? " agents-pane-focused" : ""}`}
+        className={[
+          "agents-pane relative flex-1 min-w-0 min-h-0 flex",
+          focused && paneThreadIds.length > 1
+            ? "agents-pane-focused before:content-[''] before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:z-split before:bg-app-accent before:pointer-events-none"
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
         onPointerDownCapture={() => {
           if (!focused) void store.focusPane(threadId);
         }}
@@ -770,11 +779,23 @@ export default function AgentsWorkspace({
             onClosePane={paneThreadIds.length > 1 ? () => closePane(threadId) : undefined}
           />
         ) : (
-          <div className="agents-pane-loading" />
+          <div className="agents-pane-loading flex-1 bg-app-canvas" />
         )}
         {drop ? (
           <div
-            className={`agents-pane-drop${drop.placement ? ` ${drop.placement.direction}-${drop.placement.after ? "after" : "before"}` : ""}`}
+            className={[
+              "agents-pane-drop absolute inset-0 z-drop border-2 border-app-muted bg-[color-mix(in_srgb,var(--app-muted)_8%,transparent)] pointer-events-none",
+              drop.placement
+                ? {
+                    "vertical-after": "vertical-after top-0 right-0 bottom-0 left-1/2",
+                    "vertical-before": "vertical-before top-0 bottom-0 left-0 right-1/2",
+                    "horizontal-after": "horizontal-after top-1/2 right-0 bottom-0 left-0",
+                    "horizontal-before": "horizontal-before top-0 right-0 bottom-1/2 left-0",
+                  }[`${drop.placement.direction}-${drop.placement.after ? "after" : "before"}`]
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             aria-hidden="true"
           />
         ) : null}
@@ -785,18 +806,18 @@ export default function AgentsWorkspace({
   const sidebarChromeVisible = sidebarTopAction ?? sidebarFooter;
   const mainPane =
     paneLayout && activeThread && activeProject ? (
-      <div className="agents-panes">{renderPane(paneLayout, true)}</div>
+      <div className="agents-panes flex-1 min-w-0 min-h-0 flex">{renderPane(paneLayout, true)}</div>
     ) : !baseProviders.length ? (
-      <section className="agents-empty-conversation">
+      <section className="agents-empty-conversation flex-1 flex flex-col items-center justify-center gap-sm p-[calc(var(--space-3xl)-2px)] text-center text-app-secondary agents-max-760:px-xl agents-max-760:py-[calc(var(--space-xl)+var(--space-xs))] agents-max-420:px-sm agents-max-420:py-xl">
         <MessagesSquare size={32} />
-        <h2>Enable a provider</h2>
-        <p>Enable an AI provider in Settings before starting a chat.</p>
+        <h2 className="m-0 text-2xl text-app-text">Enable a provider</h2>
+        <p className="max-w-[calc(var(--space-xs)*110)] m-0 text-xl leading-[calc(var(--leading-normal)*1.066667)] text-app-muted">Enable an AI provider in Settings before starting a chat.</p>
       </section>
     ) : !activeProject ? (
-      <section className="agents-empty-conversation">
+      <section className="agents-empty-conversation flex-1 flex flex-col items-center justify-center gap-sm p-[calc(var(--space-3xl)-2px)] text-center text-app-secondary agents-max-760:px-xl agents-max-760:py-[calc(var(--space-xl)+var(--space-xs))] agents-max-420:px-sm agents-max-420:py-xl">
         <MessagesSquare size={32} />
-        <h2>Add a project to begin</h2>
-        <p>
+        <h2 className="m-0 text-2xl text-app-text">Add a project to begin</h2>
+        <p className="max-w-[calc(var(--space-xs)*110)] m-0 text-xl leading-[calc(var(--leading-normal)*1.066667)] text-app-muted">
           Chats are stored by Arc in app data. Skills and MCP configuration
           stay provider-native. Arc does not sandbox the agent.
         </p>
@@ -812,10 +833,10 @@ export default function AgentsWorkspace({
 
   return (
     <AgentsHostProvider value={host}>
-    <main ref={pageRef} className="agents-workspace-page agents-workspace-embedded">
+    <main ref={pageRef} className="agents-workspace-page agents-workspace-embedded @container/agents flex-1 min-h-0 flex flex-col overflow-hidden bg-app-canvas text-app-text">
       {state.error ? (
-        <div className="agents-error" role="alert">
-          <span>{state.error}</span>
+        <div className="agents-error flex items-center gap-sm px-xl py-sm text-md text-app-error bg-[color-mix(in_srgb,var(--app-error)_12%,transparent)] border-b border-app-border" role="alert">
+          <span className="flex-1">{state.error}</span>
           <IconButton
             label="Dismiss error"
             onClick={() => store.clearError()}
@@ -827,13 +848,17 @@ export default function AgentsWorkspace({
 
       <div
         ref={bodyRef}
-        className={`agents-workspace-body ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
-        style={{ "--agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
+        className={`agents-workspace-body relative flex-1 min-h-0 flex ${sidebarOpen ? "" : "agents-workspace-body-sidebar-hidden"}`}
+        style={{ "--agents-sidebar-width": `${currentSidebarWidth}px`, "--space-agents-sidebar-width": `${currentSidebarWidth}px` } as CSSProperties}
       >
         {!sidebarOpen && !collapsedDuringDrag && sidebarChromeVisible ? (
-          <aside className="agents-sidebar-rail" aria-label="Arc sidebar">
-            <div className="agents-sidebar-rail-top">{sidebarTopAction}</div>
-            <div className="agents-sidebar-rail-footer">{sidebarFooter}</div>
+          <aside
+            className="agents-sidebar-rail flex-none min-w-0 flex flex-col items-center bg-app-surface"
+            style={{ flex: "0 0 var(--collapsed-file-explorer-width)", width: "var(--collapsed-file-explorer-width)" }}
+            aria-label="Arc sidebar"
+          >
+            <div className="agents-sidebar-rail-top h-tab basis-tab shrink-0 grow-0 flex items-center justify-center">{sidebarTopAction}</div>
+            <div className="agents-sidebar-rail-footer mt-auto min-w-0 flex-none flex items-center justify-center w-full px-0 py-xs border-t border-app-border bg-app-surface">{sidebarFooter}</div>
           </aside>
         ) : null}
         {(sidebarPresent || sidebarMounted) && !collapsedDuringDrag ? (
@@ -898,7 +923,7 @@ export default function AgentsWorkspace({
         ) : null}
         {!narrow && (
           <div
-            className={`agents-sidebar-resizer ${sidebarOpen ? "" : "collapsed"}`}
+            className={`agents-sidebar-resizer flex-[0_0_calc(var(--space-sm)_+_1px)] relative z-content -mx-[calc(var(--space-xs)*1.125)] bg-transparent cursor-col-resize touch-none after:content-[''] after:absolute after:top-0 after:bottom-0 after:left-1/2 after:w-[2px] after:-translate-x-1/2 after:bg-app-border after:transition-colors after:duration-fast after:ease-standard hover:after:bg-app-accent active:after:bg-app-accent [&.collapsed]:after:bg-transparent agents-max-760:flex-[0_0_var(--space-xs)] ${sidebarOpen ? "" : "collapsed"}`}
             role="separator"
             tabIndex={0}
             aria-orientation="vertical"
@@ -911,7 +936,7 @@ export default function AgentsWorkspace({
           />
         )}
         {renderTerminalDock ? (
-          <div className="agents-main-pane">
+          <div className="agents-main-pane flex-1 min-w-0 min-h-0 flex flex-col">
             {mainPane}
             {renderTerminalDock()}
           </div>

@@ -806,6 +806,9 @@
   .agents-project-menu,
   .agents-start-project-menu,
   .agents-open-in-menu,
+  .agents-sidebar,
+  .agents-thread-item-moving,
+  .agents-thread-move-ghost,
   .arc-plugin-overlay,
   .arc-plugin-modal,
   .arc-plugin-diff,
@@ -828,5 +831,80 @@
   .ui-motion-state,
   .ui-motion-field {
     transition: none !important;
+  }
+}
+
+.ui-button-spinner {
+  position: absolute;
+  color: var(--app-text);
+}
+
+.action-button--primary .ui-button-spinner,
+.action-button--danger .ui-button-spinner {
+  color: var(--app-accent-text);
+}
+
+.profile-menu.ui-menu {
+  transform-origin: bottom center;
+  animation-name: profile-menu-in;
+}
+
+@keyframes profile-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-xs)) scale(var(--motion-scale-surface));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.file-explorer.is-opening {
+  animation: file-explorer-in var(--motion-fast) var(--ease-standard) both;
+}
+
+.file-explorer.is-closing {
+  min-width: 0;
+  pointer-events: none;
+  animation: none;
+  transition:
+    width var(--motion-instant) var(--ease-exit),
+    flex-basis var(--motion-instant) var(--ease-exit);
+}
+
+.file-explorer.is-closing > * {
+  opacity: 0;
+  transition: opacity var(--motion-instant) var(--ease-exit);
+}
+
+@keyframes file-explorer-in {
+  from {
+    width: var(--collapsed-file-explorer-width);
+    flex-basis: var(--collapsed-file-explorer-width);
+    opacity: 0;
+  }
+}
+
+@keyframes agents-sidebar-in {
+  from {
+    flex-basis: 0;
+    padding-left: 0;
+    padding-right: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes agents-thread-move {
+  from {
+    transform: translate(
+      var(--agents-thread-move-x, 0),
+      var(--agents-thread-move-y, 0)
+    );
+  }
+
+  to {
+    transform: translate(0, 0);
   }
 }

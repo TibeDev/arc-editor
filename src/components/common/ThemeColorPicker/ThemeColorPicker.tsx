@@ -111,20 +111,20 @@ export default function ThemeColorPicker({ label, value, onChange, onOpenChange,
     onOpenChange?.(next);
   };
 
-  return <div className="theme-color-picker">
-    <div ref={anchor} className={`theme-color-anchor ${opensAbove ? "opens-above" : ""}`} onMouseLeave={() => changeOpen(false)}>
-      <button type="button" className="theme-color-swatch" aria-label={`Change ${label} color`} aria-expanded={open} disabled={disabled} style={{ backgroundColor: value.slice(0, 7), borderColor: "#ffffff70" }} onClick={() => changeOpen(!open)} />
-      {open && !disabled && <div ref={popover} popover="manual" className="theme-color-popover">
-      <strong>{label}</strong>
-      <label className="theme-picker-hex">Hex<input value={hexDraft} spellCheck={false} onChange={(event) => {
+  return <div className="theme-color-picker relative flex justify-center">
+    <div ref={anchor} className={`theme-color-anchor relative inline-flex ${opensAbove ? "opens-above" : ""}`} onMouseLeave={() => changeOpen(false)}>
+      <button type="button" className="theme-color-swatch p-0 border rounded-sm ring-1 ring-app-overlay cursor-pointer" aria-label={`Change ${label} color`} aria-expanded={open} disabled={disabled} style={{ backgroundColor: value.slice(0, 7), borderColor: "#ffffff70" }} onClick={() => changeOpen(!open)} />
+      {open && !disabled && <div ref={popover} popover="manual" className={`theme-color-popover absolute z-popover right-0 p-lg border border-app-border rounded-sm bg-app-raised text-app-text shadow-md before:absolute before:inset-x-0 before:h-sm ${opensAbove ? "top-auto bottom-2xl before:top-auto before:-bottom-sm" : "top-2xl before:-top-sm"}`}>
+      <strong className="block mb-sm text-app-secondary text-sm capitalize">{label}</strong>
+      <label className="theme-picker-hex grid items-center gap-sm my-sm mx-0 text-app-muted text-xs">Hex<input className="col-start-2 col-span-2 w-full h-control-sm px-sm py-0 border border-app-border rounded-xs bg-app-input text-app-text font-ui text-sm" value={hexDraft} spellCheck={false} onChange={(event) => {
         setHexDraft(event.target.value);
         if (/^#[0-9a-f]{6}$/i.test(event.target.value)) onChange(`${event.target.value}${value.length === 9 ? value.slice(7) : ""}`);
       }} /></label>
-      <div className="theme-picker-sv" role="group" aria-label="Saturation and brightness" style={{ backgroundColor: `hsl(${hsv.h} 100% 50%)` }} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); updateSv(event); }} onPointerMove={(event) => { if (event.buttons) updateSv(event); }}>
-        <i className="theme-picker-marker" style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%` }} />
+      <div className="theme-picker-sv relative w-full my-sm border border-app-border rounded-xs overflow-hidden touch-none cursor-crosshair before:absolute before:inset-0 before:pointer-events-none after:absolute after:inset-0 after:pointer-events-none" role="group" aria-label="Saturation and brightness" style={{ backgroundColor: `hsl(${hsv.h} 100% 50%)` }} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); updateSv(event); }} onPointerMove={(event) => { if (event.buttons) updateSv(event); }}>
+        <i className="theme-picker-marker absolute w-lg h-lg border-2 border-app-text rounded-circle ring-1 ring-app-overlay -translate-x-1/2 -translate-y-1/2 pointer-events-none" style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%` }} />
       </div>
-      <label className="theme-picker-hue"><span>Hue</span><input aria-label="Hue" type="range" min="0" max="360" value={Math.round(hsv.h)} onChange={(event) => updateHue(Number(event.target.value))} /></label>
-      <button type="button" className="theme-picker-done" onClick={() => changeOpen(false)}>Done</button>
+      <label className="theme-picker-hue grid items-center gap-sm text-app-muted text-xs"><span>Hue</span><input className="w-full min-w-0 h-lg my-xs mx-0 border-0 rounded-lg appearance-none cursor-pointer" aria-label="Hue" type="range" min="0" max="360" value={Math.round(hsv.h)} onChange={(event) => updateHue(Number(event.target.value))} /></label>
+      <button type="button" className="theme-picker-done w-full h-control-sm flex items-center justify-center gap-sm mt-sm px-sm py-0 border border-app-border rounded-xs bg-app-selected text-app-text font-ui text-xs hover:bg-app-hover" onClick={() => changeOpen(false)}>Done</button>
       </div>}
     </div>
   </div>;

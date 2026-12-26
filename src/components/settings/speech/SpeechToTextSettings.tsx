@@ -6,6 +6,8 @@ import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
 import { Button, Dialog, Select } from "../../../ui";
 import ShortcutRecorder from "../../common/ShortcutRecorder";
 import {
+  SETTINGS_NOTE_CLASSES,
+  SETTINGS_NOTE_ERROR_CLASSES,
   SettingRow,
   SettingsSection,
   SettingToggleRow,
@@ -63,9 +65,9 @@ export default function SpeechToTextSettings() {
       <SettingRow id="agentSpeechToTextShortcut">
         <ShortcutRecorder value={settings.agentSpeechToTextShortcut} ariaLabel="Dictation shortcut" onChange={(next) => onChange({ agentSpeechToTextShortcut: next })} />
       </SettingRow>
-      {error && <p className="settings-note settings-note-error">{error}</p>}
+      {error && <p className={SETTINGS_NOTE_ERROR_CLASSES}>{error}</p>}
     </SettingsSection>
-    <p className="settings-note">Speech is transcribed on this computer. Audio and text never leave it. English only.</p>
+    <p className={SETTINGS_NOTE_CLASSES}>Speech is transcribed on this computer. Audio and text never leave it. English only.</p>
     <Dialog
       open={consentOpen}
       title={`Download ${selected?.label ?? "the speech model"}?`}
@@ -82,7 +84,7 @@ export default function SpeechToTextSettings() {
         }}>Download and turn on</Button>
       </>}
     >
-      {selected && <dl className="settings-stt-facts">
+      {selected && <dl className="settings-stt-facts grid grid-cols-[max-content_minmax(calc(0*var(--space-xs)),1fr)] gap-x-lg gap-y-sm m-0 text-md leading-normal [&_dt]:text-app-muted [&_dd]:m-0 [&_dd]:text-app-text">
         <dt>Size</dt>
         <dd>{formatModelSize(selected.size)}</dd>
         <dt>Strengths</dt>

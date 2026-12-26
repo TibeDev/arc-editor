@@ -55,6 +55,23 @@ import AgentApprovalCard from "../AgentConversation/AgentApprovalCard";
 import AgentQuestionCard from "../AgentConversation/AgentQuestionCard";
 
 const AGENT_FOLDER_DRAG_TYPE = "application/x-arc-agent-folder";
+const ROW_MENU_BASE =
+  "agents-row-menu absolute z-popover min-w-[180px] flex flex-col p-xs border border-app-border-subtle rounded-lg bg-app-raised shadow-md";
+const MENU_ITEM_BUTTON = "ui-menu-item justify-start flex-none enabled:hover:bg-app-selected!";
+const STATUS_COLOR_CLASS = {
+  working: "text-app-accent-strong",
+  starting: "text-app-accent-strong",
+  running: "text-app-accent-strong",
+  done: "text-app-accent-strong",
+  completed: "text-app-accent-strong",
+  "needs-input": "text-app-warning",
+  waiting: "text-app-warning",
+  error: "text-app-error",
+  failed: "text-app-error",
+} satisfies Record<string, string>;
+const statusColorClass = (status: string) =>
+  STATUS_COLOR_CLASS[status as keyof typeof STATUS_COLOR_CLASS] ?? "text-app-muted";
+
 
 const focusOnMount = (node: HTMLInputElement | null) => node?.focus();
 
@@ -90,11 +107,11 @@ function ThreadBranch({
   if (!branch) return null;
   return (
     <span
-      className={`agents-thread-branch${branch.worktree ? " is-worktree" : ""}`}
+      className={`agents-thread-branch inline-flex items-center gap-xs max-w-full min-w-0 text-app-muted text-sm leading-tight${branch.worktree ? " is-worktree" : ""}`}
       title={branch.title}
     >
-      {branch.worktree ? <GitFork size={14} /> : <GitBranch size={14} />}
-      <span className="agents-thread-branch-name">{branch.label}</span>
+      {branch.worktree ? <GitFork size={14} className="flex-none" /> : <GitBranch size={14} className="flex-none" />}
+      <span className="agents-thread-branch-name min-w-0 truncate">{branch.label}</span>
     </span>
   );
 }
@@ -128,7 +145,10 @@ function ProjectActions({
     placement: "bottom-end",
   });
   return (
-    <span className="agents-project-actions" ref={rootRef}>
+    <span
+      className={`agents-project-actions relative inline-flex items-center flex-none transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 ${open ? "opacity-100" : "opacity-0"}`}
+      ref={rootRef}
+    >
       <IconButton
         label={`New chat in ${project.name}`}
         className="agents-project-action"
@@ -146,7 +166,7 @@ function ProjectActions({
       <IconButton
         ref={triggerRef}
         label={`${project.name} actions`}
-        className="agents-project-menu-button"
+        className="agents-project-menu-button aria-expanded:text-app-text"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -163,7 +183,7 @@ function ProjectActions({
         <div
           ref={menu.menuRef}
           popover="manual"
-          className="agents-row-menu agents-project-menu ui-menu"
+          className={`agents-project-menu ui-menu ${ROW_MENU_BASE} top-[calc(100%+var(--space-xs))] right-0`}
           role="menu"
           aria-label="Project actions"
           tabIndex={-1}
@@ -173,7 +193,7 @@ function ProjectActions({
             variant="ghost"
             size="sm"
             role="menuitem"
-            className="ui-menu-item agents-project-menu-item"
+            className={`agents-project-menu-item ${MENU_ITEM_BUTTON}`}
             onClick={() => {
               menu.closeAndRestore();
               onNewFolder();
@@ -188,7 +208,7 @@ function ProjectActions({
               variant="ghost"
               size="sm"
               role="menuitem"
-              className="ui-menu-item agents-project-menu-item"
+              className={`agents-project-menu-item ${MENU_ITEM_BUTTON}`}
               onClick={() => {
                 menu.closeAndRestore();
                 onRevealProject();
@@ -205,7 +225,7 @@ function ProjectActions({
             variant="ghost"
             size="sm"
             role="menuitem"
-            className="ui-menu-item agents-project-menu-item is-danger"
+            className={`agents-project-menu-item is-danger ${MENU_ITEM_BUTTON}`}
             onClick={() => {
               menu.closeAndRestore();
               onRemoveProject();
@@ -245,11 +265,11 @@ function FolderActions({
     placement: "bottom-end",
   });
   return (
-    <span className="agents-folder-actions" ref={rootRef}>
+    <span className="agents-folder-actions relative inline-flex items-center flex-none" ref={rootRef}>
       <IconButton
         ref={triggerRef}
         label={`${folder.name} actions`}
-        className="agents-folder-menu-button"
+        className="agents-folder-menu-button opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -266,7 +286,7 @@ function FolderActions({
         <div
           ref={menu.menuRef}
           popover="manual"
-          className="agents-row-menu agents-folder-menu ui-menu"
+          className={`agents-folder-menu ui-menu ${ROW_MENU_BASE} top-[calc(100%+var(--space-xs))] right-0`}
           role="menu"
           aria-label="Folder actions"
           tabIndex={-1}
@@ -276,7 +296,7 @@ function FolderActions({
             variant="ghost"
             size="sm"
             role="menuitem"
-            className="ui-menu-item"
+            className={MENU_ITEM_BUTTON}
             onClick={() => {
               setOpen(false);
               onRename();
@@ -289,7 +309,7 @@ function FolderActions({
             variant="ghost"
             size="sm"
             role="menuitem"
-            className="ui-menu-item agents-danger is-danger"
+            className={`agents-danger is-danger ${MENU_ITEM_BUTTON}`}
             onClick={() => {
               menu.closeAndRestore();
               onDelete();
@@ -728,14 +748,14 @@ export default function AgentSidebar({
 
   const renderThread = (
     thread: AgentThreadSummary,
-    options: { inSection?: boolean; rootLevel?: boolean } = {},
+    options: { inSection?: boolean; rootLevel?: boolean; inSublist?: boolean; inFolder?: boolean } = {},
   ) => {
     if (renamingId === thread.id) {
       return (
-        <li key={thread.id} className="agents-thread-item active">
+        <li key={thread.id} className="agents-thread-item active relative flex items-center gap-0.5 rounded-lg">
           <input
             ref={focusOnMount}
-            className="agents-thread-rename-input"
+            className="agents-thread-rename-input flex-1 min-w-0 [html_&]:h-control-lg [html_&]:rounded-lg [html_&]:border-app-accent my-px px-sm py-xs border outline-hidden! bg-app-input text-app-text font-ui text-md focus-visible:outline-hidden! [html_&]:focus-visible:border-app-accent [html_&]:enabled:hover:border-app-accent"
             value={renameValue}
             onChange={(event) => setRenameValue(event.target.value)}
             onBlur={() => {
@@ -768,6 +788,8 @@ export default function AgentSidebar({
     );
     const inSection = options.inSection ?? false;
     const rootLevel = options.rootLevel ?? false;
+    const inSublist = options.inSublist ?? false;
+    const inFolder = options.inFolder ?? false;
     const hint =
       dropHint?.key === `thread:${thread.id}` ? dropHint.position : null;
     const statusText =
@@ -794,7 +816,16 @@ export default function AgentSidebar({
       <li
         key={thread.id}
         data-thread-id={thread.id}
-        className={`agents-thread-item${thread.id === activeThreadId ? " active" : ""}${subagents.length ? " agents-thread-item-has-subagents" : ""}${promptCount ? " agents-thread-item-has-prompt" : ""}`}
+        className={[
+          "agents-thread-item relative flex gap-0.5 rounded-lg",
+          subagents.length || promptCount ? "flex-col items-stretch" : "items-center",
+          thread.id === activeThreadId ? "active" : "",
+          subagents.length ? "agents-thread-item-has-subagents" : "",
+          promptCount ? "agents-thread-item-has-prompt" : "",
+          "[&.agents-thread-move-ghost]:fixed [&.agents-thread-move-ghost]:z-popover [&.agents-thread-move-ghost]:m-0 [&.agents-thread-move-ghost]:pointer-events-none [&.agents-thread-item-moving]:animate-agents-thread-move [&.agents-thread-move-ghost]:animate-agents-thread-move",
+        ]
+          .filter(Boolean)
+          .join(" ")}
         onContextMenu={(event) => {
           event.preventDefault();
           const row = event.currentTarget.querySelector<HTMLElement>(".agents-thread-button");
@@ -807,7 +838,19 @@ export default function AgentSidebar({
         }}
       >
         <div
-          className={`agents-thread-row${contextMenu?.threadId === thread.id ? " menu-open" : ""}${hint ? ` agents-drop-${hint}` : ""}`}
+          className={[
+            "agents-thread-row group relative flex items-center gap-0.5 w-full min-w-0 rounded-md transition-colors duration-fast ease-standard hover:bg-app-hover",
+            thread.id === activeThreadId ? "active bg-app-selected hover:bg-app-selected" : "",
+            contextMenu?.threadId === thread.id ? "menu-open" : "",
+            hint ? `agents-drop-${hint}` : "",
+            hint === "before"
+              ? "shadow-[inset_0_2px_0_var(--app-accent)]"
+              : hint === "after"
+                ? "shadow-[inset_0_-2px_0_var(--app-accent)]"
+                : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           onDragOver={
             inSection
               ? undefined
@@ -857,7 +900,7 @@ export default function AgentSidebar({
           {subagents.length ? (
             <IconButton
               label={`${expandedSubagentThreads.has(thread.id) ? "Hide" : "Show"} subagents for ${thread.title}`}
-              className="agents-thread-chevron"
+              className={`agents-thread-chevron w-control-md! h-control-md! basis-control-md! shrink-0 grow-0 bg-transparent! enabled:hover:bg-transparent! enabled:active:bg-transparent! ${thread.id === activeThreadId ? "text-app-text" : ""}`}
               aria-expanded={expandedSubagentThreads.has(thread.id)}
               aria-controls={`agents-subagents-${thread.id}`}
               onClick={() => toggleSubagents(thread.id)}
@@ -869,11 +912,19 @@ export default function AgentSidebar({
               )}
             </IconButton>
           ) : rootLevel || inSection ? null : (
-            <span className="agents-thread-chevron-spacer" aria-hidden="true" />
+            <span className="agents-thread-chevron-spacer inline-block w-control-md basis-control-md shrink-0 grow-0" aria-hidden="true" />
           )}
           <button
             type="button"
-            className={`agents-thread-button${statusText ? " has-status" : ""}${rootLevel ? " agents-thread-button-root" : ""}`}
+            className={[
+              "agents-thread-button flex-1 min-w-0 min-h-control-lg grid grid-cols-[auto_minmax(0,1fr)_minmax(0,calc(32%+var(--space-xs)*0))] items-center gap-sm px-lg py-sm rounded-md bg-transparent text-app-text text-left text-md hover:bg-transparent hover:text-app-text agents-sidebar-max-220:grid-cols-[auto_minmax(0,1fr)_calc(var(--space-xs)*0)]",
+              inFolder ? "pl-2xl!" : inSublist ? "pl-[calc(var(--space-xl)+var(--space-xs))]!" : "",
+              thread.id === activeThreadId ? "font-medium" : "font-normal",
+              statusText ? "has-status" : "",
+              rootLevel ? "agents-thread-button-root" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             draggable={!inSection && !search && !thread.archivedAt}
             onDragStart={(event) => {
               startThreadDrag(event, thread.id, thread.projectId);
@@ -883,17 +934,37 @@ export default function AgentSidebar({
             onClick={() => openThread(thread)}
             aria-current={thread.id === activeThreadId ? "true" : undefined}
           >
-            <AgentStatusDot status={thread.uiStatus} />
-            <span className="agents-thread-content">
-              <span className="agents-thread-title">{thread.title}</span>
+            <span className={`inline-flex items-center justify-center col-start-1 self-center w-lg basis-lg shrink-0 grow-0 ${statusColorClass(thread.uiStatus)} [&_.agents-status-icon]:inline-flex [&_.agents-status-icon]:items-center [&_.agents-status-icon]:justify-center`}>
+              <AgentStatusDot status={thread.uiStatus} />
+            </span>
+            <span className="agents-thread-content col-start-2 flex flex-col justify-center gap-0.5 min-w-0">
+              <span className="agents-thread-title min-w-0 truncate">{thread.title}</span>
               {statusText ? (
-                <span className={`agents-thread-status agents-thread-status-${thread.uiStatus}`}>
+                <span
+                  className={`agents-thread-status agents-thread-status-${thread.uiStatus} min-w-0 truncate text-sm leading-tight ${
+                    thread.uiStatus === "working"
+                      ? "text-app-accent"
+                      : thread.uiStatus === "needs-input"
+                        ? "text-app-warning"
+                        : thread.uiStatus === "error"
+                          ? "text-app-error"
+                          : "text-app-muted"
+                  }`}
+                >
                   {statusText}
                 </span>
               ) : null}
             </span>
-            <span className="agents-thread-provider-stack">
-              <span className="agents-thread-provider">
+            <span
+              className={[
+                "agents-thread-provider-stack col-start-3 flex flex-col items-end gap-0.5 min-w-0 max-w-full transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 agents-sidebar-max-220:hidden!",
+                contextMenu?.threadId === thread.id ? "opacity-0" : "",
+                statusText ? "self-start" : "self-center",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <span className="agents-thread-provider inline-flex items-center justify-center w-xl h-xl text-app-muted">
                 <ProviderIcon
                   driver={provider?.driver ?? "opencode"}
                   size={15}
@@ -910,7 +981,7 @@ export default function AgentSidebar({
           {promptCount ? (
             <IconButton
               label={`${promptOpen ? "Hide" : "Show"} pending prompts for ${thread.title}`}
-              className="agents-inline-prompt-toggle"
+              className="agents-inline-prompt-toggle flex-none! text-app-warning enabled:hover:bg-app-selected enabled:hover:text-app-text aria-expanded:bg-app-selected aria-expanded:text-app-text"
               size="sm"
               aria-expanded={promptOpen}
               aria-controls={
@@ -923,7 +994,11 @@ export default function AgentSidebar({
           ) : null}
           <IconButton
             label={`Chat actions for ${thread.title}`}
-            className="agents-thread-menu-button"
+            className={`agents-thread-menu-button absolute top-1/2 ${
+              promptCount > 0
+                ? "right-[calc(var(--control-height-sm)+2px)]!"
+                : "right-0"
+            } -translate-y-1/2 flex-none! opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100`}
             aria-haspopup="menu"
             aria-expanded={contextMenu?.threadId === thread.id}
             onClick={(event) => {
@@ -945,7 +1020,7 @@ export default function AgentSidebar({
           {contextMenu?.threadId === thread.id ? (
             <div
               popover="manual"
-              className="agents-row-menu agents-context-menu ui-menu"
+              className={`agents-context-menu ui-menu ${ROW_MENU_BASE} fixed! right-auto! top-auto! min-h-0!`}
               role="menu"
               aria-label="Chat actions"
               tabIndex={-1}
@@ -955,7 +1030,7 @@ export default function AgentSidebar({
               <button
                 type="button"
                 role="menuitem"
-                className="ui-menu-item"
+                className={MENU_ITEM_BUTTON}
                 onClick={() => startRename(thread)}
               >
                 <Pencil size={15} /> Rename
@@ -963,7 +1038,7 @@ export default function AgentSidebar({
               <button
                 type="button"
                 role="menuitem"
-                className="ui-menu-item"
+                className={MENU_ITEM_BUTTON}
                 onClick={() => {
                   closeContextMenu();
                   onArchiveThread(thread.id, !thread.archivedAt);
@@ -976,7 +1051,7 @@ export default function AgentSidebar({
                 <button
                   type="button"
                   role="menuitem"
-                  className="ui-menu-item"
+                  className={MENU_ITEM_BUTTON}
                   onClick={() => {
                     closeContextMenu();
                     if (!thread.worktreePath) return;
@@ -990,7 +1065,7 @@ export default function AgentSidebar({
               <button
                 type="button"
                 role="menuitem"
-                className="ui-menu-item agents-danger is-danger"
+                className={`agents-danger is-danger ${MENU_ITEM_BUTTON}`}
                 onClick={() => void confirmDeleteThread(thread)}
               >
                 <Trash2 size={15} /> Delete
@@ -1001,7 +1076,7 @@ export default function AgentSidebar({
         {promptOpen ? (
           <div
             id={`agents-inline-prompt-${thread.id}`}
-            className="agents-inline-prompt"
+            className="agents-inline-prompt flex flex-col gap-sm min-w-0 mx-0 mt-xs mb-sm"
             aria-label={`Pending prompts for ${thread.title}`}
           >
             {pendingPrompts.map((entry) =>
@@ -1009,6 +1084,7 @@ export default function AgentSidebar({
                 <AgentApprovalCard
                   key={`approval-${entry.approval.id}`}
                   approval={entry.approval}
+                  compact
                   onRespond={(decision) =>
                     onRespondApproval(entry.approval.id, decision)
                   }
@@ -1017,6 +1093,7 @@ export default function AgentSidebar({
                 <AgentQuestionCard
                   key={`question-${entry.question.id}`}
                   question={entry.question}
+                  compact
                   onRespond={(answers) =>
                     onRespondQuestion(entry.question.id, answers)
                   }
@@ -1029,7 +1106,7 @@ export default function AgentSidebar({
         {expandedSubagentThreads.has(thread.id) ? (
           <ul
             id={`agents-subagents-${thread.id}`}
-            className="agents-subagent-list"
+            className="agents-subagent-list relative list-none mt-0 mb-xs pl-0 flex flex-col gap-0.5 min-w-0"
           >
             <AgentSubagentList
               threadId={thread.id}
@@ -1050,9 +1127,22 @@ export default function AgentSidebar({
     const collapsed = collapsedFolders.has(folder.id);
     const hint = dropHint?.key === `folder:${folder.id}` ? dropHint.position : null;
     return (
-      <li key={folder.id} className={`agents-folder-item${collapsed ? "" : " is-open"}`}>
+      <li key={folder.id} className={`agents-folder-item relative flex flex-col items-stretch gap-0 rounded-lg m-0${collapsed ? "" : " is-open"}`}>
         <div
-          className={`agents-folder-row${folderDrop === folder.id ? " drop-into" : ""}${hint ? ` agents-drop-${hint}` : ""}`}
+          className={[
+            "agents-folder-row group relative flex items-center gap-0.5 min-w-0 min-h-control-md pl-sm rounded-md bg-transparent transition-colors duration-fast ease-standard hover:bg-app-hover",
+            folderDrop === folder.id
+              ? "drop-into bg-app-hover outline-1 outline-dashed outline-app-accent -outline-offset-1"
+              : "",
+            hint ? `agents-drop-${hint}` : "",
+            hint === "before"
+              ? "shadow-[inset_0_2px_0_var(--app-accent)]"
+              : hint === "after"
+                ? "shadow-[inset_0_-2px_0_var(--app-accent)]"
+                : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           draggable={!search}
           onDragStart={(event) => {
             event.dataTransfer.effectAllowed = "move";
@@ -1110,21 +1200,21 @@ export default function AgentSidebar({
         >
           <IconButton
             label={collapsed ? `Expand ${folder.name}` : `Collapse ${folder.name}`}
-            className="agents-folder-chevron"
+            className="agents-folder-chevron w-control-md! h-control-md! basis-control-md! shrink-0 grow-0 bg-transparent! enabled:hover:bg-transparent! enabled:active:bg-transparent!"
             aria-expanded={!collapsed}
             onClick={() => toggleFolder(folder)}
           >
             {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
           </IconButton>
           {collapsed ? (
-            <Folder size={15} className="agents-folder-icon" />
+            <Folder size={15} className="agents-folder-icon flex-none text-app-muted" />
           ) : (
-            <FolderOpen size={15} className="agents-folder-icon" />
+            <FolderOpen size={15} className="agents-folder-icon flex-none text-app-muted" />
           )}
           {renamingFolderId === folder.id ? (
             <Input
               ref={focusOnMount}
-              className="agents-thread-rename-input"
+              className="agents-thread-rename-input flex-1 min-w-0 [html_&]:h-control-lg [html_&]:rounded-lg [html_&]:border-app-accent my-px px-sm py-xs border outline-hidden! bg-app-input text-app-text font-ui text-md focus-visible:outline-hidden! [html_&]:focus-visible:border-app-accent [html_&]:enabled:hover:border-app-accent"
               aria-label="Folder name"
               value={folderRenameValue}
               onChange={(event) => setFolderRenameValue(event.target.value)}
@@ -1145,7 +1235,7 @@ export default function AgentSidebar({
           ) : (
             <Button
               variant="ghost"
-              className="agents-folder-button"
+              className="agents-folder-button flex-1! min-w-0 min-h-control-md justify-start! px-0! py-xs! rounded-md! bg-transparent! text-app-secondary! text-left text-md! font-medium! enabled:hover:bg-transparent! enabled:hover:text-app-text! [&_.ui-button-content]:min-w-0 [&_.ui-button-content]:justify-start [&_.ui-button-content>span]:min-w-0 [&_.ui-button-content>span]:truncate"
               aria-expanded={!collapsed}
               onClick={() => toggleFolder(folder)}
             >
@@ -1159,8 +1249,10 @@ export default function AgentSidebar({
           />
         </div>
         {!collapsed && folderThreads.length ? (
-            <ul className="agents-thread-list agents-thread-sublist agents-folder-children">
-              {folderThreads.map((thread) => renderThread(thread))}
+            <ul className="agents-thread-list agents-thread-sublist agents-folder-children relative list-none mt-0 mb-0! pl-0! pb-0 flex flex-col gap-sm p-0">
+              {folderThreads.map((thread) =>
+                renderThread(thread, { inSublist: true, inFolder: true }),
+              )}
             </ul>
         ) : null}
       </li>
@@ -1236,10 +1328,10 @@ export default function AgentSidebar({
     return (
       <li
         key={project.id}
-        className={`agents-project-item${project.id === activeProjectId ? " active" : ""}`}
+        className={`agents-project-item relative flex flex-col items-stretch gap-0 rounded-lg${project.id === activeProjectId ? " active" : ""}`}
       >
         <div
-          className={`agents-project-row${projectDrop === project.id ? " drop-into" : ""}`}
+          className={`agents-project-row group relative flex items-center gap-0.5 min-w-0 min-h-control-md mb-xs rounded-md transition-colors duration-fast ease-standard hover:bg-app-hover${projectDrop === project.id ? " drop-into bg-app-hover outline-1 outline-dashed outline-app-accent -outline-offset-1" : ""}`}
           onDragOver={(event) => {
             if (!dragging || dragging.kind !== "thread" || search) return;
             event.preventDefault();
@@ -1260,7 +1352,7 @@ export default function AgentSidebar({
         >
           <IconButton
             label={isExpanded ? "Collapse chats" : "Expand chats"}
-            className="agents-project-chevron"
+            className={`agents-project-chevron w-control-md! h-control-md! basis-control-md! shrink-0 grow-0 bg-transparent! enabled:hover:bg-transparent! enabled:active:bg-transparent! ${project.id === activeProjectId ? "text-app-text" : ""}`}
             aria-expanded={isExpanded}
             onClick={() => toggleProject(project.id)}
           >
@@ -1272,16 +1364,16 @@ export default function AgentSidebar({
           </IconButton>
           <button
             type="button"
-            className="agents-project-button"
+            className={`agents-project-button flex-1 min-w-0 min-h-control-md flex items-center gap-sm pr-sm pl-0 py-xs rounded-md bg-transparent text-left text-md font-medium hover:bg-transparent hover:text-app-text ${project.id === activeProjectId ? "text-app-text" : "text-app-muted"}`}
             onClick={() => toggleProject(project.id)}
             aria-expanded={isExpanded}
             aria-current={
               project.id === activeProjectId ? "true" : undefined
             }
           >
-            <span>{project.name}</span>
+            <span className="flex-1 min-w-0 truncate">{project.name}</span>
             {!project.trusted ? (
-              <span className="agents-untrusted-pill">Untrusted</span>
+              <span className="agents-untrusted-pill flex-none! px-xs py-px border border-app-border rounded-pill text-app-muted text-xs font-medium">Untrusted</span>
             ) : null}
           </button>
           <ProjectActions
@@ -1298,21 +1390,21 @@ export default function AgentSidebar({
         </div>
         {isExpanded ? (
           <>
-            <ul className={`agents-thread-list agents-thread-sublist${tree.length ? "" : " agents-sublist-empty"}`}>
+            <ul className={`agents-thread-list agents-thread-sublist relative list-none mt-0 mb-sm! pl-0! flex flex-col gap-sm p-0${tree.length ? "" : " agents-sublist-empty"}`}>
               {tree.length ? (
                 tree.map((entry) =>
                   entry.kind === "folder"
                     ? renderFolder(entry.folder, entry.threads)
-                    : renderThread(entry.thread, { rootLevel: true }),
+                    : renderThread(entry.thread, { rootLevel: true, inSublist: true }),
                 )
               ) : (
-                <li className="agents-empty-hint">
+                <li className="agents-empty-hint p-sm text-app-muted text-md">
                   {search ? "No matches." : "No chats yet."}
                 </li>
               )}
               {dragging?.kind === "thread" && !search ? (
                 <li
-                  className="agents-root-drop"
+                  className="agents-root-drop relative flex items-center gap-0.5 min-h-[calc(var(--space-xs)*3.5)] rounded-sm hover:bg-app-hover"
                   aria-hidden="true"
                   onDragOver={(event) => event.preventDefault()}
                   onDrop={(event) => {
@@ -1345,21 +1437,21 @@ export default function AgentSidebar({
     if (!visible.length) return null;
     return (
       <section
-        className="agents-active-section agents-active-working"
+        className="agents-active-section agents-active-working flex-none flex flex-col gap-xs min-h-0 pt-lg border-t border-app-border"
         aria-label="Working chats"
       >
         <Button
           variant="ghost"
-          className="agents-active-header"
+          className="agents-active-header flex! items-center gap-xs min-h-control-md! px-sm! py-0 rounded-sm! bg-transparent! text-app-accent-strong! text-md! font-medium! text-left enabled:hover:bg-app-hover! enabled:hover:text-app-text! [&_.ui-button-content]:flex [&_.ui-button-content]:items-center [&_.ui-button-content]:gap-xs [&_.ui-button-content]:w-full"
           aria-expanded={workingOpen}
           onClick={() => setWorkingOpen((open) => !open)}
         >
           {workingOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
           Working
-          <span className="agents-active-count">{visible.length}</span>
+          <span className="agents-active-count flex-none ml-auto px-xs rounded-pill bg-app-hover text-app-muted text-xs">{visible.length}</span>
         </Button>
         {workingOpen ? (
-          <ul className="agents-thread-list agents-active-list">
+          <ul className="agents-thread-list agents-active-list max-h-[calc(46vh_+_var(--space-xs)*0)] overflow-y-auto pr-0.5">
             {visible.map((thread) => renderThread(thread, { inSection: true }))}
           </ul>
         ) : null}
@@ -1370,13 +1462,20 @@ export default function AgentSidebar({
   return (
     <aside
       ref={sidebarRef}
-      className={`agents-sidebar${closing ? " is-closing" : ""}`}
+      className={[
+        "agents-sidebar flex-[0_0_var(--space-agents-sidebar-width,calc(var(--space-3xl)*8_+_var(--space-xs)*0.5))] min-w-0 flex flex-col gap-xl p-xl overflow-hidden bg-app-surface @container/agents-sidebar agents-max-760:absolute agents-max-760:inset-0 agents-max-760:z-message agents-max-760:w-full agents-max-760:basis-auto agents-max-760:border-r-0 agents-max-760:shadow-none",
+        closing
+          ? "is-closing pointer-events-none animate-none basis-0 pl-0 pr-0 opacity-0 overflow-hidden transition-all duration-instant ease-exit agents-max-760:basis-auto agents-max-760:pl-xl agents-max-760:pr-xl agents-max-760:-translate-x-full"
+          : "animate-agents-sidebar agents-max-760:animate-agents-drawer",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       aria-label="Agent projects and chats"
       aria-hidden={closing || undefined}
     >
-      <div className="agents-sidebar-top">
+      <div className="agents-sidebar-top flex items-center gap-sm text-lg font-medium">
         {topAction}
-        <span>Workspace</span>
+        <span className="flex-1">Workspace</span>
         {onClose ? (
           <IconButton
             label="Close projects and chats"
@@ -1393,10 +1492,11 @@ export default function AgentSidebar({
           </IconButton>
         ) : null}
       </div>
-      <div className="agents-sidebar-scroll">
-        <label className="agents-sidebar-search">
+      <div className="agents-sidebar-scroll flex-auto min-h-0 flex flex-col gap-xl overflow-y-auto">
+        <label className="agents-sidebar-search flex items-center gap-sm min-h-[calc(var(--space-xs)*11)] px-sm border border-app-border rounded-xl bg-app-input text-app-muted transition-colors duration-fast ease-standard focus-within:border-app-focus-ring focus-within:outline-1 focus-within:outline-app-focus-ring focus-within:outline-offset-0">
           <Search size={16} />
           <Input
+            className="flex-1! min-w-0 h-full! p-0! border-0! rounded-none! bg-transparent! shadow-none! text-app-text! text-md! text-ellipsis outline-hidden! focus-visible:outline-hidden! focus-visible:border-0! enabled:hover:border-0! placeholder:text-app-muted"
             type="search"
             value={query}
             placeholder="Search projects and chats"
@@ -1406,6 +1506,7 @@ export default function AgentSidebar({
           {query ? (
             <IconButton
               label="Clear search"
+              className="flex-none! w-control-md! h-control-md! rounded-lg! bg-transparent! text-app-muted! border-transparent!"
               onClick={() => setQuery("")}
             >
               <X size={15} />
@@ -1413,8 +1514,8 @@ export default function AgentSidebar({
           ) : null}
         </label>
         <section className="agents-sidebar-section">
-          <header>
-            <h2>Projects</h2>
+          <header className="flex items-center gap-sm mb-0">
+            <h2 className="flex-1 m-0 text-lg font-medium text-app-muted">Projects</h2>
             <IconButton
               label="Add project"
               onClick={() => {
@@ -1425,12 +1526,12 @@ export default function AgentSidebar({
               <Plus size={17} />
             </IconButton>
           </header>
-          <ul className="agents-project-list agents-computer-list">
+          <ul className="agents-project-list agents-computer-list list-none m-0 p-0 grid grid-cols-1 gap-sm">
             {soloLocalSection ? (
               soloLocalSection.projects.length ? (
                 soloLocalSection.projects.map(renderProject)
               ) : (
-                <li className="agents-empty-hint">
+                <li className="agents-empty-hint p-sm text-app-muted text-md">
                   {search ? "No matches." : "No projects shared."}
                 </li>
               )
@@ -1438,29 +1539,29 @@ export default function AgentSidebar({
               shownSections.map((section) => {
                 const collapsed = collapsedComputers.has(section.id);
                 return (
-                  <li className="agents-computer-section" key={section.id}>
-                    <div className="agents-computer-row">
+                  <li className="agents-computer-section relative block min-w-0 w-full rounded-lg bg-transparent hover:bg-transparent" key={section.id}>
+                    <div className="agents-computer-row flex items-center min-h-control-md text-app-muted text-sm font-semibold">
                       <Button
                         variant="ghost"
-                        className="agents-computer-toggle"
+                        className="agents-computer-toggle flex-1! w-full! min-w-0 min-h-control-md! justify-start! px-xs! py-0 rounded-sm! bg-transparent! text-app-muted! text-sm! font-semibold! enabled:hover:bg-app-hover! enabled:hover:text-app-text! [&_.ui-button-content]:flex [&_.ui-button-content]:flex-1 [&_.ui-button-content]:items-center [&_.ui-button-content]:gap-xs [&_.ui-button-content]:min-w-0 [&_.ui-button-content]:w-full"
                         aria-expanded={!collapsed}
                         onClick={() => toggleComputer(section.id)}
                       >
                         {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-                        <span className="agents-computer-name">{section.name}</span>
+                        <span className="agents-computer-name flex-initial min-w-0 truncate">{section.name}</span>
                         {section.local ? (
-                          <span className="agents-computer-tag">(This computer)</span>
+                          <span className="agents-computer-tag flex-none text-app-muted text-sm font-medium">(This computer)</span>
                         ) : !section.direct ? (
-                          <span className="agents-computer-tag">(Indirect)</span>
+                          <span className="agents-computer-tag flex-none text-app-muted text-sm font-medium">(Indirect)</span>
                         ) : null}
                       </Button>
                     </div>
                     {!collapsed ? (
-                      <ul className="agents-project-list agents-project-sublist">
+                      <ul className="agents-project-list agents-project-sublist relative list-none mt-0 mb-xs pl-0 w-full min-w-0 flex flex-col gap-sm p-0">
                         {section.projects.length ? (
                           section.projects.map(renderProject)
                         ) : (
-                          <li className="agents-empty-hint">
+                          <li className="agents-empty-hint p-sm text-app-muted text-md">
                             {search ? "No matches." : "No projects shared."}
                           </li>
                         )}
@@ -1471,7 +1572,7 @@ export default function AgentSidebar({
               })
             )}
           {shownSections.length === 0 ? (
-            <li className="agents-empty-hint">
+            <li className="agents-empty-hint p-sm text-app-muted text-md">
               {projects.length === 0 ? "Add a project to begin." : "No matches."}
             </li>
           ) : null}
@@ -1484,7 +1585,7 @@ export default function AgentSidebar({
           >
             <button
               type="button"
-              className="agents-archived-toggle"
+              className="agents-archived-toggle flex items-center gap-xs w-full min-h-control-md px-sm py-0 rounded-sm bg-transparent text-app-muted text-md font-medium transition-colors duration-fast ease-standard hover:bg-app-hover hover:text-app-text"
               onClick={() => setArchivedOpen((open) => !open)}
               aria-expanded={archivedOpen || Boolean(search && archivedChats.length)}
             >
@@ -1496,11 +1597,11 @@ export default function AgentSidebar({
               Archived ({archivedChats.length})
             </button>
             {archivedOpen || (search && archivedChats.length) ? (
-              <ul className="agents-thread-list agents-thread-sublist agents-archived-list">
+              <ul className="agents-thread-list agents-thread-sublist agents-archived-list relative list-none mt-0 mb-sm! pl-0! flex flex-col gap-sm p-0">
                 {archivedChats.length ? (
-                  archivedChats.map((thread) => renderThread(thread))
+                  archivedChats.map((thread) => renderThread(thread, { inSublist: true }))
                 ) : (
-                  <li className="agents-empty-hint">No archived chats.</li>
+                  <li className="agents-empty-hint p-sm text-app-muted text-md">No archived chats.</li>
                 )}
               </ul>
             ) : null}
@@ -1508,7 +1609,7 @@ export default function AgentSidebar({
         ) : null}
       </div>
       {renderWorkingSection()}
-      {footer ? <div className="agents-sidebar-footer">{footer}</div> : null}
+      {footer ? <div className="agents-sidebar-footer min-w-0 h-control-sm basis-control-sm shrink-0 grow-0 flex items-center -mx-xl mt-0 -mb-xl px-sm py-0 border-t border-app-border bg-app-surface">{footer}</div> : null}
     </aside>
   );
 }

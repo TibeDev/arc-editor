@@ -160,22 +160,22 @@ export function ImageView({
   };
 
   return (
-    <div className="image-view">
-      <div className="image-toolbar">
-        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>
+    <div className="image-view relative min-h-0 flex-1 flex flex-col">
+      <div className="image-toolbar absolute top-[10px] right-[12px] z-content flex items-center gap-xs p-xs border border-app-border rounded-xl bg-app-raised text-app-secondary text-sm">
+        <button type="button" className="flex items-center justify-center h-2xl px-sm border-0 rounded-md bg-transparent text-inherit cursor-pointer hover:bg-app-hover hover:text-app-text" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>
           <ZoomOut size={15} />
         </button>
-        <span className="image-zoom-level">{Math.round(scale * 100)}%</span>
-        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
+        <span className="image-zoom-level min-w-[42px] text-center">{Math.round(scale * 100)}%</span>
+        <button type="button" className="flex items-center justify-center h-2xl px-sm border-0 rounded-md bg-transparent text-inherit cursor-pointer hover:bg-app-hover hover:text-app-text" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
           <ZoomIn size={15} />
         </button>
-        <button type="button" onClick={reset}>
+        <button type="button" className="flex items-center justify-center h-2xl px-sm border-0 rounded-md bg-transparent text-inherit cursor-pointer hover:bg-app-hover hover:text-app-text" onClick={reset}>
           Reset
         </button>
       </div>
       <div
         ref={stage}
-        className="image-stage"
+        className="image-stage flex-1 min-h-0 flex items-center justify-center overflow-hidden p-xl cursor-grab active:cursor-grabbing touch-none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -184,12 +184,13 @@ export function ImageView({
         onDoubleClick={reset}
       >
         {error ? (
-          <span className="image-error">{error}</span>
+          <span className="image-error text-app-error text-sm">{error}</span>
         ) : src ? (
           <img
             src={src}
             alt={name}
             draggable={false}
+            className="max-w-full max-h-full object-contain origin-center will-change-transform select-none"
             style={{
               transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
             }}

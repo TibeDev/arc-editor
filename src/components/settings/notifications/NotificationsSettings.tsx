@@ -6,6 +6,8 @@ import { SETTINGS_LIMITS } from "../../../lib/settings";
 import { Button } from "../../../ui";
 import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
 import {
+  SETTINGS_NOTE_CLASSES,
+  SETTINGS_NOTE_ERROR_CLASSES,
   SettingRow,
   SettingsSection,
   SettingSlider,
@@ -52,7 +54,7 @@ export default function NotificationsSettings({ active }: { active: boolean }) {
                 <SettingRow id="agentNotificationTest" label="Send test notification" description="Checks that Arc can reach the system notification service.">
                   <Button size="sm" onClick={() => void sendTestNotification()}>Send test</Button>
                 </SettingRow>
-                {notificationTestError && <p className="settings-note settings-note-error">{notificationTestError}</p>}
+                {notificationTestError && <p className={SETTINGS_NOTE_ERROR_CLASSES}>{notificationTestError}</p>}
               </SettingsSection>
               <SettingsSection title="Browser push">
                 <SettingRow
@@ -62,7 +64,7 @@ export default function NotificationsSettings({ active }: { active: boolean }) {
                 >
                   <Button size="sm" onClick={() => void sendTestPush()}>Send test</Button>
                 </SettingRow>
-                {pushError && <p className="settings-note settings-note-error">{pushError}</p>}
+                {pushError && <p className={SETTINGS_NOTE_ERROR_CLASSES}>{pushError}</p>}
               </SettingsSection>
               <SettingsSection title="Behavior">
                 {toggle("notificationsEnabled")}
@@ -71,6 +73,6 @@ export default function NotificationsSettings({ active }: { active: boolean }) {
                   {settings.notificationAutoDismiss && <SettingSlider id="notificationDuration" value={settings.notificationDuration} min={SETTINGS_LIMITS.notificationDuration.min} max={SETTINGS_LIMITS.notificationDuration.max} step={SETTINGS_LIMITS.notificationDuration.step} display={`${settings.notificationDuration}s`} onChange={(notificationDuration) => onChange({ notificationDuration })} />}
                 </>}
               </SettingsSection>
-              <p className="settings-note">Hover over a notification to pause its timer.</p>
+              <p className={SETTINGS_NOTE_CLASSES}>Hover over a notification to pause its timer.</p>
               </>;
 }

@@ -5,7 +5,6 @@ import { Check, ChevronDown } from "lucide-react";
 import { useFieldControl } from "../Field/Field";
 import { usePopoverLayer } from "../usePopoverLayer";
 import { usePresence } from "../usePresence";
-import "./Select.css";
 
 export type SelectOption = {
   value: string;
@@ -230,13 +229,14 @@ export default function Select({
 
   const isInvalid = invalid || Boolean(field?.invalid);
   const describedBy = [ariaDescribedBy, field?.describedBy].filter(Boolean).join(" ") || undefined;
+  const triggerSize = size === "sm" ? "arc-select-trigger h-control-sm" : "arc-select-trigger h-control-md";
   return (
-    <span className="arc-select" ref={rootRef} data-size={size} data-invalid={isInvalid || undefined}>
+    <span className="arc-select relative block min-w-0 text-inherit font-ui" ref={rootRef} data-size={size} data-invalid={isInvalid || undefined}>
       <button
         ref={triggerRef}
         id={id ?? field?.id}
         type="button"
-        className="arc-select-trigger"
+        className={`${triggerSize} w-full min-w-0 flex items-center justify-between gap-sm px-sm border border-app-border rounded-sm bg-app-input text-app-text font-ui text-md text-left cursor-pointer enabled:hover:border-app-focus-ring enabled:active:bg-app-selected focus-visible:border-app-focus-ring focus-visible:outline-1 focus-visible:outline-[color-mix(in_srgb,var(--app-focus-ring)_40%,transparent)] focus-visible:outline-offset-0 aria-invalid:border-app-error disabled:opacity-55 disabled:cursor-not-allowed`}
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -248,14 +248,14 @@ export default function Select({
         onClick={() => (open ? closeMenu() : openMenu())}
         onKeyDown={onKeyDown}
       >
-        <span className="arc-select-value">{selected?.label ?? placeholder}</span>
-        <ChevronDown size={12} className="arc-select-caret" aria-hidden="true" />
+        <span className="arc-select-value min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{selected?.label ?? placeholder}</span>
+        <ChevronDown size={12} className={`arc-select-caret flex-none opacity-70 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
       {mounted && createPortal(
         <div tabIndex={0}
           ref={menuRef}
           popover="manual"
-          className="arc-select-menu ui-motion-menu"
+          className="arc-select-menu ui-motion-menu fixed z-select p-xs border rounded-lg shadow-[var(--app-shadow-md),var(--app-shadow-sm)] overflow-auto overscroll-contain font-ui max-sm:max-w-[calc(100vw-var(--space-xl))]"
           data-motion-state={closing ? "closing" : undefined}
           id={listId}
           role="listbox"
@@ -269,7 +269,7 @@ export default function Select({
               type="button"
               role="option"
               id={`${listId}-option-${index}`}
-              className="arc-select-option"
+              className="arc-select-option w-full min-h-[26px] flex items-center gap-sm px-sm py-xs border-0 rounded-sm bg-transparent text-inherit font-ui text-md text-left cursor-pointer enabled:active:bg-app-selected data-[active]:bg-(--arc-select-hover) aria-selected:bg-(--arc-select-selected) disabled:opacity-55 disabled:cursor-not-allowed"
               aria-selected={option.value === value}
               aria-disabled={option.disabled || undefined}
               data-active={index === activeIndex || undefined}
@@ -279,8 +279,8 @@ export default function Select({
                 if (!option.disabled) setActiveIndex(index);
               }}
             >
-              <span className="arc-select-option-label">{option.label}</span>
-              {option.value === value && <Check size={12} className="arc-select-check" aria-hidden="true" />}
+              <span className="arc-select-option-label min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{option.label}</span>
+              {option.value === value && <Check size={12} className="arc-select-check flex-none ml-auto text-(--arc-select-muted)" aria-hidden="true" />}
             </button>
           ))}
         </div>,

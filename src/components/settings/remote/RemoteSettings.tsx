@@ -12,13 +12,29 @@ import { listen } from "../../../lib/transport";
 import { Button, Dialog, IconButton, Input } from "../../../ui";
 import {
   QR_SIZE,
+  SETTINGS_ROW_CLASSES,
+  SETTINGS_ROW_CONTROL_CLASSES,
+  SETTINGS_ROW_CONTROL_WIDE_CLASSES,
+  SETTINGS_ROW_DESCRIPTION_CLASSES,
+  SETTINGS_ROW_LABEL_CLASSES,
+  SETTINGS_ROW_TITLE_CLASSES,
+  SETTINGS_ROW_WIDE_CLASSES,
   SettingRow,
   SettingsSection,
   SettingToggleRow,
 } from "../common/shared";
-import "./RemoteSettings.css";
 
 let remoteStopped = false;
+
+const REMOTE_ROW_BORDER_CLASSES = "[.remote-card-note+&]:border-t [.remote-card-note+&]:border-[color-mix(in_srgb,var(--app-border)_32%,transparent)]";
+const REMOTE_ROW_CLASSES = [SETTINGS_ROW_CLASSES, REMOTE_ROW_BORDER_CLASSES].join(" ");
+const REMOTE_ROW_WIDE_CLASSES = [SETTINGS_ROW_WIDE_CLASSES, REMOTE_ROW_BORDER_CLASSES].join(" ");
+const REMOTE_NOTE_BASE_CLASSES = "remote-card-note m-0 px-xl pb-lg text-md leading-normal first:pt-xl";
+const REMOTE_NOTE_CLASSES = [REMOTE_NOTE_BASE_CLASSES, "text-app-muted"].join(" ");
+const REMOTE_NOTE_WARNING_CLASSES = ["remote-card-note settings-note-warning", "m-0 px-xl pb-lg text-md leading-normal first:pt-xl", "text-app-warning"].join(" ");
+const REMOTE_NOTE_ERROR_CLASSES = ["remote-card-note settings-note-error", "m-0 px-xl pb-lg text-md leading-normal first:pt-xl", "text-app-error"].join(" ");
+const REMOTE_QR_CLASSES = "remote-qr overflow-hidden border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-md bg-app-raised leading-[calc(0*var(--leading-normal))] [&_svg]:block max-560:justify-self-center";
+const REMOTE_QR_PLACEHOLDER_CLASSES = [REMOTE_QR_CLASSES, "remote-qr-placeholder [&_svg]:blur-[calc(var(--space-xs))] [&_svg]:opacity-40"].join(" ");
 
 export default function RemoteSettings({ active }: { active: boolean }) {
   const { status, busy, error, run } = useRemoteStatus();
@@ -237,23 +253,23 @@ export default function RemoteSettings({ active }: { active: boolean }) {
 
   return <>
     <SettingsSection title="Share this computer">
-      <div className="remote-share-body">
-        <div className="remote-share-main">
-          <div className="remote-share-info">
-            <div className="remote-link-row">
+      <div className="remote-share-body min-w-0 flex flex-col">
+        <div className="remote-share-main min-w-0 grid grid-cols-[minmax(calc(0*var(--space-xs)),1fr)_auto] items-start gap-xl p-xl max-560:grid-cols-1">
+          <div className="remote-share-info min-w-0 flex flex-col gap-sm">
+            <div className="remote-link-row min-w-0 flex flex-col gap-sm">
               {routes.length > 0 ? (
                 routes.map((route) => {
                   const copiedRoute = copied === route.label;
                   const link = routeLink(route);
                   return (
-                    <div className="remote-route-card" key={route.kind}>
-                      <div className="remote-route-head">
-                        <span className="remote-route-label">{route.label}</span>
-                        <span className="remote-route-kind">{route.secure ? "HTTPS" : "HTTP"}</span>
+                    <div className="remote-route-card min-w-0 overflow-hidden border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-md bg-app-canvas" key={route.kind}>
+                      <div className="remote-route-head flex items-center justify-between gap-sm px-lg py-sm border-b border-[color-mix(in_srgb,var(--app-border)_32%,transparent)] bg-app-raised">
+                        <span className="remote-route-label min-w-0 overflow-hidden text-app-text text-md font-medium text-ellipsis whitespace-nowrap">{route.label}</span>
+                        <span className="remote-route-kind text-app-muted font-code text-xs">{route.secure ? "HTTPS" : "HTTP"}</span>
                       </div>
-                      <div className="remote-route-row">
-                        <code className="remote-route-link" title={link}>{copiedRoute ? "Copied" : link}</code>
-                        <div className="remote-route-actions">
+                      <div className="remote-route-row min-w-0 flex items-center gap-sm pl-lg pr-xs">
+                        <code className="remote-route-link min-w-0 flex-1 overflow-hidden text-app-text font-code text-md leading-[calc(var(--control-height-lg))] text-ellipsis whitespace-nowrap" title={link}>{copiedRoute ? "Copied" : link}</code>
+                        <div className="remote-route-actions flex-none flex items-center gap-0.5 [&_.is-active]:text-app-accent!">
                           <IconButton
                             label={copiedRoute ? `${route.label} link copied` : `Copy ${route.label} link`}
                             className="remote-copy-toggle"
@@ -276,13 +292,13 @@ export default function RemoteSettings({ active }: { active: boolean }) {
                   );
                 })
               ) : url ? (
-                <div className="remote-route-card">
-                  <div className="remote-route-head">
-                    <span className="remote-route-label">Access link</span>
+                <div className="remote-route-card min-w-0 overflow-hidden border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-md bg-app-canvas">
+                  <div className="remote-route-head flex items-center justify-between gap-sm px-lg py-sm border-b border-[color-mix(in_srgb,var(--app-border)_32%,transparent)] bg-app-raised">
+                    <span className="remote-route-label min-w-0 overflow-hidden text-app-text text-md font-medium text-ellipsis whitespace-nowrap">Access link</span>
                   </div>
-                  <div className="remote-route-row">
-                    <code className="remote-route-link" title={url}>{copied === "Copied link" ? "Copied" : url}</code>
-                    <div className="remote-route-actions">
+                  <div className="remote-route-row min-w-0 flex items-center gap-sm pl-lg pr-xs">
+                    <code className="remote-route-link min-w-0 flex-1 overflow-hidden text-app-text font-code text-md leading-[calc(var(--control-height-lg))] text-ellipsis whitespace-nowrap" title={url}>{copied === "Copied link" ? "Copied" : url}</code>
+                    <div className="remote-route-actions flex-none flex items-center gap-0.5 [&_.is-active]:text-app-accent!">
                       <IconButton
                         label={copied === "Copied link" ? "Link copied" : "Copy link"}
                         className="remote-copy-toggle"
@@ -295,21 +311,21 @@ export default function RemoteSettings({ active }: { active: boolean }) {
                   </div>
                 </div>
               ) : (
-                <div className="remote-route-empty">Start the server to create an access link.</div>
+                <div className="remote-route-empty p-lg border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-md bg-app-canvas text-app-muted text-md leading-normal">Start the server to create an access link.</div>
               )}
             </div>
             {url && status?.accessTokenExpiresAt ? (
-              <p className="remote-hint">
+              <p className="remote-hint m-0 text-app-muted text-sm leading-normal">
                 {/* eslint-disable-next-line react/purity -- Pairing link expiry is checked at render time. */}
                 {status.accessTokenExpiresAt > Date.now()
                   ? `New devices can pair with this link until ${new Date(status.accessTokenExpiresAt).toLocaleString()}.`
                   : "This link has expired for new devices. Reset it to pair another device."}
               </p>
             ) : null}
-            {actionError || error ? <div className="remote-error" role="alert">{actionError || error}</div> : null}
+            {actionError || error ? <div className="remote-error px-lg py-sm rounded-sm bg-[color-mix(in_srgb,var(--app-error)_16%,var(--app-raised))] text-[color-mix(in_srgb,var(--app-error)_55%,var(--app-text))] text-md leading-normal wrap-anywhere" role="alert">{actionError || error}</div> : null}
           </div>
           {qrValue ? (
-            <div className="remote-qr">
+            <div className={REMOTE_QR_CLASSES}>
               <QRCodeSVG
                 value={qrValue}
                 size={QR_SIZE}
@@ -321,7 +337,7 @@ export default function RemoteSettings({ active }: { active: boolean }) {
               />
             </div>
           ) : (
-            <div className="remote-qr remote-qr-placeholder" aria-hidden>
+            <div className={REMOTE_QR_PLACEHOLDER_CLASSES} aria-hidden>
               <QRCodeSVG
                 value="arc-remote-placeholder"
                 size={QR_SIZE}
@@ -333,8 +349,8 @@ export default function RemoteSettings({ active }: { active: boolean }) {
             </div>
           )}
         </div>
-        <div className="remote-share-footer">
-          <div className="remote-actions">
+        <div className="remote-share-footer flex justify-end px-xl py-lg border-t border-[color-mix(in_srgb,var(--app-border)_32%,transparent)] max-560:justify-start">
+          <div className="remote-actions flex flex-wrap items-center gap-sm">
             {running ? (
               <Button variant="secondary" loading={busy} disabled={busy} onClick={() => void stop()}>Stop server</Button>
             ) : (
@@ -380,7 +396,7 @@ export default function RemoteSettings({ active }: { active: boolean }) {
         onChange={(enabled) => void runAction(() => remoteApi.setLan(enabled))}
       />
       {status?.lanEnabled && (
-        <p className="remote-card-note settings-note-warning">Home network access uses unencrypted HTTP. Anyone on the network who sees the link can control agents on this computer. Use Tailscale when you can.</p>
+        <p className={REMOTE_NOTE_WARNING_CLASSES}>Home network access uses unencrypted HTTP. Anyone on the network who sees the link can control agents on this computer. Use Tailscale when you can.</p>
       )}
     </SettingsSection>
 
@@ -398,25 +414,25 @@ export default function RemoteSettings({ active }: { active: boolean }) {
       description="Link another Arc computer to share chats and tools."
       action={<IconButton label="Refresh nearby computers" onClick={() => reloadPeers()}><RefreshCw size={15} /></IconButton>}
     >
-      {peerError ? <p className="remote-card-note settings-note-error" role="alert">{peerError}</p> : null}
+      {peerError ? <p className={REMOTE_NOTE_ERROR_CLASSES} role="alert">{peerError}</p> : null}
       {directPeers.map((peer) => (
-        <div className="settings-row" key={peer.environmentId}>
-          <div className="settings-row-label">
-            <span className="settings-row-title">{peer.name || "Arc computer"}</span>
-            <span className="settings-row-description">{peer.connected ? "Connected" : "Offline — reconnecting"}</span>
+        <div className={REMOTE_ROW_CLASSES} key={peer.environmentId}>
+          <div className={SETTINGS_ROW_LABEL_CLASSES}>
+            <span className={SETTINGS_ROW_TITLE_CLASSES}>{peer.name || "Arc computer"}</span>
+            <span className={SETTINGS_ROW_DESCRIPTION_CLASSES}>{peer.connected ? "Connected" : "Offline — reconnecting"}</span>
           </div>
-          <div className="settings-row-control">
+          <div className={SETTINGS_ROW_CONTROL_CLASSES}>
             <Button variant="secondary" size="sm" disabled={peerBusy} onClick={() => void confirmDisconnect(peer)}>Disconnect</Button>
           </div>
         </div>
       ))}
       {indirectPeers.map((peer) => (
-        <div className="settings-row" key={peer.environmentId}>
-          <div className="settings-row-label">
-            <span className="settings-row-title">{peer.name || "Arc computer"}</span>
-            <span className="settings-row-description">{peer.hidden ? "Hidden on this computer" : "Shown in Agents"}</span>
+        <div className={REMOTE_ROW_CLASSES} key={peer.environmentId}>
+          <div className={SETTINGS_ROW_LABEL_CLASSES}>
+            <span className={SETTINGS_ROW_TITLE_CLASSES}>{peer.name || "Arc computer"}</span>
+            <span className={SETTINGS_ROW_DESCRIPTION_CLASSES}>{peer.hidden ? "Hidden on this computer" : "Shown in Agents"}</span>
           </div>
-          <div className="settings-row-control">
+          <div className={SETTINGS_ROW_CONTROL_CLASSES}>
             <Button variant="secondary" size="sm" disabled={peerBusy} onClick={() => void runPeer(() => peerApi.hide(peer.environmentId, !peer.hidden))}>
               {peer.hidden ? "Unhide" : "Hide"}
             </Button>
@@ -424,14 +440,14 @@ export default function RemoteSettings({ active }: { active: boolean }) {
         </div>
       ))}
       {candidates.map((candidate) => (
-        <div className="settings-row" key={candidate.environmentId}>
-          <div className="settings-row-label">
-            <span className="settings-row-title">{candidate.name || "Arc computer"}</span>
-            <span className="settings-row-description">
+        <div className={REMOTE_ROW_CLASSES} key={candidate.environmentId}>
+          <div className={SETTINGS_ROW_LABEL_CLASSES}>
+            <span className={SETTINGS_ROW_TITLE_CLASSES}>{candidate.name || "Arc computer"}</span>
+            <span className={SETTINGS_ROW_DESCRIPTION_CLASSES}>
               {candidate.source === "tailscale" ? "Tailscale" : "Home network"} · {candidate.address}:{candidate.port}
             </span>
           </div>
-          <div className="settings-row-control">
+          <div className={SETTINGS_ROW_CONTROL_CLASSES}>
             <Button
               variant="secondary"
               size="sm"
@@ -455,15 +471,15 @@ export default function RemoteSettings({ active }: { active: boolean }) {
         </div>
       ))}
       {directPeers.length + indirectPeers.length + candidates.length === 0 ? (
-        <p className="remote-card-note">{running ? "No other Arc computers found yet." : "Remote is stopped."}</p>
+        <p className={REMOTE_NOTE_CLASSES}>{running ? "No other Arc computers found yet." : "Remote is stopped."}</p>
       ) : null}
-      <div className="settings-row settings-row--wide">
-        <div className="settings-row-label">
-          <span className="settings-row-title">Connect another computer</span>
-          <span className="settings-row-description">Paste a Remote access link from the other computer.</span>
+      <div className={[REMOTE_ROW_WIDE_CLASSES, "settings-row--wide"].join(" ")}>
+        <div className={SETTINGS_ROW_LABEL_CLASSES}>
+          <span className={SETTINGS_ROW_TITLE_CLASSES}>Connect another computer</span>
+          <span className={SETTINGS_ROW_DESCRIPTION_CLASSES}>Paste a Remote access link from the other computer.</span>
         </div>
-        <div className="settings-row-control">
-          <div className="remote-connect-fields">
+        <div className={SETTINGS_ROW_CONTROL_WIDE_CLASSES}>
+          <div className="remote-connect-fields min-w-0 flex flex-wrap items-center gap-sm [&_.ui-input]:flex-[1_1_calc(6*var(--space-3xl)_+_var(--control-height-sm))] [&_.ui-input]:min-w-0">
             <Input
               value={linkValue}
               placeholder="Paste a Remote access link"
@@ -483,22 +499,22 @@ export default function RemoteSettings({ active }: { active: boolean }) {
 
     <SettingsSection
       title="Trusted devices"
-      action={sessions.length > 0 ? <Button variant="ghost" size="sm" className="remote-text-button" onClick={() => void revokeAll()}>Revoke all</Button> : undefined}
+      action={sessions.length > 0 ? <Button variant="ghost" size="sm" className="remote-text-button text-app-secondary enabled:hover:text-app-text" onClick={() => void revokeAll()}>Revoke all</Button> : undefined}
     >
       {sessions.length === 0 ? (
-        <p className="remote-card-note">
+        <p className={REMOTE_NOTE_CLASSES}>
           {status && !status.lanEnabled && !status.tailscaleEnabled
             ? "No devices yet. Only this computer can reach the server. Turn on Tailscale or home network access above."
             : "No devices yet. Open the access link on another device."}
         </p>
       ) : (
         sessions.map((session) => (
-          <div className="settings-row" key={session.id}>
-            <div className="settings-row-label">
-              <span className="settings-row-title">{session.label}</span>
-              <span className="settings-row-description">Last seen {new Date(session.lastSeenAt).toLocaleString()}</span>
+          <div className={REMOTE_ROW_CLASSES} key={session.id}>
+            <div className={SETTINGS_ROW_LABEL_CLASSES}>
+              <span className={SETTINGS_ROW_TITLE_CLASSES}>{session.label}</span>
+              <span className={SETTINGS_ROW_DESCRIPTION_CLASSES}>Last seen {new Date(session.lastSeenAt).toLocaleString()}</span>
             </div>
-            <div className="settings-row-control">
+            <div className={SETTINGS_ROW_CONTROL_CLASSES}>
               <IconButton label={`Revoke ${session.label}`} disabled={busy} onClick={() => void revokeSession(session)}>
                 <Trash2 size={15} />
               </IconButton>
@@ -506,7 +522,7 @@ export default function RemoteSettings({ active }: { active: boolean }) {
           </div>
         ))
       )}
-      {sessions.length > 0 && <p className="remote-card-note">Revoking a device disconnects it within 25 seconds.</p>}
+      {sessions.length > 0 && <p className={REMOTE_NOTE_CLASSES}>Revoking a device disconnects it within 25 seconds.</p>}
     </SettingsSection>
 
     {pendingRequest ? (
@@ -547,7 +563,7 @@ export default function RemoteSettings({ active }: { active: boolean }) {
           </>
         }
       >
-        <p className="remote-hint">
+        <p className="remote-hint m-0 text-app-muted text-sm leading-normal">
           Over a home network this connection uses plain HTTP. Use Tailscale for
           encrypted traffic.
         </p>

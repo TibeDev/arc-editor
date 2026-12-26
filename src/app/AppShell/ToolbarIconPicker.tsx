@@ -80,13 +80,13 @@ export function ToolbarIconPicker({
     <div
       ref={rootRef}
       popover="manual"
-      className="toolbar-icon-picker"
+      className="toolbar-icon-picker fixed z-popover flex flex-col gap-sm w-[268px] p-sm border border-app-border rounded-lg bg-app-raised shadow-md"
       role="dialog"
       aria-label="Choose group icon"
       style={{ visibility: "hidden" }}
     >
       <Input
-        className="toolbar-icon-picker-search"
+        className="toolbar-icon-picker-search w-full"
         placeholder="Search icons"
         aria-label="Search icons"
         leading={<Search size={14} />}
@@ -94,13 +94,13 @@ export function ToolbarIconPicker({
         onChange={(event) => setQuery(event.target.value)}
         autoFocus
       />
-      <div className="toolbar-icon-picker-grid">
+      <div className="toolbar-icon-picker-grid grid grid-cols-6 gap-xs max-h-[220px] overflow-y-auto">
         {icons.map(({ name, Icon }) => (
           <IconButton
             key={name}
             label={name}
             size="sm"
-            className={`toolbar-icon-picker-item ${selected === name ? "is-selected" : ""}`}
+            className={`toolbar-icon-picker-item w-full h-[32px] rounded-sm bg-transparent text-app-muted enabled:hover:bg-app-hover enabled:hover:text-app-text focus-visible:bg-app-hover focus-visible:text-app-text aria-pressed:bg-app-hover aria-pressed:text-app-accent ${selected === name ? "is-selected" : ""}`}
             active={selected === name}
             onClick={() => onSelect(name)}
           >

@@ -85,10 +85,10 @@ export function CommandPalette({
   };
 
   return (
-    <div className="command-palette-backdrop" onClick={onClose}>
+    <div className="command-palette-backdrop fixed inset-x-0 bottom-0 top-titlebar z-overlay grid items-start justify-center pt-[12vh] px-2xl pb-2xl bg-app-overlay" onClick={onClose}>
       <section
         ref={dialogRef}
-        className="command-palette-dialog"
+        className="command-palette-dialog w-[min(640px,94vw)] max-h-[70vh] overflow-hidden border border-app-border rounded-lg bg-app-surface shadow-md"
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
@@ -104,10 +104,11 @@ export function CommandPalette({
           aria-autocomplete="list"
           aria-activedescendant={commandItems.length ? `${listId}-option-${active}` : undefined}
           value={query}
+          className="w-full h-[48px] px-xl border-0 border-b border-app-border outline-0 bg-transparent text-app-text font-ui text-lg"
           placeholder="Search commands and plugin actions…"
           onChange={(event) => onQueryChange(event.target.value)}
         />
-        <div id={listId} role="listbox" aria-label="Commands">
+        <div id={listId} className="max-h-[calc(70vh-48px)] overflow-auto p-xs" role="listbox" aria-label="Commands">
           {commandItems.map((command, index) => (
             <button
               type="button"
@@ -115,15 +116,15 @@ export function CommandPalette({
               id={`${listId}-option-${index}`}
               role="option"
               aria-selected={index === active}
-              className={index === active ? "is-active" : ""}
+              className={`w-full min-h-[40px] flex items-center justify-between px-lg py-sm bg-transparent text-app-text text-left hover:bg-app-selected aria-selected:bg-app-selected ${index === active ? "is-active bg-app-selected" : ""}`}
               onMouseEnter={() => setActiveIndex(index)}
               onClick={() => void onRun(command)}
             >
-              <span>
+              <span className="grid gap-xs">
                 {command.title}
-                <small>{command.description}</small>
+                <small className="text-app-muted text-xs">{command.description}</small>
               </span>
-              <small>
+              <small className="text-app-muted text-xs">
                 {command.shortcut ? (
                   <kbd>{command.shortcut}</kbd>
                 ) : (
@@ -132,7 +133,7 @@ export function CommandPalette({
               </small>
             </button>
           ))}
-          {commandItems.length === 0 && <p>No matching commands.</p>}
+          {commandItems.length === 0 && <p className="p-sm text-app-muted text-xs">No matching commands.</p>}
         </div>
       </section>
     </div>

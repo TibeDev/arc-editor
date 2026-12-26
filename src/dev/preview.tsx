@@ -51,13 +51,13 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
       );
     case "github":
       return (
-        <section className="editor-pane">
+        <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
           <GithubPanel workspace={PREVIEW_WORKSPACE} />
         </section>
       );
     case "issues":
       return (
-        <section className="editor-pane">
+        <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
           <IssuesPanel
             workspace={PREVIEW_WORKSPACE}
             onStartChat={noop}
@@ -67,7 +67,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
       );
     case "plugins":
       return (
-        <section className="editor-pane">
+        <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
           <PluginPanel
             plugins={[
               {
@@ -116,8 +116,8 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
       );
     case "agents":
       return (
-        <section className="editor-pane">
-          <div className="agents-host active">
+        <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
+          <div className="agents-host active flex min-w-0 min-h-0 flex-1">
             <DesktopAgentsWorkspace
               visible
               editorWorkspace={PREVIEW_WORKSPACE}
@@ -142,15 +142,15 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
       );
     case "build":
       return (
-        <section className="editor-pane">
-          <div className="builder-host active">
+        <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
+          <div className="builder-host active min-w-0 min-h-0 flex-1 flex">
             <BuildWizard onLaunch={noop} onCreateStarter={noop} />
           </div>
         </section>
       );
     case "run-debug":
       return (
-        <section className="editor-pane">
+        <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
           <RunDebugPanel
             configs={[
               {
@@ -243,7 +243,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
       );
     case "debug-console":
       return (
-        <section className="editor-pane">
+        <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas">
           <DebugConsole
             status="paused"
             output={[
@@ -260,7 +260,7 @@ function surfaceNode(surface: Exclude<Surface, "app">, themeId: PreviewThemeId, 
     case "debug-toolbar":
       return (
         <>
-          <section className="editor-pane" />
+          <section className="editor-pane relative isolate min-w-0 min-h-0 flex flex-col bg-app-canvas" />
           <DebugToolbar
             status="paused"
             x={-1}

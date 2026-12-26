@@ -36,11 +36,11 @@ export default function EffectsSettings() {
   return <>
               <SettingsSection title="Background">
                 <SettingRow id="editorBackgroundImage" wide>
-                  <div className="settings-inline">
+                  <div className="settings-inline flex flex-wrap items-center gap-sm">
                     <Button size="sm" onClick={() => void chooseEditorBackground()}>Choose image</Button>
                     {settings.editorBackgroundImage && <Button size="sm" variant="ghost" onClick={() => onChange({ editorBackgroundImage: "" })}>Remove</Button>}
                   </div>
-                  {settings.editorBackgroundImage && <span className="settings-value">{editorBackgroundName}</span>}
+                  {settings.editorBackgroundImage && <span className="settings-value min-w-0 overflow-hidden text-app-muted text-md text-ellipsis whitespace-nowrap">{editorBackgroundName}</span>}
                 </SettingRow>
                 {settings.editorBackgroundImage && <>
                   <SettingSlider id="editorBackgroundTransparency" value={settings.editorBackgroundTransparency} min={SETTINGS_LIMITS.transparency.min} max={SETTINGS_LIMITS.transparency.max} step={SETTINGS_LIMITS.transparency.step} display={`${settings.editorBackgroundTransparency}%`} onChange={(editorBackgroundTransparency) => onChange({ editorBackgroundTransparency })} />

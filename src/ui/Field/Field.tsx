@@ -1,6 +1,5 @@
 import { createContext, useContext, useId } from "react";
 import type { ReactNode } from "react";
-import "./Field.css";
 
 export type FieldProps = {
   label?: ReactNode;
@@ -38,9 +37,9 @@ export default function Field({
   const describedBy = error ? errorId : hint ? hintId : undefined;
   const context = { id: controlId, describedBy, invalid: Boolean(error) };
   return (
-    <div className={`ui-field ${error ? "is-invalid" : ""} ${className}`.trim()}>
+    <div className={`ui-field flex flex-col gap-xs min-w-0 ${error ? "is-invalid" : ""} ${className}`.trim()}>
       {label && (
-        <label className="ui-field-label" htmlFor={controlId}>
+        <label className="ui-field-label text-app-secondary text-md font-medium" htmlFor={controlId}>
           {label}
         </label>
       )}
@@ -48,12 +47,12 @@ export default function Field({
         {children}
       </FieldControlContext.Provider>
       {error ? (
-        <span className="ui-field-error" id={errorId} role="alert">
+        <span className="ui-field-error ui-motion-error text-app-error text-sm leading-normal" id={errorId} role="alert">
           {error}
         </span>
       ) : (
         hint && (
-          <span className="ui-field-hint" id={hintId}>
+          <span className="ui-field-hint text-app-muted text-sm leading-normal" id={hintId}>
             {hint}
           </span>
         )

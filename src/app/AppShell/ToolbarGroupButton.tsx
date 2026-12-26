@@ -113,7 +113,7 @@ export function ToolbarGroupButton({
         {...dragProps}
       >
         {createElement(toolbarGroupIcon(icon), { size: 15 })}
-        <span className="toolbar-group-count" aria-hidden="true">
+        <span className="toolbar-group-count absolute -right-[calc(var(--space-xs)-1px)] -bottom-0.5 min-w-[10px] h-[10px] px-0.5 rounded-pill bg-app-accent text-app-accent-text font-ui text-xs font-bold leading-none text-center pointer-events-none" aria-hidden="true">
           {count}
         </span>
       </IconButton>
@@ -121,7 +121,7 @@ export function ToolbarGroupButton({
         <div
           ref={popupRef}
           popover="manual"
-          className="toolbar-group-popup"
+          className="toolbar-group-popup fixed z-popover flex items-center gap-xs p-xs border border-app-border rounded-lg bg-app-raised shadow-md"
           role="toolbar"
           aria-label={label}
           tabIndex={-1}

@@ -77,14 +77,23 @@ function displayAnswer(prompt: AgentQuestionPrompt, value: unknown): string {
   return value === undefined || value === null ? "" : String(value);
 }
 
+const QUESTION_OPTION_BASE =
+  "agents-question-option flex! flex-col items-start justify-start gap-0.5 w-full h-auto min-h-0 px-sm py-xs border! rounded-md! shadow-none text-app-text text-md font-normal leading-[calc(var(--leading-normal)*0.933333)] text-left whitespace-normal [&_.ui-button-content]:w-full [&_.ui-button-content]:min-w-0 [&_.ui-button-content]:flex-col [&_.ui-button-content]:items-start [&_.ui-button-content]:gap-0.5 [&_.ui-button-content]:whitespace-normal [&_.ui-button-content]:wrap-anywhere";
+const QUESTION_OPTION_IDLE =
+  "[html_&]:bg-transparent [html_&]:border-transparent [html_&]:enabled:hover:bg-app-hover [html_&]:enabled:hover:border-transparent [html_&]:enabled:hover:text-app-text [html_&]:enabled:active:bg-transparent [html_&]:enabled:active:border-transparent [html_&]:enabled:active:text-app-text";
+const QUESTION_OPTION_SELECTED =
+  "selected [html_&]:bg-[color-mix(in_srgb,var(--app-accent)_16%,transparent)] [html_&]:border-transparent [html_&]:enabled:hover:bg-[color-mix(in_srgb,var(--app-accent)_16%,transparent)] [html_&]:enabled:hover:border-transparent [html_&]:enabled:hover:text-app-text [html_&]:enabled:active:bg-[color-mix(in_srgb,var(--app-accent)_16%,transparent)] [html_&]:enabled:active:border-transparent [html_&]:enabled:active:text-app-text";
+
 export default function AgentQuestionCard({
   question,
   onRespond,
   onReject,
+  compact = false,
 }: {
   question: AgentQuestion;
   onRespond: (answers: unknown) => void;
   onReject: () => void;
+  compact?: boolean;
 }) {
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>(() =>
     initialAnswers(question),
@@ -168,9 +177,29 @@ export default function AgentQuestionCard({
     onRespond(payload);
   };
 
+  const buttonCompact = compact ? "min-h-control-sm! px-sm! text-sm!" : "";
+  const optionCompact = compact ? "[html_&]:text-sm" : "";
   return (
-    <article className="agents-card agents-question" aria-label="Question" ref={cardRef}>
-      {source ? <p className="agents-question-source">{source}</p> : null}
+    <article
+      className={
+        compact
+          ? "agents-card agents-question min-w-0 p-sm border border-app-border rounded-lg bg-app-raised"
+          : "agents-card agents-question border border-app-border-subtle rounded-xl bg-app-surface p-lg"
+      }
+      aria-label="Question"
+      ref={cardRef}
+    >
+      {source ? (
+        <p
+          className={
+            compact
+              ? "agents-question-source mx-0 mt-0 mb-xs text-app-muted text-sm wrap-anywhere"
+              : "agents-question-source mt-0 mb-sm text-app-muted text-sm"
+          }
+        >
+          {source}
+        </p>
+      ) : null}
       {pending ? (
         <>
           {question.questions.map((prompt) => {
@@ -181,18 +210,30 @@ export default function AgentQuestionCard({
             return (
               <fieldset
                 key={prompt.id}
-                className="agents-question-field"
+                className={
+                  compact
+                    ? "agents-question-field min-w-0 w-full mx-0 mt-0 mb-sm p-0 border-0 text-sm wrap-anywhere"
+                    : "agents-question-field min-w-0 w-full mx-0 mt-0 mb-[calc(var(--space-sm)+2px)] p-0 border-0 text-md wrap-anywhere"
+                }
                 aria-describedby={error ? errorId : undefined}
               >
-                <legend>{prompt.header}</legend>
-                <p>{prompt.question}</p>
+                <legend className={`p-0 text-app-secondary font-medium ${compact ? "text-sm" : "text-md"}`}>{prompt.header}</legend>
+                <p
+                  className={
+                    compact
+                      ? "mx-0 mt-0.5 mb-sm text-sm text-app-muted wrap-anywhere"
+                      : "mt-0.5 mb-[calc(var(--space-sm)-1px)]"
+                  }
+                >
+                  {prompt.question}
+                </p>
                 {kind === "boolean" ? (
-                  <div className="agents-question-options">
+                  <div className="agents-question-options flex flex-col gap-xs">
                     {[true, false].map((option) => (
                       <Button
                         key={String(option)}
                         variant="secondary"
-                        className={`agents-question-option${value === option ? " selected" : ""}`}
+                        className={`${QUESTION_OPTION_BASE} ${value === option ? QUESTION_OPTION_SELECTED : QUESTION_OPTION_IDLE} ${optionCompact}`.trim()}
                         aria-pressed={value === option}
                         onClick={() => setAnswer(prompt.id, option)}
                       >
@@ -202,7 +243,7 @@ export default function AgentQuestionCard({
                   </div>
                 ) : kind === "select" || kind === "multiselect" ? (
                   <>
-                    <div className="agents-question-options">
+                    <div className="agents-question-options flex flex-col gap-xs">
                       {prompt.options?.map((option) => {
                         const isSelected = Array.isArray(value)
                           ? value.includes(option.label)
@@ -211,21 +252,28 @@ export default function AgentQuestionCard({
                           <Button
                             key={option.label}
                             variant="secondary"
-                            className={`agents-question-option${isSelected ? " selected" : ""}`}
+                            className={`${QUESTION_OPTION_BASE} ${isSelected ? QUESTION_OPTION_SELECTED : QUESTION_OPTION_IDLE} ${optionCompact}`.trim()}
                             aria-pressed={isSelected}
                             onClick={() => toggleOption(prompt, option.label)}
                           >
                             <span>{option.label}</span>
                             {option.description ? (
-                              <small>{option.description}</small>
+                              <small className="text-app-muted font-normal">{option.description}</small>
                             ) : null}
                           </Button>
                         );
                       })}
                     </div>
                     {prompt.allowCustom ? (
-                      <div className="agents-question-other">
+                      <div
+                        className={
+                          compact
+                            ? "agents-question-other flex items-center gap-xs mt-xs"
+                            : "agents-question-other flex items-center gap-[calc(var(--space-xs)+2px)] mt-[calc(var(--space-xs)+2px)]"
+                        }
+                      >
                         <Input
+                          className="flex-1 min-w-0 w-full"
                           ref={(node) => {
                             fields.current[prompt.id] = node;
                           }}
@@ -300,7 +348,9 @@ export default function AgentQuestionCard({
                     ref={(node) => {
                       fields.current[prompt.id] = node;
                     }}
-                    className="agents-question-input"
+                    className={`agents-question-input w-full resize-y border border-app-border rounded-sm bg-app-raised text-app-text font-ui ${
+                      compact ? "px-sm py-xs text-sm" : "p-sm text-md"
+                    }`}
                     value={typeof value === "string" ? value : ""}
                     aria-label={prompt.header}
                     aria-describedby={error ? errorId : undefined}
@@ -313,20 +363,20 @@ export default function AgentQuestionCard({
                   />
                 )}
                 {error ? (
-                  <small className="agents-question-error" id={errorId} role="alert">
+                  <small className="agents-question-error block mt-xs text-app-error text-sm" id={errorId} role="alert">
                     {error}
                   </small>
                 ) : null}
               </fieldset>
             );
           })}
-          <div className="agents-card-actions">
-            <Button variant="primary" onClick={submit} disabled={visibleInvalid}>
+          <div className={compact ? "agents-card-actions flex flex-wrap gap-xs mt-sm" : "agents-card-actions flex flex-wrap gap-sm mt-[calc(var(--space-sm)+1px)]"}>
+            <Button variant="primary" className={buttonCompact} onClick={submit} disabled={visibleInvalid}>
               Answer
             </Button>
             <Button
               variant="ghost"
-              className="agents-danger"
+              className={`agents-danger text-app-error! ${buttonCompact}`.trim()}
               onClick={onReject}
             >
               Reject
@@ -334,11 +384,11 @@ export default function AgentQuestionCard({
           </div>
         </>
       ) : (
-        <dl className="agents-question-history">
+        <dl className="agents-question-history flex flex-col gap-[calc(var(--space-xs)+2px)] m-0 text-md">
           {question.questions.map((prompt) => (
             <div key={prompt.id}>
-              <dt>{prompt.header}</dt>
-              <dd>
+              <dt className="text-app-muted text-sm">{prompt.header}</dt>
+              <dd className="mx-0 mt-0 mb-xs">
                 {displayAnswer(
                   prompt,
                   (question.answers as Record<string, unknown> | undefined)?.[

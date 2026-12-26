@@ -1,0 +1,302 @@
+@layer theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@source "../**/*.{ts,tsx}";
+
+@custom-variant max-860 (@media (max-width: 860px));
+@custom-variant max-820 (@media (max-width: 820px));
+@custom-variant max-760 (@media (max-width: 760px));
+@custom-variant max-720 (@media (max-width: 720px));
+@custom-variant max-600 (@media (max-width: 600px));
+@custom-variant max-560 (@media (max-width: 560px));
+@custom-variant agents-max-760 (@container agents (max-width: 760px));
+@custom-variant agents-max-620 (@container agents (max-width: 620px));
+@custom-variant agents-max-520 (@container agents (max-width: 520px));
+@custom-variant agents-max-420 (@container agents (max-width: 420px));
+@custom-variant agents-sidebar-max-220 (@container agents-sidebar (max-width: 220px));
+
+@theme inline {
+  --font-ui: var(--font-ui);
+  --font-code: var(--font-code);
+  --font-glyph: var(--font-glyph);
+
+  --color-app-canvas: var(--app-canvas);
+  --color-app-surface: var(--app-surface);
+  --color-app-raised: var(--app-raised);
+  --color-app-border: var(--app-border);
+  --color-app-border-subtle: var(--app-border-subtle);
+  --color-app-text: var(--app-text);
+  --color-app-secondary: var(--app-secondary);
+  --color-app-muted: var(--app-muted);
+  --color-app-hover: var(--app-hover);
+  --color-app-selected: var(--app-selected);
+  --color-app-accent: var(--app-accent);
+  --color-app-accent-strong: var(--app-accent-strong);
+  --color-app-accent-text: var(--app-accent-text);
+  --color-app-input: var(--app-input);
+  --color-app-warning: var(--app-warning);
+  --color-app-warning-ink: var(--app-warning-ink);
+  --color-app-error: var(--app-error);
+  --color-app-success: var(--app-success);
+  --color-app-highlight: var(--app-highlight);
+  --color-app-focus-ring: var(--app-focus-ring);
+  --color-app-overlay: var(--app-overlay);
+  --color-app-syntax-keyword: var(--app-syntax-keyword);
+  --color-app-syntax-control: var(--app-syntax-control);
+  --color-app-syntax-string: var(--app-syntax-string);
+  --color-app-syntax-number: var(--app-syntax-number);
+  --color-app-syntax-function: var(--app-syntax-function);
+  --color-app-syntax-type: var(--app-syntax-type);
+  --color-app-syntax-property: var(--app-syntax-property);
+  --color-app-syntax-tag: var(--app-syntax-tag);
+  --color-app-syntax-attribute: var(--app-syntax-attribute);
+  --color-app-syntax-comment: var(--app-syntax-comment);
+  --color-app-syntax-operator: var(--app-syntax-operator);
+  --color-app-syntax-meta: var(--app-syntax-meta);
+  --color-app-syntax-invalid: var(--app-syntax-invalid);
+  --color-app-syntax-invalid-bg: var(--app-syntax-invalid-bg);
+
+  --spacing: 4px;
+  --spacing-xs: var(--space-xs);
+  --spacing-sm: var(--space-sm);
+  --spacing-lg: var(--space-lg);
+  --spacing-xl: var(--space-xl);
+  --spacing-2xl: var(--space-2xl);
+  --spacing-3xl: var(--space-3xl);
+  --spacing-control-sm: var(--control-height-sm);
+  --spacing-control-md: var(--control-height-md);
+  --spacing-control-lg: var(--control-height-lg);
+  --spacing-titlebar: var(--titlebar-height);
+  --spacing-tab: var(--tab-strip-height);
+
+  --text-xs: var(--font-xs);
+  --text-sm: var(--font-sm);
+  --text-md: var(--font-md);
+  --text-lg: var(--font-lg);
+  --text-xl: var(--font-xl);
+  --text-2xl: var(--font-2xl);
+  --text-3xl: var(--font-3xl);
+  --text-4xl: var(--font-4xl);
+  --text-xs--line-height: inherit;
+  --text-sm--line-height: inherit;
+  --text-md--line-height: inherit;
+  --text-lg--line-height: inherit;
+  --text-xl--line-height: inherit;
+  --text-2xl--line-height: inherit;
+  --text-3xl--line-height: inherit;
+  --text-4xl--line-height: inherit;
+  --leading-tight: var(--leading-tight);
+  --leading-normal: var(--leading-normal);
+
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-pill: var(--radius-pill);
+  --radius-circle: var(--radius-circle);
+
+  --shadow-sm: var(--app-shadow-sm);
+  --shadow-md: var(--app-shadow-md);
+
+  --ease-standard: var(--ease-standard);
+  --ease-exit: var(--ease-exit);
+
+  --duration-instant: var(--motion-instant);
+  --duration-fast: var(--motion-fast);
+  --duration-base: var(--motion-base);
+  --duration-hold: var(--motion-hold);
+  --duration-stagger: var(--motion-stagger);
+
+  --animate-agents-sidebar: agents-sidebar-in var(--motion-fast) var(--ease-standard) both;
+  --animate-agents-thread-move: agents-thread-move var(--motion-base) var(--ease-standard) both;
+  --animate-agents-drawer: ui-drawer-in var(--motion-fast) var(--ease-standard) both;
+
+  --z-index-content: var(--z-content);
+  --z-index-split: var(--z-split);
+  --z-index-message: var(--z-message);
+  --z-index-resizer: var(--z-resizer);
+  --z-index-tools: var(--z-tools);
+  --z-index-popover: var(--z-popover);
+  --z-index-titlebar: var(--z-titlebar);
+  --z-index-window-resize: var(--z-window-resize);
+  --z-index-overlay: var(--z-overlay);
+  --z-index-plugin-overlay: var(--z-plugin-overlay);
+  --z-index-toast: var(--z-toast);
+  --z-index-select: var(--z-select);
+  --z-index-dialog: var(--z-dialog);
+  --z-index-drop: var(--z-drop);
+}
+
+@utility ui-glass {
+  -webkit-backdrop-filter: var(--glass-settings-filter);
+  backdrop-filter: var(--glass-settings-filter);
+}
+
+@utility ui-menu {
+  min-width: 180px;
+  padding: var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  color: var(--app-text);
+  box-shadow: var(--app-shadow-md);
+  font-size: var(--font-md);
+}
+
+@utility ui-menu-item {
+  width: 100%;
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--app-text);
+  font: inherit;
+  font-size: var(--font-md);
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 1px solid var(--app-focus-ring);
+    outline-offset: 1px;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--app-hover);
+  }
+
+  &[data-selected="true"] {
+    background: var(--app-selected);
+    color: var(--app-text);
+  }
+
+  &:active:not(:disabled) {
+    background: var(--app-selected);
+  }
+
+  &.is-danger {
+    color: var(--app-error);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+@utility ui-menu-shortcut {
+  margin-left: auto;
+  color: var(--app-muted);
+  font-size: var(--font-sm);
+}
+
+@utility ui-menu-separator {
+  height: 1px;
+  margin: var(--space-xs) 0;
+  background: var(--app-border);
+}
+
+@utility theme-swatches {
+  display: flex;
+  gap: var(--space-xs);
+
+  & i {
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--radius-sm);
+  }
+}
+
+@utility context-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 198px;
+  max-height: min(420px, calc(100vh - var(--space-2xl)));
+  overflow-y: auto;
+  padding: var(--space-xs);
+  border: 1px solid var(--app-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-raised);
+  box-shadow: var(--app-shadow-md);
+
+  & button {
+    width: 100%;
+    min-height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    padding: 0 var(--space-sm);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--app-text);
+    text-align: left;
+    font: inherit;
+    font-size: var(--font-md);
+    cursor: pointer;
+  }
+
+  & .ui-menu-item .ui-button-content {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+  }
+
+  & button:hover,
+  & button:focus-visible {
+    background: var(--app-hover);
+    color: var(--app-text);
+  }
+
+  & button:focus-visible {
+    outline: 1px solid var(--app-focus-ring);
+    outline-offset: -1px;
+  }
+
+  & button.danger-item,
+  & button.is-danger {
+    color: var(--app-error);
+  }
+
+  & button.danger-item:hover,
+  & button.is-danger:hover {
+    color: var(--app-error);
+  }
+
+  & kbd {
+    margin: auto;
+    color: var(--app-muted);
+    font-family: var(--font-code);
+    font-size: var(--font-xs);
+  }
+
+  & button:disabled {
+    opacity: 0.38;
+    cursor: default;
+  }
+
+  & button:disabled:hover {
+    background: transparent;
+    color: inherit;
+  }
+}
+
+@utility ligatures-none {
+  font-variant-ligatures: none;
+}
+
+@utility menu-divider {
+  height: 1px;
+  margin: var(--space-xs) 0;
+  background: var(--app-border);
+}

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import "./EmptyState.css";
 
 export type EmptyStateProps = {
   icon?: ReactNode;
@@ -11,6 +10,11 @@ export type EmptyStateProps = {
   className?: string;
 };
 
+const SIZE_CLASSES = {
+  normal: "ui-empty-state gap-sm px-xl py-3xl",
+  compact: "ui-empty-state ui-empty-state--compact gap-xs px-sm py-lg",
+} as const;
+
 export default function EmptyState({
   icon,
   title,
@@ -21,8 +25,8 @@ export default function EmptyState({
   className = "",
 }: EmptyStateProps) {
   const classes = [
-    "ui-empty-state",
-    compact ? "ui-empty-state--compact" : "",
+    "flex flex-col items-center justify-center text-app-muted text-center",
+    SIZE_CLASSES[compact ? "compact" : "normal"],
     error ? "ui-empty-state--error" : "",
     className,
   ]
@@ -30,10 +34,16 @@ export default function EmptyState({
     .join(" ");
   return (
     <div className={classes} role={error ? "alert" : undefined}>
-      {icon && <div className="ui-empty-state-icon">{icon}</div>}
-      <div className="ui-empty-state-title">{title}</div>
-      {description && <div className="ui-empty-state-description">{description}</div>}
-      {action && <div className="ui-empty-state-action">{action}</div>}
+      {icon && (
+        <div className={`ui-empty-state-icon grid place-items-center ${error ? "text-app-error" : "text-app-muted"}`}>
+          {icon}
+        </div>
+      )}
+      <div className={`ui-empty-state-title text-lg font-medium ${error ? "text-app-error" : "text-app-secondary"}`}>
+        {title}
+      </div>
+      {description && <div className="ui-empty-state-description max-w-[52ch] text-md leading-normal">{description}</div>}
+      {action && <div className="ui-empty-state-action mt-xs">{action}</div>}
     </div>
   );
 }

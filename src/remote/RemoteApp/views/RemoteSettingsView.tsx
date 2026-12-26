@@ -5,6 +5,17 @@ import type { PushAvailability } from "../../notifications";
 import type { RemoteSpeechCapability, RemoteSpeechMode } from "../../speech";
 import type { RemoteTab } from "../hooks/useRemoteLayout";
 
+const SETTINGS_PAGE_CLASSES =
+  "flex flex-1 flex-col min-h-0 w-full overflow-y-auto gap-2xl bg-app-canvas p-lg min-[1000px]:w-[min(760px,100%)] min-[1000px]:px-[32px] min-[1000px]:py-[28px]";
+const SETTINGS_SECTION_CLASSES = "flex flex-col gap-[10px]";
+const SETTINGS_H2_CLASSES = "m-0 text-xs font-medium text-app-muted";
+const SETTINGS_LIST_CLASSES = "grid gap-[10px] m-0 p-0";
+const SETTINGS_ROW_CLASSES = "flex flex-col gap-[calc(var(--space-xs)_*_0.5)]";
+const SETTINGS_DT_CLASSES = "text-xs font-medium text-app-muted";
+const SETTINGS_DD_CLASSES = "m-0 wrap-anywhere text-lg text-app-text";
+const ERROR_CLASSES =
+  "remote-error px-[calc(var(--space-sm)_+_var(--space-xs))] py-[10px] text-sm whitespace-pre-wrap text-app-error";
+
 export default function RemoteSettingsView({
   session,
   currentRoute,
@@ -36,30 +47,30 @@ export default function RemoteSettingsView({
   tab: RemoteTab;
 }) {
   return (
-    <section className="remote-settings remote-settings-page">
-            <div className="remote-settings-section">
-              <h2>Connection</h2>
-              <dl className="remote-settings-list">
-                <div className="remote-settings-row">
-                  <dt>Route</dt>
-                  <dd>
+    <section className={["remote-settings", "remote-settings-page", SETTINGS_PAGE_CLASSES].join(" ")}>
+            <div className={["remote-settings-section", SETTINGS_SECTION_CLASSES].join(" ")}>
+              <h2 className={SETTINGS_H2_CLASSES}>Connection</h2>
+              <dl className={["remote-settings-list", SETTINGS_LIST_CLASSES].join(" ")}>
+                <div className={["remote-settings-row", SETTINGS_ROW_CLASSES].join(" ")}>
+                  <dt className={SETTINGS_DT_CLASSES}>Route</dt>
+                  <dd className={SETTINGS_DD_CLASSES}>
                     {currentRoute?.label ?? "Unknown"} · {location.origin}
                   </dd>
                 </div>
-                <div className="remote-settings-row">
-                  <dt>Workspace</dt>
-                  <dd>{session.workspace ?? "No folder open"}</dd>
+                <div className={["remote-settings-row", SETTINGS_ROW_CLASSES].join(" ")}>
+                  <dt className={SETTINGS_DT_CLASSES}>Workspace</dt>
+                  <dd className={SETTINGS_DD_CLASSES}>{session.workspace ?? "No folder open"}</dd>
                 </div>
-                <div className="remote-settings-row">
-                  <dt>Provider</dt>
-                  <dd>
+                <div className={["remote-settings-row", SETTINGS_ROW_CLASSES].join(" ")}>
+                  <dt className={SETTINGS_DT_CLASSES}>Provider</dt>
+                  <dd className={SETTINGS_DD_CLASSES}>
                     {providerLabel}
                   </dd>
                 </div>
               </dl>
             </div>
-            <div className="remote-settings-section">
-              <h2>Notifications</h2>
+            <div className={["remote-settings-section", SETTINGS_SECTION_CLASSES].join(" ")}>
+              <h2 className={SETTINGS_H2_CLASSES}>Notifications</h2>
               {pushState === "unsupported" ? (
                 <p>
                   Open Arc through HTTPS (Tailscale) to enable phone
@@ -89,23 +100,23 @@ export default function RemoteSettingsView({
                 </div>
               )}
               {pushError && (
-                <p className="remote-error" role="alert">
+                <p className={ERROR_CLASSES} role="alert">
                   {pushError}
                 </p>
               )}
             </div>
-            <div className="remote-settings-section">
-              <h2>Dictation</h2>
+            <div className={["remote-settings-section", SETTINGS_SECTION_CLASSES].join(" ")}>
+              <h2 className={SETTINGS_H2_CLASSES}>Dictation</h2>
               {speech?.enabled ? (
                 <>
-                  <dl className="remote-settings-list">
-                    <div className="remote-settings-row">
-                      <dt>Model</dt>
-                      <dd>{speech.modelName}</dd>
+                  <dl className={["remote-settings-list", SETTINGS_LIST_CLASSES].join(" ")}>
+                    <div className={["remote-settings-row", SETTINGS_ROW_CLASSES].join(" ")}>
+                      <dt className={SETTINGS_DT_CLASSES}>Model</dt>
+                      <dd className={SETTINGS_DD_CLASSES}>{speech.modelName}</dd>
                     </div>
-                    <div className="remote-settings-row">
-                      <dt>Text appears</dt>
-                      <dd>
+                    <div className={["remote-settings-row", SETTINGS_ROW_CLASSES].join(" ")}>
+                      <dt className={SETTINGS_DT_CLASSES}>Text appears</dt>
+                      <dd className={SETTINGS_DD_CLASSES}>
                         <Select
                           size="sm"
                           ariaLabel="When dictated text appears"
@@ -132,27 +143,28 @@ export default function RemoteSettingsView({
                 </p>
               )}
             </div>
-            <div className="remote-settings-section">
-              <h2>Session</h2>
-              <dl className="remote-settings-list">
-                <div className="remote-settings-row">
-                  <dt>Arc version</dt>
-                  <dd>{session.version}</dd>
+            <div className={["remote-settings-section", SETTINGS_SECTION_CLASSES].join(" ")}>
+              <h2 className={SETTINGS_H2_CLASSES}>Session</h2>
+              <dl className={["remote-settings-list", SETTINGS_LIST_CLASSES].join(" ")}>
+                <div className={["remote-settings-row", SETTINGS_ROW_CLASSES].join(" ")}>
+                  <dt className={SETTINGS_DT_CLASSES}>Arc version</dt>
+                  <dd className={SETTINGS_DD_CLASSES}>{session.version}</dd>
                 </div>
-                <div className="remote-settings-row">
-                  <dt>Environment</dt>
-                  <dd>{session.environmentId}</dd>
+                <div className={["remote-settings-row", SETTINGS_ROW_CLASSES].join(" ")}>
+                  <dt className={SETTINGS_DT_CLASSES}>Environment</dt>
+                  <dd className={SETTINGS_DD_CLASSES}>{session.environmentId}</dd>
                 </div>
               </dl>
             </div>
             {disconnectError && (
-              <div className="remote-error" role="alert">
+              <div className={ERROR_CLASSES} role="alert">
                 {disconnectError}
               </div>
             )}
             <Button
-              variant="danger"
-              className="remote-settings-danger"
+              variant="danger-outline"
+              size="touch"
+              className={["remote-settings-danger", "mt-xs"].join(" ")}
               disabled={disconnecting}
               onClick={() => void confirmDisconnect()}
             >
