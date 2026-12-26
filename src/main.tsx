@@ -7,6 +7,7 @@ import App from "./App";
 import { migrateStorageNamespace } from "./lib/settings";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
+import "./styles/tailwind.css";
 import "./styles/motion.css";
 import "./styles/styles.css";
 

@@ -6,7 +6,7 @@ Brief for AI coding agents working on Arc. Subsystem detail lives in nested `AGE
 
 **Arc** is a desktop workspace for web development: file browser, Monaco editor, terminal (rioterm + PTY), browser, GitHub panel, Agents, a JavaScript plugin system, and a plugin/theme Build wizard, in one Tauri window.
 
-- Package `arc-ide`, version `0.1.7-beta.1`, identifier `dev.arc.ide`
+- Package `arc-ide`, version `0.1.7-beta.2`, identifier `dev.arc.ide`
 - Tauri 2 (Rust) + React 19 + TypeScript (strict) + Vite 6. Prettier 3 is embedded for formatting
 - Primary platform: Linux (Omarchy/Arch). CI also builds and tests Windows and macOS
 - No router, no state library. Vitest for frontend tests (`src/**/*.test.ts`), `#[cfg(test)]` modules for Rust
@@ -63,7 +63,7 @@ Run `npm run verify` before saying a change is done. CI runs the same script (`n
 - New settings bump `APP_SETTINGS_VERSION` in `src/lib/settings.ts` (currently `18`).
 - Never put prompts, passwords, tokens, or environment values in logs, JSON files, or docs.
 - Do not edit build output: `dist/`, `src-tauri/remote-dist/`, `src-tauri/target/`, `src-tauri/gen/`.
-- UI uses `src/ui` primitives and `--app-*` tokens only. Interface text uses `--font-ui` (Allo); code surfaces use `--font-code`.
+- UI uses Tailwind CSS v4 token utilities mapped to `--app-*` tokens and composes `src/ui` primitives first. Follow `DESIGN_SYSTEM.md` and `.claude/skills/arc-ui/SKILL.md`: layout utilities belong on the parent, primitives own their look through variants, no new component CSS files, static full class strings only, no stock palette/numeric spacing/raw hex/px/arbitrary values. Interface text uses `--font-ui` (`font-ui`, Allo); code surfaces use `--font-code` (`font-code`). Check every UI change with a screenshot or `npm run test:visual`.
 
 ## App.tsx regions
 

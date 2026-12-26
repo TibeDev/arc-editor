@@ -202,6 +202,16 @@ export default function UiGallery() {
           <Example code={`<div className="ui-menu" role="menu">\n  <button className="ui-menu-item" role="menuitem">Open</button>\n  <div className="ui-menu-separator" role="separator" />\n  <button className="ui-menu-item is-danger" role="menuitem">Delete</button>\n</div>`} />
         </Section>
 
+        <Section title="Tailwind tokens">
+          <div className="ui-gallery-row">
+            <button type="button" className="ui-gallery-token-smoke ui-glass flex items-center gap-sm rounded-lg border border-app-border bg-app-raised p-lg text-md text-app-text shadow-sm z-popover hover:bg-app-hover focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-1" data-state="open" aria-expanded="true">
+              <span className="text-app-muted">Token utilities</span>
+              <span className="font-code text-sm text-app-accent">bg-app-raised</span>
+            </button>
+          </div>
+          <Example code={`<div className="ui-glass flex items-center gap-sm rounded-lg border border-app-border bg-app-raised p-lg text-md text-app-text shadow-sm z-popover hover:bg-app-hover">...</div>`} />
+        </Section>
+
         <Section title="Motion recipes">
           <div className="ui-gallery-row">
             <Spinner size="sm" />

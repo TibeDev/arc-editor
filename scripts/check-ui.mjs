@@ -42,7 +42,178 @@ const rules = {
   iconOffScale: `Lucide icon sizes must be one of ${ICON_SCALE.join(", ")} (see docs/design/icons.md).`,
   fontFamily: "Use var(--font-ui) or var(--font-code); only fonts.css and tokens.css declare families.",
   spaceMdAlias: "--space-md is a legacy alias of --space-sm (8px). Use --space-sm in new code.",
+  tailwindRawHex: "Use an --app-* token utility (for example bg-app-raised) instead of a raw hex value in a Tailwind class.",
+  tailwindRawPx: "Use a --space-* token utility instead of raw px values in Tailwind classes (1px/2px optical exceptions use px or an allowed exception).",
+  tailwindArbitrary: "Use named token utilities instead of arbitrary [...] values in Tailwind classes.",
+  tailwindStockColor: "Use --app-* color utilities instead of stock Tailwind palette classes.",
+  tailwindStockSpacing: "Use named spacing utilities (p-sm, gap-lg, w-xl) instead of stock numeric spacing utilities.",
+  tailwindDynamicClass: "Use static full Tailwind class strings (arrays/joins or maps); Tailwind cannot detect dynamic fragments.",
 };
+
+const stockPalette = new Set([
+  "white", "black", "slate", "gray", "zinc", "neutral", "stone", "red", "orange", "amber",
+  "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet",
+  "purple", "fuchsia", "pink", "rose",
+]);
+
+const utilityRoots = [
+  "bg", "text", "border", "ring", "outline", "fill", "stroke", "shadow", "accent", "caret",
+  "decoration", "from", "via", "to", "divide", "p", "px", "py", "ps", "pe", "pt", "pr", "pb",
+  "pl", "m", "mx", "my", "ms", "me", "mt", "mr", "mb", "ml", "gap", "space", "w", "h", "min-w",
+  "min-h", "max-w", "max-h", "size", "basis", "inset", "top", "right", "bottom", "left",
+  "start", "end", "translate-x", "translate-y", "rounded", "z", "grid-cols", "grid-rows",
+  "col-span", "row-span", "scale", "rotate", "duration", "ease", "opacity", "leading",
+  "tracking", "font", "items", "justify", "self", "place-items", "place-content", "content",
+  "overflow", "cursor", "flex", "grow", "shrink", "order", "aspect", "columns", "scroll-m",
+  "scroll-p", "scroll-mx", "scroll-my", "scroll-px", "scroll-py", "scroll-pt", "scroll-pr",
+  "scroll-pb", "scroll-pl", "scroll-mt", "scroll-mr", "scroll-mb", "scroll-ml", "min-w",
+  "max-w", "min-h", "max-h", "placeholder",
+];
+
+const stockColorPattern = new RegExp(
+  `^(?:-?(?:bg|text|border(?:-[trblxy])?|ring(?:-offset)?|outline|decoration|divide|fill|stroke|shadow|accent|caret|from|via|to|placeholder(?:-color)?|marker)-(?:${[...stockPalette].join("|")})(?:-\\d{2,3})?(?:\\/\\d+)?)$`,
+);
+
+const stockSpacingPrefixes = [
+  "p", "px", "py", "ps", "pe", "pt", "pr", "pb", "pl",
+  "m", "mx", "my", "ms", "me", "mt", "mr", "mb", "ml",
+  "gap", "gap-x", "gap-y", "space-x", "space-y",
+  "w", "h", "min-w", "min-h", "max-w", "max-h", "size", "basis",
+  "inset", "inset-x", "inset-y", "top", "right", "bottom", "left", "start", "end",
+  "translate-x", "translate-y", "scroll-m", "scroll-p", "scroll-mx", "scroll-my", "scroll-px",
+  "scroll-py", "scroll-pt", "scroll-pr", "scroll-pb", "scroll-pl", "scroll-mt", "scroll-mr",
+  "scroll-mb", "scroll-ml",
+];
+const stockSpacingPattern = new RegExp(
+  `^(?:-?(?:${stockSpacingPrefixes.join("|")})-(?:\\d+(?:\\.\\d+)?))$`,
+);
+const allowedStockSpacing = new Set(["0", "0.5"]);
+
+const allowedArbitraryUtility = new Map([]);
+
+function splitUtility(token) {
+  let depth = 0;
+  let index = -1;
+  for (let i = 0; i < token.length; i += 1) {
+    const ch = token[i];
+    if (ch === "[") depth += 1;
+    else if (ch === "]") depth = Math.max(0, depth - 1);
+    else if (ch === ":" && depth === 0) index = i;
+  }
+  return index >= 0 ? token.slice(index + 1) : token;
+}
+
+function readStringLiterals(text) {
+  const results = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const quote = text[i];
+    if (quote !== "'" && quote !== '"' && quote !== "`") continue;
+    const previous = text[i - 1];
+    if (quote !== "`" && /\w/.test(previous ?? "")) continue;
+    let j = i + 1;
+    let value = "";
+    let closed = false;
+    while (j < text.length) {
+      const ch = text[j];
+      if (ch === "\\") {
+        value += text[j + 1] ?? "";
+        j += 2;
+        continue;
+      }
+      if (ch === quote) {
+        closed = true;
+        break;
+      }
+      if (quote === "`" && ch === "$" && text[j + 1] === "{") {
+        let depth = 1;
+        let k = j + 2;
+        while (k < text.length && depth > 0) {
+          const inner = text[k];
+          if (inner === "{") depth += 1;
+          else if (inner === "}") depth -= 1;
+          else if (inner === '"' || inner === "'" || inner === "`") {
+            const innerQuote = inner;
+            k += 1;
+            while (k < text.length) {
+              if (text[k] === "\\") {
+                k += 2;
+                continue;
+              }
+              if (text[k] === innerQuote) break;
+              k += 1;
+            }
+          }
+          k += 1;
+        }
+        value += "\u0000";
+        j = k;
+        continue;
+      }
+      value += ch;
+      j += 1;
+    }
+    if (closed) results.push({ value, template: quote === "`" });
+    i = j;
+  }
+  return results;
+}
+
+function isDynamicUtilityToken(beforeToken, afterToken) {
+  const token = beforeToken;
+  if (!token.endsWith("-")) return false;
+  return utilityRoots.some((root) => token === `${root}-` || token.startsWith(`${root}-`));
+}
+
+function countTailwindClasses(text) {
+  const counts = {
+    tailwindRawHex: 0,
+    tailwindRawPx: 0,
+    tailwindArbitrary: 0,
+    tailwindStockColor: 0,
+    tailwindStockSpacing: 0,
+    tailwindDynamicClass: 0,
+  };
+  const literals = readStringLiterals(text);
+  for (const literal of literals) {
+    const tokens = literal.value.split(/\s+/).filter(Boolean);
+    for (const token of tokens) {
+      const utility = splitUtility(token);
+      if (!utility) continue;
+      if (allowedArbitraryUtility.has(token) || allowedArbitraryUtility.has(utility)) continue;
+      const arbitraryMatch = /^[a-z][a-z0-9-]*-\[[^\]\s]+\]$|^\[[a-z][a-z0-9-]*:[^\]\s]*\]$/.test(utility);
+      if (arbitraryMatch) {
+        counts.tailwindArbitrary += 1;
+        if (/#[\da-f]{3,8}\b/i.test(utility)) counts.tailwindRawHex += 1;
+        if (/\b\d*\.?\d+px\b/.test(utility)) counts.tailwindRawPx += 1;
+      }
+      if (stockColorPattern.test(utility)) counts.tailwindStockColor += 1;
+      if (stockSpacingPattern.test(utility)) {
+        const value = utility.replace(/^-?(?:[a-z-]+)-/, "");
+        if (!allowedStockSpacing.has(value)) counts.tailwindStockSpacing += 1;
+      }
+    }
+    if (literal.template && literal.value.includes("\u0000")) {
+      const parts = literal.value.split("\u0000");
+      for (let index = 0; index < parts.length - 1; index += 1) {
+        const beforeToken = (parts[index].match(/[^\s]*$/) ?? [""])[0];
+        const after = parts[index + 1] ?? "";
+        const afterToken = (after.match(/^[^\s]*/) ?? [""])[0];
+        if (isDynamicUtilityToken(beforeToken, afterToken)) counts.tailwindDynamicClass += 1;
+      }
+    }
+  }
+  const concatPattern = /(["'])([^"'\\]*(?:\\.[^"'\\]*)*)\1\s*\+\s*([a-zA-Z_$])/g;
+  for (const match of text.matchAll(concatPattern)) {
+    const token = (match[2].match(/[^\s]*$/) ?? [""])[0];
+    if (isDynamicUtilityToken(token, "")) counts.tailwindDynamicClass += 1;
+  }
+  const reverseConcatPattern = /\+\s*(["'])([^"'\\]*(?:\\.[^"'\\]*)*)\1/g;
+  for (const match of text.matchAll(reverseConcatPattern)) {
+    const after = (match[2].match(/^[^\s]*/) ?? [""])[0];
+    if (/^-\d/.test(after)) counts.tailwindDynamicClass += 1;
+  }
+  return counts;
+}
 
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -58,7 +229,7 @@ async function walk(directory) {
 let previousCache = {};
 try {
   const parsed = JSON.parse(readFileSync(cachePath, "utf8"));
-  if (parsed.version === 1) previousCache = parsed.files ?? {};
+  if (parsed.version === 3) previousCache = parsed.files ?? {};
 } catch {
   previousCache = {};
 }
@@ -163,6 +334,9 @@ function scanFile(file, text) {
     add("iconOffScale", countIconOffScale(text));
     add("fontFamily", (text.match(/fontFamily:\s*["'`]/g) ?? []).length);
   }
+  if (isTsx || file.endsWith(".ts")) {
+    for (const [metric, amount] of Object.entries(countTailwindClasses(text))) add(metric, amount);
+  }
   return metrics;
 }
 
@@ -209,7 +383,7 @@ await Promise.all(
 );
 try {
   await mkdir(path.dirname(cachePath), { recursive: true });
-  await writeFile(cachePath.replace(/\.json$/, ".tmp.json"), JSON.stringify({ version: 1, files: nextCache }, null, 2));
+  await writeFile(cachePath.replace(/\.json$/, ".tmp.json"), JSON.stringify({ version: 3, files: nextCache }, null, 2));
   await rename(cachePath.replace(/\.json$/, ".tmp.json"), cachePath);
 } catch {
   // Cache is best-effort and must not change check results.

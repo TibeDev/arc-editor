@@ -1,0 +1,104 @@
+@layer theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@source "../**/*.{ts,tsx}";
+
+@theme inline {
+  --font-ui: var(--font-ui);
+  --font-code: var(--font-code);
+
+  --color-app-canvas: var(--app-canvas);
+  --color-app-surface: var(--app-surface);
+  --color-app-raised: var(--app-raised);
+  --color-app-border: var(--app-border);
+  --color-app-border-subtle: var(--app-border-subtle);
+  --color-app-text: var(--app-text);
+  --color-app-secondary: var(--app-secondary);
+  --color-app-muted: var(--app-muted);
+  --color-app-hover: var(--app-hover);
+  --color-app-selected: var(--app-selected);
+  --color-app-accent: var(--app-accent);
+  --color-app-accent-strong: var(--app-accent-strong);
+  --color-app-accent-text: var(--app-accent-text);
+  --color-app-input: var(--app-input);
+  --color-app-warning: var(--app-warning);
+  --color-app-error: var(--app-error);
+  --color-app-success: var(--app-success);
+  --color-app-highlight: var(--app-highlight);
+  --color-app-focus-ring: var(--app-focus-ring);
+  --color-app-overlay: var(--app-overlay);
+  --color-app-syntax-keyword: var(--app-syntax-keyword);
+  --color-app-syntax-control: var(--app-syntax-control);
+  --color-app-syntax-string: var(--app-syntax-string);
+  --color-app-syntax-number: var(--app-syntax-number);
+  --color-app-syntax-function: var(--app-syntax-function);
+  --color-app-syntax-type: var(--app-syntax-type);
+  --color-app-syntax-property: var(--app-syntax-property);
+  --color-app-syntax-tag: var(--app-syntax-tag);
+  --color-app-syntax-attribute: var(--app-syntax-attribute);
+  --color-app-syntax-comment: var(--app-syntax-comment);
+  --color-app-syntax-operator: var(--app-syntax-operator);
+  --color-app-syntax-meta: var(--app-syntax-meta);
+  --color-app-syntax-invalid: var(--app-syntax-invalid);
+  --color-app-syntax-invalid-bg: var(--app-syntax-invalid-bg);
+
+  --spacing-xs: var(--space-xs);
+  --spacing-sm: var(--space-sm);
+  --spacing-lg: var(--space-lg);
+  --spacing-xl: var(--space-xl);
+  --spacing-2xl: var(--space-2xl);
+  --spacing-3xl: var(--space-3xl);
+
+  --text-xs: var(--font-xs);
+  --text-sm: var(--font-sm);
+  --text-md: var(--font-md);
+  --text-lg: var(--font-lg);
+  --text-xl: var(--font-xl);
+  --text-2xl: var(--font-2xl);
+  --text-3xl: var(--font-3xl);
+  --text-4xl: var(--font-4xl);
+  --leading-tight: var(--leading-tight);
+  --leading-normal: var(--leading-normal);
+
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-pill: var(--radius-pill);
+  --radius-circle: var(--radius-circle);
+
+  --shadow-sm: var(--app-shadow-sm);
+  --shadow-md: var(--app-shadow-md);
+
+  --ease-standard: var(--ease-standard);
+  --ease-exit: var(--ease-exit);
+
+  --duration-instant: var(--motion-instant);
+  --duration-fast: var(--motion-fast);
+  --duration-base: var(--motion-base);
+  --duration-hold: var(--motion-hold);
+  --duration-stagger: var(--motion-stagger);
+
+  --z-index-content: var(--z-content);
+  --z-index-split: var(--z-split);
+  --z-index-message: var(--z-message);
+  --z-index-resizer: var(--z-resizer);
+  --z-index-tools: var(--z-tools);
+  --z-index-popover: var(--z-popover);
+  --z-index-titlebar: var(--z-titlebar);
+  --z-index-window-resize: var(--z-window-resize);
+  --z-index-overlay: var(--z-overlay);
+  --z-index-plugin-overlay: var(--z-plugin-overlay);
+  --z-index-toast: var(--z-toast);
+  --z-index-select: var(--z-select);
+  --z-index-dialog: var(--z-dialog);
+  --z-index-drop: var(--z-drop);
+}
+
+@utility ui-glass {
+  -webkit-backdrop-filter: var(--glass-settings-filter);
+  backdrop-filter: var(--glass-settings-filter);
+}

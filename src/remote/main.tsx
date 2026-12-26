@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import RemoteApp from "./RemoteApp/RemoteApp";
 import "../styles/fonts.css";
 import "../styles/tokens.css";
+import "../styles/tailwind.css";
 import "../styles/motion.css";
 import "./RemoteApp/RemoteApp.css";
 import "../styles/pluginExtensions.css";

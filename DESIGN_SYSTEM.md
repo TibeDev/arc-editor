@@ -1,22 +1,82 @@
 # Arc design system
 
-Arc is one product. Every surface uses the same tokens and the same small control set. This file is the contract for people and agents. Read it before adding or changing UI.
+Arc is one product. Every surface uses the same tokens, the same small control set, and Tailwind CSS v4 utilities mapped to those tokens. This file is the contract for people and agents. Read it before adding or changing UI.
 
 How Arc should look and feel lives in `docs/design/`: `look-and-feel.md`, `surfaces.md` (anatomy and reference files per surface type), `icons.md`, `copy.md`, `states.md`, `decisions.md`, and reference screenshots in `docs/design/screens/`. Agents follow `.claude/skills/arc-ui/SKILL.md`. This is the only design source; do not add a `DESIGN.md`.
 
 ## Principles
 
 1. One product. A new panel should look like it belongs beside Settings, GitHub, Plugins, Build, and Agents.
-2. Tokens first. Colors, type, spacing, radius, motion, and z-index come from CSS variables. Feature CSS does not invent values.
-3. Composition over configuration. Use a primitive and compose it. Do not add a prop that only one caller needs.
-4. No new primitive without two real usages. A second use case earns the extraction. A first one stays local.
-5. Move markup, not behavior. UI migrations preserve handlers, validation, permissions, and copy.
+2. Tokens first. Colors, type, spacing, radius, motion, and z-index come from CSS variables through Tailwind token utilities. Feature code does not invent values.
+3. Tailwind utilities first. Style surfaces with token utilities on elements. Primitives own their look through variants; callers pass layout utilities on the parent and `className` only for placement or sizing. Do not add a component CSS file for a new surface.
+4. Composition over configuration. Use a primitive and compose it. Do not add a prop that only one caller needs.
+5. No new primitive without two real usages. A second use case earns the extraction. A first one stays local.
+6. Move markup, not behavior. UI migrations preserve handlers, validation, permissions, and copy.
 
 ## Token contract
 
 Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css` (ordered imports of `src/styles/app-themes/modern.css` and `src/styles/app-themes/sonoma.css`); custom app themes live in a folder with `app-theme.json` and `app-theme.css` and may use only `--app-*` color tokens, never literals.
 
 No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--theme-*` palette. `npm run check:ui` fails on those prefixes.
+
+## Tailwind contract
+
+Tailwind CSS v4 runs through `@tailwindcss/vite` in both Vite configs. `src/styles/tailwind.css` is the only Tailwind entry. It declares `@layer theme, base, components, utilities;`, imports the Tailwind theme and utilities layers without preflight, maps tokens with `@theme inline`, and defines only real shared `@utility` recipes. Arc's reset in `src/styles/app/base.css` stays instead of preflight.
+
+Unlayered CSS beats `@layer utilities`. Legacy CSS stays unlayered until its owner is fully migrated, then the owner's CSS rules and file are deleted in the same change. Never layer legacy CSS to "win" against utilities. Migrate one owner or area completely; never leave two styling systems for the same surface.
+
+### Tailwind token mapping
+
+| Token namespace | Generated utilities | Examples |
+| --- | --- | --- |
+| `--color-app-*` | `bg-`, `text-`, `border-`, `outline-`, `ring-`, `fill-`, `stroke-`, `shadow-`, `divide-`, `decoration-` | `bg-app-surface`, `text-app-muted`, `border-app-border`, `bg-app-accent` with opacity modifier |
+| `--color-app-syntax-*` | same color utilities | `text-app-syntax-keyword` |
+| `--spacing-xs..3xl` | padding, margin, gap, space, inset, width/height/size where named | `p-lg`, `gap-sm`, `px-xl`, `w-2xl` |
+| `--text-xs..4xl` | `text-*` font size | `text-md`, `text-xl` |
+| `--leading-tight`, `--leading-normal` | `leading-*` | `leading-normal` |
+| `--radius-*` | `rounded-*` | `rounded-sm`, `rounded-pill`, `rounded-circle` |
+| `--shadow-app-*` | `shadow-*` | `shadow-sm`, `shadow-md` |
+| `--font-ui`, `--font-code` | `font-*` | `font-ui`, `font-code` |
+| `--ease-*`, `--motion-*` | `ease-*`, `duration-*` | `ease-standard`, `duration-fast` |
+| `--z-*` (explicit theme entries) | `z-*` | `z-popover`, `z-dialog`, `z-toast` |
+
+The `@theme inline` mapping reads the runtime variable (`var(--app-surface)`), never a copied literal, so built-in themes, app themes, and custom themes recolor utilities without dark/theme variants. Do not add `dark:` or theme-name variants.
+
+Allowed utilities and patterns:
+
+- Colors: `--app-*` token utilities only, including opacity modifiers. No raw hex, `rgb()`, `hsl()`, or stock palette classes (`bg-white`, `text-black`, `bg-red-500`).
+- Spacing and sizing: named scale utilities (`p-sm`, `gap-lg`, `w-xl`, `h-3xl`). No stock numeric spacing utilities (`p-4`, `gap-2`, `mt-3`, `w-8`) when a named token exists. Zero and structural values (`0`, `full`, `auto`, `screen`, `min`, `max`, `fit`) are allowed. 1px/2px optical exceptions use `px` or `0.5`.
+- Type: `text-xs`..`text-4xl`, `leading-tight|normal`, `font-ui|code`. Use weight 400/500, rarely 600 for a dialog title; sentence case, no uppercase transforms, no negative tracking below 16px, no italics for emphasis.
+- States: built-in variants on real attributes and states: `hover:`, `focus-visible:`, `active:`, `enabled:`, `disabled:`, `aria-expanded:`, `aria-selected:`, `aria-invalid:`, `data-[state=open]:`, `data-motion-state=...`, `group-data-*`, `placeholder:`, `before:`, `after:`, `backdrop:`. Prefer real ARIA/data attributes. Add `@custom-variant` only for a repeated app state with no usable built-in variant.
+- Layout: put layout on the parent (`flex`, `grid`, `gap-*`, `min-w-0`, `items-*`, `justify-*`). `className` on a primitive is for placement or sizing in that parent, not for restyling the primitive. If a surface needs a new look, add or extend a primitive variant.
+- Conditional classes: static full class strings using plain arrays/joins or static maps. No dynamic fragments (`bg-${tone}`, `"p-" + size`) or `clsx`/`tailwind-merge` unless a real conflict proves it necessary.
+- Exceptions: 1px/2px optical values are the spacing/rules exception (for example `border`, `px`, `gap-0.5`). Arbitrary `[...]` values fail `check:ui` except a small explicit justified list in `scripts/check-ui.mjs` (for example a fixed grid track or calculated layout that has no token). Never use an arbitrary value to bypass color, spacing, radius, or type tokens. Add a token instead when a value repeats.
+
+### When to use primitive vs utility vs `@utility` vs plain CSS
+
+| Need | Use | Rule |
+| --- | --- | --- |
+| Standard control (button, input, field, select, dialog, badge, card, empty state, view switch) | `src/ui` primitive | Compose it; choose existing `variant`, `size`, or state. Do not recreate it with utilities or restyle it with `className`. |
+| One-off layout, alignment, gap, border, surface color, type, spacing, state | Tailwind token utility on the element | Static full class strings only. Layout belongs on the parent. |
+| Repeated multi-property look that utilities cannot express cleanly or must stay shared with plugin CSS (glass blur, shared scroll fade, custom truncation) | Named `@utility` in `src/styles/tailwind.css` | Real shared recipe with a name; not a wrapper for arbitrary values or a replacement for primitive variants. |
+| Keyframes, shared motion recipes/reduced motion, tokens, themes, plugin-facing contract styles, Monaco/terminal/scrollbar chrome, base reset/global overrides | Small plain CSS layer (`tokens.css`, `fonts.css`, `motion.css`, `app-themes.css`, `app-themes/*`, `pluginExtensions.css`, `layout-overrides.css`, `app/base.css`, `app/file-icons.css`) | Only what utilities cannot own. No new feature CSS files. |
+
+### Agent consistency workflow
+
+Before writing or changing UI:
+
+1. Read this contract and the nearest migrated surface in the `/?ui` gallery or a migrated panel.
+2. Compose an existing `src/ui` primitive first. Add a primitive variant or state when the shared look is missing.
+3. Put layout on the parent and pass only placement/sizing `className` to primitives.
+4. Use named token utilities and real state/ARIA/data variants. Never add a component CSS file.
+5. Run `npm run check:ui` (and `npm run verify:fast`). Off-system values fail the ratchet.
+6. Compare a screenshot or `npm run test:visual` for every UI change against `docs/design/screens/`; do not ship from code inspection alone.
+
+### Provenance and themes
+
+`src/lib/appThemeGenerator.ts` and custom app themes target the stable semantic/plugin classes (`.ui-badge`, `.action-button`, `.ui-menu`, `.ui-dialog`, `.ui-input`, etc.). Keep those class names on elements beside utility classes so theme CSS and plugin CSS overrides keep working. Never rename or remove plugin-facing classes.
+
+Custom app themes may use only `--app-*` color tokens and may target existing semantic classes. They must not rely on Tailwind declaration order or add new theme-specific utility overrides.
 
 ### Color tokens
 
