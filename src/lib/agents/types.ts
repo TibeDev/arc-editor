@@ -152,11 +152,18 @@ export type AgentRun = {
   sourceId?: string;
 };
 
+export type AgentAttachment = {
+  name: string;
+  mime: string;
+  dataUrl: string;
+};
+
 export type AgentItem = {
   id: string;
   runId: string;
   kind: "user" | "assistant" | "tool" | "info" | "error";
   text?: string;
+  attachments?: AgentAttachment[];
   reasoning?: string;
   name?: string;
   input?: unknown;

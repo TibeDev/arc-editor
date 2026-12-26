@@ -39,6 +39,8 @@ export function createAppStores() {
       shell.setThemeMakerOpen(false);
       shell.setMessage("");
     },
+    showEditor: () => shell.setScreen("editor"),
+    showAgentsScreen: () => shell.setScreen("agents"),
   });
   const terminals = createTerminalStore({
     getWorkspace: () => workspace.getState().workspace,
@@ -48,6 +50,7 @@ export function createAppStores() {
     createSplitGroup: editor.createSplitGroup,
     emitEvent: (event, payload) => runtimeRef.current?.emitEvent(event, payload),
     setMessage: shell.setMessage,
+    showEditor: () => shell.setScreen("editor"),
   });
   const fileTree = createFileTreeStore({
     workspace,

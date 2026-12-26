@@ -24,6 +24,7 @@ pub(super) fn push_text_delta(
                 status: None,
                 message: None,
                 subagent_id: None,
+                attachments: None,
                 created_at: iso_now(),
             });
             items.len() - 1
@@ -64,6 +65,7 @@ pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
             status: None,
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: iso_now(),
         }),
         "reasoning" => Some(AgentItem {
@@ -78,6 +80,7 @@ pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
             status: None,
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: iso_now(),
         }),
         "tool" => {
@@ -106,6 +109,7 @@ pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
                 status: Some(status.to_string()),
                 message: None,
                 subagent_id: None,
+                attachments: None,
                 created_at: iso_now(),
             })
         }

@@ -16,6 +16,7 @@ const fsMocks = vi.hoisted(() => ({
 const invokeMock = vi.hoisted(() =>
   vi.fn(async (command: string) => {
     if (command === "workspace_access_allowed") return true;
+    if (command === "workspace_read_file") return { size: 5, content: "hello" };
     return null;
   }),
 );
@@ -87,6 +88,7 @@ beforeEach(() => {
   fsMocks.open.mockResolvedValue({ close: vi.fn(async () => undefined) });
   invokeMock.mockImplementation(async (command: string) => {
     if (command === "workspace_access_allowed") return true;
+    if (command === "workspace_read_file") return { size: 5, content: "hello" };
     return null;
   });
 });
@@ -108,6 +110,31 @@ describe("app stores", () => {
     expect(stores.editor.getState().openFiles[0].dirty).toBe(false);
     await stores.editor.closeTab(stores.editor.getState().activeGroupId, file.path);
     expect(stores.editor.getState().openFiles).toHaveLength(0);
+  });
+
+  it("shows the tab before file content finishes loading", async () => {
+    const stores = createAppStores();
+    stores.workspace.setWorkspace("/ws");
+    let resolveRead: ((value: { size: number; content: string }) => void) | undefined;
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "workspace_access_allowed") return true as const;
+      if (command === "workspace_read_file") {
+        return new Promise<{ size: number; content: string }>((resolve) => {
+          resolveRead = resolve;
+        });
+      }
+      return null;
+    });
+    const opening = stores.editor.openFile(file);
+    expect(stores.editor.getState().openFiles.map((entry) => entry.path)).toEqual([
+      file.path,
+    ]);
+    expect(stores.editor.getState().groups[0].tabs).toContain(file.path);
+    expect(stores.editor.getState().contents.has(file.path)).toBe(false);
+    resolveRead?.({ size: 5, content: "hello" });
+    await opening;
+    expect(stores.editor.getState().contents.get(file.path)).toBe("hello");
+    expect(stores.editor.getState().openFiles[0].revision).toBe(1);
   });
 
   it("restores a saved editor layout", async () => {
@@ -191,5 +218,107 @@ describe("app stores", () => {
     expect(preferences.getState().themePreview?.id).toBe(theme.id);
     preferences.setThemePreview(null);
     expect(preferences.getState().themePreview).toBeNull();
+  });
+
+  it("persists machine-local screen preferences and screen changes", () => {
+    const shell = createShellStore();
+    expect(shell.getState().screen).toBe("editor");
+    shell.setScreen("agents");
+    expect(shell.getState().screen).toBe("agents");
+    expect(shell.getState().lastScreen).toBe("agents");
+    shell.toggleScreen();
+    expect(shell.getState().screen).toBe("editor");
+    shell.setStartupScreen("last");
+    shell.setScreen("agents");
+    const reloaded = createShellStore();
+    expect(reloaded.getState().startupScreen).toBe("last");
+    expect(reloaded.getState().lastScreen).toBe("agents");
+    expect(reloaded.getState().screen).toBe("agents");
+    reloaded.chooseStartupScreen("editor");
+    expect(reloaded.getState().startupScreen).toBe("editor");
+    expect(reloaded.getState().lastScreen).toBe("editor");
+    expect(reloaded.getState().screen).toBe("editor");
+    expect(JSON.parse(localStorage.getItem("arc.machine-preferences") ?? "null")).toEqual({
+      version: 1,
+      startupScreen: "editor",
+      lastScreen: "editor",
+    });
+  });
+
+  it("routes Agents actions and editor surface actions to matching screens", async () => {
+    const stores = createAppStores();
+    stores.shell.setScreen("editor");
+    stores.orchestrator.openAgentsPanel();
+    expect(stores.shell.getState().screen).toBe("agents");
+    stores.orchestrator.openIssuesPanel();
+    expect(stores.shell.getState().screen).toBe("editor");
+
+    stores.shell.setScreen("agents");
+    stores.workspace.setWorkspace("/ws");
+    await stores.orchestrator.openWorkspaceAtPath("/ws");
+    expect(stores.shell.getState().screen).toBe("editor");
+
+    stores.shell.setScreen("agents");
+    const blocked = createAppStores();
+    blocked.shell.setScreen("agents");
+    blocked.editor.saveDirtyRef.current = async () => false;
+    await blocked.orchestrator.openWorkspaceAtPath("/other");
+    expect(blocked.shell.getState().screen).toBe("agents");
+    expect(blocked.workspace.getState().workspace).toBe("");
+
+    stores.shell.setScreen("agents");
+    stores.workspace.setWorkspace("/ws");
+    await stores.editor.openFile(file);
+    expect(stores.shell.getState().screen).toBe("editor");
+  });
+
+  it("migrates a restored active Agents tab to the Agents screen and drops the tab", async () => {
+    const stores = createAppStores();
+    localStorage.setItem(
+      "arc.editorSession:/ws",
+      JSON.stringify({
+        version: 1,
+        groups: [
+          { id: "group-1", activePath: "src/a.txt", tabs: ["src/a.txt"] },
+          { id: "group-2", activePath: "internal:agents", tabs: ["internal:agents"] },
+        ],
+        layout: {
+          type: "split",
+          id: "split-1",
+          direction: "vertical",
+          ratio: 0.5,
+          first: { type: "group", groupId: "group-1" },
+          second: { type: "group", groupId: "group-2" },
+        },
+        activeGroupId: "group-2",
+      }),
+    );
+    await stores.editor.restoreWorkspaceSession("/ws");
+    expect(stores.shell.getState().screen).toBe("agents");
+    expect(stores.editor.getState().groups.map((group) => group.tabs)).toEqual([
+      ["src/a.txt"],
+    ]);
+    expect(stores.editor.getState().groups[0].activePath).toBe("src/a.txt");
+    const saved = localStorage.getItem("arc.editorSession:/ws") ?? "";
+    expect(saved).not.toContain("internal:agents");
+  });
+
+  it("drops an inactive Agents tab from a restored session without switching screens", async () => {
+    const stores = createAppStores();
+    localStorage.setItem(
+      "arc.editorSession:/ws",
+      JSON.stringify({
+        version: 1,
+        groups: [
+          { id: "group-1", activePath: "src/a.txt", tabs: ["src/a.txt", "internal:agents"] },
+        ],
+        layout: { type: "group", groupId: "group-1" },
+        activeGroupId: "group-1",
+      }),
+    );
+    await stores.editor.restoreWorkspaceSession("/ws");
+    expect(stores.shell.getState().screen).toBe("editor");
+    expect(stores.editor.getState().groups[0].tabs).toEqual(["src/a.txt"]);
+    expect(localStorage.getItem("arc.editorSession:/ws")).not.toContain("internal:agents");
   });
 });

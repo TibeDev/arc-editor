@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { useSidebarThreadMotion } from "./useSidebarThreadMotion";
 import {
   Archive,
@@ -335,6 +335,8 @@ export default function AgentSidebar({
   allowWorktreeOpen = true,
   closing = false,
   onClose,
+  topAction,
+  footer,
 }: {
   computers?: AgentComputer[];
   projects: AgentProject[];
@@ -370,6 +372,8 @@ export default function AgentSidebar({
   allowWorktreeOpen?: boolean;
   closing?: boolean;
   onClose?: () => void;
+  topAction?: ReactNode;
+  footer?: ReactNode;
 }) {
   const activePromptThreadId =
     threads.find(
@@ -1371,6 +1375,7 @@ export default function AgentSidebar({
       aria-hidden={closing || undefined}
     >
       <div className="agents-sidebar-top">
+        {topAction}
         <span>Workspace</span>
         {onClose ? (
           <IconButton
@@ -1503,6 +1508,7 @@ export default function AgentSidebar({
         ) : null}
       </div>
       {renderWorkingSection()}
+      {footer ? <div className="agents-sidebar-footer">{footer}</div> : null}
     </aside>
   );
 }

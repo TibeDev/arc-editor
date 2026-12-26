@@ -176,7 +176,7 @@ pub(crate) fn create_local_http_server(root: PathBuf) -> Result<LocalHttpServer,
                     });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(40));
+                    thread::sleep(Duration::from_millis(10));
                 }
                 Err(_) => break,
             }
@@ -234,7 +234,7 @@ pub(crate) fn run_local_server_watcher(
 ) {
     let mut failures = 0;
     while !stop.load(Ordering::Relaxed) {
-        match receive.recv_timeout(Duration::from_millis(500)) {
+        match receive.recv_timeout(Duration::from_millis(50)) {
             Ok(Ok(events)) => {
                 let mut changed = false;
                 for debounced in events {
@@ -274,11 +274,17 @@ pub(crate) fn run_local_server_poll(
     root: PathBuf,
 ) {
     let mut previous = generation.load(Ordering::Relaxed);
+    let mut waited = 0u32;
     while !stop.load(Ordering::Relaxed) {
-        thread::sleep(Duration::from_millis(2000));
+        thread::sleep(Duration::from_millis(50));
+        waited += 50;
         if stop.load(Ordering::Relaxed) {
             break;
         }
+        if waited < 2000 {
+            continue;
+        }
+        waited = 0;
         let current = local_file_signature(&root);
         if current != previous {
             generation.store(current, Ordering::Relaxed);

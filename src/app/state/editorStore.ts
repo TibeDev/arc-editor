@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { readTextFile, stat } from "@tauri-apps/plugin-fs";
 import type * as Monaco from "monaco-editor";
 import { collectSplitIds, insertSplit, pruneLayout, resizeLayout } from "../../lib/splitLayout";
 import type { GroupId, LayoutNode, SplitPlacement } from "../../lib/splitLayout";
@@ -14,12 +13,12 @@ import type { AppSettings } from "../../lib/settings";
 import { askDirtyChoice, editorFlushDelay, isImageName } from "../helpers";
 import {
   EditorSessionGate,
-  loadEditorSession,
+  loadEditorSessionWithMigration,
   restoreEditorSession,
   saveEditorSession,
 } from "../editorSession";
 import { applyingExternalModelEdit } from "../EditorArea/EditorPane/EditorPane";
-import { AGENTS_TAB_KEY, PREVIEW_PREFIX } from "../constants";
+import { PREVIEW_PREFIX } from "../constants";
 import { isPanelTabKey } from "../tabs";
 import type { EditorFile, EditorGroup, OpenFile, TerminalSession } from "../types";
 import { createStore } from "./store";
@@ -59,6 +58,8 @@ export type EditorStoreDeps = {
   closeTerminalForTab: (key: string) => void;
   removePreview: (key: string) => void;
   onShowTab?: () => void;
+  showEditor?: () => void;
+  showAgentsScreen?: () => void;
 };
 
 export function createEditorStore(deps: EditorStoreDeps) {
@@ -207,14 +208,14 @@ export function createEditorStore(deps: EditorStoreDeps) {
     store.setState({ diskConflicts: next });
   };
 
-  const resetWorkspaceEditor = (hadAgentsTab: boolean) => {
+  const resetWorkspaceEditor = () => {
     store.setState({
       openFiles: [],
       groups: [
         {
           id: "group-1",
-          activePath: hadAgentsTab ? AGENTS_TAB_KEY : "",
-          tabs: hadAgentsTab ? [AGENTS_TAB_KEY] : [],
+          activePath: "",
+          tabs: [],
         },
       ],
       layout: { type: "group", groupId: "group-1" },
@@ -269,36 +270,80 @@ export function createEditorStore(deps: EditorStoreDeps) {
     };
     if (existing || openingPaths.has(file.path)) {
       assignToGroup();
+      deps.showEditor?.();
       setMessage("");
       return;
     }
     openingPaths.add(file.path);
+    let addedPlaceholder = false;
+    const removePlaceholder = () => {
+      if (!addedPlaceholder) return;
+      const state = store.getState();
+      if (!state.openFiles.some((entry) => entry.path === file.path)) return;
+      state.contents.delete(file.path);
+      setOpenFiles((current) =>
+        current.filter((entry) => entry.path !== file.path),
+      );
+      const nextGroups = state.groups.map((group) => {
+        if (!group.tabs.includes(file.path)) return group;
+        const tabs = group.tabs.filter((tab) => tab !== file.path);
+        return {
+          ...group,
+          tabs,
+          activePath:
+            group.activePath === file.path
+              ? (tabs.at(-1) ?? "")
+              : group.activePath,
+        };
+      });
+      normalizeGroups(nextGroups, groupId);
+    };
     try {
+      if (!store.getState().openFiles.some((entry) => entry.path === file.path)) {
+        setOpenFiles((current) => [
+          ...current,
+          { path: file.path, name: file.name, revision: 0, dirty: false },
+        ]);
+        addedPlaceholder = true;
+      }
+      assignToGroup();
+      deps.showEditor?.();
+      setMessage("");
       const absolutePath = `${workspace}/${file.path}`;
-      const metadata = await stat(absolutePath);
+      const loaded = isImageName(file.name)
+        ? null
+        : await invoke<{ size: number; content: string }>("workspace_read_file", {
+            path: absolutePath,
+          });
+      const entry = store
+        .getState()
+        .openFiles.find((candidate) => candidate.path === file.path);
+      if (!entry) return;
       if (
-        metadata.size > 5 * 1024 * 1024 &&
+        loaded &&
+        loaded.size > 5 * 1024 * 1024 &&
         !window.confirm(
-          `${file.name} is ${(metadata.size / (1024 * 1024)).toFixed(1)} MB. Opening it may use substantial memory. Continue?`,
+          `${file.name} is ${(loaded.size / (1024 * 1024)).toFixed(1)} MB. Opening it may use substantial memory. Continue?`,
         )
-      )
-        return;
-      if (store.getState().openFiles.some((entry) => entry.path === file.path)) {
-        assignToGroup();
-        setMessage("");
+      ) {
+        removePlaceholder();
         return;
       }
-      const content = isImageName(file.name)
-        ? null
-        : await readTextFile(absolutePath);
-      if (content !== null) store.getState().contents.set(file.path, content);
-      setOpenFiles((current) => [
-        ...current,
-        { path: file.path, name: file.name, revision: 0, dirty: false },
-      ]);
-      assignToGroup();
+      if (entry.dirty) return;
+      if (loaded !== null) {
+        store.getState().contents.set(file.path, loaded.content);
+        setOpenFiles((current) =>
+          current.map((candidate) =>
+            candidate.path === file.path
+              ? { ...candidate, revision: candidate.revision + 1 }
+              : candidate,
+          ),
+        );
+      }
+      deps.showEditor?.();
       setMessage("");
     } catch (error) {
+      removePlaceholder();
       setMessage(`Could not open ${file.name}: ${String(error)}`);
     } finally {
       openingPaths.delete(file.path);
@@ -511,7 +556,10 @@ export function createEditorStore(deps: EditorStoreDeps) {
       .openFiles.find((entry) => entry.path === path);
     if (!file) return;
     try {
-      const content = await readTextFile(`${workspace}/${path}`);
+      const { content } = await invoke<{ size: number; content: string }>(
+        "workspace_read_file",
+        { path: `${workspace}/${path}` },
+      );
       store.getState().contents.set(path, content);
       setOpenFiles((current) =>
         current.map((entry) =>
@@ -566,37 +614,41 @@ export function createEditorStore(deps: EditorStoreDeps) {
     }
   };
 
+  const sessionSnapshot = () => {
+    const state = store.getState();
+    return {
+      version: 1 as const,
+      groups: state.groups.map((group) => ({
+        ...group,
+        tabs: group.tabs.filter((tab) => tab !== "internal:agents"),
+        activePath:
+          group.activePath === "internal:agents" ? "" : group.activePath,
+      })),
+      layout: state.layout,
+      activeGroupId: state.activeGroupId,
+    };
+  };
+
   const flushCurrentSession = () => {
     const workspace = deps.getWorkspace();
     if (!workspace || !sessionGate.canSave(workspace)) return;
-    const state = store.getState();
-    saveEditorSession(workspace, {
-      version: 1,
-      groups: state.groups,
-      layout: state.layout,
-      activeGroupId: state.activeGroupId,
-    });
+    saveEditorSession(workspace, sessionSnapshot());
   };
 
   const saveSession = (workspace: string) => {
     if (!workspace || !sessionGate.canSave(workspace)) return;
-    const state = store.getState();
-    saveEditorSession(workspace, {
-      version: 1,
-      groups: state.groups,
-      layout: state.layout,
-      activeGroupId: state.activeGroupId,
-    });
+    saveEditorSession(workspace, sessionSnapshot());
   };
 
   const restoreWorkspaceSession = async (workspace: string) => {
     const token = sessionGate.begin();
     if (!workspace) return;
-    const session = loadEditorSession(workspace);
-    const restored = session
-      ? await restoreEditorSession(workspace, session)
+    const loaded = loadEditorSessionWithMigration(workspace);
+    const restored = loaded
+      ? await restoreEditorSession(workspace, loaded.session)
       : null;
     if (!sessionGate.isCurrent(token)) return;
+    if (loaded?.openAgentsScreen) deps.showAgentsScreen?.();
     if (restored) {
       store.setState({
         contents: restored.contents,
@@ -620,7 +672,9 @@ export function createEditorStore(deps: EditorStoreDeps) {
         0,
       );
     }
-    sessionGate.complete(workspace, token);
+    if (sessionGate.complete(workspace, token) && loaded?.migrated) {
+      saveEditorSession(workspace, loaded.session);
+    }
   };
 
   const openDroppedFile = (

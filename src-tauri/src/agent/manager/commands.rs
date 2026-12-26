@@ -839,11 +839,13 @@ pub(crate) async fn local_agent_thread_send(
     thread_id: String,
     text: String,
     model: Option<AgentModelRef>,
+    attachments: Option<Vec<AgentAttachment>>,
 ) -> Result<String, String> {
     let app = app.clone();
     let state = manager;
 
-    if text.trim().is_empty() {
+    let attachments = normalize_attachments(attachments.unwrap_or_default())?;
+    if text.trim().is_empty() && attachments.is_empty() {
         return Err("A message is required.".to_string());
     }
     {
@@ -859,7 +861,11 @@ pub(crate) async fn local_agent_thread_send(
             }
             ensure_thread_loaded(&mut state, &thread_id);
             if !thread_has_messages(&state, &thread_id) {
-                let title: String = text.trim().chars().take(120).collect();
+                let title: String = if text.trim().is_empty() {
+                    "Image".to_string()
+                } else {
+                    text.trim().chars().take(120).collect()
+                };
                 state.threads[index].title = title;
                 save_threads(&state)?;
                 let thread = state.threads[index].clone();
@@ -883,10 +889,10 @@ pub(crate) async fn local_agent_thread_send(
             .ok_or_else(|| "Chat not found.".to_string())?
     };
     if driver == Driver::Codex {
-        return codex_send(&app, state, thread_id, text, model);
+        return codex_send(&app, state, thread_id, text, model, attachments);
     }
     if driver.is_acp() {
-        return acp_send(&app, state, thread_id, text, model);
+        return acp_send(&app, state, thread_id, text, model, attachments);
     }
     let (run_id, thread, project, api, seed) = {
         let mut state = state.lock();
@@ -909,7 +915,7 @@ pub(crate) async fn local_agent_thread_send(
         if model.is_some() && model != thread.model {
             state.threads[index].model = model.clone();
         }
-        let opened = open_run(&app, &mut state, &thread_id, &text, "local")?;
+        let opened = open_run(&app, &mut state, &thread_id, &text, "local", &attachments)?;
         let seed = {
             let label = state
                 .providers
@@ -968,14 +974,20 @@ pub(crate) async fn local_agent_thread_send(
         thread.instructions.as_deref(),
         handoff::compose(seed.as_ref(), &text),
     );
-    let message_id =
-        match opencode::send_prompt(&api, &project, &native, &outgoing, thread.model.as_ref()) {
-            Ok(id) => id,
-            Err(error) => {
-                fail_run(&app, &state.inner, &thread_id, &run_id, &error);
-                return Err(error);
-            }
-        };
+    let message_id = match opencode::send_prompt(
+        &api,
+        &project,
+        &native,
+        &outgoing,
+        thread.model.as_ref(),
+        &attachments,
+    ) {
+        Ok(id) => id,
+        Err(error) => {
+            fail_run(&app, &state.inner, &thread_id, &run_id, &error);
+            return Err(error);
+        }
+    };
     let mut state = state.lock();
     clear_handoff_pending(&app, &mut state, &thread_id);
     let _ = message_id;
@@ -998,8 +1010,9 @@ pub async fn agent_thread_send(
     thread_id: String,
     text: String,
     model: Option<AgentModelRef>,
+    attachments: Option<Vec<AgentAttachment>>,
 ) -> Result<String, String> {
-    local_agent_thread_send(&app, &state, thread_id, text, model).await
+    local_agent_thread_send(&app, &state, thread_id, text, model, attachments).await
 }
 
 pub(crate) async fn local_agent_thread_interrupt(

@@ -35,12 +35,17 @@ import {
 } from "../constants";
 import type { EditorGroup, OpenFile, TerminalSession } from "../types";
 
+type PluginEditorState = {
+  openFiles: OpenFile[];
+  groups: EditorGroup[];
+  activeGroupId: GroupId;
+};
+
 export function usePluginHost({
   workspace,
   setMessage,
-  openFiles,
-  groups,
-  activeGroupId,
+  getEditorState,
+  subscribeEditor,
   setActiveTab,
   editorViews,
   fileContents,
@@ -52,10 +57,7 @@ export function usePluginHost({
   saveThemeFile,
   applySettings,
   reloadAppThemeList,
-  viewerOpen,
-  searchOpen,
-  settingsOpen,
-  themeMakerOpen,
+  getViewValues,
   setViewerOpen,
   setSearchOpen,
   setSettingsOpen,
@@ -83,12 +85,13 @@ export function usePluginHost({
   getAppCommands,
   showTab,
   lastActiveEditorPath,
+  showEditor,
+  isAgentsScreen,
 }: {
   workspace: string;
   setMessage: (update: string | ((current: string) => string)) => void;
-  openFiles: OpenFile[];
-  groups: EditorGroup[];
-  activeGroupId: GroupId;
+  getEditorState: () => PluginEditorState;
+  subscribeEditor: (listener: () => void) => () => void;
   setActiveTab: (groupId: GroupId, path: string) => void;
   editorViews: MutableRefObject<
     Map<string, Map<GroupId, Monaco.editor.IStandaloneCodeEditor>>
@@ -102,10 +105,12 @@ export function usePluginHost({
   saveThemeFile: (theme: ThemeDefinition, custom: boolean) => Promise<unknown>;
   applySettings: (patch: Partial<AppSettings>) => void;
   reloadAppThemeList: () => Promise<void>;
-  viewerOpen: boolean;
-  searchOpen: boolean;
-  settingsOpen: boolean;
-  themeMakerOpen: boolean;
+  getViewValues: () => {
+    viewerOpen: boolean;
+    searchOpen: boolean;
+    settingsOpen: boolean;
+    themeMakerOpen: boolean;
+  };
   setViewerOpen: Dispatch<SetStateAction<boolean>>;
   setSearchOpen: Dispatch<SetStateAction<boolean>>;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
@@ -141,16 +146,21 @@ export function usePluginHost({
   getAppCommands: () => PluginCommandDefinition[];
   showTab: (key: string, groupId?: GroupId) => void;
   lastActiveEditorPath: MutableRefObject<string>;
+  showEditor: () => void;
+  isAgentsScreen: () => boolean;
 }) {
   const [pluginLanguageOverrides, setPluginLanguageOverrides] = useState<
     Record<string, string>
   >({});
   const previousOpenPaths = useRef(new Set<string>());
 
-  const openPluginView = (id: string) =>
+  const openPluginView = (id: string) => {
     showTab(`${PLUGIN_VIEW_PREFIX}${id}`);
+    showEditor();
+  };
 
   const activeEditorPath = () => {
+    const { openFiles, groups, activeGroupId } = getEditorState();
     const activePath = groups.find(
       (group) => group.id === activeGroupId,
     )?.activePath;
@@ -162,6 +172,7 @@ export function usePluginHost({
   const editorViewForPath = (path: string) => {
     const views = editorViews.current.get(path);
     if (!views) return null;
+    const { activeGroupId } = getEditorState();
     return views.get(activeGroupId) ?? views.values().next().value ?? null;
   };
 
@@ -175,6 +186,7 @@ export function usePluginHost({
   const getPluginEditorSnapshot = (path?: string) => {
     const activePath = path ?? activeEditorPath();
     if (!activePath) return null;
+    const { openFiles } = getEditorState();
     const file = openFiles.find((entry) => entry.path === activePath);
     if (!file) return null;
     const editor = editorViewForPath(activePath);
@@ -261,7 +273,6 @@ export function usePluginHost({
       : path.replaceAll("\\", "/").replace(/^\.\//, "");
 
   const VIEW_OPENERS: Record<keyof typeof VIEW_TABS, () => void> = {
-    agents: openAgentsPanel,
     github: openGithubPanel,
     issues: openIssuesPanel,
     plugins: openPluginPanel,
@@ -269,7 +280,9 @@ export function usePluginHost({
   };
   const saveAll = async () => {
     let saved = 0;
-    for (const file of openFiles.filter((entry) => entry.dirty)) {
+    for (const file of getEditorState().openFiles.filter(
+      (entry) => entry.dirty,
+    )) {
       if (await saveFile(file.path)) saved += 1;
     }
     return saved;
@@ -279,7 +292,7 @@ export function usePluginHost({
     getAppState: (): PluginAppSnapshot => ({
       workspace,
       activeFile: activeEditorPath() ?? "",
-      openFiles: openFiles.map(({ path, name, dirty }) => ({
+      openFiles: getEditorState().openFiles.map(({ path, name, dirty }) => ({
         path,
         name,
         dirty,
@@ -321,6 +334,8 @@ export function usePluginHost({
     },
     getAppCommands,
     getViews: () => {
+      const { viewerOpen, searchOpen, settingsOpen, themeMakerOpen } = getViewValues();
+      const { groups } = getEditorState();
       const tabs = groups.flatMap((group) => group.tabs);
       const hasTab = (match: (key: string) => boolean) => tabs.some(match);
       return {
@@ -329,6 +344,7 @@ export function usePluginHost({
         settings: settingsOpen,
         themeMaker: themeMakerOpen,
         preview: hasTab((key) => key.startsWith(PREVIEW_PREFIX)),
+        agents: isAgentsScreen(),
         ...Object.fromEntries(
           Object.entries(VIEW_TABS).map(([view, key]) => [
             view,
@@ -339,14 +355,29 @@ export function usePluginHost({
       } as Record<PluginAppView, boolean>;
     },
     setView: (view, open) => {
-      if (view === "explorer") setViewerOpen((visible) => open ?? !visible);
-      else if (view === "search") setSearchOpen((visible) => open ?? !visible);
-      else if (view === "settings") {
+      const { viewerOpen, searchOpen, settingsOpen, themeMakerOpen } = getViewValues();
+      const { groups } = getEditorState();
+      if (view === "agents") {
+        const visible = isAgentsScreen();
+        const next = open ?? !visible;
+        if (next) openAgentsPanel();
+        else if (visible) showEditor();
+      } else if (view === "explorer") {
+        const next = open ?? !viewerOpen;
+        setViewerOpen(next);
+        if (next) showEditor();
+      } else if (view === "search") {
+        const next = open ?? !searchOpen;
+        setSearchOpen(next);
+        if (next) showEditor();
+      } else if (view === "settings") {
         setSettingsOpen((visible) => open ?? !visible);
         setThemeMakerOpen(false);
       } else if (view === "themeMaker") {
-        setThemeMakerOpen((visible) => open ?? !visible);
+        const next = open ?? !themeMakerOpen;
+        setThemeMakerOpen(next);
         setSettingsOpen(false);
+        if (next) showEditor();
       } else if (view === "remote") {
         const visible = settingsOpen && readRememberedSettingsCategory() === "remote";
         if (open ?? !visible) openRemoteSettings();
@@ -362,8 +393,10 @@ export function usePluginHost({
         if (open ?? tabs.length === 0) {
           if (view === "preview") {
             const tab = tabs[0];
-            if (tab) setActiveTab(tab.groupId, tab.key);
-            else openPreview();
+            if (tab) {
+              setActiveTab(tab.groupId, tab.key);
+              showEditor();
+            } else openPreview();
           } else VIEW_OPENERS[view]();
         } else for (const tab of tabs) void closeTab(tab.groupId, tab.key);
       }
@@ -441,6 +474,7 @@ export function usePluginHost({
     closeEditor: async (path) => {
       const target = path ? normalizePluginPath(path) : activeEditorPath();
       if (!target) return false;
+      const { groups, activeGroupId } = getEditorState();
       const group =
         groups.find(
           (entry) => entry.id === activeGroupId && entry.tabs.includes(target),
@@ -450,7 +484,7 @@ export function usePluginHost({
       return true;
     },
     splitEditor: (direction) => {
-      createSplitGroup(activeGroupId, {
+      createSplitGroup(getEditorState().activeGroupId, {
         direction: direction === "down" ? "horizontal" : "vertical",
         after: true,
       });
@@ -472,7 +506,9 @@ export function usePluginHost({
     },
     closePluginPanel: (id) => {
       const key = `${PLUGIN_VIEW_PREFIX}${id}`;
-      const group = groups.find((entry) => entry.tabs.includes(key));
+      const group = getEditorState().groups.find((entry) =>
+        entry.tabs.includes(key),
+      );
       if (group) void closeTab(group.id, key);
     },
     getWorkspaceFolders: () =>
@@ -514,7 +550,7 @@ export function usePluginHost({
         editor?.executeEdits("plugin", [
           { range: model.getFullModelRange(), text },
         ]);
-      else if (openFiles.some((file) => file.path === relativePath))
+      else if (getEditorState().openFiles.some((file) => file.path === relativePath))
         updateFile(relativePath, text, true);
       else throw new Error(`No open editor matches ${relativePath}.`);
     },
@@ -527,7 +563,9 @@ export function usePluginHost({
     closeTerminal: async (id) => {
       const terminal = terminals.find((entry) => entry.id === id);
       if (!terminal) return;
-      const group = groups.find((entry) => entry.tabs.includes(terminal.key));
+      const group = getEditorState().groups.find((entry) =>
+        entry.tabs.includes(terminal.key),
+      );
       if (group) await closeTab(group.id, terminal.key);
     },
   });
@@ -540,21 +578,26 @@ export function usePluginHost({
     emitEvent("workspace:changed", { path: workspace });
   }, [emitEvent, workspace]);
   useEffect(() => {
-    const next = new Set(openFiles.map((file) => file.path));
-    for (const path of next) {
-      if (previousOpenPaths.current.has(path)) continue;
-      const file = openFiles.find((entry) => entry.path === path);
-      emitEvent("document:opened", {
-        path,
-        name: file?.name ?? path,
-      });
-    }
-    for (const path of previousOpenPaths.current) {
-      if (next.has(path)) continue;
-      emitEvent("document:closed", { path });
-    }
-    previousOpenPaths.current = next;
-  }, [emitEvent, openFiles]);
+    const sync = () => {
+      const openFiles = getEditorState().openFiles;
+      const next = new Set(openFiles.map((file) => file.path));
+      for (const path of next) {
+        if (previousOpenPaths.current.has(path)) continue;
+        const file = openFiles.find((entry) => entry.path === path);
+        emitEvent("document:opened", {
+          path,
+          name: file?.name ?? path,
+        });
+      }
+      for (const path of previousOpenPaths.current) {
+        if (next.has(path)) continue;
+        emitEvent("document:closed", { path });
+      }
+      previousOpenPaths.current = next;
+    };
+    sync();
+    return subscribeEditor(sync);
+  }, [emitEvent, getEditorState, subscribeEditor]);
   return {
     pluginRuntime,
     pluginLanguageOverrides,

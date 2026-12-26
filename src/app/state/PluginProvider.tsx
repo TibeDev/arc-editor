@@ -22,14 +22,14 @@ export function PluginHostProvider({ children }: { children: ReactNode }) {
     runtimeRef,
     lastActiveEditorPath,
   } = stores;
-  const editorState = useStoreSelector(editor, (state) => state);
-  const workspaceState = useStoreSelector(workspace, (state) => state);
-  const terminalsState = useStoreSelector(terminals, (state) => state);
-  const prefsState = useStoreSelector(preferences, (state) => state);
-  const shellState = useStoreSelector(shell, (state) => state);
-  const viewerOpen = useStoreSelector(fileTree, (state) => state.viewerOpen);
-  const searchOpen = useStoreSelector(fileTree, (state) => state.searchOpen);
-  const fileContentsRef = useRef(editorState.contents);
+  const workspacePath = useStoreSelector(workspace, (state) => state.workspace);
+  const files = useStoreSelector(workspace, (state) => state.files);
+  const terminalSessions = useStoreSelector(terminals, (state) => state.terminals);
+  const settings = useStoreSelector(preferences, (state) => state.settings);
+  const themes = useStoreSelector(preferences, (state) => state.themes);
+  const appThemes = useStoreSelector(preferences, (state) => state.appThemes);
+  const themePreview = useStoreSelector(preferences, (state) => state.themePreview);
+  const fileContentsRef = useRef(editor.getState().contents);
   const pluginEmitRef = useRef<(event: string, payload: unknown) => void>(
     () => undefined,
   );
@@ -61,35 +61,34 @@ export function PluginHostProvider({ children }: { children: ReactNode }) {
     });
 
   const savedTheme =
-    prefsState.themes.find(
-      (theme) => theme.id === prefsState.settings.selectedTheme,
-    ) ?? prefsState.themes[0];
+    themes.find((theme) => theme.id === settings.selectedTheme) ?? themes[0];
   const activeTheme =
-    shellState.themeMakerOpen && prefsState.themePreview
-      ? prefsState.themePreview
+    shell.getState().themeMakerOpen && themePreview
+      ? themePreview
       : savedTheme;
 
   const host = usePluginHost({
-    workspace: workspaceState.workspace,
+    workspace: workspacePath,
     setMessage: shell.setMessage,
-    openFiles: editorState.openFiles,
-    groups: editorState.groups,
-    activeGroupId: editorState.activeGroupId,
+    getEditorState: () => editor.getState(),
+    subscribeEditor: (listener) => editor.subscribe(listener),
     setActiveTab: editor.setActiveTab,
     editorViews: editor.editorViews,
     fileContents: fileContentsRef,
-    terminals: terminalsState.terminals,
-    settings: prefsState.settings,
+    terminals: terminalSessions,
+    settings,
     activeTheme,
-    themes: prefsState.themes,
-    appThemes: prefsState.appThemes,
+    themes,
+    appThemes,
     saveThemeFile: preferences.saveThemeFile,
     applySettings: preferences.updateSettings,
     reloadAppThemeList: preferences.reloadAppThemeList,
-    viewerOpen,
-    searchOpen,
-    settingsOpen: shellState.settingsOpen,
-    themeMakerOpen: shellState.themeMakerOpen,
+    getViewValues: () => ({
+      viewerOpen: fileTree.getState().viewerOpen,
+      searchOpen: fileTree.getState().searchOpen,
+      settingsOpen: shell.getState().settingsOpen,
+      themeMakerOpen: shell.getState().themeMakerOpen,
+    }),
     setViewerOpen,
     setSearchOpen,
     setSettingsOpen,
@@ -111,18 +110,24 @@ export function PluginHostProvider({ children }: { children: ReactNode }) {
     createSplitGroup: editor.createSplitGroup,
     updateFile: editor.updateFile,
     refreshWorkspace: workspace.refreshWorkspace,
-    files: workspaceState.files,
+    files,
     openTerminal: terminals.openTerminal,
     pluginEmitRef,
     getAppCommands: () =>
       stores.appCommandsRef.current as PluginCommandDefinition[],
     showTab: editor.showTab,
     lastActiveEditorPath,
+    showEditor: () => shell.setScreen("editor"),
+    isAgentsScreen: () => shell.getState().screen === "agents",
   });
 
   useEffect(() => {
-    fileContentsRef.current = editorState.contents;
-  }, [editorState.contents]);
+    const sync = () => {
+      fileContentsRef.current = editor.getState().contents;
+    };
+    sync();
+    return editor.subscribe(sync);
+  }, [editor]);
   useEffect(() => {
     runtimeRef.current = host.pluginRuntime;
   }, [host.pluginRuntime, runtimeRef]);

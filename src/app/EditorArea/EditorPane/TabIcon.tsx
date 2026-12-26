@@ -3,7 +3,6 @@ import {
   CircleDot,
   GitBranch,
   Globe,
-  MessagesSquare,
   Puzzle,
   Terminal as TerminalIcon,
   WandSparkles,
@@ -16,7 +15,6 @@ import type { TabIconName } from "../../tabs";
 const INTERNAL_ICONS: Record<TabIconName, LucideIcon> = {
   git: GitBranch,
   issues: CircleDot,
-  agents: MessagesSquare,
   plugins: Puzzle,
   builder: WandSparkles,
   "run-debug": Bug,

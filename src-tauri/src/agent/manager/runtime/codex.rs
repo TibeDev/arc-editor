@@ -643,6 +643,7 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             status: None,
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: iso_now(),
         }),
         "reasoning" => Some(AgentItem {
@@ -657,6 +658,7 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             status: None,
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: iso_now(),
         }),
         "commandExecution" => Some(AgentItem {
@@ -677,6 +679,7 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             status: Some(status.to_string()),
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: iso_now(),
         }),
         "fileChange" => Some(AgentItem {
@@ -691,6 +694,7 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             status: Some(status.to_string()),
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: iso_now(),
         }),
         "mcpToolCall" | "functionCall" | "webSearch" => Some(AgentItem {
@@ -705,6 +709,7 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             status: Some(status.to_string()),
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: iso_now(),
         }),
         _ => None,
@@ -753,6 +758,7 @@ pub(in crate::agent::manager) fn codex_send(
     thread_id: String,
     text: String,
     model: Option<AgentModelRef>,
+    attachments: Vec<AgentAttachment>,
 ) -> Result<String, String> {
     let (run_id, thread, project, client, native, loaded, seed, mcp) = {
         let mut state = manager.lock();
@@ -791,7 +797,7 @@ pub(in crate::agent::manager) fn codex_send(
         if model.is_some() && model != thread.model {
             state.threads[index].model = model.clone();
         }
-        let opened = open_run(app, &mut state, &thread_id, &text, "user")?;
+        let opened = open_run(app, &mut state, &thread_id, &text, "user", &attachments)?;
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
         let native = state.threads[index].native_session_id.clone();
         let loaded = codex_thread_loaded(&state, native.as_deref());
@@ -892,11 +898,15 @@ pub(in crate::agent::manager) fn codex_send(
         thread.instructions.as_deref(),
         handoff::compose(seed.as_ref(), &text),
     );
+    let mut input = vec![json!({ "type": "text", "text": outgoing })];
+    for attachment in &attachments {
+        input.push(json!({ "type": "image", "url": attachment.data_url }));
+    }
     let response = match client.request(
         "turn/start",
         json!({
             "threadId": native,
-            "input": [{ "type": "text", "text": outgoing }],
+            "input": input,
         }),
     ) {
         Ok(response) => response,

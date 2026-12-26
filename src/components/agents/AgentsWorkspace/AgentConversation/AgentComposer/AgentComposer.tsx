@@ -6,9 +6,11 @@ import {
   DICTATION_BARS,
   DICTATION_PREVIEW_CHARS,
   formatCompactTokens,
+  isImageAttachment,
   measureCaretRect,
 } from "./agentComposerDom";
 import type {
+  AgentAttachment,
   AgentContextUsage,
   AgentPermissionMode,
   AgentProviderInstance,
@@ -53,7 +55,7 @@ export default function AgentComposer({
   initialText = "",
   onDraftChange,
 }: {
-  onSend: (text: string) => void;
+  onSend: (text: string, attachments: AgentAttachment[]) => void;
   onStop: () => void;
   busy: boolean;
   commands: ProviderCommand[];
@@ -132,8 +134,13 @@ export default function AgentComposer({
     return [];
   }, [commands, skills, value]);
 
+  const readEditorText = () => {
+    const editor = editorRef.current;
+    return editor ? (editor.innerText ?? editor.textContent ?? "") : "";
+  };
+
   const syncValue = () => {
-    const next = editorRef.current?.innerText ?? "";
+    const next = readEditorText();
     setValue(next);
     onDraftChange?.(next);
   };
@@ -160,14 +167,40 @@ export default function AgentComposer({
     editor.focus();
     const range = currentRange();
     if (!range) return;
-    range.deleteContents();
-    const node = document.createTextNode(text);
-    range.insertNode(node);
-    range.setStartAfter(node);
-    range.collapse(true);
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+    let inserted = false;
+    if (typeof document.execCommand === "function") {
+      try {
+        inserted = document.execCommand("insertText", false, text);
+      } catch {
+        inserted = false;
+      }
+    }
+    if (!inserted) {
+      range.deleteContents();
+      const fragment = document.createDocumentFragment();
+      let last: Node | null = null;
+      text.split("\n").forEach((line, index) => {
+        if (index > 0) {
+          last = document.createElement("br");
+          fragment.append(last);
+        }
+        if (line) {
+          last = document.createTextNode(line);
+          fragment.append(last);
+        }
+      });
+      range.insertNode(fragment);
+      if (last) {
+        const after = document.createRange();
+        after.setStartAfter(last);
+        after.collapse(true);
+        selection?.removeAllRanges();
+        selection?.addRange(after);
+      }
+    }
     syncValue();
   };
 
@@ -175,11 +208,16 @@ export default function AgentComposer({
     editorRef,
     boxRef,
     hostFiles,
-    syncValue,
-    getRange: currentRange,
     insertText,
   });
-  const { attachments, pickFiles, removeAttachment, clearAttachments } = composer;
+  const {
+    attachments,
+    error,
+    clearError,
+    pickFiles,
+    removeAttachment,
+    clearAttachments,
+  } = composer;
 
   const {
     speech,
@@ -216,7 +254,7 @@ export default function AgentComposer({
     let index = nav.index;
     if (index === null) {
       if (direction === 1) return false;
-      nav.draft = editorRef.current?.innerText ?? "";
+      nav.draft = readEditorText();
       index = history.length;
     }
     const next = index + direction;
@@ -232,7 +270,7 @@ export default function AgentComposer({
   };
 
   const applySeedText = useEffectEvent((nextSeed: { text: string }) => {
-    const existing = editorRef.current?.innerText.trim() ?? "";
+    const existing = readEditorText().trim();
     replaceEditorText(
       existing ? `${existing}\n\n${nextSeed.text}` : nextSeed.text,
     );
@@ -246,16 +284,18 @@ export default function AgentComposer({
   const submit = () => {
     const editor = editorRef.current;
     if (!editor) return;
-    const clone = editor.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll<HTMLElement>(".agents-file-token").forEach((token) => {
-      const label = token.querySelector(".agents-file-name")?.textContent ?? "";
-      token.replaceWith(document.createTextNode(`${label.trim()} `));
-    });
-    const text = clone.innerText.trim();
-    if (!text) return;
+    const text = readEditorText().trim();
+    const imageAttachments: AgentAttachment[] = attachments
+      .filter(isImageAttachment)
+      .map((attachment) => ({
+        name: attachment.name,
+        mime: attachment.mime,
+        dataUrl: attachment.dataUrl,
+      }));
+    if (!text && !imageAttachments.length) return;
     historyNavRef.current = { index: null, draft: "" };
     if (text === "/model") {
-      editor.innerHTML = "";
+      editor.textContent = "";
       setValue("");
       clearAttachments();
       onDraftChange?.("");
@@ -264,18 +304,21 @@ export default function AgentComposer({
     }
     const paths = [
       ...new Set(
-        [...editor.querySelectorAll<HTMLElement>("[data-file-path]")]
-          .flatMap((token) => {
-            const path = token.dataset.filePath;
-            return path ? [path] : [];
-          }),
+        attachments.flatMap((attachment) =>
+          attachment.path ? [attachment.path] : [],
+        ),
       ),
     ];
-    editor.innerHTML = "";
+    editor.textContent = "";
     setValue("");
     clearAttachments();
     onDraftChange?.("");
-    onSend(paths.length ? `${text}\n\nAttached files:\n${paths.join("\n")}` : text);
+    const body = paths.length
+      ? [text, `Attached files:\n${paths.join("\n")}`]
+          .filter(Boolean)
+          .join("\n\n")
+      : text;
+    onSend(body, imageAttachments);
   };
 
   const contextSize =
@@ -301,6 +344,8 @@ export default function AgentComposer({
     speech.state.partial.length > DICTATION_PREVIEW_CHARS
       ? `…${speech.state.partial.slice(-DICTATION_PREVIEW_CHARS)}`
       : speech.state.partial;
+  const canSubmit =
+    Boolean(value.trim()) || attachments.some(isImageAttachment);
 
   return (
     <div className="agents-composer">
@@ -327,10 +372,10 @@ export default function AgentComposer({
         <div className="agents-composer-files">
           {attachments.map((attachment) => (
             <div className="agents-file-chip" key={attachment.id}>
-              {attachment.thumbnail ? (
+              {attachment.dataUrl && attachment.mime?.startsWith("image/") ? (
                 <img
                   className="agents-file-chip-thumb"
-                  src={attachment.thumbnail}
+                  src={attachment.dataUrl}
                   alt=""
                 />
               ) : (
@@ -338,7 +383,7 @@ export default function AgentComposer({
                   <FileText size={15} />
                 </span>
               )}
-              {hostFiles ? (
+              {hostFiles && attachment.path ? (
                 <button
                   type="button"
                   className="agents-file-chip-name"
@@ -349,9 +394,7 @@ export default function AgentComposer({
                   {attachment.name}
                 </button>
               ) : (
-                <span
-                  className="agents-file-chip-name"
-                >
+                <span className="agents-file-chip-name">
                   {attachment.name}
                 </span>
               )}
@@ -365,6 +408,14 @@ export default function AgentComposer({
               </button>
             </div>
           ))}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="agents-composer-error" role="alert">
+          <span className="agents-composer-error-text">{error}</span>
+          <IconButton size="sm" label="Dismiss attachment error" onClick={clearError}>
+            <X size={14} />
+          </IconButton>
         </div>
       ) : null}
       {host.speechToText && speech.state.error ? (
@@ -418,7 +469,6 @@ export default function AgentComposer({
         className="agents-composer-box"
         onDragOver={composer.handleDragOver}
         onDrop={composer.handleDrop}
-        onClick={composer.handleClick}
       >
         <div tabIndex={0}
           ref={editorRef}
@@ -435,9 +485,9 @@ export default function AgentComposer({
             syncValue();
           }}
           onPaste={composer.handlePaste}
-          onBeforeInput={composer.handleBeforeInput}
           onKeyDown={(event) => {
-            if (event.defaultPrevented) return;
+            if (event.defaultPrevented || event.target !== editorRef.current)
+              return;
             if (event.key === "Escape" && dictating) {
               event.preventDefault();
               void speech.cancel();
@@ -480,7 +530,6 @@ export default function AgentComposer({
               submit();
               return;
             }
-            composer.handleKeyDown(event);
           }}
         />
         <div className="agents-composer-toolbar">
@@ -572,7 +621,7 @@ export default function AgentComposer({
                 label="Send"
                 className="agents-composer-send"
                 onClick={submit}
-                disabled={!value.trim()}
+                disabled={!canSubmit}
               >
                 <ArrowUp size={16} />
               </IconButton>

@@ -919,6 +919,7 @@ pub(in crate::agent::manager) fn reduce(
                 status: None,
                 message: None,
                 subagent_id: None,
+                attachments: None,
                 created_at: iso_now(),
             };
             if let Some(sub) = child_for(&state, &session) {
@@ -1156,6 +1157,7 @@ fn text_item(id: String, text: Option<&str>, reasoning: bool) -> AgentItem {
         status: None,
         message: None,
         subagent_id: None,
+        attachments: None,
         created_at: iso_now(),
     }
 }
@@ -1179,6 +1181,7 @@ fn tool_item(
         status: Some(status),
         message: None,
         subagent_id: None,
+        attachments: None,
         created_at: iso_now(),
     }
 }
@@ -1196,6 +1199,7 @@ fn info_item(run_id: String, text: &str) -> AgentItem {
         status: None,
         message: None,
         subagent_id: None,
+        attachments: None,
         created_at: iso_now(),
     }
 }

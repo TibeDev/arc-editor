@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub const STOP_GRACE: Duration = Duration::from_millis(1500);
+const SHUTDOWN_GRACE: Duration = Duration::from_millis(150);
 
 #[derive(Default)]
 pub struct ProcessManager {
@@ -114,9 +115,9 @@ impl ProcessManager {
             for process in &processes {
                 process.signal(libc::SIGTERM);
             }
-            let deadline = Instant::now() + STOP_GRACE;
+            let deadline = Instant::now() + SHUTDOWN_GRACE;
             while Instant::now() < deadline && processes.iter().any(ManagedProcess::is_alive) {
-                thread::sleep(Duration::from_millis(25));
+                thread::sleep(Duration::from_millis(10));
             }
             for process in &processes {
                 if process.is_alive() {

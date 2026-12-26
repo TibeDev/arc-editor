@@ -102,7 +102,7 @@ api.app.setTitle("Arc — My Plugin");
 
 const views = api.app.views();          // { explorer: true, search: false, agents: true, ... }
 api.app.setView("explorer", false);     // hide the file tree
-api.app.setView("agents");              // toggle the Agents tab
+api.app.setView("agents");              // toggle the Agents screen
 
 const guide = await api.app.creationGuide("theme"); // "theme" | "app-theme" | "plugin"
 ```
@@ -995,7 +995,7 @@ await api.app.openAgents({ projectId: project.id });   // show a project
 const newChatId = await api.app.openAgents({ projectId: project.id, newChat: true, prompt: "Review src/", send: false });
 ```
 
-`openAgents` with `newChat: true` creates a normal chat in the Agents tab and puts `prompt` in its composer; `send: true` sends it. `providerId` picks the provider; the active one is the default.
+`openAgents` with `newChat: true` creates a normal chat in the Agents screen and puts `prompt` in its composer; `send: true` sends it. `providerId` picks the provider; the active one is the default.
 
 `subscribe` delivers only that chat's events. `send`, `interrupt`, and approval or question answers refuse chats the plugin did not create or open. Owned chats carry `owner: "<plugin-id>"`, live in memory only, and stay out of the Agents tab: they are not listed, their thread updates are not broadcast, nothing is written to disk, and they raise no completion notifications. They end when Arc quits, so a plugin that keeps history stores it itself and replays what the provider needs. Pass `owned: false` to create a normal chat that appears in the Agents tab. Terminal providers (FreePi, Freebuff) cannot be used.
 

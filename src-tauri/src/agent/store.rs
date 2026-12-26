@@ -275,6 +275,7 @@ impl AgentStore {
         self.save_summaries();
     }
 
+    #[cfg(test)]
     pub fn flush_summaries(&self) {
         self.save_summaries();
     }
@@ -713,6 +714,7 @@ mod tests {
             status: None,
             message: None,
             subagent_id: None,
+            attachments: None,
             created_at: "2026-01-01T00:00:00.000Z".into(),
         }
     }

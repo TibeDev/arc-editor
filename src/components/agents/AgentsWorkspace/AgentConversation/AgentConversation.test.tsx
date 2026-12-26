@@ -127,5 +127,39 @@ describe("AgentConversation", () => {
     );
     expect(await screen.findByText("Second chat")).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Chat message" })).toBeTruthy();
+    const stage = view.container.querySelector<HTMLElement>(
+      ".agents-conversation-stage",
+    );
+    const dock = view.container.querySelector<HTMLElement>(
+      ".agents-conversation-dock",
+    );
+    expect(stage).not.toBeNull();
+    expect(dock).not.toBeNull();
+    expect(stage?.style.getPropertyValue("--agents-dock-height")).toMatch(/px$/);
+  });
+
+  it("renders user attachment images", () => {
+    const detail = detailFor("thread-attachment", "Attached", false);
+    detail.items = [
+      {
+        id: "item-attachment",
+        runId: "run-1",
+        kind: "user",
+        text: "Look",
+        attachments: [
+          {
+            name: "screenshot.png",
+            mime: "image/png",
+            dataUrl: "data:image/png;base64,AAAA",
+          },
+          { name: " ", mime: "image/png", dataUrl: "data:image/png;base64,BBBB" },
+        ],
+        createdAt: "now",
+      },
+    ];
+    renderConversation(detail);
+    expect(screen.getByAltText("screenshot.png")).toBeTruthy();
+    expect(screen.getByAltText("Attached image")).toBeTruthy();
+    expect(screen.queryByText(/data:image/)).toBeNull();
   });
 });

@@ -16,6 +16,7 @@ mod preview_browser;
 mod process;
 mod push;
 mod remote;
+mod startup;
 mod stt;
 mod sync;
 mod terminal;
@@ -194,8 +195,15 @@ fn app_hide_to_tray(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn hide_main_window_for_quit(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
 #[tauri::command]
 fn app_quit(app: tauri::AppHandle) {
+    hide_main_window_for_quit(&app);
     app.exit(0);
 }
 
@@ -274,6 +282,7 @@ pub fn run() {
             plugin_secret_get,
             plugin_secret_delete,
             plugin_trash_path,
+            workspace_read_file,
             workspace_save_file,
             github_diff,
             terminal_spawn,
@@ -309,6 +318,8 @@ pub fn run() {
             preview_webview_action,
             preview_webview_set_zoom,
             preview_webview_close,
+            startup::startup_screen_check,
+            startup::startup_screen_confirm,
             open_external_url,
             open_folder,
             open_project_in_editor,
@@ -388,6 +399,9 @@ pub fn run() {
         ])
         .setup(|app| {
             perf::mark("process_setup_start");
+            let startup = startup::StartupState::capture(app.handle())
+                .unwrap_or_else(startup::StartupState::failed);
+            app.manage(startup);
             start_tool_path_capture();
             restore_workspace_access(app.handle());
             perf::mark("workspace_access_restored");
@@ -436,6 +450,7 @@ pub fn run() {
         .expect("error while running Arc");
     app.run(|app_handle, event| match event {
         tauri::RunEvent::Exit => {
+            hide_main_window_for_quit(app_handle);
             if let Some(agents) = app_handle.try_state::<agent::AgentManager>() {
                 agents.flush_transcripts();
             }

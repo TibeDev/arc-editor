@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type * as Monaco from "monaco-editor";
 import { Circle, X } from "lucide-react";
@@ -21,7 +21,6 @@ import {
 } from "../../../lib/splitLayout";
 import type { GroupId, SplitPlacement } from "../../../lib/splitLayout";
 import {
-  AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
   DEBUG_CONSOLE_TAB_KEY,
   GITHUB_TAB_KEY,
@@ -39,7 +38,7 @@ import { IconButton } from "../../../ui";
 import { useActiveTheme, useAppStores, useEditor, useFileTree, usePreferences, useShell, useTerminals, useWorkspace } from "../../state/AppProviders";
 import { usePluginHostContext } from "../../state/PluginProvider";
 import { useDebugContext } from "../../state/DebugProvider";
-import { AgentsTab, BuildTab, DebugConsoleTab, GithubTab, IssuesTab, PluginTab, PluginViewTab, RunDebugTab } from "./TabPanels";
+import { BuildTab, DebugConsoleTab, GithubTab, IssuesTab, PluginTab, PluginViewTab, RunDebugTab } from "./TabPanels";
 import { classifyTabKey, isPanelTabKey, tabLabel } from "../../tabs";
 
 const TerminalView = lazy(() => import("../../../components/common/TerminalView"));
@@ -47,7 +46,11 @@ const Browser = lazy(() => import("../../../components/Browser/Browser"));
 
 export const applyingExternalModelEdit = { active: false };
 
-export function EditorPane({ groupId }: { groupId: GroupId }) {
+export const EditorPane = memo(function EditorPane({
+  groupId,
+}: {
+  groupId: GroupId;
+}) {
   const { editor, terminals: terminalStore } = useAppStores();
   const editorState = useEditor((state) => state);
   const settings = usePreferences((state) => state.settings);
@@ -871,14 +874,6 @@ export function EditorPane({ groupId }: { groupId: GroupId }) {
           <BuildTab />
         </div>
       )}
-      {group.tabs.includes(AGENTS_TAB_KEY) && (
-        <div
-          className={`agents-host ${group.activePath === AGENTS_TAB_KEY ? "active" : ""}`}
-          aria-hidden={group.activePath !== AGENTS_TAB_KEY}
-        >
-          <AgentsTab visible={group.id === editorState.activeGroupId && group.activePath === AGENTS_TAB_KEY} />
-        </div>
-      )}
       {!file &&
         !activeTerminal &&
         !isPanelTabKey(group.activePath) && (
@@ -915,4 +910,4 @@ export function EditorPane({ groupId }: { groupId: GroupId }) {
       />
     </section>
   );
-}
+});

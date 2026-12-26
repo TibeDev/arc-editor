@@ -95,6 +95,15 @@ import {
   registerPluginDecorationStyle,
 } from "./monacoPlugins";
 
+function scheduleIdle(task: () => void, timeout = 800) {
+  if (typeof window.requestIdleCallback === "function") {
+    const id = window.requestIdleCallback(task, { timeout });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = window.setTimeout(task, 0);
+  return () => window.clearTimeout(id);
+}
+
 const editorSelectionOffsets = (editor: Monaco.editor.IStandaloneCodeEditor | null) => {
   const model = editor?.getModel();
   const selection = editor?.getSelection();
@@ -1079,29 +1088,32 @@ export function usePluginRuntime(
   useEffect(() => {
     let disposed = false;
     let opener: Monaco.IDisposable | null = null;
-    void getMonaco().then((monaco) => {
-      if (disposed) return;
-      opener = monaco.editor.registerEditorOpener({
-        openCodeEditor: async (_source, resource, selectionOrPosition) => {
-          const path = uriToPath(resource.toString());
-          if (!path) return false;
-          await hostActionsRef.current.openFile(path);
-          const editor = pluginHost.hostActions?.getEditor(path);
-          const model = editor?.getModel();
-          if (editor && model && selectionOrPosition) {
-            const position = "startLineNumber" in selectionOrPosition
-              ? { lineNumber: selectionOrPosition.startLineNumber, column: selectionOrPosition.startColumn }
-              : selectionOrPosition;
-            editor.setPosition(position);
-            editor.revealPositionInCenter(position);
-            editor.focus();
-          }
-          return true;
-        },
+    const cancel = scheduleIdle(() => {
+      void getMonaco().then((monaco) => {
+        if (disposed) return;
+        opener = monaco.editor.registerEditorOpener({
+          openCodeEditor: async (_source, resource, selectionOrPosition) => {
+            const path = uriToPath(resource.toString());
+            if (!path) return false;
+            await hostActionsRef.current.openFile(path);
+            const editor = pluginHost.hostActions?.getEditor(path);
+            const model = editor?.getModel();
+            if (editor && model && selectionOrPosition) {
+              const position = "startLineNumber" in selectionOrPosition
+                ? { lineNumber: selectionOrPosition.startLineNumber, column: selectionOrPosition.startColumn }
+                : selectionOrPosition;
+              editor.setPosition(position);
+              editor.revealPositionInCenter(position);
+              editor.focus();
+            }
+            return true;
+          },
+        });
       });
     });
     return () => {
       disposed = true;
+      cancel();
       opener?.dispose();
     };
   }, []);
@@ -1132,6 +1144,7 @@ export function usePluginRuntime(
 
   useEffect(() => {
     let cancelled = false;
+    const cancel = scheduleIdle(() => {
     void (async () => {
       try {
         const root = await join(await appDataDir(), "plugins");
@@ -1198,7 +1211,11 @@ export function usePluginRuntime(
         if (!cancelled) setPluginsLoading(false);
       }
     })();
-    return () => { cancelled = true; };
+    });
+    return () => {
+      cancelled = true;
+      cancel();
+    };
   }, [notify, pluginReloadToken]);
 
   const availableBuiltins = builtinPackages
@@ -3367,6 +3384,7 @@ export function usePluginRuntime(
   }, [installPluginFromFiles]);
 
   useEffect(() => {
+    if (languages.length === 0 && providerVersion === 0) return;
     let disposed = false;
     void getMonaco().then((monaco) => {
       if (disposed) return;

@@ -24,12 +24,13 @@ function terminalTheme(theme: ThemeDefinition, settings: TerminalSettings): Them
   };
 }
 
-export default function TerminalView({ session, active, theme, settings, onTitleChange }: {
+export default function TerminalView({ session, active, theme, settings, onTitleChange, focusToken }: {
   session: TerminalSession;
   active: boolean;
   theme: ThemeDefinition;
   settings: TerminalSettings;
   onTitleChange: (id: string, title: string) => void;
+  focusToken?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<RioTermHandle | null>(null);
@@ -39,7 +40,7 @@ export default function TerminalView({ session, active, theme, settings, onTitle
   useEffect(() => {
     activeRef.current = active;
     if (active) handle.current?.focus();
-  }, [active]);
+  }, [active, focusToken]);
 
   useEffect(() => {
     const element = host.current;

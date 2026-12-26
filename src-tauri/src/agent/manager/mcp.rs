@@ -255,6 +255,7 @@ pub(super) fn mcp_unavailable_item(run_id: &str, label: &str) -> AgentItem {
         status: None,
         message: None,
         subagent_id: None,
+        attachments: None,
         created_at: iso_now(),
     }
 }

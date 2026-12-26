@@ -14,6 +14,7 @@ export type ToolbarLayout = {
 export const TOOLBAR_GROUPS_KEY = "arc.toolbar-groups";
 export const TOOLBAR_ORDER_KEY = "arc.toolbar-order";
 const GROUP_PREFIX = "group:";
+const RETIRED_TOOLBAR_IDS = new Set(["agents"]);
 
 export const toolbarGroupKey = (id: string) => `${GROUP_PREFIX}${id}`;
 export const isToolbarGroupKey = (key: string) =>
@@ -53,6 +54,7 @@ function normalizeToolbarLayout(layout: ToolbarLayout): ToolbarLayout {
         typeof id === "string" &&
         id.length > 0 &&
         !isToolbarGroupKey(id) &&
+        !RETIRED_TOOLBAR_IDS.has(id) &&
         !groupedItems.has(id),
     );
     if (items.length === 0) continue;
@@ -72,7 +74,10 @@ function normalizeToolbarLayout(layout: ToolbarLayout): ToolbarLayout {
     ...new Set(
       layout.order.filter(
         (key): key is string =>
-          typeof key === "string" && key.length > 0 && !groupedItems.has(key),
+          typeof key === "string" &&
+          key.length > 0 &&
+          !RETIRED_TOOLBAR_IDS.has(key) &&
+          !groupedItems.has(key),
       ),
     ),
   ].filter(

@@ -1,5 +1,5 @@
 use crate::agent::manager;
-use crate::agent::types::{AgentModelRef, AgentSidebarEntry};
+use crate::agent::types::{AgentAttachment, AgentModelRef, AgentSidebarEntry};
 use crate::agent::AgentManager;
 use crate::peer::graph::SourceCatalog;
 use crate::peer::ids;
@@ -54,6 +54,15 @@ fn req_bool(params: &Value, name: &str) -> Result<bool, String> {
 }
 
 fn opt_model(params: &Value, name: &str) -> Result<Option<AgentModelRef>, String> {
+    match params.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone())
+            .map(Some)
+            .map_err(|_| format!("Invalid parameter: {name}")),
+    }
+}
+
+fn opt_attachments(params: &Value, name: &str) -> Result<Option<Vec<AgentAttachment>>, String> {
     match params.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => serde_json::from_value(value.clone())
@@ -235,7 +244,11 @@ pub(crate) async fn execute_local(
             let thread_id = req_str(&params, "threadId")?;
             let text = req_str(&params, "text")?;
             let model = opt_model(&params, "model")?;
-            value(manager::local_agent_thread_send(app, manager, thread_id, text, model).await)
+            let attachments = opt_attachments(&params, "attachments")?;
+            value(
+                manager::local_agent_thread_send(app, manager, thread_id, text, model, attachments)
+                    .await,
+            )
         }
         "agent_thread_interrupt" => {
             let thread_id = req_str(&params, "threadId")?;

@@ -405,8 +405,8 @@ impl AgentManager {
     }
 
     pub fn flush_transcripts(&self) {
-        self.lock().store.flush_streaming(None);
-        self.lock().store.flush_summaries();
+        let state = self.lock();
+        state.store.flush_streaming(None);
     }
 
     pub(crate) fn providers_snapshot(&self) -> Vec<AgentProviderInstance> {

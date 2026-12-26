@@ -66,7 +66,8 @@ export function useKeyboard({
   openWorkspace,
   openTerminal,
   openPreview,
-  openAgentsPanel,
+  toggleScreen,
+  enabled = true,
   createSplitGroup,
   onDebugStart,
   onDebugStop,
@@ -126,7 +127,8 @@ export function useKeyboard({
   openWorkspace: () => Promise<void>;
   openTerminal: () => void;
   openPreview: (url?: string) => void;
-  openAgentsPanel: () => void;
+  toggleScreen: () => void;
+  enabled?: boolean;
   createSplitGroup: (targetId: GroupId, placement: SplitPlacement) => GroupId;
   onDebugStart: () => void;
   onDebugStop: () => void;
@@ -140,6 +142,7 @@ export function useKeyboard({
   const folderChordTimer = useRef<number | undefined>(undefined);
 
   const handleKey = (event: KeyboardEvent) => {
+    if (!enabled) return;
     const key = event.key.toLowerCase();
     const target = event.target as HTMLElement;
     if ((event.ctrlKey || event.metaKey) && key === "tab") {
@@ -275,7 +278,7 @@ export function useKeyboard({
     }
     if (modifier && event.shiftKey && key === "a") {
       event.preventDefault();
-      openAgentsPanel();
+      toggleScreen();
       return;
     }
     if (modifier && event.altKey && key === "p") {

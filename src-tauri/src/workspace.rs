@@ -452,6 +452,43 @@ pub(crate) fn unique_import_destination(
     }
 }
 
+#[derive(Serialize)]
+pub(crate) struct WorkspaceFileContent {
+    size: u64,
+    content: String,
+}
+
+fn read_workspace_file_content(path: &Path) -> Result<WorkspaceFileContent, String> {
+    let target = dunce::canonicalize(path)
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+    if target.is_dir() {
+        return Err("Cannot read a directory as a file.".to_string());
+    }
+    let bytes = fs::read(&target)
+        .map_err(|error| format!("Could not read {}: {error}", target.display()))?;
+    Ok(WorkspaceFileContent {
+        size: bytes.len() as u64,
+        content: String::from_utf8_lossy(&bytes).into_owned(),
+    })
+}
+
+#[tauri::command(async)]
+pub(crate) fn workspace_read_file(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<WorkspaceFileContent, String> {
+    let target = PathBuf::from(&path);
+    if !app.fs_scope().is_allowed(&target) {
+        return Err(format!("Reading {path} is not allowed."));
+    }
+    let resolved =
+        dunce::canonicalize(&target).map_err(|error| format!("Could not open {path}: {error}"))?;
+    if !app.fs_scope().is_allowed(&resolved) {
+        return Err(format!("Reading {path} is not allowed."));
+    }
+    read_workspace_file_content(&resolved)
+}
+
 #[tauri::command(async)]
 pub(crate) fn workspace_save_file(
     app: tauri::AppHandle,
@@ -1017,6 +1054,18 @@ mod tests {
         assert!(destination.join("source/file.txt").exists());
         assert!(!destination.join("source/link.txt").exists());
         assert!(!destination.join("source/pipe").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn reads_workspace_file_content_with_byte_size() {
+        let root = test_dir("read-content");
+        let file = root.join("notes.txt");
+        fs::write(&file, "hello\n").unwrap();
+        let loaded = read_workspace_file_content(&file).unwrap();
+        assert_eq!(loaded.size, 6);
+        assert_eq!(loaded.content, "hello\n");
+        assert!(read_workspace_file_content(&root).is_err());
         let _ = fs::remove_dir_all(root);
     }
 }

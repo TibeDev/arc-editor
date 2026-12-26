@@ -58,6 +58,18 @@
   flex: 1;
 }
 
+.agents-sidebar-footer {
+  min-width: 0;
+  height: var(--control-height-sm);
+  flex: 0 0 var(--control-height-sm);
+  display: flex;
+  align-items: center;
+  margin: 0 calc(-1 * var(--space-xl)) calc(-1 * var(--space-xl));
+  padding: 0 var(--space-sm);
+  border-top: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+
 .agents-sidebar-search {
   display: flex;
   align-items: center;
@@ -351,8 +363,8 @@
 }
 
 .agents-thread-sublist .agents-thread-button {
-  min-height: var(--control-height-md);
-  padding: var(--space-xs) var(--space-sm);
+  min-height: calc(var(--control-height-md) + var(--space-xs));
+  padding: var(--space-sm) var(--space-lg) var(--space-sm) calc(var(--space-xl) + var(--space-xs));
   font-size: var(--font-md);
   font-weight: 400;
 }
@@ -418,7 +430,6 @@
 
 .agents-thread-item.active > .agents-thread-row {
   background: var(--app-selected);
-  box-shadow: inset 0 0 0 1px var(--app-highlight);
 }
 
 .agents-thread-item.active > .agents-thread-row:hover {
@@ -439,14 +450,15 @@
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 32%);
   align-items: center;
   column-gap: var(--space-sm);
-  padding: var(--space-xs) var(--space-sm);
+  min-height: calc(var(--control-height-md) + var(--space-xs));
+  padding: var(--space-sm) var(--space-lg);
   border-radius: var(--radius-md);
   color: var(--app-text);
   font-weight: 400;
 }
 
 .agents-thread-sublist .agents-thread-button.agents-thread-button-root {
-  padding-left: var(--space-lg);
+  padding-left: calc(var(--space-xl) + var(--space-xs));
 }
 
 .agents-thread-button .agents-status-icon {
@@ -924,6 +936,7 @@
   gap: 2px;
   min-width: 0;
   min-height: var(--control-height-md);
+  padding-left: var(--space-sm);
   border-radius: var(--radius-md);
   background: transparent;
   transition: background var(--motion-fast) var(--ease-standard);
@@ -948,7 +961,7 @@
 }
 
 .agents-folder-children .agents-thread-button {
-  padding-left: var(--space-lg);
+  padding-left: var(--space-2xl);
 }
 
 .icon-button.agents-folder-chevron:hover:not(:disabled),
@@ -1099,7 +1112,7 @@
 }
 
 .agents-active-list .agents-thread-button {
-  padding-left: var(--space-sm);
+  padding-left: var(--space-lg);
 }
 
 .agents-inline-prompt-toggle {

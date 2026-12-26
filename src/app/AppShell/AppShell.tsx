@@ -24,7 +24,6 @@ import {
   CircleDot,
   FolderOpen,
   GitBranch,
-  MessagesSquare,
   Play,
   Puzzle,
   Settings as SettingsIcon,
@@ -39,6 +38,12 @@ import type {
 import { ToolbarIconPicker } from "./ToolbarIconPicker";
 import type { ToolbarIconPickerAnchor } from "./ToolbarIconPicker";
 import TitleBar from "./TitleBar";
+import ScreenToggle from "./ScreenToggle";
+import StartupChooser from "./StartupChooser";
+import AgentsScreen from "./AgentsScreen";
+import AppToast from "./AppToast";
+import { useStartupGate } from "./useStartupGate";
+import type { AppScreen } from "../../lib/machinePreferences";
 import { Button, IconButton, usePopoverLayer } from "../../ui";
 import "../../styles/pluginExtensions.css";
 import "../../styles/layout-overrides.css";
@@ -81,7 +86,6 @@ import { UpdateBanner } from "./UpdateBanner";
 import { WelcomeScreen } from "./WelcomeScreen";
 import DebugToolbar from "../../components/DebugToolbar/DebugToolbar";
 import {
-  AGENTS_TAB_KEY,
   BUILDER_TAB_KEY,
   MIN_VIEWER_WIDTH,
   PLUGIN_TAB_KEY,
@@ -120,6 +124,9 @@ function AppShell() {
   const layout = useEditor((state) => state.layout);
   const activeGroupId = useEditor((state) => state.activeGroupId);
   const terminals = useTerminals((state) => state.terminals);
+  const agentsDockTerminalId = useTerminals(
+    (state) => state.agentsDockTerminalId,
+  );
 
   const message = useShell((state) => state.message);
   const settingsOpen = useShell((state) => state.settingsOpen);
@@ -128,6 +135,16 @@ function AppShell() {
   const hiddenPluginActionIds = useShell(
     (state) => state.hiddenPluginActionIds,
   );
+  const screen = useShell((state) => state.screen);
+  const [agentsMounted, setAgentsMounted] = useState(screen === "agents");
+  const {
+    startupPhase,
+    startupReady,
+    chooserPending,
+    chooserError,
+    confirmStartupChoice,
+    retryStartupChoice,
+  } = useStartupGate(shell);
 
   const selectedDirectory = useFileTree((state) => state.selectedDirectory);
   const selectedPath = useFileTree((state) => state.selectedPath);
@@ -167,6 +184,38 @@ function AppShell() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
+
+  useEffect(() => {
+    let idleId = 0;
+    const preload = () => {
+      void import("../../components/settings/SettingsPanel");
+      void import("../../components/ThemeMaker/ThemeMaker");
+    };
+    const timer = window.setTimeout(() => {
+      if (window.requestIdleCallback) {
+        idleId = window.requestIdleCallback(preload, { timeout: 1000 });
+      } else preload();
+    }, 1000);
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId) window.cancelIdleCallback(idleId);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (agentsMounted) return;
+    let idleId = 0;
+    const mount = () => setAgentsMounted(true);
+    const timer = window.setTimeout(() => {
+      if (window.requestIdleCallback) {
+        idleId = window.requestIdleCallback(mount, { timeout: 800 });
+      } else mount();
+    }, 1000);
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId) window.cancelIdleCallback(idleId);
+    };
+  }, [agentsMounted]);
 
   const savedActiveTheme =
     themes.find((entry) => entry.id === settings.selectedTheme) ??
@@ -388,22 +437,25 @@ function AppShell() {
     if (viewerPreviewWidth !== null) applyViewerWidth(viewerPreviewWidth);
   }, [viewerPreviewWidth]);
   const viewerSmoother = useRef<ResizeSmoother | null>(null);
-  const beginViewerResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const startWidth = viewerOpen ? settings.sidebarWidth : 30;
-    const collapsed = startWidth < MIN_VIEWER_WIDTH;
-    viewerDrag.current = {
-      startX: event.clientX,
-      startWidth,
-      pointerId: event.pointerId,
-      pendingWidth: startWidth,
-      targetWidth: collapsed ? 0 : startWidth,
-      collapsed,
-      mounted: viewerOpen,
-    };
-    viewerSmoother.current?.reset(collapsed ? 0 : startWidth);
-    setResizeCursor("col-resize");
-  };
+  const beginViewerResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startWidth = viewerOpen ? settings.sidebarWidth : 30;
+      const collapsed = startWidth < MIN_VIEWER_WIDTH;
+      viewerDrag.current = {
+        startX: event.clientX,
+        startWidth,
+        pointerId: event.pointerId,
+        pendingWidth: startWidth,
+        targetWidth: collapsed ? 0 : startWidth,
+        collapsed,
+        mounted: viewerOpen,
+      };
+      viewerSmoother.current?.reset(collapsed ? 0 : startWidth);
+      setResizeCursor("col-resize");
+    },
+    [settings.sidebarWidth, viewerOpen],
+  );
 
   useEffect(() => {
     const resizeSmoother = createResizeSmoother(
@@ -653,7 +705,8 @@ function AppShell() {
       actions.openTerminal();
     },
     openPreview: actions.openPreview,
-    openAgentsPanel: actions.openAgentsPanel,
+    toggleScreen: () => shell.toggleScreen(),
+    enabled: startupReady,
     createSplitGroup: editor.createSplitGroup,
     onDebugStart: debug.startOrContinue,
     onDebugStop: () => void debug.stop(),
@@ -855,21 +908,6 @@ function AppShell() {
       ),
     },
     {
-      id: "agents",
-      node: (
-        <button
-          type="button"
-          className={toolbarButtonClass("agents")}
-          data-toolbar-id="agents"
-          aria-label="Open Agents"
-          onClick={actions.openAgentsPanel}
-          {...toolbarDragProps("agents")}
-        >
-          <MessagesSquare size={15} />
-        </button>
-      ),
-    },
-    {
       id: "builder",
       node: (
         <button
@@ -1044,6 +1082,62 @@ function AppShell() {
   ) : null;
 
   const lightTheme = isLightTheme(activeTheme);
+  const renderSidebarFooter = useCallback(
+    (forScreen: AppScreen) => (
+      <div className="sidebar-footer-content">
+        <ProfileBar
+          account={profileSync.account}
+          accountLoading={profileSync.accountLoading}
+          status={profileSync.status}
+          error={profileSync.error}
+          signInOpen={profileSync.signInOpen && screen === forScreen}
+          userCode={profileSync.userCode}
+          onSignIn={profileSync.signIn}
+          onCancelSignIn={profileSync.cancelSignIn}
+          onSignOut={profileSync.signOut}
+          onSyncNow={profileSync.syncNow}
+        />
+        <ScreenToggle
+          screen={screen}
+          onChange={shell.setScreen}
+          compact
+        />
+      </div>
+    ),
+    [
+      profileSync.account,
+      profileSync.accountLoading,
+      profileSync.status,
+      profileSync.error,
+      profileSync.signInOpen,
+      profileSync.userCode,
+      profileSync.signIn,
+      profileSync.cancelSignIn,
+      profileSync.signOut,
+      profileSync.syncNow,
+      screen,
+      shell,
+    ],
+  );
+  const editorSidebarFooter = useMemo(
+    () => renderSidebarFooter("editor"),
+    [renderSidebarFooter],
+  );
+  const agentsSidebarFooter = useMemo(
+    () => renderSidebarFooter("agents"),
+    [renderSidebarFooter],
+  );
+  const editorTerminals = terminals.filter(
+    (terminal) => terminal.id !== agentsDockTerminalId,
+  );
+  const editorEmpty =
+    !workspacePath &&
+    editorTerminals.length === 0 &&
+    !groups.some(
+      (group) =>
+        group.tabs.includes(PLUGIN_TAB_KEY) ||
+        group.tabs.includes(BUILDER_TAB_KEY),
+    );
   return (
     <main
       className={`app-shell app-theme-${activeAppTheme.id} ${editorBackgroundUrl ? "has-editor-background" : ""}       ${settings.titleBarEnabled ? "" : "titlebar-off"}`}
@@ -1063,28 +1157,59 @@ function AppShell() {
     >
       <style>{dynamicThemeCssValue}</style>
       {customAppThemeCss && <style>{customAppThemeCss}</style>}
-      <UpdateBanner
-        availableUpdate={availableUpdate}
-        dismissedUpdateVersion={dismissedUpdateVersion}
-        updateInstalling={updateInstalling}
-        updatePercent={updatePercent}
-        updateChecking={updateChecking}
-        onInstall={() => void installUpdate()}
-        onDismiss={setDismissedUpdateVersion}
-      />
-      {settings.titleBarEnabled && <TitleBar light={lightTheme} />}
+      {startupReady && (
+        <UpdateBanner
+          availableUpdate={availableUpdate}
+          dismissedUpdateVersion={dismissedUpdateVersion}
+          updateInstalling={updateInstalling}
+          updatePercent={updatePercent}
+          updateChecking={updateChecking}
+          onInstall={() => void installUpdate()}
+          onDismiss={setDismissedUpdateVersion}
+        />
+      )}
+      {settings.titleBarEnabled && (
+        <TitleBar
+          light={lightTheme}
+          center={
+            startupReady && screen === "editor" && editorEmpty ? (
+              <ScreenToggle
+                screen={screen}
+                onChange={(next) => shell.setScreen(next)}
+              />
+            ) : undefined
+          }
+        />
+      )}
+      {startupReady &&
+        !settings.titleBarEnabled &&
+        screen === "editor" &&
+        editorEmpty && (
+          <ScreenToggle
+            screen={screen}
+            onChange={(next) => shell.setScreen(next)}
+            floating
+          />
+        )}
+      {startupPhase === "chooser" ? (
+        <StartupChooser
+          pending={chooserPending}
+          error={chooserError}
+          onChoose={(choice) => void confirmStartupChoice(choice)}
+          onRetry={retryStartupChoice}
+        />
+      ) : (
       <div className="app-body">
-        {!workspacePath &&
-        terminals.length === 0 &&
-        !groups.some(
-          (group) =>
-            group.tabs.includes(PLUGIN_TAB_KEY) ||
-            group.tabs.includes(BUILDER_TAB_KEY) ||
-            group.tabs.includes(AGENTS_TAB_KEY),
-        ) ? (
+        {startupReady && (
+        <>
+        <section
+          className="app-screen app-screen-editor"
+          hidden={screen !== "editor"}
+          inert={screen !== "editor"}
+          aria-hidden={screen !== "editor" || undefined}
+        >
+        {editorEmpty ? (
           <WelcomeScreen
-            message={message}
-            notificationsEnabled={settings.notificationsEnabled}
             light={lightTheme}
             onOpenTerminal={() => actions.openTerminal()}
             onOpenPlugins={actions.openPluginPanel}
@@ -1096,20 +1221,7 @@ function AppShell() {
             <FileExplorer
               fileExplorerRef={fileExplorerRef}
               beginViewerResize={beginViewerResize}
-              profileBar={
-                <ProfileBar
-                  account={profileSync.account}
-                  accountLoading={profileSync.accountLoading}
-                  status={profileSync.status}
-                  error={profileSync.error}
-                  signInOpen={profileSync.signInOpen}
-                  userCode={profileSync.userCode}
-                  onSignIn={profileSync.signIn}
-                  onCancelSignIn={profileSync.cancelSignIn}
-                  onSignOut={profileSync.signOut}
-                  onSyncNow={profileSync.syncNow}
-                />
-              }
+              sidebarFooter={editorSidebarFooter}
             />
             {!workspacePath && (
               <div className="terminal-global-tools">
@@ -1150,11 +1262,6 @@ function AppShell() {
               setToolbarDrag={setToolbarDrag}
               orderedToolbarItems={orderedToolbarItems}
               dropToolbar={dropToolbar}
-              message={message}
-              notificationsEnabled={settings.notificationsEnabled}
-              messageHoveredRef={messageHovered}
-              setMessage={setMessage}
-              onUndoDeletion={fileTree.undoDeletion}
             />
             {pluginToolbarMenu && (
               <div
@@ -1333,6 +1440,20 @@ function AppShell() {
             )}
           </>
         )}
+        </section>
+        {(agentsMounted || screen === "agents") && (
+          <section
+            className="app-screen app-screen-agents"
+            hidden={screen !== "agents"}
+            inert={screen !== "agents"}
+            aria-hidden={screen !== "agents" || undefined}
+          >
+            <AgentsScreen
+              visible={screen === "agents"}
+              sidebarFooter={agentsSidebarFooter}
+            />
+          </section>
+        )}
         <CommandPalette
           open={commandPaletteOpen}
           query={commandQuery}
@@ -1341,27 +1462,41 @@ function AppShell() {
           onClose={() => setCommandPaletteOpen(false)}
           onRun={(command) => void runPaletteCommand(command)}
         />
+        </>
+        )}
       </div>
-      <DebugToolbar
-        status={debug.status}
-        x={settings.debugToolbarX}
-        y={settings.debugToolbarY}
-        onContinueOrPause={debug.continueOrPause}
-        onStepOver={debug.stepOver}
-        onStepInto={debug.stepInto}
-        onStepOut={debug.stepOut}
-        onRestart={() => void debug.restart()}
-        onStop={() => void debug.stop()}
-        onCommitPosition={(x, y) =>
-          updateSettings({ debugToolbarX: x, debugToolbarY: y })
-        }
-      />
-      {settingsOpen && (
+      )}
+      {startupReady && (
+        <DebugToolbar
+          status={debug.status}
+          x={settings.debugToolbarX}
+          y={settings.debugToolbarY}
+          onContinueOrPause={debug.continueOrPause}
+          onStepOver={debug.stepOver}
+          onStepInto={debug.stepInto}
+          onStepOut={debug.stepOut}
+          onRestart={() => void debug.restart()}
+          onStop={() => void debug.stop()}
+          onCommitPosition={(x, y) =>
+            updateSettings({ debugToolbarX: x, debugToolbarY: y })
+          }
+        />
+      )}
+      {startupReady && settingsOpen && (
         <Suspense fallback={null}>
           <SettingsPanel onClose={() => setSettingsOpen(false)} />
         </Suspense>
       )}
-      {themeMaker}
+      {startupReady && themeMaker}
+      {startupReady && (
+        <AppToast
+          message={message}
+          notificationsEnabled={settings.notificationsEnabled}
+          messageHoveredRef={messageHovered}
+          setMessage={setMessage}
+          onUndoDeletion={fileTree.undoDeletion}
+        />
+      )}
     </main>
   );
 }

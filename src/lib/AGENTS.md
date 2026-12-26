@@ -19,6 +19,7 @@ Plain TypeScript used by `App.tsx`, the components, and (for some files) the rem
 | `pluginInvoke.ts` | Plugin `api.invoke` denylist |
 | `marketplace.ts` | Marketplace client: fetches and validates the GitHub-hosted registry, verifies SHA-256 checksums, caches the index, compares versions, loads icons |
 | `settings.ts` | `AppSettings`, `DEFAULT_SETTINGS`, `ThemeColors`, `ThemeDefinition`, `BUILTIN_THEMES`, app themes, `themeCss()`, persistence and migration |
+| `machinePreferences.ts` | Machine-local startup screen and last screen in `arc.machine-preferences`; kept out of `AppSettings` and profile sync |
 | `appThemes.ts` | Custom app themes: manifest and CSS validation, `<appData>/app-themes` loader, registry wiring, persist and delete helpers |
 | `transport.ts`, `tauriTransport.ts` | Transport abstraction shared by desktop and remote; `main.tsx` installs the Tauri implementation. `transport.ts` has no Tauri imports |
 | `terminalOutput.ts`, `terminalBuffer.ts` | Global `terminal-output` buffer (2 MB cap per session) and bounded chunk buffer, so terminals survive tab switches |
