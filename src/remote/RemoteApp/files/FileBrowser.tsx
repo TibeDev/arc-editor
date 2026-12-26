@@ -4,10 +4,14 @@ import {
   ArrowUp,
   File,
   FileArchive,
+  FileAudio,
   FileCode,
   FileImage,
+  FileSpreadsheet,
   FileText,
+  FileVideo,
   Folder,
+  Presentation,
   RefreshCw,
 } from "lucide-react";
 import { listen } from "../../../lib/transport";
@@ -42,10 +46,21 @@ const CODE_EXTENSIONS = new Set([
 ]);
 const TEXT_EXTENSIONS = new Set(["txt", "log", "csv", "env", "ini", "conf"]);
 const ARCHIVE_EXTENSIONS = new Set(["zip", "tar", "gz", "bz2", "xz", "7z", "rar"]);
+const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "mkv", "webm", "mov", "avi", "m4v"]);
+const DOCUMENT_EXTENSIONS = new Set(["txt", "rtf", "doc", "docx", "docm", "dot", "dotx", "dotm", "odt"]);
+const SPREADSHEET_EXTENSIONS = new Set(["xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx", "xltm", "ods", "csv", "tsv"]);
+const PRESENTATION_EXTENSIONS = new Set(["ppt", "pptx", "pptm", "pps", "ppsx", "ppsm", "pot", "potx", "potm", "odp"]);
 
 function FileIcon({ path }: { path: string }) {
   const extension = extensionOf(path);
   if (isImagePath(path)) return <FileImage size={17} />;
+  if (AUDIO_EXTENSIONS.has(extension)) return <FileAudio size={17} />;
+  if (VIDEO_EXTENSIONS.has(extension)) return <FileVideo size={17} />;
+  if (extension === "pdf") return <FileText size={17} />;
+  if (DOCUMENT_EXTENSIONS.has(extension)) return <FileText size={17} />;
+  if (SPREADSHEET_EXTENSIONS.has(extension)) return <FileSpreadsheet size={17} />;
+  if (PRESENTATION_EXTENSIONS.has(extension)) return <Presentation size={17} />;
   if (CODE_EXTENSIONS.has(extension)) return <FileCode size={17} />;
   if (TEXT_EXTENSIONS.has(extension)) return <FileText size={17} />;
   if (ARCHIVE_EXTENSIONS.has(extension)) return <FileArchive size={17} />;

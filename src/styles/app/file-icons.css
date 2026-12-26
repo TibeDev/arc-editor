@@ -49,6 +49,30 @@
 .icon-xml {
   color: var(--app-accent);
 }
+.icon-archive {
+  color: #ffb13b;
+}
+.icon-shell {
+  color: #4ec9b0;
+}
+.icon-audio {
+  color: #c586c0;
+}
+.icon-video {
+  color: #4fc1ff;
+}
+.icon-pdf {
+  color: #e05252;
+}
+.icon-document {
+  color: #519aba;
+}
+.icon-spreadsheet {
+  color: #21a366;
+}
+.icon-presentation {
+  color: #d24726;
+}
 .editor-pane.drop-target .editor-empty {
   color: var(--app-text);
 }

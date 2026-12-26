@@ -1,13 +1,20 @@
 import { useSyncExternalStore } from "react";
 import {
   File,
+  FileArchive,
+  FileAudio,
   FileImage,
+  FileSpreadsheet,
+  FileText,
+  FileVideo,
   Globe,
+  Presentation,
   Puzzle,
   Server,
 } from "lucide-react";
 import {
   SiCss,
+  SiGnubash,
   SiHtml5,
   SiJavascript,
   SiJson,
@@ -59,6 +66,52 @@ export function FileIcon({ name }: { name: string }) {
     return <SiMarkdown className="file-icon icon-md" />;
   if (ext === "svg") return <SiSvg className="file-icon icon-svg" />;
   if (isImageName(name)) return <FileImage className="file-icon icon-image" />;
+  if (["zip", "tar", "gz", "bz2", "xz", "7z", "rar"].includes(ext))
+    return <FileArchive size={14} className="file-icon icon-archive" />;
+  if (["sh", "bash", "zsh"].includes(ext))
+    return <SiGnubash className="file-icon icon-shell" />;
+  if (["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"].includes(ext))
+    return <FileAudio size={14} className="file-icon icon-audio" />;
+  if (["mp4", "mkv", "webm", "mov", "avi", "m4v"].includes(ext))
+    return <FileVideo size={14} className="file-icon icon-video" />;
+  if (ext === "pdf")
+    return <FileText size={14} className="file-icon icon-pdf" />;
+  if (
+    ["txt", "rtf", "doc", "docx", "docm", "dot", "dotx", "dotm", "odt"].includes(
+      ext,
+    )
+  )
+    return <FileText size={14} className="file-icon icon-document" />;
+  if (
+    [
+      "xls",
+      "xlsx",
+      "xlsm",
+      "xlsb",
+      "xlt",
+      "xltx",
+      "xltm",
+      "ods",
+      "csv",
+      "tsv",
+    ].includes(ext)
+  )
+    return <FileSpreadsheet size={14} className="file-icon icon-spreadsheet" />;
+  if (
+    [
+      "ppt",
+      "pptx",
+      "pptm",
+      "pps",
+      "ppsx",
+      "ppsm",
+      "pot",
+      "potx",
+      "potm",
+      "odp",
+    ].includes(ext)
+  )
+    return <Presentation size={14} className="file-icon icon-presentation" />;
   if (["yaml", "yml"].includes(ext))
     return <SiYaml className="file-icon icon-yaml" />;
   if (["xml", "xsl", "xslt", "xsd", "xhtml"].includes(ext))
