@@ -515,11 +515,7 @@ function AppShell() {
   const profileSync = useProfileSync({
     settings,
     setSettings: preferences.setSettings,
-    themes,
-    appThemes,
     themesReady,
-    replaceCustomThemes: preferences.replaceCustomThemes,
-    replaceCustomAppThemes: preferences.replaceCustomAppThemes,
     pluginRuntime,
     toolbarLayout,
     setToolbarLayout,

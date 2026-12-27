@@ -35,7 +35,7 @@ export default function UpdatesSettings() {
   return <>
               <SettingsSection title="Version and channel">
                 <SettingRow id="updateChannel">
-                  <Select value={settings.updateChannel} ariaLabel="Channel" onChange={(next) => onChange({ updateChannel: next as AppSettings["updateChannel"] })} options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} />
+                  <Select value={settings.updateChannel} ariaLabel="Channel" onChange={(next) => onChange({ updateChannel: next as AppSettings["updateChannel"] })} options={[{ value: "stable", label: "Stable" }, { value: "nightly", label: "Nightly" }]} />
                 </SettingRow>
                 <SettingRow id="remoteVersion" label="Version" description={`Current version: ${appVersion || "unknown"}`}>
                   <div className="settings-inline flex flex-wrap items-center gap-sm">

@@ -200,7 +200,7 @@ export function ProfileBar({
               <div
                 ref={menuRef}
                 popover="manual"
-                className="ui-menu profile-menu fixed bottom-[calc(var(--control-height-sm)+var(--space-sm))] left-sm right-auto z-popover w-fit max-w-[min(260px,calc(100vw_-_var(--space-xl)))] min-w-0"
+                className="ui-menu profile-menu fixed bottom-[calc(var(--control-height-sm)+var(--space-sm))] left-sm right-auto z-popover w-fit max-w-[min(260px,calc(100vw_-_var(--space-xl)))] min-w-0!"
                 role="menu"
                 aria-label="GitHub account"
               >

@@ -12,13 +12,7 @@ import {
   writeProfileMeta,
 } from "./profileSync";
 import type { ProfileSnapshot, ProfileSnapshotInput } from "./profileSync";
-import { normalizeAppThemeDefinition } from "./appThemes";
-import {
-  DEFAULT_SETTINGS,
-  DEFAULT_THEME,
-  normalizeThemeDefinition,
-  validateSettings,
-} from "./settings";
+import { DEFAULT_SETTINGS, validateSettings } from "./settings";
 import { parseToolbarLayout } from "../app/toolbarGroups";
 
 const storage = new Map<string, string>();
@@ -33,29 +27,6 @@ beforeEach(() => {
   });
 });
 
-const theme = normalizeThemeDefinition({
-  id: "ocean",
-  name: "Ocean",
-  colors: DEFAULT_THEME.colors,
-})!;
-const secondTheme = normalizeThemeDefinition({
-  id: "amber",
-  name: "Amber",
-  colors: DEFAULT_THEME.colors,
-})!;
-const appTheme = normalizeAppThemeDefinition(
-  {
-    id: "ocean-ui",
-    name: "Ocean UI",
-    description: "A custom app theme.",
-    tags: ["Custom"],
-    interfaceFont: "",
-    editorFont: "",
-    terminalFont: "",
-    defaultColorTheme: "ocean",
-  },
-  ".app-theme-ocean-ui { color: var(--app-text); }",
-)!;
 const toolbar = parseToolbarLayout(
   JSON.stringify({
     version: 1,
@@ -66,9 +37,7 @@ const toolbar = parseToolbarLayout(
 
 function snapshotInput(overrides: Partial<ProfileSnapshotInput> = {}): ProfileSnapshotInput {
   return {
-    settings: { ...DEFAULT_SETTINGS, selectedTheme: "ocean", appTheme: "ocean-ui" },
-    themes: [secondTheme, theme],
-    appThemes: [appTheme],
+    settings: DEFAULT_SETTINGS,
     plugins: [
       { id: "zeta", version: "2.0.0", enabled: false },
       { id: "alpha", version: "1.0.0", enabled: true },
@@ -88,7 +57,6 @@ describe("profile snapshot", () => {
     const first = buildProfileSnapshot(snapshotInput());
     const second = buildProfileSnapshot(
       snapshotInput({
-        themes: [theme, secondTheme],
         plugins: [
           { id: "alpha", version: "1.0.0", enabled: true },
           { id: "zeta", version: "2.0.0", enabled: false },
@@ -96,17 +64,14 @@ describe("profile snapshot", () => {
         hiddenToolbarActions: ["plugin:a", "plugin:b"],
       }),
     );
-    expect(first.themes.map((entry) => entry.id)).toEqual(["amber", "ocean"]);
     expect(first.plugins.map((entry) => entry.id)).toEqual(["alpha", "zeta"]);
     expect(first.hiddenToolbarActions).toEqual(["plugin:a", "plugin:b"]);
     expect(canonicalProfileJson(first)).toBe(canonicalProfileJson(second));
     expect(Object.keys(JSON.parse(canonicalProfileJson(first)))).toEqual([
-      "appThemes",
       "hiddenToolbarActions",
       "plugins",
       "schemaVersion",
       "settings",
-      "themes",
       "toolbar",
     ]);
     expect(await hashProfileSnapshot(first)).toBe(await hashProfileSnapshot(second));
@@ -119,14 +84,13 @@ describe("profile snapshot", () => {
   it("parses valid snapshots and rejects malformed or unsafe input", () => {
     const content = snapshotContent();
     const parsed = parseProfileSnapshot(content);
-    expect(parsed.settings.selectedTheme).toBe("ocean");
-    expect(parsed.themes.map((entry) => entry.id)).toEqual(["amber", "ocean"]);
-    expect(parsed.appThemes[0].css).toContain(".app-theme-ocean-ui");
+    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.settings.lineNumbers).toBe(true);
     expect(parsed.plugins).toHaveLength(2);
     expect(parsed.toolbar.groups[0].label).toBe("Main");
 
     expect(() => parseProfileSnapshot("not json")).toThrow("not valid JSON");
-    expect(() => parseProfileSnapshot(JSON.stringify({ ...parsed, schemaVersion: 2 }))).toThrow(
+    expect(() => parseProfileSnapshot(JSON.stringify({ ...parsed, schemaVersion: 3 }))).toThrow(
       "schema version",
     );
     const { toolbar: _toolbar, ...missing } = parsed;
@@ -146,68 +110,117 @@ describe("profile snapshot", () => {
     const input = snapshotInput({
       settings: {
         ...DEFAULT_SETTINGS,
+        sidebarWidth: 333,
+        titleBarEnabled: false,
+        zoomLevel: 1.5,
+        agentSidebarHidden: true,
+        resizeSmoothness: 80,
+        terminalFontFamily: "Fira Code",
+        terminalFontSize: 18,
+        terminalCursorStyle: "bar",
+        terminalSelectionColor: "#123456",
+        interfaceFontFamily: "Inter",
+        fontFamily: "JetBrains Mono",
+        fontSize: 17,
+        lineHeight: 2,
         selectedTheme: "ocean",
         appTheme: "ocean-ui",
+        editorBackgroundImage: "file:///secret.png",
+        editorBackgroundTransparency: 20,
+        editorBackgroundBlur: 12,
+        agentSpeechToTextEnabled: true,
+        agentSpeechToTextModel: "zipformer-en-live",
+        agentSpeechToTextActivation: "toggle",
+        agentSpeechToTextShortcut: "Ctrl+Shift+S",
         workspace: "/secret/workspace",
         token: "ghp_secret",
       } as ProfileSnapshotInput["settings"],
     });
     const snapshot = buildProfileSnapshot({
       ...input,
-      themes: [{ ...theme, secret: "do-not-sync" } as typeof theme],
       plugins: [{ id: "alpha", version: "1.0.0", enabled: true, path: "/secret" } as never],
       token: "ghp_secret",
     } as ProfileSnapshotInput);
     const json = canonicalProfileJson(snapshot);
     expect(json).not.toContain("ghp_secret");
     expect(json).not.toContain("/secret/workspace");
-    expect(json).not.toContain("do-not-sync");
+    expect(json).not.toContain("file:///secret.png");
     expect(json).not.toContain("plugin_secret");
     expect(Object.keys(snapshot.plugins[0])).toEqual(["id", "version", "enabled"]);
+    const saved = snapshot.settings as Record<string, unknown>;
+    for (const key of [
+      "sidebarWidth",
+      "titleBarEnabled",
+      "zoomLevel",
+      "agentSidebarHidden",
+      "resizeSmoothness",
+      "terminalFontFamily",
+      "terminalFontSize",
+      "terminalCursorStyle",
+      "terminalSelectionColor",
+      "interfaceFontFamily",
+      "fontFamily",
+      "fontSize",
+      "lineHeight",
+      "selectedTheme",
+      "appTheme",
+      "editorBackgroundImage",
+      "editorBackgroundTransparency",
+      "editorBackgroundBlur",
+      "agentSpeechToTextEnabled",
+      "agentSpeechToTextModel",
+      "agentSpeechToTextActivation",
+      "agentSpeechToTextShortcut",
+    ]) {
+      expect(key in saved).toBe(false);
+    }
   });
 
-  it("rejects reserved themes, broken references, and invalid CSS", () => {
+  it("migrates legacy snapshots and drops removed fields", () => {
+    const legacy = {
+      schemaVersion: 1,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        selectedTheme: "ocean",
+        appTheme: "ocean-ui",
+        sidebarWidth: 333,
+      },
+      themes: [{ id: "ocean" }],
+      appThemes: [{ id: "ocean-ui" }],
+      plugins: [{ id: "alpha", version: "1.0.0", enabled: true }],
+      toolbar,
+      hiddenToolbarActions: ["plugin:a"],
+    };
+    const parsed = parseProfileSnapshot(JSON.stringify(legacy));
+    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.plugins).toHaveLength(1);
+    expect("themes" in parsed).toBe(false);
+    expect("appThemes" in parsed).toBe(false);
+    expect("selectedTheme" in parsed.settings).toBe(false);
+    expect("sidebarWidth" in parsed.settings).toBe(false);
+    expect(parsed.settings.lineNumbers).toBe(true);
+  });
+
+  it("fills missing settings when migrating legacy snapshots", () => {
+    const { agentHtmlRenderData: _missing, ...legacySettings } = DEFAULT_SETTINGS;
+    const legacy = {
+      schemaVersion: 1,
+      settings: { ...legacySettings, sidebarWidth: 333 },
+      themes: [],
+      appThemes: [],
+      plugins: [],
+      toolbar,
+      hiddenToolbarActions: [],
+    };
+    const parsed = parseProfileSnapshot(JSON.stringify(legacy));
+    expect(parsed.settings.agentHtmlRenderData).toBe(
+      DEFAULT_SETTINGS.agentHtmlRenderData,
+    );
+    expect("sidebarWidth" in parsed.settings).toBe(false);
+  });
+
+  it("rejects invalid or extra profile settings fields", () => {
     const base = JSON.parse(snapshotContent()) as ProfileSnapshot;
-    expect(() =>
-      parseProfileSnapshot(
-        JSON.stringify({
-          ...base,
-          themes: [{ ...base.themes[0], id: "dark" }],
-        }),
-      ),
-    ).toThrow("reserved built-in theme");
-    expect(() =>
-      parseProfileSnapshot(
-        JSON.stringify({
-          ...base,
-          appThemes: [{ ...base.appThemes[0], id: "arc-modern" }],
-        }),
-      ),
-    ).toThrow("reserved built-in app theme");
-    expect(() =>
-      parseProfileSnapshot(
-        JSON.stringify({
-          ...base,
-          settings: { ...base.settings, selectedTheme: "missing-theme" },
-        }),
-      ),
-    ).toThrow('selectedTheme "missing-theme"');
-    expect(() =>
-      parseProfileSnapshot(
-        JSON.stringify({
-          ...base,
-          settings: { ...base.settings, appTheme: "missing-app-theme" },
-        }),
-      ),
-    ).toThrow('appTheme "missing-app-theme"');
-    expect(() =>
-      parseProfileSnapshot(
-        JSON.stringify({
-          ...base,
-          appThemes: [{ ...base.appThemes[0], css: ".app-theme-ocean-ui { color: #ff0000; }" }],
-        }),
-      ),
-    ).toThrow("Invalid app theme CSS");
     expect(() =>
       parseProfileSnapshot(
         JSON.stringify({
@@ -215,7 +228,19 @@ describe("profile snapshot", () => {
           settings: { ...base.settings, fontSize: 100 },
         }),
       ),
-    ).toThrow('field "fontSize"');
+    ).toThrow('unsupported field "fontSize"');
+    expect(() =>
+      parseProfileSnapshot(
+        JSON.stringify({
+          ...base,
+          settings: { ...base.settings, lineNumbers: "yes" },
+        }),
+      ),
+    ).toThrow('field "lineNumbers"');
+    const { lineNumbers: _lineNumbers, ...missing } = base.settings;
+    expect(() =>
+      parseProfileSnapshot(JSON.stringify({ ...base, settings: missing })),
+    ).toThrow('missing "lineNumbers"');
   });
 
   it("validates settings strictly and normalizes stored values separately", () => {

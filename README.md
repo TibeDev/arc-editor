@@ -30,7 +30,7 @@ Files, editor, terminal, browser, GitHub, and AI agents in one window. Works wit
 - **Remote Development and Arc computers.** Pair phones and browsers with a link or QR code to read Files and Issues and operate Agents. Pair Arc computers to see and operate each other's chats from one Agents screen.
 - **Plugins and themes.** Import plugin ZIPs, browse the community marketplace, or use the Build tab to generate a plugin, color theme, or app theme. Theme Maker edits color themes; app themes change presentation without changing colors.
 - **Appearance and notifications.** Built-in app themes and color themes, background image effects, interface and code fonts, tray behavior, system notifications, and browser push.
-- **Updates.** Signed GitHub releases on Stable or Beta channels, with optional automatic checks and installs.
+- **Updates.** Signed GitHub releases on Stable or Nightly channels, with optional automatic checks and installs.
 
 ## Screenshots
 
@@ -48,7 +48,7 @@ Download the latest installer from [GitHub Releases](https://github.com/TibeDev/
 - **Windows:** msi or exe
 - **macOS:** universal dmg
 
-Beta builds are published as pre-releases. Installed apps update from **Settings → Updates**; pick Stable or Beta there.
+Nightly builds are published as pre-releases. Installed apps update from **Settings → Updates**; pick Stable or Nightly there.
 
 ## Shortcuts
 

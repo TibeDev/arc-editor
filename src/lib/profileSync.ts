@@ -1,21 +1,14 @@
 import {
-  normalizeAppThemeDefinition,
-  validateAppThemeCss,
-} from "./appThemes";
-import {
-  APP_THEMES,
-  BUILTIN_THEMES,
-  DEFAULT_THEME,
-  normalizeThemeDefinition,
+  DEFAULT_SETTINGS,
   normalizeSettings,
   validateSettings,
 } from "./settings";
-import type { AppSettings, AppThemeDefinition, ThemeDefinition } from "./settings";
+import type { AppSettings } from "./settings";
 import { parseHiddenToolbarActions } from "../app/helpers";
 import { parseToolbarLayout } from "../app/toolbarGroups";
 import type { ToolbarLayout } from "../app/toolbarGroups";
 
-export const PROFILE_SCHEMA_VERSION = 1;
+export const PROFILE_SCHEMA_VERSION = 2;
 export const PROFILE_GIST_FILE = "arc-profile.json";
 export const PROFILE_GIST_DESCRIPTION = "Arc profile";
 export const MAX_PROFILE_BYTES = 2 * 1024 * 1024;
@@ -61,11 +54,66 @@ export type ProfilePlugin = {
   enabled: boolean;
 };
 
+type ExcludedSettingKey =
+  | "sidebarWidth"
+  | "titleBarEnabled"
+  | "zoomLevel"
+  | "agentSidebarHidden"
+  | "resizeSmoothness"
+  | "terminalFontFamily"
+  | "terminalFontSize"
+  | "terminalCursorStyle"
+  | "terminalSelectionColor"
+  | "interfaceFontFamily"
+  | "fontFamily"
+  | "fontSize"
+  | "lineHeight"
+  | "selectedTheme"
+  | "appTheme"
+  | "editorBackgroundImage"
+  | "editorBackgroundTransparency"
+  | "editorBackgroundBlur"
+  | "agentSpeechToTextEnabled"
+  | "agentSpeechToTextModel"
+  | "agentSpeechToTextActivation"
+  | "agentSpeechToTextShortcut";
+
+type ProfileSettingKey = Exclude<keyof AppSettings, ExcludedSettingKey>;
+
+export type ProfileSettings = Pick<AppSettings, ProfileSettingKey>;
+
+const EXCLUDED_SETTING_KEYS = new Set<string>([
+  "sidebarWidth",
+  "titleBarEnabled",
+  "zoomLevel",
+  "agentSidebarHidden",
+  "resizeSmoothness",
+  "terminalFontFamily",
+  "terminalFontSize",
+  "terminalCursorStyle",
+  "terminalSelectionColor",
+  "interfaceFontFamily",
+  "fontFamily",
+  "fontSize",
+  "lineHeight",
+  "selectedTheme",
+  "appTheme",
+  "editorBackgroundImage",
+  "editorBackgroundTransparency",
+  "editorBackgroundBlur",
+  "agentSpeechToTextEnabled",
+  "agentSpeechToTextModel",
+  "agentSpeechToTextActivation",
+  "agentSpeechToTextShortcut",
+]);
+
+const PROFILE_SETTING_KEYS = (Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[]).filter(
+  (key): key is ProfileSettingKey => !EXCLUDED_SETTING_KEYS.has(key),
+);
+
 export type ProfileSnapshot = {
-  schemaVersion: 1;
-  settings: AppSettings;
-  themes: ThemeDefinition[];
-  appThemes: AppThemeDefinition[];
+  schemaVersion: typeof PROFILE_SCHEMA_VERSION;
+  settings: ProfileSettings;
   plugins: ProfilePlugin[];
   toolbar: ToolbarLayout;
   hiddenToolbarActions: string[];
@@ -73,8 +121,6 @@ export type ProfileSnapshot = {
 
 export type ProfileSnapshotInput = {
   settings: AppSettings;
-  themes: ThemeDefinition[];
-  appThemes: AppThemeDefinition[];
   plugins: ProfilePlugin[];
   toolbar: ToolbarLayout;
   hiddenToolbarActions: string[];
@@ -109,26 +155,17 @@ export type ProfileDecision =
 const TOP_LEVEL_KEYS = [
   "schemaVersion",
   "settings",
-  "themes",
-  "appThemes",
   "plugins",
   "toolbar",
   "hiddenToolbarActions",
 ] as const;
 
-const THEME_KEYS = new Set(["id", "name", "colors"]);
-const APP_THEME_KEYS = new Set([
-  "id",
-  "name",
-  "description",
-  "tags",
-  "interfaceFont",
-  "editorFont",
-  "terminalFont",
-  "defaultColorTheme",
-  "source",
-  "css",
-]);
+const LEGACY_TOP_LEVEL_KEYS = [
+  ...TOP_LEVEL_KEYS,
+  "themes",
+  "appThemes",
+] as const;
+
 const PLUGIN_KEYS = new Set(["id", "version", "enabled"]);
 const TOOLBAR_KEYS = new Set(["version", "groups", "order"]);
 const TOOLBAR_GROUP_KEYS = new Set(["id", "label", "items", "icon"]);
@@ -150,61 +187,24 @@ function rejectUnknownKeys(
   }
 }
 
-function normalizeThemeList(themes: unknown, label: string): ThemeDefinition[] {
-  if (!Array.isArray(themes)) throw new Error(`${label} must be an array.`);
-  const seen = new Set<string>();
-  const normalized: ThemeDefinition[] = [];
-  for (const raw of themes) {
-    if (!isRecord(raw)) throw new Error(`${label} contains an invalid theme.`);
-    rejectUnknownKeys(raw, THEME_KEYS, `${label} theme`);
-    if (isRecord(raw.colors)) {
-      for (const key of Object.keys(raw.colors)) {
-        if (!(key in DEFAULT_THEME.colors)) {
-          throw new Error(`${label} theme colors contain unsupported field "${key}".`);
-        }
-      }
-    }
-    const theme = normalizeThemeDefinition(raw);
-    if (!theme) throw new Error(`${label} contains an invalid theme definition.`);
-    if (BUILTIN_THEMES.some((builtin) => builtin.id === theme.id)) {
-      throw new Error(`${label} contains reserved built-in theme "${theme.id}".`);
-    }
-    if (seen.has(theme.id)) throw new Error(`${label} contains duplicate theme "${theme.id}".`);
-    seen.add(theme.id);
-    normalized.push(theme);
+function pickProfileSettings(settings: AppSettings): ProfileSettings {
+  const picked = {} as ProfileSettings;
+  for (const key of PROFILE_SETTING_KEYS) {
+    Object.assign(picked, { [key]: settings[key] });
   }
-  return normalized.sort((left, right) => left.id.localeCompare(right.id));
+  return picked;
 }
 
-function normalizeAppThemeList(appThemes: unknown): AppThemeDefinition[] {
-  if (!Array.isArray(appThemes)) throw new Error("Profile appThemes must be an array.");
-  const seen = new Set<string>();
-  const normalized: AppThemeDefinition[] = [];
-  for (const raw of appThemes) {
-    if (!isRecord(raw)) throw new Error("Profile appThemes contains an invalid app theme.");
-    rejectUnknownKeys(raw, APP_THEME_KEYS, "Profile app theme");
-    if (raw.source !== undefined && raw.source !== "custom") {
-      throw new Error("Profile appThemes may contain custom app themes only.");
+function validateProfileSettings(value: unknown): ProfileSettings {
+  if (!isRecord(value)) throw new Error("Profile settings must be an object.");
+  const allowed = new Set<string>(PROFILE_SETTING_KEYS);
+  rejectUnknownKeys(value, allowed, "Profile settings");
+  for (const key of PROFILE_SETTING_KEYS) {
+    if (!(key in value)) {
+      throw new Error(`Profile settings are missing "${key}".`);
     }
-    if (raw.css !== undefined && typeof raw.css !== "string") {
-      throw new Error("Profile app theme CSS must be a string.");
-    }
-    const theme = normalizeAppThemeDefinition(raw, typeof raw.css === "string" ? raw.css : "");
-    if (!theme) throw new Error("Profile appThemes contains an invalid manifest.");
-    if (APP_THEMES.some((builtin) => builtin.id === theme.id)) {
-      throw new Error(`Profile appThemes contains reserved built-in app theme "${theme.id}".`);
-    }
-    const validation = validateAppThemeCss(theme.css ?? "", theme.id);
-    if (!validation.ok) {
-      throw new Error(`Invalid app theme CSS for "${theme.id}": ${validation.reason}.`);
-    }
-    if (seen.has(theme.id)) {
-      throw new Error(`Profile appThemes contains duplicate app theme "${theme.id}".`);
-    }
-    seen.add(theme.id);
-    normalized.push(theme);
   }
-  return normalized.sort((left, right) => left.id.localeCompare(right.id));
+  return pickProfileSettings(validateSettings({ ...DEFAULT_SETTINGS, ...value }));
 }
 
 function normalizePluginList(plugins: unknown): ProfilePlugin[] {
@@ -266,45 +266,10 @@ function normalizeHiddenActions(value: unknown): string[] {
   );
 }
 
-function snapshotAppTheme(theme: AppThemeDefinition): AppThemeDefinition {
-  const normalized = normalizeAppThemeDefinition(
-    {
-      id: theme.id,
-      name: theme.name,
-      description: theme.description,
-      tags: theme.tags,
-      interfaceFont: theme.interfaceFont,
-      editorFont: theme.editorFont,
-      terminalFont: theme.terminalFont,
-      defaultColorTheme: theme.defaultColorTheme,
-    },
-    theme.css ?? "",
-  );
-  if (!normalized) throw new Error(`Invalid app theme "${theme.id}".`);
-  return normalized;
-}
-
 export function buildProfileSnapshot(input: ProfileSnapshotInput): ProfileSnapshot {
-  const themes = normalizeThemeList(
-    input.themes
-      .filter((theme) => !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id))
-      .map((theme) => ({
-        id: theme.id,
-        name: theme.name,
-        colors: theme.colors,
-      })),
-    "Profile themes",
-  );
-  const appThemes = normalizeAppThemeList(
-    input.appThemes
-      .filter((theme) => !APP_THEMES.some((builtin) => builtin.id === theme.id))
-      .map(snapshotAppTheme),
-  );
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION,
-    settings: normalizeSettings(input.settings),
-    themes,
-    appThemes,
+    settings: pickProfileSettings(normalizeSettings(input.settings)),
     plugins: normalizePluginList(
       input.plugins.map((plugin) => ({
         id: plugin.id,
@@ -315,6 +280,15 @@ export function buildProfileSnapshot(input: ProfileSnapshotInput): ProfileSnapsh
     toolbar: normalizeToolbar(input.toolbar),
     hiddenToolbarActions: normalizeHiddenActions(input.hiddenToolbarActions),
   };
+}
+
+export function isLegacyProfileContent(content: string): boolean {
+  try {
+    const raw: unknown = JSON.parse(content);
+    return isRecord(raw) && raw.schemaVersion === 1;
+  } catch {
+    return false;
+  }
 }
 
 export function parseProfileSnapshot(content: string): ProfileSnapshot {
@@ -329,40 +303,28 @@ export function parseProfileSnapshot(content: string): ProfileSnapshot {
     throw new Error("Profile is not valid JSON.");
   }
   if (!isRecord(raw)) throw new Error("Profile must be a JSON object.");
+  const legacy = raw.schemaVersion === 1;
+  if (!legacy && raw.schemaVersion !== PROFILE_SCHEMA_VERSION) {
+    throw new Error("Profile schema version is unsupported.");
+  }
+  const keys = legacy ? LEGACY_TOP_LEVEL_KEYS : TOP_LEVEL_KEYS;
   for (const key of Object.keys(raw)) {
-    if (!(TOP_LEVEL_KEYS as readonly string[]).includes(key)) {
+    if (!(keys as readonly string[]).includes(key)) {
       throw new Error(`Profile contains unsupported field "${key}".`);
     }
   }
-  for (const key of TOP_LEVEL_KEYS) {
+  for (const key of keys) {
     if (!(key in raw)) throw new Error(`Profile is missing "${key}".`);
   }
-  if (raw.schemaVersion !== PROFILE_SCHEMA_VERSION) {
-    throw new Error("Profile schema version is unsupported.");
-  }
-  const settings = validateSettings(raw.settings);
-  const themes = normalizeThemeList(raw.themes, "Profile themes");
-  const appThemes = normalizeAppThemeList(raw.appThemes);
-  const plugins = normalizePluginList(raw.plugins);
-  const toolbar = normalizeToolbar(raw.toolbar);
-  const hiddenToolbarActions = normalizeHiddenActions(raw.hiddenToolbarActions);
-
-  const themeIds = new Set([...BUILTIN_THEMES.map((theme) => theme.id), ...themes.map((theme) => theme.id)]);
-  if (!themeIds.has(settings.selectedTheme)) {
-    throw new Error(`Profile selectedTheme "${settings.selectedTheme}" is not available.`);
-  }
-  const appThemeIds = new Set([...APP_THEMES.map((theme) => theme.id), ...appThemes.map((theme) => theme.id)]);
-  if (!appThemeIds.has(settings.appTheme)) {
-    throw new Error(`Profile appTheme "${settings.appTheme}" is not available.`);
-  }
+  const settings = legacy
+    ? pickProfileSettings(normalizeSettings(raw.settings))
+    : validateProfileSettings(raw.settings);
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION,
     settings,
-    themes,
-    appThemes,
-    plugins,
-    toolbar,
-    hiddenToolbarActions,
+    plugins: normalizePluginList(raw.plugins),
+    toolbar: normalizeToolbar(raw.toolbar),
+    hiddenToolbarActions: normalizeHiddenActions(raw.hiddenToolbarActions),
   };
 }
 

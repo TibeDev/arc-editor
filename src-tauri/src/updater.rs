@@ -29,7 +29,9 @@ pub(crate) fn update_endpoint(channel: &str) -> Result<&'static str, String> {
         "stable" => {
             Ok("https://github.com/TibeDev/arc-editor/releases/latest/download/latest.json")
         }
-        "beta" => Ok("https://github.com/TibeDev/arc-editor/releases/download/beta/latest.json"),
+        "nightly" => {
+            Ok("https://github.com/TibeDev/arc-editor/releases/download/nightly/latest.json")
+        }
         _ => Err(format!("unknown update channel: {channel}")),
     }
 }
@@ -142,10 +144,10 @@ mod tests {
             "https://github.com/TibeDev/arc-editor/releases/latest/download/latest.json"
         );
         assert_eq!(
-            update_endpoint("beta").unwrap(),
-            "https://github.com/TibeDev/arc-editor/releases/download/beta/latest.json"
+            update_endpoint("nightly").unwrap(),
+            "https://github.com/TibeDev/arc-editor/releases/download/nightly/latest.json"
         );
-        assert!(update_endpoint("nightly").is_err());
+        assert!(update_endpoint("beta").is_err());
         assert!(update_endpoint("off").is_err());
     }
 
@@ -179,6 +181,21 @@ mod tests {
         assert!(update_is_newer("0.1.9", "0.1.10", false));
         assert!(!update_is_newer("0.1.10", "0.1.9", false));
         assert!(!update_is_newer("0.1.4", "0.1.4-beta.4", false));
+        assert!(update_is_newer(
+            "0.1.7-beta.2",
+            "0.1.8-nightly.20261227",
+            false
+        ));
+        assert!(update_is_newer(
+            "0.1.8-nightly.20261226",
+            "0.1.8-nightly.20261227",
+            false
+        ));
+        assert!(!update_is_newer(
+            "0.1.8-nightly.20261227",
+            "0.1.8-nightly.20261226",
+            false
+        ));
         assert!(!update_is_newer("0.1.4", "0.1.4", false));
         assert!(!update_is_newer("0.1.4", "0.1.4", true));
         assert!(update_is_newer("0.2.0", "0.1.0", true));

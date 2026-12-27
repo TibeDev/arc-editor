@@ -4,16 +4,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { Dispatch, SetStateAction } from "react";
 import { showArcDialog } from "../../lib/dialog";
 import { errorMessage } from "../../lib/errors";
-import {
-  APP_SETTINGS_VERSION,
-  APP_THEMES,
-  BUILTIN_THEMES,
-} from "../../lib/settings";
-import type { AppSettings, AppThemeDefinition, ThemeDefinition } from "../../lib/settings";
+import { APP_SETTINGS_VERSION } from "../../lib/settings";
+import type { AppSettings } from "../../lib/settings";
 import {
   buildProfileSnapshot,
   canonicalProfileJson,
   hashProfileSnapshot,
+  isLegacyProfileContent,
   oauthPollDelayMs,
   parseProfileSnapshot,
   profileDecision,
@@ -44,33 +41,21 @@ type PluginProfileRuntime = {
 
 type LatestState = {
   settings: AppSettings;
-  themes: ThemeDefinition[];
-  appThemes: AppThemeDefinition[];
   toolbarLayout: ToolbarLayout;
   hiddenToolbarActions: string[];
   plugins: { id: string; builtin: boolean }[];
   getProfilePlugins: PluginProfileRuntime["getProfilePlugins"];
   applyProfilePlugins: PluginProfileRuntime["applyProfilePlugins"];
-  replaceCustomThemes: (themes: ThemeDefinition[]) => Promise<void>;
-  replaceCustomAppThemes: (themes: AppThemeDefinition[]) => Promise<void>;
   setSettings: Dispatch<SetStateAction<AppSettings>>;
   setToolbarLayout: Dispatch<SetStateAction<ToolbarLayout>>;
   setHiddenToolbarActions: Dispatch<SetStateAction<string[]>>;
   setMessage: (update: string | ((current: string) => string)) => void;
 };
 
-function sameIds(actual: string[], wanted: string[]): boolean {
-  return actual.length === wanted.length && actual.every((id, index) => id === wanted[index]);
-}
-
 export function useProfileSync({
   settings,
   setSettings,
-  themes,
-  appThemes,
   themesReady,
-  replaceCustomThemes,
-  replaceCustomAppThemes,
   pluginRuntime,
   toolbarLayout,
   setToolbarLayout,
@@ -80,11 +65,7 @@ export function useProfileSync({
 }: {
   settings: AppSettings;
   setSettings: Dispatch<SetStateAction<AppSettings>>;
-  themes: ThemeDefinition[];
-  appThemes: AppThemeDefinition[];
   themesReady: boolean;
-  replaceCustomThemes: (themes: ThemeDefinition[]) => Promise<void>;
-  replaceCustomAppThemes: (themes: AppThemeDefinition[]) => Promise<void>;
   pluginRuntime: PluginProfileRuntime;
   toolbarLayout: ToolbarLayout;
   setToolbarLayout: Dispatch<SetStateAction<ToolbarLayout>>;
@@ -101,15 +82,11 @@ export function useProfileSync({
 
   const latestRef = useRef<LatestState>({
     settings,
-    themes,
-    appThemes,
     toolbarLayout,
     hiddenToolbarActions,
     plugins: pluginRuntime.plugins,
     getProfilePlugins: pluginRuntime.getProfilePlugins,
     applyProfilePlugins: pluginRuntime.applyProfilePlugins,
-    replaceCustomThemes,
-    replaceCustomAppThemes,
     setSettings,
     setToolbarLayout,
     setHiddenToolbarActions,
@@ -118,15 +95,11 @@ export function useProfileSync({
   useLayoutEffect(() => {
     latestRef.current = {
       settings,
-      themes,
-      appThemes,
       toolbarLayout,
       hiddenToolbarActions,
       plugins: pluginRuntime.plugins,
       getProfilePlugins: pluginRuntime.getProfilePlugins,
       applyProfilePlugins: pluginRuntime.applyProfilePlugins,
-      replaceCustomThemes,
-      replaceCustomAppThemes,
       setSettings,
       setToolbarLayout,
       setHiddenToolbarActions,
@@ -152,18 +125,8 @@ export function useProfileSync({
   const buildCurrentSnapshot = useCallback(() => {
     const latest = latestRef.current;
     const pluginInfo = latest.getProfilePlugins();
-    const customThemes = latest.themes.filter(
-      (theme) => !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id),
-    );
-    const customAppThemes = latest.appThemes.filter(
-      (theme) =>
-        theme.source === "custom" &&
-        !APP_THEMES.some((builtin) => builtin.id === theme.id),
-    );
     const snapshot = buildProfileSnapshot({
       settings: latest.settings,
-      themes: customThemes,
-      appThemes: customAppThemes,
       plugins: pluginInfo.managed,
       toolbar: latest.toolbarLayout,
       hiddenToolbarActions: latest.hiddenToolbarActions,
@@ -171,8 +134,6 @@ export function useProfileSync({
     return {
       snapshot,
       hasLocalProfile:
-        customThemes.length > 0 ||
-        customAppThemes.length > 0 ||
         pluginInfo.managed.length > 0 ||
         pluginInfo.localNames.length > 0 ||
         latest.plugins.some((plugin) => !plugin.builtin),
@@ -358,17 +319,23 @@ export function useProfileSync({
         const localHash = await hashProfileSnapshot(local.snapshot);
         let remoteSnapshot: ProfileSnapshot | null = null;
         let remoteHash: string | null = null;
+        let remoteReadFailed = false;
         if (remoteGist) {
           try {
             remoteSnapshot = parseProfileSnapshot(remoteGist.content);
           } catch (error_) {
-            throw new Error(`Could not read GitHub profile: ${errorMessage(error_)}`, {
-              cause: error_,
-            });
+            const parseMessage = errorMessage(error_);
+            if (parseMessage.includes("schema version is unsupported")) {
+              throw new Error(`Could not read GitHub profile: ${parseMessage}`, {
+                cause: error_,
+              });
+            }
+            remoteReadFailed = true;
           }
-          remoteHash = await hashProfileSnapshot(remoteSnapshot);
+          if (remoteSnapshot) remoteHash = await hashProfileSnapshot(remoteSnapshot);
         }
-        const decision = profileDecision({
+        const legacyRemote = Boolean(remoteGist && isLegacyProfileContent(remoteGist.content));
+        const initialDecision = profileDecision({
           gistExists: Boolean(remoteGist),
           baseHash: meta.baseHash || null,
           localHash,
@@ -376,6 +343,10 @@ export function useProfileSync({
           pendingPush: meta.pendingPush,
           hasLocalProfile: local.hasLocalProfile,
         });
+        const decision =
+          legacyRemote && localHash === remoteHash
+            ? ({ kind: "unchanged" } as const)
+            : initialDecision;
         if (remoteGist) {
           if (meta.gistId !== remoteGist.id || meta.revision !== remoteGist.revision) {
             writeProfileMeta({
@@ -388,10 +359,10 @@ export function useProfileSync({
           writeProfileMeta({ ...meta, gistId: "", revision: "" });
         }
 
-        const waitForApplied = async (expected: ProfileSnapshot) => {
+        const waitForApplied = async (expected: ProfileSnapshot, expectedSettings: AppSettings) => {
           const matches = () => {
             const latest = latestRef.current;
-            if (latest.settings !== expected.settings) return false;
+            if (latest.settings !== expectedSettings) return false;
             if (latest.toolbarLayout !== expected.toolbar) return false;
             if (
               latest.hiddenToolbarActions.length !== expected.hiddenToolbarActions.length ||
@@ -399,28 +370,6 @@ export function useProfileSync({
                 (id, index) => id !== expected.hiddenToolbarActions[index],
               )
             ) {
-              return false;
-            }
-            const customThemes = latest.themes
-              .filter((theme) => !BUILTIN_THEMES.some((builtin) => builtin.id === theme.id))
-              .sort((left, right) => left.id.localeCompare(right.id));
-            if (!sameIds(customThemes.map((theme) => theme.id), expected.themes.map((theme) => theme.id))) {
-              return false;
-            }
-            if (customThemes.some((theme, index) => JSON.stringify(theme) !== JSON.stringify(expected.themes[index]))) {
-              return false;
-            }
-            const customAppThemes = latest.appThemes
-              .filter(
-                (theme) =>
-                  theme.source === "custom" &&
-                  !APP_THEMES.some((builtin) => builtin.id === theme.id),
-              )
-              .sort((left, right) => left.id.localeCompare(right.id));
-            if (!sameIds(customAppThemes.map((theme) => theme.id), expected.appThemes.map((theme) => theme.id))) {
-              return false;
-            }
-            if (customAppThemes.some((theme, index) => JSON.stringify(theme) !== JSON.stringify(expected.appThemes[index]))) {
               return false;
             }
             const managed = latest.getProfilePlugins().managed;
@@ -451,42 +400,61 @@ export function useProfileSync({
           gist: GithubProfileGist,
         ) => {
           const latest = latestRef.current;
-          const skipped = await latest.applyProfilePlugins(snapshot.plugins, {
-            beforeApply: async () => {
-              latestRef.current.setSettings(() => snapshot.settings);
-              await latestRef.current.replaceCustomThemes(snapshot.themes);
-              await latestRef.current.replaceCustomAppThemes(snapshot.appThemes);
-            },
-          });
-          latestRef.current.setToolbarLayout(snapshot.toolbar);
-          latestRef.current.setHiddenToolbarActions([...snapshot.hiddenToolbarActions]);
-          await waitForApplied(snapshot);
-          const applied = latestRef.current;
-          localStorage.setItem(
-            "arc.settings",
-            JSON.stringify({
-              ...applied.settings,
-              version: APP_SETTINGS_VERSION,
-            }),
-          );
-          localStorage.setItem(
-            TOOLBAR_GROUPS_KEY,
-            JSON.stringify(applied.toolbarLayout),
-          );
-          const post = buildCurrentSnapshot();
-          const postHash = await hashProfileSnapshot(post.snapshot);
-          writeProfileMeta({
-            gistId: gist.id,
-            revision: gist.revision,
-            baseHash: remoteHashValue,
-            pendingPush: false,
-          });
-          unresolvedRef.current = false;
-          setStatus(postHash === remoteHashValue ? "synced" : "pending");
-          if (skipped.length > 0) {
-            setMessage(`Profile loaded from GitHub. Local plugins kept: ${skipped.join(", ")}.`);
-          } else if (manualMessage) {
-            setMessage("Profile loaded from GitHub.");
+          const previousSettings = latest.settings;
+          const previousToolbar = latest.toolbarLayout;
+          const previousHidden = latest.hiddenToolbarActions;
+          const mergedSettings: AppSettings = { ...latest.settings, ...snapshot.settings };
+          try {
+            const skipped = await latest.applyProfilePlugins(snapshot.plugins, {
+              beforeApply: async () => {
+                latestRef.current.setSettings(() => mergedSettings);
+              },
+            });
+            latestRef.current.setToolbarLayout(snapshot.toolbar);
+            latestRef.current.setHiddenToolbarActions([...snapshot.hiddenToolbarActions]);
+            await waitForApplied(snapshot, mergedSettings);
+            const applied = latestRef.current;
+            localStorage.setItem(
+              "arc.settings",
+              JSON.stringify({
+                ...applied.settings,
+                version: APP_SETTINGS_VERSION,
+              }),
+            );
+            localStorage.setItem(
+              TOOLBAR_GROUPS_KEY,
+              JSON.stringify(applied.toolbarLayout),
+            );
+            const post = buildCurrentSnapshot();
+            const postHash = await hashProfileSnapshot(post.snapshot);
+            writeProfileMeta({
+              gistId: gist.id,
+              revision: gist.revision,
+              baseHash: remoteHashValue,
+              pendingPush: false,
+            });
+            unresolvedRef.current = false;
+            setStatus(postHash === remoteHashValue ? "synced" : "pending");
+            if (skipped.length > 0) {
+              setMessage(`Profile loaded from GitHub. Local plugins kept: ${skipped.join(", ")}.`);
+            } else if (manualMessage) {
+              setMessage("Profile loaded from GitHub.");
+            }
+          } catch (error_) {
+            const current = latestRef.current;
+            current.setSettings(() => previousSettings);
+            current.setToolbarLayout(previousToolbar);
+            current.setHiddenToolbarActions([...previousHidden]);
+            try {
+              localStorage.setItem(
+                "arc.settings",
+                JSON.stringify({ ...previousSettings, version: APP_SETTINGS_VERSION }),
+              );
+              localStorage.setItem(TOOLBAR_GROUPS_KEY, JSON.stringify(previousToolbar));
+            } catch {
+              // Local settings restoration is best effort when storage is full.
+            }
+            throw error_;
           }
         };
 
@@ -527,7 +495,7 @@ export function useProfileSync({
               message:
                 kind === "conflict"
                   ? "This device and GitHub both changed since the last sync. Choose which profile to keep."
-                  : "This GitHub account already has an Arc profile. Loading it replaces custom themes, app themes, and marketplace plugins on this device.",
+                  : "This GitHub account already has an Arc profile. Loading it replaces marketplace plugins on this device.",
               buttons: [
                 { label: "Load from GitHub", value: "remote", primary: true },
                 { label: "Keep local", value: "local" },
@@ -539,22 +507,37 @@ export function useProfileSync({
           }
         };
 
-        if (decision.kind === "create-gist") {
+        const cleanLegacyRemote = async (gist: GithubProfileGist) => {
+          const post = buildCurrentSnapshot();
+          const postHash = await hashProfileSnapshot(post.snapshot);
+          await pushLocalSnapshot(post.snapshot, postHash, gist.id, gist.revision);
+        };
+        if (remoteReadFailed && remoteGist) {
+          await pushLocalSnapshot(local.snapshot, localHash, remoteGist.id, remoteGist.revision);
+          if (manualMessage) {
+            setMessage("Rebuilt GitHub profile from local settings.");
+          }
+        } else if (decision.kind === "create-gist") {
           await pushLocalSnapshot(local.snapshot, localHash, null, "");
         } else if (decision.kind === "unchanged") {
-          if (remoteGist) {
-            writeProfileMeta({
-              gistId: remoteGist.id,
-              revision: remoteGist.revision,
-              baseHash: localHash,
-              pendingPush: false,
-            });
+          if (legacyRemote && remoteGist) {
+            await pushLocalSnapshot(local.snapshot, localHash, remoteGist.id, remoteGist.revision);
+          } else {
+            if (remoteGist) {
+              writeProfileMeta({
+                gistId: remoteGist.id,
+                revision: remoteGist.revision,
+                baseHash: localHash,
+                pendingPush: false,
+              });
+            }
+            unresolvedRef.current = false;
+            setStatus("synced");
+            if (manualMessage) setMessage("Profile is up to date.");
           }
-          unresolvedRef.current = false;
-          setStatus("synced");
-          if (manualMessage) setMessage("Profile is up to date.");
         } else if (decision.kind === "apply-remote") {
           await applyRemoteSnapshot(remoteSnapshot as ProfileSnapshot, remoteHash as string, remoteGist as GithubProfileGist);
+          if (legacyRemote && remoteGist) await cleanLegacyRemote(remoteGist);
         } else if (decision.kind === "push-local") {
           unresolvedRef.current = false;
           await pushLocalSnapshot(
@@ -572,6 +555,7 @@ export function useProfileSync({
           );
           if (choice === "remote") {
             await applyRemoteSnapshot(snapshot, remoteHashValue, gist);
+            if (legacyRemote) await cleanLegacyRemote(gist);
           } else if (choice === "local") {
             writeProfileMeta({
               gistId: gist.id,
@@ -650,12 +634,10 @@ export function useProfileSync({
     };
   }, [
     account,
-    appThemes,
     buildCurrentSnapshot,
     hiddenToolbarActions,
     pluginRuntime.plugins,
     settings,
-    themes,
     toolbarLayout,
   ]);
 
