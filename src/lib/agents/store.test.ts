@@ -30,6 +30,9 @@ const api = vi.hoisted(() => ({
   deleteThread: vi.fn(),
   listFolders: vi.fn(),
   createThread: vi.fn(),
+  setThreadModel: vi.fn(),
+  setThreadPermissionMode: vi.fn(),
+  setThreadProvider: vi.fn(),
   createFolder: vi.fn(),
   renameFolder: vi.fn(),
   deleteFolder: vi.fn(),
@@ -151,6 +154,7 @@ function item(patch: Partial<AgentItem> = {}): AgentItem {
 
 describe("agents catalog loading", () => {
   beforeEach(() => {
+    localStorage.clear();
     vi.clearAllMocks();
     transport.handlers = null;
     api.computers.mockResolvedValue([{ id: "local-env", name: "This computer", direct: false, hidden: false, local: true }]);
@@ -254,6 +258,7 @@ describe("agents catalog loading", () => {
 
 describe("agents store reducers", () => {
   beforeEach(() => {
+    localStorage.clear();
     vi.clearAllMocks();
     transport.handlers = null;
     api.computers.mockResolvedValue([{ id: "local-env", name: "This computer", direct: false, hidden: false, local: true }]);
@@ -676,6 +681,7 @@ describe("folders and project selection", () => {
 
 describe("chat seeds", () => {
   beforeEach(() => {
+    localStorage.clear();
     vi.resetModules();
   });
 
@@ -831,6 +837,7 @@ describe("multi-computer sources", () => {
   }
 
   beforeEach(() => {
+    localStorage.clear();
     vi.resetModules();
     setupMocks();
   });
@@ -966,5 +973,130 @@ describe("multi-computer sources", () => {
       "env-peer",
     );
     expect(snapshot.threads.find((entry) => entry.id === "peer:env-peer:thread-live")?.hasMessages).toBe(true);
+  });
+});
+
+describe("saved active chat and defaults", () => {
+  const project = {
+    id: "project-1",
+    path: "/tmp/one",
+    name: "One",
+    trusted: true,
+    createdAt: "1",
+    updatedAt: "1",
+  };
+  const oldThread = { ...thread, id: "thread-old", title: "Old chat" };
+  const newThread = {
+    ...thread,
+    id: "thread-new",
+    title: "New chat",
+    permissionMode: "supervised" as const,
+  };
+  const modelRef = { providerID: "anthropic", modelID: "sonnet", variant: "fast" };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    vi.resetModules();
+    transport.handlers = null;
+    api.computers.mockResolvedValue([
+      { id: "local-env", name: "This computer", direct: false, hidden: false, local: true },
+    ]);
+    api.listProjects.mockResolvedValue([project]);
+    api.listProviders.mockResolvedValue([provider]);
+    api.providerStart.mockResolvedValue(status);
+    api.providerStatus.mockResolvedValue(status);
+    api.models.mockResolvedValue([model]);
+    api.agents.mockResolvedValue([]);
+    api.commands.mockResolvedValue([]);
+    api.skills.mockResolvedValue([]);
+    api.modelCache.mockResolvedValue({});
+    api.detectProviders.mockResolvedValue([]);
+    api.reconcile.mockResolvedValue(undefined);
+    api.listThreads.mockResolvedValue([]);
+    api.listFolders.mockResolvedValue([]);
+    api.openThread.mockImplementation(async (threadId: string) => ({
+      ...detail(),
+      thread: threadId === newThread.id ? newThread : oldThread,
+    }));
+    api.createThread.mockResolvedValue(newThread);
+    api.setThreadPermissionMode.mockImplementation(
+      async (_threadId: string, mode: "supervised" | "smart" | "yolo") => ({
+        ...newThread,
+        permissionMode: mode,
+      }),
+    );
+    api.setThreadProvider.mockImplementation(async (_threadId: string, providerId: string) => ({
+      ...newThread,
+      providerInstanceId: providerId,
+    }));
+    api.setThreadModel.mockImplementation(async (_threadId: string, ref: typeof modelRef | null) => ({
+      ...newThread,
+      model: ref ?? undefined,
+    }));
+  });
+
+  it("restores the last chat on startup and persists the active chat", async () => {
+    localStorage.setItem("arc.agentLastThread", oldThread.id);
+    api.listThreads.mockResolvedValue([
+      { ...summary(), id: oldThread.id, title: oldThread.title, hasMessages: true },
+    ]);
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    expect(api.openThread).toHaveBeenCalledWith(oldThread.id);
+    expect(store.getSnapshot().activeThreadId).toBe(oldThread.id);
+    expect(localStorage.getItem("arc.agentLastThread")).toBe(oldThread.id);
+  });
+
+  it("starts a fresh chat when the saved chat was deleted while away", async () => {
+    localStorage.setItem("arc.agentLastThread", "thread-gone");
+    api.listThreads.mockResolvedValue([
+      { ...summary(), id: oldThread.id, title: oldThread.title, hasMessages: true },
+    ]);
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    expect(api.openThread).not.toHaveBeenCalledWith(oldThread.id);
+    expect(api.createThread).toHaveBeenCalledWith(project.id, provider.id, undefined, undefined);
+    expect(store.getSnapshot().activeThreadId).toBe(newThread.id);
+    expect(store.getSnapshot().error).toBe("");
+  });
+
+  it("remembers the last set mode and model and applies them to new chats", async () => {
+    localStorage.setItem("arc.agentLastPermissionMode", "yolo");
+    localStorage.setItem(
+      "arc.agentLastModel",
+      JSON.stringify({ providerInstanceId: provider.id, model: modelRef }),
+    );
+    api.setThreadModel.mockImplementation(async (_threadId: string, ref: typeof modelRef | null) => ({
+      ...newThread,
+      permissionMode: "yolo",
+      model: ref ?? undefined,
+    }));
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    expect(api.createThread).toHaveBeenCalledWith(project.id, provider.id, modelRef, undefined);
+    expect(api.setThreadPermissionMode).toHaveBeenCalledWith(newThread.id, "yolo");
+    expect(api.setThreadModel).toHaveBeenCalledWith(newThread.id, modelRef);
+    expect(store.getSnapshot().detail?.thread.permissionMode).toBe("yolo");
+    expect(store.getSnapshot().detail?.thread.model).toEqual(modelRef);
+  });
+
+  it("stores the mode and model the user sets", async () => {
+    const { store } = await import("./store");
+    await store.ensureLoaded();
+    api.openThread.mockResolvedValueOnce(detail());
+    await store.openThread(thread.id);
+    api.setThreadPermissionMode.mockResolvedValueOnce({
+      ...thread,
+      permissionMode: "yolo",
+    });
+    await store.setThreadPermissionMode(thread.id, "yolo");
+    expect(localStorage.getItem("arc.agentLastPermissionMode")).toBe("yolo");
+    api.setThreadModel.mockResolvedValueOnce({ ...thread, model: modelRef });
+    await store.setThreadModel(thread.id, modelRef);
+    expect(JSON.parse(localStorage.getItem("arc.agentLastModel") ?? "null")).toEqual({
+      providerInstanceId: provider.id,
+      model: modelRef,
+    });
   });
 });

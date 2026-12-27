@@ -9,6 +9,7 @@ import type {
 import AgentMarkdown from "./AgentMarkdown";
 import AgentQuestionCard from "./AgentQuestionCard";
 import AgentStatusDot from "../../common/AgentStatusDot";
+import AgentVisualCard from "./AgentVisualCard";
 import { copyText } from "../../../../lib/agents/sanitize";
 
 function formatValue(value: unknown): string {
@@ -48,7 +49,7 @@ function ToolItem({ item }: { item: AgentItem }) {
             />
             Input
           </summary>
-          <pre className="max-h-[calc(var(--space-xs)*65)] overflow-auto mt-[calc(var(--space-sm)-1px)] mb-0 p-sm bg-app-canvas rounded-sm font-code">{formatValue(item.input)}</pre>
+          <pre className="max-h-[calc(var(--space-xs)*65)] overflow-auto scrollbar-none mt-[calc(var(--space-sm)-1px)] mb-0 p-sm bg-app-canvas rounded-sm font-code">{formatValue(item.input)}</pre>
         </details>
       ) : null}
       {item.output !== undefined && item.output !== null ? (
@@ -61,7 +62,7 @@ function ToolItem({ item }: { item: AgentItem }) {
             />
             Output
           </summary>
-          <pre className="max-h-[calc(var(--space-xs)*65)] overflow-auto mt-[calc(var(--space-sm)-1px)] mb-0 p-sm bg-app-canvas rounded-sm font-code">{formatValue(item.output)}</pre>
+          <pre className="max-h-[calc(var(--space-xs)*65)] overflow-auto scrollbar-none mt-[calc(var(--space-sm)-1px)] mb-0 p-sm bg-app-canvas rounded-sm font-code">{formatValue(item.output)}</pre>
         </details>
       ) : null}
     </article>
@@ -194,6 +195,20 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+function AssistantItem({ item }: { item: AgentItem }) {
+  const text = item.text ?? "";
+  return (
+    <article className="agents-message agents-message-assistant block max-w-full text-lg leading-[calc(var(--leading-normal)*1.1)]">
+      {text ? <AgentMarkdown text={text} /> : null}
+      {text ? (
+        <div className="agents-message-actions flex gap-sm mt-xs">
+          <CopyButton text={text} />
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
 function ItemView({ item }: { item: AgentItem }) {
   if (item.kind === "user") {
     const attachments = item.attachments ?? [];
@@ -218,15 +233,14 @@ function ItemView({ item }: { item: AgentItem }) {
     );
   }
   if (item.kind === "assistant") {
+    return <AssistantItem item={item} />;
+  }
+  if (item.kind === "visual") {
     return (
-      <article className="agents-message agents-message-assistant block max-w-full text-lg leading-[calc(var(--leading-normal)*1.1)]">
-        {item.text ? <AgentMarkdown text={item.text} /> : null}
-        {item.text ? (
-          <div className="agents-message-actions flex gap-sm mt-xs">
-            <CopyButton text={item.text} />
-          </div>
-        ) : null}
-      </article>
+      <AgentVisualCard
+        html={item.text ?? ""}
+        title={item.name}
+      />
     );
   }
   if (item.kind === "tool") return <ToolItem item={item} />;
@@ -301,19 +315,25 @@ function AgentTranscript({
   type TranscriptEntry =
     | { kind: "item"; key: string; item: AgentItem }
     | { kind: "question"; key: string; question: AgentQuestion }
-    | { kind: "activity"; key: string; items: AgentItem[] };
+    | { kind: "activity"; key: string; items: AgentItem[] }
+    | { kind: "visuals"; key: string; items: AgentItem[] };
   const renderedEntries = useMemo(() => {
     const output: TranscriptEntry[] = [];
     let group: AgentItem[] = [];
     let groupKey = "";
+    let visuals: AgentItem[] = [];
     const flushGroup = () => {
       if (!group.length) return;
       output.push({ kind: "activity", key: groupKey, items: group });
       group = [];
     };
+    const flushAll = () => {
+      flushGroup();
+      visuals = [];
+    };
     for (const entry of entries) {
       if ("question" in entry) {
-        flushGroup();
+        flushAll();
         output.push({
           kind: "question",
           key: entry.key,
@@ -335,7 +355,7 @@ function AgentTranscript({
         const body =
           item.text && item.text !== item.reasoning ? item.text : undefined;
         if (body) {
-          flushGroup();
+          flushAll();
           output.push({
             kind: "item",
             key: entry.key,
@@ -344,15 +364,23 @@ function AgentTranscript({
         }
         continue;
       }
-      flushGroup();
+      if (item.kind === "visual") {
+        flushGroup();
+        if (!visuals.length) {
+          output.push({ kind: "visuals", key: `visuals:${entry.key}`, items: visuals });
+        }
+        visuals.push(item);
+        continue;
+      }
+      flushAll();
       output.push({ kind: "item", key: entry.key, item });
     }
-    flushGroup();
+    flushAll();
     return output;
   }, [entries]);
   return (
     <div
-      className={`agents-transcript flex-1 w-full max-w-[calc(var(--space-3xl)*30)] min-h-0 mx-auto overflow-y-auto px-3xl py-2xl flex flex-col gap-xl select-text selection:bg-[color-mix(in_srgb,var(--app-accent)_35%,transparent)] selection:text-app-text agents-max-760:px-2xl agents-max-760:py-xl agents-max-760:gap-lg agents-max-520:p-lg agents-max-420:p-sm ${className}`.trim()}
+      className={`agents-transcript flex-1 w-full max-w-[calc(var(--space-3xl)*30)] min-h-0 mx-auto overflow-y-auto scrollbar-none px-3xl py-2xl flex flex-col gap-xl select-text selection:bg-[color-mix(in_srgb,var(--app-accent)_35%,transparent)] selection:text-app-text agents-max-760:px-2xl agents-max-760:py-xl agents-max-760:gap-lg agents-max-520:p-lg agents-max-420:p-sm ${className}`.trim()}
       role="log"
       aria-live={activity ? "off" : "polite"}
       ref={scroller}
@@ -373,6 +401,18 @@ function AgentTranscript({
               question={entry.question}
               onRespond={() => undefined}
               onReject={() => undefined}
+            />
+          );
+        }
+        if (entry.kind === "visuals") {
+          return (
+            <AgentVisualCard
+              key={entry.key}
+              versions={entry.items.map((item) => ({
+                id: item.id,
+                html: item.text ?? "",
+                title: item.name,
+              }))}
             />
           );
         }

@@ -52,12 +52,13 @@ mod subagents;
 mod terminal;
 #[cfg(test)]
 mod test_support;
+mod tool_server;
 mod worktree;
 
 pub(crate) use self::{commands::*, folders::*, lifecycle::*, mcp::*, models::*, terminal::*};
 use self::{
     items::*, ledger::*, questions::*, repair::*, runs::*, runtime::*, state::*, subagents::*,
-    worktree::*,
+    tool_server::*, worktree::*,
 };
 
 const DETECT_CACHE_TTL: Duration = Duration::from_secs(2);
@@ -98,6 +99,7 @@ pub(crate) struct AgentState {
     restart_attempts: Vec<u64>,
     warnings: Vec<String>,
     notify_enabled: bool,
+    html_render_data: bool,
     active_thread: Option<String>,
     terminal_generations: HashMap<String, u32>,
     acp_segments: HashMap<String, (String, String)>,
@@ -105,6 +107,10 @@ pub(crate) struct AgentState {
     model_cache: HashMap<String, ModelCacheEntry>,
     thread_mcp: HashMap<String, Vec<McpServerConfig>>,
     opencode_mcp_applied: HashMap<String, AppliedMcp>,
+    tool_server: Option<ToolServerInfo>,
+    tool_tokens: HashMap<String, ToolToken>,
+    thread_tool_tokens: HashMap<String, String>,
+    suppressed_tools: HashSet<String>,
 }
 
 pub(super) struct RuntimeCommon {
@@ -274,6 +280,7 @@ impl AgentState {
             restart_attempts: Vec::new(),
             warnings,
             notify_enabled: true,
+            html_render_data: false,
             active_thread: None,
             terminal_generations: HashMap::new(),
             acp_segments: HashMap::new(),
@@ -281,6 +288,10 @@ impl AgentState {
             model_cache: HashMap::new(),
             thread_mcp: HashMap::new(),
             opencode_mcp_applied: HashMap::new(),
+            tool_server: None,
+            tool_tokens: HashMap::new(),
+            thread_tool_tokens: HashMap::new(),
+            suppressed_tools: HashSet::new(),
         }
     }
 }
@@ -391,11 +402,18 @@ impl AgentManager {
             .app_data_dir()
             .map_err(|error| format!("Could not resolve app data directory: {error}"))?;
         let store = AgentStore::new(data_dir.join("agent"))?;
-        let state = load_initial_state(store)?;
+        let mut state = load_initial_state(store)?;
         for warning in &state.warnings {
             eprintln!("[agent] warning={warning}");
         }
+        let (listener, port, secret) = tool_server::bind()?;
+        state.tool_server = Some(ToolServerInfo {
+            port,
+            secret: secret.clone(),
+        });
         let inner = Arc::new(Mutex::new(state));
+        let sink: Arc<dyn events::EventSink> = Arc::new(app.clone());
+        tool_server::spawn(sink, Arc::downgrade(&inner), listener, secret);
         spawn_stream_ticker(app.clone(), Arc::downgrade(&inner));
         Ok(Self {
             inner,

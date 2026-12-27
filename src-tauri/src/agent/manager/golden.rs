@@ -11,6 +11,9 @@ const OPENCODE_V1: &str = include_str!("../../../fixtures/agent/opencode-v1.json
 const OPENCODE_V2: &str = include_str!("../../../fixtures/agent/opencode-v2.jsonl");
 const CODEX: &str = include_str!("../../../fixtures/agent/codex.jsonl");
 const ACP: &str = include_str!("../../../fixtures/agent/acp.jsonl");
+const BUILTIN_OPENCODE: &str = include_str!("../../../fixtures/agent/builtin-tools-opencode.jsonl");
+const BUILTIN_CODEX: &str = include_str!("../../../fixtures/agent/builtin-tools-codex.jsonl");
+const BUILTIN_ACP: &str = include_str!("../../../fixtures/agent/builtin-tools-acp.jsonl");
 
 fn frames(raw: &str) -> Vec<Value> {
     raw.lines()
@@ -391,6 +394,61 @@ fn acp_transcript() {
     }
     let state = inner.lock_or_recover();
     assert_acp(&snapshot(&state, &sink));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn opencode_hides_builtin_html_tools() {
+    let (inner, root, sink) = seeded("golden-builtin-opencode");
+    let mut adapter = ProviderAdapter::default();
+    for frame in frames(BUILTIN_OPENCODE) {
+        if let Some(event) = adapter.v2(&frame) {
+            reduce(&sink, &inner, event);
+        }
+    }
+    let state = inner.lock_or_recover();
+    let items = state.items.get("thread-1").cloned().unwrap_or_default();
+    assert!(items.iter().all(|item| item.kind != "tool"));
+    assert!(items
+        .iter()
+        .any(|item| item.text.as_deref() == Some("Done")));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn codex_hides_builtin_html_tools() {
+    let (inner, root, sink) = seeded("golden-builtin-codex");
+    for frame in frames(BUILTIN_CODEX) {
+        handle_codex_notification(&sink, &inner, &frame);
+    }
+    let state = inner.lock_or_recover();
+    let items = state.items.get("thread-1").cloned().unwrap_or_default();
+    assert!(items.iter().all(|item| item.kind != "tool"));
+    assert!(items
+        .iter()
+        .any(|item| item.text.as_deref() == Some("Done")));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn acp_hides_builtin_html_tools() {
+    let (inner, root, sink) = seeded("golden-builtin-acp");
+    {
+        let mut state = inner.lock_or_recover();
+        state.threads[0].provider_instance_id = "grok-default".into();
+        state
+            .acp_sessions
+            .insert("thread-1".into(), "sess-1".into());
+    }
+    for frame in frames(BUILTIN_ACP) {
+        handle_acp_notification(&sink, &inner, &frame);
+    }
+    let state = inner.lock_or_recover();
+    let items = state.items.get("thread-1").cloned().unwrap_or_default();
+    assert!(items.iter().all(|item| item.kind != "tool"));
+    assert!(items
+        .iter()
+        .any(|item| item.text.as_deref() == Some("Done")));
     let _ = std::fs::remove_dir_all(root);
 }
 

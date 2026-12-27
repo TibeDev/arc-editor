@@ -20,6 +20,7 @@ import {
 import { Button, useTransientState } from "../../../../ui";
 import { useAgentsHost } from "../../host";
 import AgentMermaid from "./AgentMermaid";
+import AgentVisualCard from "./AgentVisualCard";
 
 const markdownSchema = {
   ...defaultSchema,
@@ -32,6 +33,68 @@ type HastNode = {
   properties?: Record<string, unknown>;
   children?: HastNode[];
 };
+
+type MdastNode = {
+  type?: string;
+  lang?: string | null;
+  meta?: string | null;
+  value?: string;
+  children?: MdastNode[];
+};
+
+function remarkRenderFences() {
+  return (tree: unknown) => {
+    const convert = (node: MdastNode) => {
+      if (
+        node.type === "code" &&
+        node.lang?.toLowerCase() === "html" &&
+        (node.meta ?? "").trim() === "render"
+      ) {
+        node.lang = "arc-visual";
+        node.meta = null;
+      }
+      for (const child of node.children ?? []) convert(child);
+    };
+    const group = (node: MdastNode) => {
+      if (!node.children) return;
+      for (const child of node.children) group(child);
+      const grouped: MdastNode[] = [];
+      for (let index = 0; index < node.children.length; ) {
+        const current = node.children[index];
+        if (current?.type === "code" && current.lang === "arc-visual") {
+          let end = index + 1;
+          while (
+            end < node.children.length &&
+            node.children[end]?.type === "code" &&
+            node.children[end]?.lang === "arc-visual"
+          ) {
+            end += 1;
+          }
+          if (end - index > 1) {
+            grouped.push({
+              type: "code",
+              lang: "arc-visual-group",
+              meta: null,
+              value: JSON.stringify(
+                node.children.slice(index, end).map((entry) => ({
+                  html: entry.value ?? "",
+                })),
+              ),
+            });
+            index = end;
+            continue;
+          }
+        }
+        if (current) grouped.push(current);
+        index += 1;
+      }
+      node.children = grouped;
+    };
+    const root = tree as MdastNode;
+    convert(root);
+    group(root);
+  };
+}
 
 function classList(node: HastNode): string[] {
   const value = node.properties?.className;
@@ -173,7 +236,7 @@ function markdownClassesPlugin() {
             addClasses(node, "px-xs py-px border border-app-border-subtle rounded-sm bg-app-surface font-code text-md");
           }
         } else if (tag === "table") {
-          addClasses(node, "block w-max max-w-full my-lg overflow-x-auto border-collapse text-md");
+          addClasses(node, "block w-max max-w-full my-lg overflow-x-auto scrollbar-none border-collapse text-md");
         } else if (tag === "th" || tag === "td") {
           const align = typeof properties.align === "string" ? properties.align : "";
           const alignment =
@@ -195,7 +258,7 @@ function markdownClassesPlugin() {
           addClasses(node, "mt-xl pt-lg border-t border-app-border text-app-secondary text-md");
         }
         if (classes.includes("katex-display")) {
-          addClasses(node, "my-lg py-xs overflow-x-auto overflow-y-hidden");
+          addClasses(node, "my-lg py-xs overflow-x-auto overflow-y-hidden scrollbar-none");
         }
         if (classes.includes("sr-only")) {
           addClasses(node, "sr-only");
@@ -278,6 +341,24 @@ function textFromNode(node: ReactNode): string {
   return "";
 }
 
+function parseVisualVersions(raw: string): { id: string; html: string }[] | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const versions = parsed.flatMap((entry, index) => {
+      if (typeof entry !== "object" || entry === null) return [];
+      const html = (entry as { html?: unknown }).html;
+      if (typeof html === "string") {
+        return [{ id: `fence-${index}`, html }];
+      }
+      return [];
+    });
+    return versions.length === parsed.length && versions.length ? versions : null;
+  } catch {
+    return null;
+  }
+}
+
 function CodeBlock({ children, code }: { children: ReactNode; code: string }) {
   const { active: copied, show } = useTransientState();
   return (
@@ -296,7 +377,7 @@ function CodeBlock({ children, code }: { children: ReactNode; code: string }) {
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
       </Button>
-      <pre className="m-0! p-lg! pr-3xl! overflow-x-auto rounded-md bg-app-raised border border-app-border-subtle font-code text-md leading-[calc(var(--leading-normal)*1.033333)]">{children}</pre>
+      <pre className="m-0! p-lg! pr-3xl! overflow-x-auto scrollbar-none rounded-md bg-app-raised border border-app-border-subtle font-code text-md leading-[calc(var(--leading-normal)*1.033333)]">{children}</pre>
     </div>
   );
 }
@@ -312,7 +393,7 @@ export default function AgentMarkdown({ text }: { text: string }) {
   return (
     <div className="agents-markdown min-w-0 text-app-text leading-[calc(var(--leading-normal)*1.1)] select-text selection:bg-[color-mix(in_srgb,var(--app-accent)_35%,transparent)] selection:text-app-text *:first:mt-0 *:last:mb-0">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath, remarkSmartypants, remarkGemoji]}
+        remarkPlugins={[remarkRenderFences, remarkGfm, remarkMath, remarkSmartypants, remarkGemoji]}
         remarkRehypeOptions={{ clobberPrefix: "" }}
         rehypePlugins={[
           rehypeRaw,
@@ -403,6 +484,19 @@ export default function AgentMarkdown({ text }: { text: string }) {
                   : "";
               if (className.split(/\s+/).includes("language-mermaid")) {
                 return <AgentMermaid code={textFromNode(children.props.children)} />;
+              }
+              if (className.split(/\s+/).includes("language-arc-visual")) {
+                return (
+                  <AgentVisualCard
+                    html={textFromNode(children.props.children).replace(/\n$/, "")}
+                  />
+                );
+              }
+              if (className.split(/\s+/).includes("language-arc-visual-group")) {
+                const versions = parseVisualVersions(
+                  textFromNode(children.props.children).replace(/\n$/, ""),
+                );
+                if (versions) return <AgentVisualCard versions={versions} />;
               }
             }
             const code = textFromNode(children);

@@ -49,6 +49,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # Compile OpenSSL (used by web-push) into the app: CI runners and user machines have none.
 openssl = { version = "0.10", features = ["vendored"] }
 
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

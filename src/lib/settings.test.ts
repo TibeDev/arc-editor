@@ -152,6 +152,7 @@ describe("loadSettings", () => {
       terminalFontFamily: 42,
       agentEnabledProviderIds: ["a", 3, "", "b"],
       agentHiddenModelIds: ["provider/model", 7, "", "other/model"],
+      agentHtmlRenderData: "yes",
       agentSidebarWidth: "300",
       editorBackgroundImage: null,
       appTheme: "not a valid theme id",
@@ -163,6 +164,7 @@ describe("loadSettings", () => {
     expect(settings.terminalFontFamily).toBe(DEFAULT_SETTINGS.terminalFontFamily);
     expect(settings.agentEnabledProviderIds).toEqual(["a", "b"]);
     expect(settings.agentHiddenModelIds).toEqual(["provider/model", "other/model"]);
+    expect(settings.agentHtmlRenderData).toBe(DEFAULT_SETTINGS.agentHtmlRenderData);
     expect(settings.agentSidebarWidth).toBe(DEFAULT_SETTINGS.agentSidebarWidth);
     expect(settings.editorBackgroundImage).toBe("");
     expect(settings.appTheme).toBe(DEFAULT_SETTINGS.appTheme);

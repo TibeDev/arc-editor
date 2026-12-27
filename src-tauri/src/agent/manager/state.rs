@@ -95,9 +95,9 @@ pub(super) fn thread_has_messages(state: &AgentState, thread_id: &str) -> bool {
     }
 }
 
-pub(super) fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) {
+pub(super) fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) -> bool {
     if state.loaded_threads.contains(thread_id) {
-        return;
+        return false;
     }
     match state.store.read_records(thread_id) {
         Ok(records) => {
@@ -112,6 +112,7 @@ pub(super) fn ensure_thread_loaded(state: &mut AgentState, thread_id: &str) {
             state.items.entry(thread_id.to_string()).or_default();
         }
     }
+    true
 }
 
 pub(super) struct Purged {
@@ -126,6 +127,7 @@ pub(super) fn purge_thread(state: &mut AgentState, thread_id: &str) -> Purged {
     state.loaded_threads.remove(thread_id);
     state.acp_sessions.remove(thread_id);
     state.acp_segments.remove(thread_id);
+    revoke_tool_tokens_for_thread(state, thread_id);
     let approvals: Vec<_> = state
         .approvals
         .extract_if(|_, approval| approval.thread_id == thread_id)

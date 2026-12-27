@@ -9,6 +9,7 @@ import type {
 import { MessagesSquare, Plus, X } from "lucide-react";
 import { agentsApi } from "../../../lib/agents/api";
 import { store, sourceOfId } from "../../../lib/agents/store";
+import { lastModelPreference } from "../../../lib/agents/preferences";
 import { ensureProjectTrusted } from "../../../lib/agents/trust";
 import type { IssueChatSeed, OpenInEditor } from "../../../lib/agents/types";
 import type { AgentProject, AgentProviderInstance } from "../../../lib/agents/types";
@@ -610,6 +611,7 @@ export default function AgentsWorkspace({
       ) {
         await store.openThreadForProject(projectId, draft.id);
       }
+      await store.applyChatPreferences(draft.id);
     } else {
       const source = project?.sourceId ?? sourceOfId(projectId);
       if (source && !current.providers.some((provider) => provider.sourceId === source || sourceOfId(provider.id) === source)) {
@@ -632,6 +634,12 @@ export default function AgentsWorkspace({
       const protocolProviders = providers.filter(
         (entry) => entry.kind !== "terminal",
       );
+      const modelPreference = lastModelPreference();
+      const preferredProvider = modelPreference
+        ? protocolProviders.find(
+            (entry) => entry.id === modelPreference.providerInstanceId,
+          )
+        : undefined;
       const previous =
         current.detail?.thread ??
         current.threads.find((thread) => thread.id === current.activeThreadId);
@@ -641,11 +649,13 @@ export default function AgentsWorkspace({
           )
         : undefined;
       const provider =
+        preferredProvider ??
         previousProvider ??
         protocolProviders[0] ??
         (terminalAvailable ? providers[0] : undefined);
-      const model =
-        previous && provider && previous.providerInstanceId === provider.id
+      const model = preferredProvider
+        ? modelPreference?.model
+        : previous && provider && previous.providerInstanceId === provider.id
           ? previous.model
           : undefined;
       if (provider) {

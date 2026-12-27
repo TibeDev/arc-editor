@@ -213,6 +213,9 @@ pub(super) fn append_subagent_item(
     subagent: &AgentSubagent,
     mut item: AgentItem,
 ) {
+    if is_builtin_tool_item(&item) {
+        return;
+    }
     item.subagent_id = Some(subagent.id.clone());
     item.id = format!("{}:{}", subagent.id, item.id);
     upsert_item(sink, state, &subagent.thread_id, item);

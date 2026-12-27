@@ -16,6 +16,11 @@ pub fn agent_notification_prefs_set(state: State<'_, AgentManager>, enabled: boo
 }
 
 #[tauri::command]
+pub fn agent_html_render_prefs_set(state: State<'_, AgentManager>, enabled: bool) {
+    state.lock().html_render_data = enabled;
+}
+
+#[tauri::command]
 pub fn agent_active_thread_set(state: State<'_, AgentManager>, thread_id: Option<String>) {
     state.lock().active_thread = thread_id;
 }
@@ -482,8 +487,9 @@ pub(crate) async fn local_agent_thread_open(
         let mut state = state.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
-        ensure_thread_loaded(&mut state, &thread_id);
-        repair_loaded_thread(&mut state, &thread_id);
+        if ensure_thread_loaded(&mut state, &thread_id) {
+            repair_loaded_thread(&mut state, &thread_id);
+        }
         state.threads[index].last_visited_at = Some(iso_now());
         save_threads(&state)?;
         (state.threads[index].clone(), index)
@@ -568,8 +574,9 @@ pub(crate) fn local_agent_subagent_open(
         .get(&subagent_id)
         .cloned()
         .ok_or_else(|| "Subagent not found.".to_string())?;
-    ensure_thread_loaded(&mut state, &subagent.thread_id);
-    repair_loaded_thread(&mut state, &subagent.thread_id);
+    if ensure_thread_loaded(&mut state, &subagent.thread_id) {
+        repair_loaded_thread(&mut state, &subagent.thread_id);
+    }
     let items = state
         .items
         .get(&subagent.thread_id)
@@ -894,7 +901,7 @@ pub(crate) async fn local_agent_thread_send(
     if driver.is_acp() {
         return acp_send(&app, state, thread_id, text, model, attachments);
     }
-    let (run_id, thread, project, api, seed) = {
+    let (run_id, thread, project, api, seed, html_render_data) = {
         let mut state = state.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -916,6 +923,7 @@ pub(crate) async fn local_agent_thread_send(
             state.threads[index].model = model.clone();
         }
         let opened = open_run(&app, &mut state, &thread_id, &text, "local", &attachments)?;
+        mint_tool_token(&mut state, &thread_id, &opened.run.id);
         let seed = {
             let label = state
                 .providers
@@ -925,7 +933,14 @@ pub(crate) async fn local_agent_thread_send(
                 .unwrap_or_default();
             build_pending_handoff(&state, &thread_id, &project, &label)
         };
-        (opened.run.id, opened.thread, project, api, seed)
+        (
+            opened.run.id,
+            opened.thread,
+            project,
+            api,
+            seed,
+            state.html_render_data,
+        )
     };
     if let Err(error) = opencode::health(&api) {
         fail_run(
@@ -970,8 +985,9 @@ pub(crate) async fn local_agent_thread_send(
         fail_run(&app, &state.inner, &thread_id, &run_id, &error);
         return Err(error);
     }
-    let outgoing = with_instructions(
+    let outgoing = with_preferences(
         thread.instructions.as_deref(),
+        html_render_data,
         handoff::compose(seed.as_ref(), &text),
     );
     let message_id = match opencode::send_prompt(

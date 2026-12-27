@@ -87,13 +87,14 @@ Press `Ctrl+Shift+A`, add a project, grant trust, choose a provider, and chat.
 - **Worktrees:** first chat uses the project folder; later chats use detached worktrees under Arc app data. Open a worktree from the chat's branch icon.
 - **Trust:** consent, not a sandbox. Providers run with your OS user permissions. Default mode is Supervised with native approval rules.
 - **Data:** chats and transcripts stay in Arc app data. Skills and MCP config stay provider-native. One provider process runs at a time.
+- **Visual replies:** protocol providers get a built-in `arc_preview` tool server with `render_html(title?, html)` for self-contained HTML visuals. Terminal providers and plain chat replies can use a ` ```html render ` fence; plain ` ```html ` blocks stay code. Arc injects a small theme-aware visual kit (`.arc-card`, `.arc-grid`, `.arc-stat`, `.arc-table`, `.arc-badge`, `.arc-callout`, `.arc-progress`, `.arc-bars`, and helpers) and the active theme CSS variables into every visual iframe. Multiple visual outputs produced together collapse into one card with a version dropdown, and visuals fit their content height. Settings → Agents → Replies has **Use HTML renders for data** to tell agents to present charts, tables, metrics, and comparisons as HTML visuals.
 
 ## Remote Development
 
 Open **Settings → Remote** and enable the server. Arc shows one access link and a QR code.
 
 - Pair new devices for 7 days; use **Reset link** to pair another. Up to 20 devices.
-- Remote UI: read-only Files for the open desktop folder, Issues, and Agents.
+- Remote UI: read-only Files for the open desktop folder, Issues, and Agents. Agent visual replies render in the shared Agents UI.
 - Works on the local machine and Tailscale. Enable **Allow home network access** for LAN.
 - For a public HTTPS route, set `publicHost` in `remote.json`. Dictation needs the HTTPS link.
 - Treat the link like a password. Anyone with it can read the workspace and control agents. Do not port-forward Arc to the public internet.

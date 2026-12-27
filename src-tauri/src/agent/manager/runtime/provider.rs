@@ -159,7 +159,14 @@ impl ProviderAdapter {
                     }
                     _ => {}
                 }
+                if item.name.is_none() {
+                    item.name = data.get("name").and_then(Value::as_str).map(str::to_string);
+                }
+                let suppressed = item.name.as_deref().is_some_and(is_builtin_tool_name);
                 self.tools.insert(key, item.clone());
+                if suppressed {
+                    return None;
+                }
                 Some(ProviderEvent::Item {
                     session,
                     item: Box::new(item),
@@ -537,6 +544,12 @@ pub(in crate::agent::manager) fn reduce(
         }
         ProviderEvent::Item { session, item } => {
             let mut item = *item;
+            if item.kind == "tool"
+                && (is_builtin_tool_item(&item) || state.suppressed_tools.contains(&item.id))
+            {
+                state.suppressed_tools.insert(item.id);
+                return;
+            }
             if let Some(sub) = child_for(&state, &session) {
                 item.run_id = active_run_id(&state, &sub.thread_id).unwrap_or_default();
                 append_subagent_item(sink, &mut state, &sub, item);
@@ -837,6 +850,10 @@ pub(in crate::agent::manager) fn reduce(
             upsert_child(sink, &mut state, id, parent, title, agent, status, activity);
         }
         ProviderEvent::ToolItem { session, item } => {
+            if is_builtin_tool_item(&item) || state.suppressed_tools.contains(&item.id) {
+                state.suppressed_tools.insert(item.id);
+                return;
+            }
             if let Some(sub) = child_for(&state, &session) {
                 end_acp_segment(&mut state, &sub.id);
                 set_subagent_status(
@@ -853,6 +870,15 @@ pub(in crate::agent::manager) fn reduce(
             }
         }
         ProviderEvent::ToolUpdate { session, tool } => {
+            let builtin = tool
+                .name
+                .as_deref()
+                .or(tool.title.as_deref())
+                .is_some_and(is_builtin_tool_name);
+            if builtin || state.suppressed_tools.contains(&tool.id) {
+                state.suppressed_tools.insert(tool.id);
+                return;
+            }
             if let Some(sub) = child_for(&state, &session) {
                 let item_id = format!("{}:{}", sub.id, tool.id);
                 let existing = state

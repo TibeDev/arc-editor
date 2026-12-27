@@ -564,6 +564,9 @@ pub(in crate::agent::manager) fn apply_subagent_event(
                 return;
             };
             if let Some(item) = part_item(part, &run_id) {
+                if state.suppressed_tools.contains(&item.id) {
+                    return;
+                }
                 append_subagent_item(sink, state, subagent, item);
             }
         }
@@ -742,6 +745,10 @@ pub(in crate::agent::manager) fn apply_event(
                 return;
             }
             if let Some(item) = part_item(part, &run_id) {
+                if is_builtin_tool_item(&item) || state.suppressed_tools.contains(&item.id) {
+                    state.suppressed_tools.insert(item.id);
+                    return;
+                }
                 upsert_item(sink, &mut state, &thread_id, item);
             }
         }
