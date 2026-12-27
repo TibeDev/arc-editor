@@ -45,15 +45,22 @@ function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="theme-maker-control">
-      <span className="theme-maker-control-label">{label}</span>
-      <div className="theme-maker-segmented" role="group" aria-label={label}>
+    <div className="theme-maker-control flex flex-col gap-xs mt-lg">
+      <span className="theme-maker-control-label text-app-muted text-sm">
+        {label}
+      </span>
+      <div
+        className="theme-maker-segmented flex flex-wrap gap-xs"
+        role="group"
+        aria-label={label}
+      >
         {options.map((option) => (
           <Button
             key={option.value}
             size="sm"
             variant={value === option.value ? "secondary" : "ghost"}
             aria-pressed={value === option.value}
+            className="flex-auto aria-pressed:border-app-accent"
             onClick={() => onChange(option.value)}
           >
             {option.label}
@@ -188,13 +195,18 @@ export default function ThemeMaker({
   const sourceValue = themes.some((entry) => entry.id === theme.id) ? theme.id : "";
 
   return (
-    <aside ref={panelRef} popover="manual" className="theme-maker-panel" aria-label="Theme maker">
-      <header className="theme-maker-panel-header">
-        <div className="theme-maker-panel-title">
+    <aside
+      ref={panelRef}
+      popover="manual"
+      className="theme-maker-panel fixed right-xl bottom-xl z-popover flex flex-col overflow-hidden border border-app-border rounded-xl bg-app-surface text-app-text shadow-md text-md"
+      aria-label="Theme maker"
+    >
+      <header className="theme-maker-panel-header flex-none flex items-center flex-wrap gap-sm min-h-control-lg px-lg py-sm border-b border-app-border bg-app-raised">
+        <div className="theme-maker-panel-title flex items-center gap-xs flex-none text-md font-medium">
           <Palette size={15} />
           <strong>Theme maker</strong>
         </div>
-        <div className="theme-maker-panel-source">
+        <div className="theme-maker-panel-source flex items-center justify-end gap-xs min-w-0">
           <Select
             ariaLabel="Base theme"
             size="sm"
@@ -207,7 +219,7 @@ export default function ThemeMaker({
             <Plus size={15} />
           </IconButton>
         </div>
-        <div className="theme-maker-panel-actions">
+        <div className="theme-maker-panel-actions flex-none flex items-center gap-xs">
           <IconButton
             label={collapsed ? "Expand theme maker" : "Collapse theme maker"}
             size="sm"
@@ -223,8 +235,12 @@ export default function ThemeMaker({
       </header>
       {!collapsed && (
         <>
-          <div className="theme-maker-panel-body">
-            <div className="theme-maker-tabs" role="tablist" aria-label="Theme editor">
+          <div className="theme-maker-panel-body flex-auto min-h-0 flex flex-col overflow-hidden">
+            <div
+              className="theme-maker-tabs flex-none flex items-center gap-xs px-lg pt-sm pb-0 border-b border-app-border"
+              role="tablist"
+              aria-label="Theme editor"
+            >
               <Button
                 role="tab"
                 id="theme-maker-tab-generate"
@@ -232,6 +248,7 @@ export default function ThemeMaker({
                 aria-controls="theme-maker-panel-generate"
                 variant={tab === "generate" ? "secondary" : "ghost"}
                 size="sm"
+                className="rounded-t-sm rounded-b-none"
                 onClick={() => {
                   dismissError();
                   setTab("generate");
@@ -246,6 +263,7 @@ export default function ThemeMaker({
                 aria-controls="theme-maker-panel-customize"
                 variant={tab === "customize" ? "secondary" : "ghost"}
                 size="sm"
+                className="rounded-t-sm rounded-b-none"
                 onClick={() => {
                   dismissError();
                   setTab("customize");
@@ -254,7 +272,7 @@ export default function ThemeMaker({
                 Customize
               </Button>
             </div>
-            <div className="theme-maker-scroll">
+            <div className="theme-maker-scroll flex-auto min-h-0 overflow-y-auto p-lg">
               <section
                 id="theme-maker-panel-generate"
                 role="tabpanel"
@@ -262,7 +280,7 @@ export default function ThemeMaker({
                 hidden={tab !== "generate"}
                 className="theme-maker-tabpanel"
               >
-                <div className="theme-maker-seed">
+                <div className="theme-maker-seed grid items-center gap-sm min-h-control-md text-app-secondary text-sm">
                   <span>Background</span>
                   <ThemeColorPicker
                     label="Background"
@@ -270,7 +288,7 @@ export default function ThemeMaker({
                     onChange={(value) => changeOptions({ background: value })}
                   />
                 </div>
-                <div className="theme-maker-seed">
+                <div className="theme-maker-seed grid items-center gap-sm min-h-control-md text-app-secondary text-sm">
                   <span>Accent</span>
                   <ThemeColorPicker
                     label="Accent"
@@ -288,12 +306,13 @@ export default function ThemeMaker({
                   ]}
                   onChange={(value) => changeOptions({ contrast: value })}
                 />
-                <div className="theme-maker-control">
-                  <label className="theme-maker-control-label" htmlFor="theme-maker-saturation">
+                <div className="theme-maker-control flex flex-col gap-xs mt-lg">
+                  <label className="theme-maker-control-label text-app-muted text-sm" htmlFor="theme-maker-saturation">
                     Saturation
                   </label>
-                  <div className="theme-maker-range">
+                  <div className="theme-maker-range flex items-center gap-sm">
                     <input
+                      className="flex-auto w-full min-w-0 h-xs m-0 p-0 border-0 rounded-pill bg-app-border accent-app-accent appearance-none cursor-pointer"
                       id="theme-maker-saturation"
                       type="range"
                       min="0"
@@ -301,7 +320,7 @@ export default function ThemeMaker({
                       value={options.saturation}
                       onChange={(event) => changeOptions({ saturation: Number(event.target.value) })}
                     />
-                    <span>{options.saturation}</span>
+                    <span className="text-app-muted text-sm text-right">{options.saturation}</span>
                   </div>
                 </div>
                 <Segmented<ThemeColorfulness>
@@ -343,10 +362,10 @@ export default function ThemeMaker({
                 className="theme-maker-tabpanel"
               >
                 {THEME_COLOR_GROUPS.map((group) => (
-                  <section className="theme-color-group" key={group.name}>
-                    <h2>{group.name}</h2>
+                  <section className="theme-color-group pt-sm pb-lg px-0 border-b border-app-border" key={group.name}>
+                    <h2 className="mx-0 mt-0 mb-sm text-app-muted text-xs font-medium">{group.name}</h2>
                     {group.keys.map((key) => (
-                      <div className="theme-color-row" key={key}>
+                      <div className="theme-color-row h-control-sm grid items-center gap-sm text-inherit text-sm capitalize select-none" key={key}>
                         <span>{COLOR_LABELS(key)}</span>
                         <ThemeColorPicker
                           label={key}
@@ -360,7 +379,7 @@ export default function ThemeMaker({
               </section>
             </div>
           </div>
-          <footer className="theme-maker-panel-footer">
+          <footer className="theme-maker-panel-footer flex-none flex flex-col gap-sm p-lg border-t border-app-border bg-app-raised">
             <Field
               label="Theme name"
               htmlFor="theme-maker-name"
@@ -377,8 +396,8 @@ export default function ThemeMaker({
                 }}
               />
             </Field>
-            <div className="theme-maker-footer-actions">
-              <Button variant="primary" onClick={() => save(false)} disabled={!canSave}>
+            <div className="theme-maker-footer-actions flex items-center gap-sm">
+              <Button variant="primary" className="flex-auto" onClick={() => save(false)} disabled={!canSave}>
                 <Save size={14} />
                 Save
               </Button>
@@ -397,7 +416,7 @@ export default function ThemeMaker({
               </IconButton>
             </div>
             <Button
-              className="theme-maker-build"
+              className="theme-maker-build w-full"
               onClick={onOpenBuilder}
             >
               <Sparkles size={14} />

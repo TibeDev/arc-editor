@@ -114,9 +114,13 @@ jobs:
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view beta --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create beta --repo "$GITHUB_REPOSITORY" --prerelease \
-              --title "Beta channel" --notes "Points to the latest beta build."
+          gh release view nightly --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create nightly --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "Nightly channel" --notes "Points to the latest nightly build."
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --pattern latest.json --output /tmp/latest.json --clobber
+          gh release upload nightly /tmp/latest.json --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view beta --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create beta --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "Beta channel (legacy)" --notes "Points to the latest nightly build for apps installed before the nightly rename."
           gh release upload beta /tmp/latest.json --repo "$GITHUB_REPOSITORY" --clobber

@@ -59,6 +59,7 @@ for (const command of Object.keys(allowlist.unusedCommands ?? {})) {
   }
 }
 
+const ignoredPaths = new Set(allowlist.paths ?? []);
 const ignoredPathPrefixes = allowlist.pathPrefixes ?? [];
 function pathExists(token, doc) {
   const clean = token.replace(/[:#].*$/, "").replace(/\/$/, "");
@@ -80,7 +81,7 @@ for (const doc of docs) {
   const text = read(doc).replaceAll(/```[\s\S]*?```/g, "");
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
     const token = match[1].trim();
-    if (looksLikePath(token) && !pathExists(token, doc)) failures.push(`${doc}: path \`${token}\` does not exist`);
+    if (looksLikePath(token) && !ignoredPaths.has(token) && !pathExists(token, doc)) failures.push(`${doc}: path \`${token}\` does not exist`);
     if (commandPrefix.test(token) && !knownCommands.has(token) && !(allowlist.notCommands ?? []).includes(token)) {
       failures.push(`${doc}: \`${token}\` looks like a Tauri command but is not in generate_handler! or the remote RPC table`);
     }

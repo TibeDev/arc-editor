@@ -122,17 +122,17 @@ export function SplitContainer({
   return (
     <div
       ref={container}
-      className={`split-container ${node.direction}`}
+      className={`split-container min-w-0 min-h-0 w-full h-full grid overflow-hidden ${node.direction}`}
       style={
         node.direction === "vertical"
           ? { gridTemplateColumns: template }
           : { gridTemplateRows: template }
       }
     >
-      <div className="split-child">{first}</div>
+      <div className="split-child min-w-0 min-h-0 flex overflow-hidden">{first}</div>
       <div
         tabIndex={0}
-        className={`split-divider ${node.direction}`}
+        className={`split-divider relative z-split bg-app-border touch-none select-none transition-colors duration-fast ease-standard hover:bg-app-accent active:bg-app-accent ${node.direction === "vertical" ? "cursor-col-resize" : "cursor-row-resize"}`}
         role="separator"
         aria-orientation={
           node.direction === "vertical" ? "vertical" : "horizontal"
@@ -140,9 +140,9 @@ export function SplitContainer({
         onPointerDown={onPointerDown}
         onMouseDown={onMouseDown}
       >
-        <span />
+        <span className="hidden" />
       </div>
-      <div className="split-child">{second}</div>
+      <div className="split-child min-w-0 min-h-0 flex overflow-hidden">{second}</div>
     </div>
   );
 }

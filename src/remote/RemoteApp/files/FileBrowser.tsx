@@ -34,6 +34,25 @@ type OpenedFile = {
   error: string;
 };
 
+const CENTER_CLASSES =
+  "remote-center flex h-full flex-col items-center justify-center gap-[10px] p-2xl text-center text-app-muted";
+const CENTER_TEXT_CLASSES = "m-0 max-w-[420px] text-sm leading-[1.6]";
+const FILES_CLASSES = "flex flex-col min-h-0 h-full overflow-hidden bg-app-canvas";
+const FILE_BAR_CLASSES =
+  "flex flex-wrap items-center gap-[calc(var(--space-xs)_*_0.5)] min-h-[34px] border-b border-app-border px-[6px] py-xs";
+const CRUMB_CLASSES =
+  "inline-flex min-h-[44px] items-center gap-[7px] rounded-sm bg-transparent px-[10px] py-0 text-sm text-app-muted no-underline hover:bg-app-hover hover:text-app-text";
+const ENTRY_CLASSES =
+  "flex w-full min-h-[48px] items-center gap-[9px] rounded-sm bg-transparent px-[10px] py-0 text-left text-lg text-app-text hover:bg-app-hover hover:text-app-text active:bg-app-selected active:hover:bg-app-hover";
+const ERROR_CLASSES =
+  "remote-error px-[calc(var(--space-sm)_+_var(--space-xs))] py-[10px] text-sm whitespace-pre-wrap text-app-error";
+const NOTE_CLASSES =
+  "remote-note px-[calc(var(--space-sm)_+_var(--space-xs))] py-[10px] text-sm text-app-muted";
+const CODE_CLASSES =
+  "flex-1 min-h-0 m-0 overflow-auto bg-app-canvas font-code text-sm leading-[1.6] whitespace-pre text-app-text";
+const IMAGE_CLASSES =
+  "flex flex-1 min-h-0 items-center justify-center overflow-auto p-lg";
+const FILE_ICON_CLASS = "text-app-muted";
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"]);
 
 function isImagePath(path: string) {
@@ -54,17 +73,17 @@ const PRESENTATION_EXTENSIONS = new Set(["ppt", "pptx", "pptm", "pps", "ppsx", "
 
 function FileIcon({ path }: { path: string }) {
   const extension = extensionOf(path);
-  if (isImagePath(path)) return <FileImage size={16} />;
-  if (AUDIO_EXTENSIONS.has(extension)) return <FileAudio size={16} />;
-  if (VIDEO_EXTENSIONS.has(extension)) return <FileVideo size={16} />;
-  if (extension === "pdf") return <FileText size={16} />;
-  if (DOCUMENT_EXTENSIONS.has(extension)) return <FileText size={16} />;
-  if (SPREADSHEET_EXTENSIONS.has(extension)) return <FileSpreadsheet size={16} />;
-  if (PRESENTATION_EXTENSIONS.has(extension)) return <Presentation size={16} />;
-  if (CODE_EXTENSIONS.has(extension)) return <FileCode size={16} />;
-  if (TEXT_EXTENSIONS.has(extension)) return <FileText size={16} />;
-  if (ARCHIVE_EXTENSIONS.has(extension)) return <FileArchive size={16} />;
-  return <File size={16} />;
+  if (isImagePath(path)) return <FileImage size={16} className={FILE_ICON_CLASS} />;
+  if (AUDIO_EXTENSIONS.has(extension)) return <FileAudio size={16} className={FILE_ICON_CLASS} />;
+  if (VIDEO_EXTENSIONS.has(extension)) return <FileVideo size={16} className={FILE_ICON_CLASS} />;
+  if (extension === "pdf") return <FileText size={16} className={FILE_ICON_CLASS} />;
+  if (DOCUMENT_EXTENSIONS.has(extension)) return <FileText size={16} className={FILE_ICON_CLASS} />;
+  if (SPREADSHEET_EXTENSIONS.has(extension)) return <FileSpreadsheet size={16} className={FILE_ICON_CLASS} />;
+  if (PRESENTATION_EXTENSIONS.has(extension)) return <Presentation size={16} className={FILE_ICON_CLASS} />;
+  if (CODE_EXTENSIONS.has(extension)) return <FileCode size={16} className={FILE_ICON_CLASS} />;
+  if (TEXT_EXTENSIONS.has(extension)) return <FileText size={16} className={FILE_ICON_CLASS} />;
+  if (ARCHIVE_EXTENSIONS.has(extension)) return <FileArchive size={16} className={FILE_ICON_CLASS} />;
+  return <File size={16} className={FILE_ICON_CLASS} />;
 }
 
 function formatSize(size: number) {
@@ -104,6 +123,13 @@ const SKIP_HIGHLIGHT_EXTENSIONS = new Set(["md", "mdx", "txt", "log", "csv"]);
 
 type HighlightSegment = { text: string; className?: string };
 
+const TOKEN_CLASSES = {
+  keyword: "remote-tok-keyword text-app-syntax-keyword",
+  string: "remote-tok-string text-app-syntax-string",
+  number: "remote-tok-number text-app-syntax-number",
+  comment: "remote-tok-comment text-app-muted italic",
+} satisfies Record<string, string>;
+
 function highlightSegments(path: string, text: string): HighlightSegment[] {
   const extension = extensionOf(path);
   if (SKIP_HIGHLIGHT_EXTENSIONS.has(extension)) return [{ text }];
@@ -132,7 +158,7 @@ function highlightSegments(path: string, text: string): HighlightSegment[] {
   for (const match of text.matchAll(pattern)) {
     const value = match[0];
     if (!value) continue;
-    let className = "";
+    let className: keyof typeof TOKEN_CLASSES | "" = "";
     if (
       value.startsWith("//") ||
       value.startsWith("/*") ||
@@ -149,7 +175,7 @@ function highlightSegments(path: string, text: string): HighlightSegment[] {
     if (!className) continue;
     const from = match.index ?? 0;
     if (from > cursor) segments.push({ text: text.slice(cursor, from) });
-    segments.push({ text: value, className: `remote-tok-${className}` });
+    segments.push({ text: value, className: TOKEN_CLASSES[className] });
     cursor = from + value.length;
   }
   if (cursor < text.length) segments.push({ text: text.slice(cursor) });
@@ -159,8 +185,8 @@ function highlightSegments(path: string, text: string): HighlightSegment[] {
 function CodeView({ text, path }: { text: string; path: string }) {
   const segments = useMemo(() => highlightSegments(path, text), [path, text]);
   return (
-    <pre className="remote-code" aria-label={path}>
-      <code>
+    <pre className={["remote-code", CODE_CLASSES].join(" ")} aria-label={path}>
+      <code className="block px-[calc(var(--space-sm)_+_var(--space-xs))] py-[10px]">
         {segments.map((segment, index) =>
           segment.className ? (
             <span key={index} className={segment.className}>
@@ -298,8 +324,8 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
 
   if (!workspace) {
     return (
-      <div className="remote-center">
-        <p>No workspace is open in Arc. Open a folder on the desktop.</p>
+      <div className={CENTER_CLASSES}>
+        <p className={CENTER_TEXT_CLASSES}>No workspace is open in Arc. Open a folder on the desktop.</p>
       </div>
     );
   }
@@ -309,37 +335,37 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
 
   if (opened) {
     return (
-      <div className="remote-files">
-        <div className="remote-file-toolbar">
+      <div className={["remote-files", FILES_CLASSES].join(" ")}>
+        <div className={["remote-file-toolbar", FILE_BAR_CLASSES].join(" ")}>
           <button
             type="button"
-            className="remote-icon"
+            className={["remote-icon", CRUMB_CLASSES].join(" ")}
             aria-label="Back to folder"
             onClick={() => setOpened(null)}
           >
             <ArrowLeft size={18} />
           </button>
-          <span className="remote-file-title">
+          <span className="remote-file-title flex-1 min-w-0 truncate text-lg text-app-text">
             {opened.path.split("/").filter(Boolean).pop() ?? opened.path}
           </span>
           <button
             type="button"
-            className="remote-icon"
+            className={["remote-icon", CRUMB_CLASSES].join(" ")}
             onClick={() => void download(opened.path)}
           >
             Download
           </button>
         </div>
         {opened.error ? (
-          <div className="remote-error" role="alert">
+          <div className={ERROR_CLASSES} role="alert">
             {opened.error}
           </div>
         ) : opened.image ? (
-          <div className="remote-image">
+          <div className={["remote-image", IMAGE_CLASSES].join(" ")}>
             {opened.imageUrl ? (
-              <img src={opened.imageUrl} alt={opened.path} />
+              <img className="max-w-full max-h-full object-contain" src={opened.imageUrl} alt={opened.path} />
             ) : (
-              <div className="remote-note" role="status">
+              <div className={["remote-note", NOTE_CLASSES].join(" ")} role="status">
                 Loading…
               </div>
             )}
@@ -357,36 +383,36 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
     segments.at(-1) || workspaceName;
 
   return (
-    <div className="remote-files">
-      <div className="remote-file-toolbar">
+    <div className={["remote-files", FILES_CLASSES].join(" ")}>
+      <div className={["remote-file-toolbar", FILE_BAR_CLASSES].join(" ")}>
         <button
           type="button"
-          className="remote-icon"
+          className={["remote-icon", CRUMB_CLASSES].join(" ")}
           aria-label="Up one folder"
           disabled={!path}
           onClick={() => setPath(parentPath(path))}
         >
           <ArrowUp size={18} />
         </button>
-        <span className="remote-file-title">{currentFolder}</span>
+        <span className="remote-file-title flex-1 min-w-0 truncate text-lg text-app-text">{currentFolder}</span>
         <button
           type="button"
-          className="remote-icon"
+          className={["remote-icon", CRUMB_CLASSES].join(" ")}
           aria-label="Refresh"
           onClick={() => void loadTree(path)}
         >
           <RefreshCw size={16} />
         </button>
       </div>
-      <div className="remote-crumbs">
+      <div className={["remote-crumbs", FILE_BAR_CLASSES].join(" ")}>
         <button
           type="button"
-          className="remote-crumb"
+          className={["remote-crumb", CRUMB_CLASSES].join(" ")}
           onClick={() => setPath("")}
         >
           {workspaceName}
         </button>
-        {hiddenCount > 0 ? <span className="remote-crumb">…</span> : null}
+        {hiddenCount > 0 ? <span className={["remote-crumb", CRUMB_CLASSES].join(" ")}>…</span> : null}
         {shownSegments.map((segment, index) => {
           const target = segments
             .slice(0, hiddenCount + index + 1)
@@ -395,7 +421,7 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
             <button
               key={target}
               type="button"
-              className="remote-crumb"
+              className={["remote-crumb", CRUMB_CLASSES].join(" ")}
               onClick={() => setPath(target)}
             >
               / {segment}
@@ -404,26 +430,26 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
         })}
       </div>
       {error && (
-        <div className="remote-error" role="alert">
+        <div className={ERROR_CLASSES} role="alert">
           {error}
         </div>
       )}
       {loading && (
-        <div className="remote-skeleton" role="status" aria-label="Loading folder">
+        <div className="remote-skeleton grid gap-sm p-sm" role="status" aria-label="Loading folder">
           {[0, 1, 2, 3, 4].map((row) => (
-            <div key={row} className="remote-skeleton-row" />
+            <div key={row} className="remote-skeleton-row h-[44px] rounded-sm bg-app-raised" />
           ))}
         </div>
       )}
-      <ul className="remote-list">
+      <ul className="remote-list list-none m-0 p-sm overflow-auto flex-1">
         {path && !loading && (
           <li>
             <button
               type="button"
-              className="remote-entry"
+              className={["remote-entry", ENTRY_CLASSES].join(" ")}
               onClick={() => setPath(parentPath(path))}
             >
-              <Folder size={16} /> ..
+              <Folder size={16} className={FILE_ICON_CLASS} /> ..
             </button>
           </li>
         )}
@@ -432,26 +458,26 @@ export default function FileBrowser({ workspace }: { workspace: string | null })
             <li key={entry.path}>
               <button
                 type="button"
-                className="remote-entry"
+                className={["remote-entry", ENTRY_CLASSES].join(" ")}
                 onClick={() => {
                   if (entry.kind === "directory") setPath(entry.path);
                   else void openFile(entry.path);
                 }}
               >
                 {entry.kind === "directory" ? (
-                  <Folder size={16} />
+                  <Folder size={16} className={FILE_ICON_CLASS} />
                 ) : (
                   <FileIcon path={entry.path} />
                 )}
                 <span>{entry.name}</span>
                 {entry.kind === "file" && (
-                  <span className="remote-size">{formatSize(entry.size)}</span>
+                  <span className="remote-size ml-auto font-code text-xs text-app-muted">{formatSize(entry.size)}</span>
                 )}
               </button>
             </li>
           ))}
         {!loading && entries.length === 0 && !error && (
-          <li className="remote-note" role="status">
+          <li className={["remote-note", NOTE_CLASSES].join(" ")} role="status">
             Empty folder.
           </li>
         )}

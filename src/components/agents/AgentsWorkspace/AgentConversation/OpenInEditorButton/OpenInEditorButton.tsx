@@ -54,11 +54,11 @@ export default function OpenInEditorButton({
   }, [open]);
 
   return (
-    <div className="agents-open-in" ref={rootRef}>
+    <div className="agents-open-in inline-flex relative" ref={rootRef}>
       <Button
         variant="ghost"
         size="sm"
-        className="agents-open-in-main"
+        className="agents-open-in-main inline-flex items-center gap-sm min-h-control-md! px-sm border! [html_&]:border-app-border [html_&]:bg-app-surface [html_&]:text-app-text font-medium rounded-l-lg! rounded-r-none! [html_&]:enabled:hover:bg-transparent [html_&]:enabled:hover:text-app-text text-md! [&_.ui-button-content]:gap-sm"
         onClick={() => onOpen(editor, targetPath)}
       >
         <EditorIcon editor={editor} size={15} lightSurface={lightSurface} />
@@ -67,7 +67,7 @@ export default function OpenInEditorButton({
       <IconButton
         label="Choose editor"
         size="sm"
-        className="agents-open-in-toggle"
+        className="agents-open-in-toggle w-control-md! h-control-md! p-0! border! border-l-0 [html_&]:border-app-border rounded-l-none! rounded-r-lg! [html_&]:bg-app-surface [html_&]:text-app-text enabled:hover:bg-transparent! enabled:hover:text-app-text!"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -75,13 +75,13 @@ export default function OpenInEditorButton({
         <ChevronDown size={14} />
       </IconButton>
       {open ? (
-        <div ref={menuRef} popover="manual" className="agents-row-menu agents-open-in-menu ui-menu" role="menu" tabIndex={-1}>
+        <div ref={menuRef} popover="manual" className="agents-row-menu agents-open-in-menu ui-menu absolute top-[calc(100%+var(--space-xs))] right-0 left-0 z-popover min-w-0! flex flex-col p-xs border border-app-border-subtle rounded-lg bg-app-raised shadow-md" role="menu" tabIndex={-1}>
           {editors.map((entry) => (
             <button
               key={entry}
               type="button"
               role="menuitem"
-              className="agents-open-in-option ui-menu-item"
+              className="agents-open-in-option ui-menu-item min-h-control-md! hover:bg-app-selected!"
               onClick={() => {
                 onChange(entry);
                 setOpen(false);
@@ -89,7 +89,7 @@ export default function OpenInEditorButton({
               }}
             >
               <EditorIcon editor={entry} size={16} lightSurface={lightSurface} />
-              <span>{LABELS[entry]}</span>
+              <span className="flex-1">{LABELS[entry]}</span>
             </button>
           ))}
         </div>

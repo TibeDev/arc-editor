@@ -161,7 +161,7 @@ export type AgentAttachment = {
 export type AgentItem = {
   id: string;
   runId: string;
-  kind: "user" | "assistant" | "tool" | "info" | "error";
+  kind: "user" | "assistant" | "tool" | "info" | "error" | "visual";
   text?: string;
   attachments?: AgentAttachment[];
   reasoning?: string;

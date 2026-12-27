@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { IconButton } from "../../ui";
 import type { DebugSessionState } from "../../lib/debug/store";
-import "./DebugToolbar.css";
 
 function clampPosition(
   left: number,
@@ -108,7 +107,11 @@ export default function DebugToolbar({
   return (
     <div
       ref={barRef}
-      className={`debug-toolbar ${positioned ? "" : "is-default"}`}
+      className={`debug-toolbar fixed z-plugin-overlay flex items-center gap-xs p-xs border border-app-border rounded-lg bg-app-raised shadow-md cursor-grab touch-none select-none active:cursor-grabbing ${
+        positioned
+          ? ""
+          : "is-default left-1/2 bottom-xl mb-control-sm -translate-x-1/2"
+      }`}
       role="toolbar"
       aria-label="Debug controls"
       style={

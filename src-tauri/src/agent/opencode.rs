@@ -95,14 +95,24 @@ fn auth_header(password: &str) -> String {
     )
 }
 
-fn url(port: u16, path: &str, directory: Option<&str>) -> String {
+fn url(api: &Api, path: &str, directory: Option<&str>) -> String {
     match directory {
-        Some(directory) if !directory.is_empty() => format!(
-            "http://127.0.0.1:{port}{path}{}directory={}",
-            if path.contains('?') { '&' } else { '?' },
-            percent_encode_path(directory)
-        ),
-        _ => format!("http://127.0.0.1:{port}{path}"),
+        Some(directory) if !directory.is_empty() => {
+            let key = if api.v2() {
+                "location[directory]"
+            } else {
+                "directory"
+            };
+            let separator = if path.contains('?') { '&' } else { '?' };
+            format!(
+                "http://127.0.0.1:{}{}{}{key}={}",
+                api.port,
+                path,
+                separator,
+                percent_encode_path(directory)
+            )
+        }
+        _ => format!("http://127.0.0.1:{}{path}", api.port),
     }
 }
 
@@ -113,7 +123,7 @@ pub fn request(
     directory: Option<&str>,
     body: Option<Value>,
 ) -> Result<Value, String> {
-    let target = url(api.port, path, directory);
+    let target = url(api, path, directory);
     let auth = auth_header(&api.password);
     let body = serde_json::to_string(&body.unwrap_or(Value::Null))
         .map_err(|error| format!("Could not encode request for {path}: {error}"))?;
@@ -370,12 +380,8 @@ pub fn session_children(
 ) -> Result<Vec<ChildSession>, String> {
     let (path, query_directory) = if api.v2() {
         (
-            format!(
-                "/api/session?parentID={}&directory={}",
-                percent_encode_path(parent_id),
-                percent_encode_path(directory)
-            ),
-            None,
+            format!("/api/session?parentID={}", percent_encode_path(parent_id)),
+            Some(directory),
         )
     } else {
         (
@@ -779,7 +785,7 @@ pub fn event_stream_loop(
     directory: Option<&str>,
 ) {
     let path = if api.v2() { "/api/event" } else { "/event" };
-    let target = url(api.port, path, directory);
+    let target = url(api, path, directory);
     let auth = auth_header(&api.password);
     let mut backoff = Duration::from_millis(250);
     while !stop.load(Ordering::Relaxed) && !project_stop.load(Ordering::Relaxed) {
@@ -940,15 +946,27 @@ mod tests {
 
     #[test]
     fn encodes_directory_query() {
-        let target = url(1234, "/session", Some("/home/me/my project"));
+        let v1 = Api::new(1234, "p", "1.19.6");
+        let target = url(&v1, "/session", Some("/home/me/my project"));
         assert_eq!(
             target,
             "http://127.0.0.1:1234/session?directory=/home/me/my%20project"
         );
-        let target = url(1234, "/session?limit=5", Some("/tmp"));
+        let target = url(&v1, "/session?limit=5", Some("/tmp"));
         assert_eq!(
             target,
             "http://127.0.0.1:1234/session?limit=5&directory=/tmp"
+        );
+        let v2 = Api::new(1234, "p", "2.4.3");
+        let target = url(&v2, "/api/session", Some("/home/me/my project"));
+        assert_eq!(
+            target,
+            "http://127.0.0.1:1234/api/session?location[directory]=/home/me/my%20project"
+        );
+        let target = url(&v2, "/api/session?limit=5", Some("/tmp"));
+        assert_eq!(
+            target,
+            "http://127.0.0.1:1234/api/session?limit=5&location[directory]=/tmp"
         );
     }
 

@@ -465,9 +465,9 @@ export default function BrowserTabView({
   const message = error || loadError;
 
   return (
-    <div className="browser-pane">
+    <div className="browser-pane min-h-0 flex-1 flex flex-col bg-app-canvas">
       <form
-        className="browser-bar"
+        className="browser-bar flex items-center gap-xs p-sm border-b border-app-border bg-app-surface"
         onSubmit={(event) => {
           event.preventDefault();
           navigate(draft);
@@ -502,7 +502,7 @@ export default function BrowserTabView({
         </IconButton>
         <Input
           ref={urlInput}
-          className="browser-url"
+          className="browser-url flex-1"
           value={draft}
           spellCheck={false}
           placeholder="http://localhost:5173"
@@ -543,7 +543,7 @@ export default function BrowserTabView({
         <Button
           variant="ghost"
           size="sm"
-          className="browser-zoom"
+          className="browser-zoom min-w-max text-app-secondary tabular-nums"
           onKeyDown={handleShortcut}
           aria-label="Reset zoom"
           disabled={!browserTab.url}
@@ -571,8 +571,11 @@ export default function BrowserTabView({
         </IconButton>
       </form>
       {message && (
-        <div className="browser-error" role="alert">
-          <span>{message}</span>
+        <div
+          className="browser-error flex items-center gap-xs px-sm py-xs border-b border-app-border bg-app-surface text-app-error text-sm"
+          role="alert"
+        >
+          <span className="flex-1 min-w-0">{message}</span>
           {browserTab.url && (
             <Button variant="ghost" size="sm" onClick={retry}>
               Retry
@@ -592,14 +595,18 @@ export default function BrowserTabView({
       )}
       {loading && (
         <div
-          className="browser-progress"
+          className="browser-progress h-0.5 flex-none bg-app-accent origin-left"
           role="progressbar"
           aria-label="Page loading"
         />
       )}
-      <div className="browser-stage" ref={stage}>
+      <div
+        className="browser-stage relative min-h-0 flex-1 flex bg-app-canvas"
+        ref={stage}
+      >
         {!browserTab.url && (
           <EmptyState
+            className="flex-1"
             icon={<Globe size={20} />}
             title="Open a URL above."
             description="Paste any http or https address, or serve workspace files."

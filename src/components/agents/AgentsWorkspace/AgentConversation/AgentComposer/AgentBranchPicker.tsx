@@ -78,12 +78,12 @@ export default function AgentBranchPicker({ root }: { root: string }) {
   };
 
   return (
-    <div className="agents-branch-picker" ref={rootRef}>
+    <div className="agents-branch-picker relative min-w-0" ref={rootRef}>
       <Button
         ref={triggerRef}
         variant="ghost"
         size="sm"
-        className="agents-model-trigger agents-branch-trigger"
+        className="agents-model-trigger agents-branch-trigger inline-flex items-center gap-sm min-w-0 h-control-md [html_&]:min-h-control-md [html_&]:rounded-lg [html_&]:text-md font-normal max-w-[calc(var(--space-xs)*60)] px-sm border border-transparent [html_&]:bg-transparent [html_&]:text-app-secondary [html_&]:enabled:hover:border-app-border [html_&]:enabled:hover:bg-app-raised [html_&]:enabled:hover:text-app-text [html_&]:aria-expanded:border-app-border [html_&]:aria-expanded:bg-app-raised [html_&]:aria-expanded:text-app-text agents-max-520:w-control-md agents-max-520:justify-center [&_.ui-button-content]:gap-sm [&_.ui-button-content]:max-w-[calc(var(--space-xs)*50)] [&_.ui-button-content]:min-w-0"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
@@ -98,13 +98,13 @@ export default function AgentBranchPicker({ root }: { root: string }) {
         }}
       >
         <GitBranch size={15} />
-        <span>{status.branch || "No branch"}</span>
+        <span className="min-w-0 max-w-[calc(var(--space-xs)*50)] truncate agents-max-520:hidden">{status.branch || "No branch"}</span>
       </Button>
       {open ? (
         <div
           ref={menu.menuRef}
           popover="manual"
-          className="agents-branch-popover"
+          className="agents-branch-popover absolute right-0 bottom-[calc(100%+var(--space-sm))] z-popover w-[calc(var(--space-xs)*60)] max-h-[calc(var(--space-xs)*75)] overflow-y-auto scrollbar-none p-sm border border-app-border-subtle rounded-xl bg-app-raised shadow-md"
           role="menu"
           aria-label="Branches"
           tabIndex={-1}
@@ -117,7 +117,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
               key={branch}
               role="menuitemradio"
               aria-checked={branch === status.branch}
-              className={branch === status.branch ? "selected" : ""}
+              className={`w-full flex items-center justify-between gap-sm p-sm rounded-lg text-app-text text-left text-md hover:bg-app-selected ${branch === status.branch ? "selected bg-app-selected" : "bg-transparent"}`}
               onClick={() => void choose(branch)}
             >
               <span>{branch}</span>
@@ -125,9 +125,9 @@ export default function AgentBranchPicker({ root }: { root: string }) {
             </button>
           ))}
           {status.branches.length === 0 ? (
-            <p className="agents-model-empty">No branches found.</p>
+            <p className="agents-model-empty mx-0 my-xs p-sm text-app-muted text-sm leading-[calc(var(--leading-normal)*0.933333)]">No branches found.</p>
           ) : null}
-          {error ? <p className="agents-branch-error">{error}</p> : null}
+          {error ? <p className="agents-branch-error mx-sm my-[calc(var(--space-xs)+2px)] text-app-error text-sm">{error}</p> : null}
         </div>
       ) : null}
     </div>

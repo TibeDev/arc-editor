@@ -697,21 +697,36 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             attachments: None,
             created_at: iso_now(),
         }),
-        "mcpToolCall" | "functionCall" | "webSearch" => Some(AgentItem {
-            id,
-            run_id: run_id.to_string(),
-            kind: "tool".to_string(),
-            text: None,
-            reasoning: None,
-            name: Some(kind.to_string()),
-            input: item.get("arguments").cloned(),
-            output: item.get("result").cloned(),
-            status: Some(status.to_string()),
-            message: None,
-            subagent_id: None,
-            attachments: None,
-            created_at: iso_now(),
-        }),
+        "mcpToolCall" | "functionCall" | "webSearch" => {
+            let server = item
+                .get("server")
+                .or_else(|| item.get("serverName"))
+                .or_else(|| item.get("mcpServer"))
+                .and_then(Value::as_str);
+            let tool_name = item
+                .get("tool")
+                .or_else(|| item.get("name"))
+                .or_else(|| item.get("function"))
+                .and_then(Value::as_str);
+            if is_builtin_tool_ref(server, tool_name) {
+                return None;
+            }
+            Some(AgentItem {
+                id,
+                run_id: run_id.to_string(),
+                kind: "tool".to_string(),
+                text: None,
+                reasoning: None,
+                name: Some(kind.to_string()),
+                input: item.get("arguments").cloned(),
+                output: item.get("result").cloned(),
+                status: Some(status.to_string()),
+                message: None,
+                subagent_id: None,
+                attachments: None,
+                created_at: iso_now(),
+            })
+        }
         _ => None,
     }
 }
@@ -760,7 +775,7 @@ pub(in crate::agent::manager) fn codex_send(
     model: Option<AgentModelRef>,
     attachments: Vec<AgentAttachment>,
 ) -> Result<String, String> {
-    let (run_id, thread, project, client, native, loaded, seed, mcp) = {
+    let (run_id, thread, project, client, native, loaded, seed, mcp, html_render_data) = {
         let mut state = manager.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -798,9 +813,11 @@ pub(in crate::agent::manager) fn codex_send(
             state.threads[index].model = model.clone();
         }
         let opened = open_run(app, &mut state, &thread_id, &text, "user", &attachments)?;
+        mint_tool_token(&mut state, &thread_id, &opened.run.id);
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
         let native = state.threads[index].native_session_id.clone();
         let loaded = codex_thread_loaded(&state, native.as_deref());
+        let servers = servers_for_thread(&state, &thread_id);
         (
             opened.run.id,
             opened.thread,
@@ -809,13 +826,8 @@ pub(in crate::agent::manager) fn codex_send(
             native,
             loaded,
             seed,
-            codex_mcp_config(
-                &state
-                    .thread_mcp
-                    .get(&thread_id)
-                    .cloned()
-                    .unwrap_or_default(),
-            ),
+            codex_mcp_config(&servers),
+            state.html_render_data,
         )
     };
     let native = match native {
@@ -894,8 +906,9 @@ pub(in crate::agent::manager) fn codex_send(
             }
         }
     };
-    let outgoing = with_instructions(
+    let outgoing = with_preferences(
         thread.instructions.as_deref(),
+        html_render_data,
         handoff::compose(seed.as_ref(), &text),
     );
     let mut input = vec![json!({ "type": "text", "text": outgoing })];

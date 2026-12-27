@@ -31,6 +31,22 @@ type ModelEntry = {
   model: AgentModel;
 };
 
+const MODEL_EMPTY_CLASSES =
+  "agents-model-empty mx-0 my-xs p-sm text-app-muted text-sm leading-[calc(var(--leading-normal)*0.933333)]";
+const MODEL_TRIGGER_CLASSES =
+  "agents-model-trigger inline-flex items-center gap-sm min-w-0 h-control-md [html_&]:min-h-control-md [html_&]:rounded-lg [html_&]:text-md [html_&]:font-normal [html_&]:gap-sm max-w-[calc(var(--space-xs)*60)] px-sm border border-transparent [html_&]:bg-transparent [html_&]:text-app-secondary [html_&]:enabled:hover:border-app-border [html_&]:enabled:hover:bg-app-raised [html_&]:enabled:hover:text-app-text [html_&]:aria-expanded:border-app-border [html_&]:aria-expanded:bg-app-raised [html_&]:aria-expanded:text-app-text agents-max-520:w-control-md agents-max-520:justify-center [&_.ui-button-content]:gap-sm [&_.ui-button-content]:max-w-[calc(var(--space-xs)*50)] [&_.ui-button-content]:min-w-0";
+const MODEL_OPTION_BASE_CLASSES =
+  "agents-model-option w-full [html_&]:min-h-control-lg [html_&]:justify-between [html_&]:gap-sm [html_&]:px-sm [html_&]:py-xs [html_&]:rounded-lg [html_&]:text-app-text [html_&]:text-md [html_&]:font-normal text-left [html_&]:enabled:hover:bg-app-selected [html_&]:enabled:hover:text-app-text [&_.ui-button-content]:w-full [&_.ui-button-content]:min-w-0 [&_.ui-button-content]:flex [&_.ui-button-content]:items-center [&_.ui-button-content]:justify-between [&_.ui-button-content]:gap-sm";
+const MODEL_OPTION_SELECTED_CLASSES =
+  "selected [html_&]:bg-app-selected [html_&]:text-app-text";
+const MODEL_VARIANT_BASE_CLASSES =
+  "agents-model-variant w-full [html_&]:min-h-control-md [html_&]:h-auto [html_&]:justify-start [html_&]:px-sm [html_&]:py-xs [html_&]:rounded-lg [html_&]:text-md [html_&]:font-medium text-left [html_&]:enabled:hover:border-app-border [html_&]:enabled:hover:bg-app-selected [html_&]:enabled:hover:text-app-text agents-max-620:w-auto";
+const MODEL_VARIANT_IDLE_CLASSES =
+  "[html_&]:border-transparent [html_&]:bg-transparent [html_&]:text-app-secondary";
+const MODEL_VARIANT_SELECTED_CLASSES =
+  "selected [html_&]:border-app-border [html_&]:bg-app-selected [html_&]:text-app-text";
+
+
 export default function AgentModelPicker({
   providers,
   providerId,
@@ -246,7 +262,15 @@ export default function AgentModelPicker({
             ? `Install ${entry.label}`
             : `Show ${entry.label} models`
         }
-        className={`agents-model-rail-button${entry.id === scopeProviderId && !missing ? " selected" : ""}${missing ? " missing" : ""}`}
+        className={[
+          "agents-model-rail-button relative flex-none text-app-muted",
+          entry.id === scopeProviderId && !missing
+            ? "selected [html_&]:bg-app-selected [html_&]:text-app-text"
+            : "",
+          missing ? "missing opacity-82" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
         active={entry.id === scopeProviderId && !missing}
         onClick={() => {
           if (missing) {
@@ -265,7 +289,7 @@ export default function AgentModelPicker({
       >
         <ProviderIcon driver={entry.driver} size={16} />
         {missing ? (
-          <Download size={14} className="agents-model-rail-install" />
+          <Download size={14} className="agents-model-rail-install absolute right-px bottom-px text-app-accent" />
         ) : null}
       </IconButton>
     );
@@ -316,12 +340,12 @@ export default function AgentModelPicker({
   const variants = pendingModel?.variants ?? [];
 
   return (
-    <div className="agents-model-picker" ref={rootRef}>
+    <div className="agents-model-picker relative min-w-0" ref={rootRef}>
       <Button
         ref={triggerRef}
         variant="ghost"
         size="sm"
-        className="agents-model-trigger"
+        className={MODEL_TRIGGER_CLASSES}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => onOpenChange(!open)}
@@ -333,7 +357,7 @@ export default function AgentModelPicker({
         }}
       >
         <ProviderIcon driver={provider?.driver ?? "opencode"} />
-        <span>
+        <span className="min-w-0 max-w-[calc(var(--space-xs)*50)] truncate agents-max-520:hidden">
           {triggerLabel}
           {selectedVariant ? ` · ${selectedVariant}` : ""}
         </span>
@@ -343,7 +367,7 @@ export default function AgentModelPicker({
         <div
           ref={popoverRef}
           popover="manual"
-          className="agents-model-popover"
+          className="agents-model-popover absolute right-0 bottom-[calc(100%+var(--space-sm))] z-popover w-[calc(var(--space-xs)*165)] h-[min(calc(var(--space-xs)*105),60vh)] grid grid-cols-[calc(var(--space-xs)*12)_minmax(0,1fr)_calc(var(--space-xs)*50)] grid-rows-1 border border-app-border-subtle rounded-xl bg-app-raised shadow-md overflow-hidden agents-max-620:h-[min(calc(var(--space-xs)*120),64vh)] agents-max-620:grid-cols-[calc(var(--control-height-md)_+_var(--space-sm))_minmax(0,1fr)] agents-max-620:grid-rows-[minmax(calc(var(--space-xs)*0),1fr)_auto]"
           role="dialog"
           aria-label="Model"
           tabIndex={-1}
@@ -351,32 +375,33 @@ export default function AgentModelPicker({
           onKeyDown={onPopoverKeyDown}
         >
           <div
-            className="agents-model-rail"
+            className="agents-model-rail min-w-0 min-h-0 flex flex-col items-center gap-xs px-xs py-sm border-r border-app-border overflow-y-auto scrollbar-none"
             role="group"
             aria-label="Providers"
           >
             {protocolProviders.map(renderRailButton)}
             {terminalProviders.length ? (
               <>
-                <span className="agents-model-rail-divider" aria-hidden="true" />
+                <span className="agents-model-rail-divider flex-none w-xl h-px my-xs bg-app-border" aria-hidden="true" />
                 {terminalProviders.map(renderRailButton)}
               </>
             ) : null}
           </div>
-          <div className="agents-model-popover-main">
+          <div className="agents-model-popover-main min-w-0 min-h-0 flex flex-col p-sm gap-sm overflow-hidden">
             {scopeTerminal ? (
-              <p className="agents-model-empty">
+              <p className={MODEL_EMPTY_CLASSES}>
                 {scopeProvider?.label} picks its model in its own terminal.
               </p>
             ) : scopeMissing ? (
-              <p className="agents-model-empty">
+              <p className={MODEL_EMPTY_CLASSES}>
                 {scopeProvider?.label} is not installed.
               </p>
             ) : (
               <>
-                <div className="agents-model-search">
+                <div className="agents-model-search flex shrink-0 grow-0 basis-control-md items-center gap-sm px-sm h-control-md min-h-control-md border border-app-border rounded-lg bg-app-surface text-app-muted transition-colors duration-fast ease-standard focus-within:border-app-focus-ring focus-within:outline-1 focus-within:outline-app-focus-ring focus-within:outline-offset-0">
                   <Search size={14} />
                   <Input
+                    className="flex-1! min-w-0 h-full! p-0! border-0! rounded-none! bg-transparent! shadow-none! text-app-text! text-md font-ui outline-none! focus-visible:outline-none! enabled:hover:border-0! focus-visible:border-0! placeholder:text-app-muted"
                     autoFocus
                     type="text"
                     value={query}
@@ -385,7 +410,7 @@ export default function AgentModelPicker({
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </div>
-                <div className="agents-model-popover-list">
+                <div className="agents-model-popover-list min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-[calc(var(--space-xs)*0.5)] scrollbar-none scrollbar-gutter-stable">
                   {visibleEntries.map((entry) => {
                     const { model, providerInstanceId } = entry;
                     const key = `${model.providerID}/${model.modelID}`;
@@ -396,19 +421,24 @@ export default function AgentModelPicker({
                       <Button
                         key={`${providerInstanceId}:${key}`}
                         variant="ghost"
-                        className={`agents-model-option${active ? " selected" : ""}`}
+                        className={[
+                          MODEL_OPTION_BASE_CLASSES,
+                          active ? MODEL_OPTION_SELECTED_CLASSES : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
                         onClick={() => selectModel(entry)}
                       >
-                        <span className="agents-model-option-label">
-                          <span>{model.name}</span>
-                          <small>{model.providerName}</small>
+                        <span className="agents-model-option-label flex-1 min-w-0 flex flex-col items-start gap-px">
+                          <span className="max-w-full truncate">{model.name}</span>
+                          <small className="max-w-full truncate text-app-muted text-xs font-normal">{model.providerName}</small>
                         </span>
                         {active ? <Check size={14} /> : null}
                       </Button>
                     );
                   })}
                   {visibleEntries.length === 0 ? (
-                    <p className="agents-model-empty">
+                    <p className={MODEL_EMPTY_CLASSES}>
                       {!providerRunning
                         ? "Loading models..."
                         : query.trim()
@@ -421,22 +451,27 @@ export default function AgentModelPicker({
             )}
           </div>
           <div
-            className="agents-model-variant-column"
+            className="agents-model-variant-column min-w-0 min-h-0 flex flex-col gap-sm p-sm border-app-border border-l overflow-y-auto scrollbar-none agents-max-620:col-span-full agents-max-620:max-h-[calc(var(--control-height-lg)*4_+_var(--space-2xl))] agents-max-620:border-l-0 agents-max-620:border-t"
             role="group"
             aria-label="Variant"
           >
-            <h4>Variant</h4>
+            <h4 className="m-0 text-app-secondary text-sm font-medium">Variant</h4>
             {pendingModel ? (
               <>
-                <p className="agents-model-variant-model">
-                  <strong>{pendingModel.name}</strong>
-                  <small>{pendingModel.providerName}</small>
+                <p className="agents-model-variant-model min-w-0 m-0 flex flex-col gap-px">
+                  <strong className="min-w-0 truncate text-app-text text-md font-medium">{pendingModel.name}</strong>
+                  <small className="text-app-muted text-xs">{pendingModel.providerName}</small>
                 </p>
-                <div className="agents-model-variant-list">
+                <div className="agents-model-variant-list flex flex-col gap-xs agents-max-620:flex-row agents-max-620:flex-wrap">
                   <Button
                     size="sm"
                     variant={!pending.variant ? "secondary" : "ghost"}
-                    className={`agents-model-variant${!pending.variant ? " selected" : ""}`}
+                    className={[
+                      MODEL_VARIANT_BASE_CLASSES,
+                      !pending.variant
+                        ? MODEL_VARIANT_SELECTED_CLASSES
+                        : MODEL_VARIANT_IDLE_CLASSES,
+                    ].join(" ")}
                     aria-pressed={!pending.variant}
                     onClick={() =>
                       commit({
@@ -454,7 +489,12 @@ export default function AgentModelPicker({
                       variant={
                         pending.variant === entry ? "secondary" : "ghost"
                       }
-                      className={`agents-model-variant${pending.variant === entry ? " selected" : ""}`}
+                      className={[
+                        MODEL_VARIANT_BASE_CLASSES,
+                        pending.variant === entry
+                          ? MODEL_VARIANT_SELECTED_CLASSES
+                          : MODEL_VARIANT_IDLE_CLASSES,
+                      ].join(" ")}
                       aria-pressed={pending.variant === entry}
                       onClick={() =>
                         commit({
@@ -469,13 +509,13 @@ export default function AgentModelPicker({
                   ))}
                 </div>
                 {variants.length === 0 ? (
-                  <p className="agents-model-variant-hint">
+                  <p className="agents-model-variant-hint m-0 text-app-muted text-sm leading-[calc(var(--leading-normal)*0.933333)]">
                     This model has no extra variants.
                   </p>
                 ) : null}
               </>
             ) : (
-              <p className="agents-model-empty">
+              <p className={MODEL_EMPTY_CLASSES}>
                 Select a model to choose a variant.
               </p>
             )}

@@ -1,0 +1,4 @@
+{"type":"session.tool.input.started","data":{"sessionID":"sess-1","assistantMessageID":"msg-1","id":"call-arc-1","name":"arc_preview_render_html"}}
+{"type":"session.tool.called","data":{"sessionID":"sess-1","assistantMessageID":"msg-1","id":"call-arc-1","input":{"title":"Chart","html":"<svg></svg>"},"executed":false}}
+{"type":"session.tool.success","data":{"sessionID":"sess-1","assistantMessageID":"msg-1","id":"call-arc-1","content":[{"type":"text","text":"{\"ok\":true}"}],"executed":false}}
+{"type":"session.text.delta","data":{"sessionID":"sess-1","assistantMessageID":"msg-1","ordinal":0,"delta":"Done"}}

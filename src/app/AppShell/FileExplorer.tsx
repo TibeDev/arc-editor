@@ -325,7 +325,7 @@ export const FileExplorer = memo(function FileExplorer({
             <button
               type="button"
               key={file.path}
-              className={`tree-row search-result ${selectedPaths.has(file.path) || selectedPath === file.path ? "selected" : ""}`}
+              className={`tree-row h-[26px] w-full flex items-center gap-sm px-sm text-left text-app-secondary bg-transparent whitespace-nowrap hover:bg-app-hover hover:text-app-text ${selectedPaths.has(file.path) || selectedPath === file.path ? "selected bg-app-selected text-app-text" : ""} search-result`}
               data-tree-path={file.path}
               data-tree-kind={file.kind}
               draggable
@@ -352,8 +352,8 @@ export const FileExplorer = memo(function FileExplorer({
               }}
             >
               <FileIcon name={file.name} />
-              <span className="tree-label">{file.name}</span>
-              <span className="search-path">{file.path}</span>
+              <span className="tree-label overflow-hidden text-ellipsis">{file.name}</span>
+              <span className="search-path ml-auto overflow-hidden text-ellipsis text-app-muted text-xs">{file.path}</span>
             </button>
           ),
         )}
@@ -371,18 +371,18 @@ export const FileExplorer = memo(function FileExplorer({
     withSpacer = true,
   ) => (
     <div
-      className="tree-row tree-edit-row"
+      className="tree-row tree-edit-row h-[26px] w-full flex items-center gap-sm px-sm text-left text-app-secondary whitespace-nowrap bg-app-hover text-app-text"
       style={{ paddingLeft: `${10 + depth * 13}px` }}
     >
-      {withSpacer && <span className="tree-spacer" />}
+      {withSpacer && <span className="tree-spacer w-[14px] flex-none" />}
       {entry.kind === "directory" ? (
-        <Folder size={14} className="folder-icon" />
+        <Folder size={14} className="folder-icon flex-none text-app-muted" />
       ) : (
         <FileIcon name={entry.name} />
       )}
       <input
         ref={focusOnMount}
-        className="tree-inline-input"
+        className="tree-inline-input ui-motion-field min-w-0 flex-1 h-[22px] px-xs border border-app-border rounded-sm outline-0 bg-app-input text-app-text font-ui text-md placeholder:text-app-muted focus-visible:border-app-focus-ring focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-0"
         aria-label={`Rename ${entry.name}`}
         value={renameName}
         onChange={(event) => setRenameName(event.target.value)}
@@ -407,18 +407,18 @@ export const FileExplorer = memo(function FileExplorer({
   const renderCreateInput = (kind: NewItemKind, depth = 0) => (
     <div
       key={`create-${selectedDirectory}`}
-      className="tree-row tree-edit-row"
+      className="tree-row tree-edit-row h-[26px] w-full flex items-center gap-sm px-sm text-left text-app-secondary whitespace-nowrap bg-app-hover text-app-text"
       style={{ paddingLeft: `${10 + depth * 13}px` }}
     >
-      <span className="tree-spacer" />
+      <span className="tree-spacer w-[14px] flex-none" />
       {kind === "file" ? (
-        <FilePlus2 size={14} className="file-icon" />
+        <FilePlus2 size={14} className="file-icon flex-none text-app-muted" />
       ) : (
-        <FolderPlus size={14} className="folder-icon" />
+        <FolderPlus size={14} className="folder-icon flex-none text-app-muted" />
       )}
       <input
         ref={focusOnMount}
-        className="tree-inline-input"
+        className="tree-inline-input ui-motion-field min-w-0 flex-1 h-[22px] px-xs border border-app-border rounded-sm outline-0 bg-app-input text-app-text font-ui text-md placeholder:text-app-muted focus-visible:border-app-focus-ring focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-0"
         aria-label={`New ${kind} name`}
         placeholder={kind === "file" ? "filename.ext" : "folder name"}
         value={newItemName}
@@ -457,7 +457,7 @@ export const FileExplorer = memo(function FileExplorer({
             node.kind === "directory" ? (
               <Folder
                 size={14}
-                className={isOpen ? "folder-open" : "folder-icon"}
+                className={isOpen ? "folder-open flex-none text-app-secondary" : "folder-icon flex-none text-app-muted"}
               />
             ) : (
               <FileIcon name={node.name} />
@@ -469,7 +469,7 @@ export const FileExplorer = memo(function FileExplorer({
               <button
                 type="button"
                 key={node.path}
-                className={`tree-row ${isActive ? "selected" : ""} ${isDropTarget ? "drop-target-row" : ""}`}
+                className={`tree-row h-[26px] w-full flex items-center gap-sm px-sm text-left text-app-secondary bg-transparent whitespace-nowrap hover:bg-app-hover hover:text-app-text [&[draggable='true']]:cursor-pointer [&[draggable='true']]:active:cursor-grabbing ${isActive ? "selected bg-app-selected text-app-text" : ""} ${isDropTarget ? "drop-target-row" : ""}`}
                 style={{ paddingLeft: `${10 + depth * 13}px` }}
                 data-tree-path={node.path}
                 data-tree-kind={node.kind}
@@ -522,15 +522,15 @@ export const FileExplorer = memo(function FileExplorer({
               >
                 {node.kind === "directory" ? (
                   isOpen ? (
-                    <ChevronDown size={14} />
+                    <ChevronDown size={14} className="flex-none text-app-muted" />
                   ) : (
-                    <ChevronRight size={14} />
+                    <ChevronRight size={14} className="flex-none text-app-muted" />
                   )
                 ) : (
-                  <span className="tree-spacer" />
+                  <span className="tree-spacer w-[14px] flex-none" />
                 )}
                 {icon}
-                <span className="tree-label">{node.name}</span>
+                <span className="tree-label overflow-hidden text-ellipsis">{node.name}</span>
               </button>
             );
           return newItemKind &&
@@ -555,7 +555,7 @@ export const FileExplorer = memo(function FileExplorer({
       {workspace && (viewerOpen || mounted) && (
         <aside
           ref={fileExplorerRef}
-          className={`file-explorer${closing ? " is-closing" : ""}`}
+          className={`file-explorer w-[244px] flex-none min-w-[140px] flex flex-col overflow-hidden bg-app-surface${closing ? " is-closing" : ""}`}
           style={{
             width: closing ? "var(--collapsed-file-explorer-width)" : viewerWidth,
             flexBasis: closing ? "var(--collapsed-file-explorer-width)" : viewerWidth,
@@ -570,8 +570,8 @@ export const FileExplorer = memo(function FileExplorer({
             });
           }}
         >
-          <div className="explorer-heading" ref={headingRef}>
-            <div className="explorer-actions explorer-actions-start">
+          <div className="explorer-heading relative h-tab flex-[0_0_var(--tab-strip-height)] min-w-0 flex items-center justify-between gap-xs px-sm border-b border-app-border text-app-secondary text-sm" ref={headingRef}>
+            <div className="explorer-actions explorer-actions-start flex items-center gap-px flex-none min-w-0">
               <IconButton
                 label="Settings (Ctrl+,)"
                 onClick={() => setSettingsOpen(true)}
@@ -580,7 +580,7 @@ export const FileExplorer = memo(function FileExplorer({
               </IconButton>
             </div>
             <div
-              className="explorer-actions explorer-actions-end"
+              className="explorer-actions explorer-actions-end ml-auto flex items-center gap-px flex-none min-w-0"
               ref={actionsRef}
             >
               {compactActions ? (
@@ -605,7 +605,7 @@ export const FileExplorer = memo(function FileExplorer({
                 ))
               )}
               <IconButton
-                className="explorer-hide-action"
+                className="explorer-hide-action flex-none"
                 label="Hide file viewer (Ctrl+B)"
                 onClick={() => setViewerOpen(false)}
               >
@@ -615,7 +615,7 @@ export const FileExplorer = memo(function FileExplorer({
                 <div
                   ref={actionsMenuRef}
                   popover="manual"
-                  className="ui-menu explorer-overflow-menu"
+                  className="ui-menu explorer-overflow-menu absolute top-[calc(100%_+_var(--space-xs))] left-xs right-xs z-popover min-w-0 max-w-none flex flex-col gap-0.5"
                   role="menu"
                   aria-label="File actions"
                 >
@@ -625,7 +625,7 @@ export const FileExplorer = memo(function FileExplorer({
                       variant="ghost"
                       size="sm"
                       role="menuitem"
-                      className="ui-menu-item"
+                      className="ui-menu-item min-w-0 max-w-none overflow-hidden text-md"
                       onClick={() => {
                         setActionsOpen(false);
                         action.run();
@@ -640,7 +640,7 @@ export const FileExplorer = memo(function FileExplorer({
             </div>
           </div>
           {searchOpen && (
-            <label className="search-row">
+            <label className="search-row ui-motion-field h-control-md flex-none flex items-center gap-sm mx-sm my-xs px-sm border border-app-border rounded-sm bg-app-input text-app-muted focus-within:border-app-focus-ring focus-within:outline-1 focus-within:outline-app-focus-ring focus-within:outline-offset-0">
               <Search size={15} />
               <Input
                 value={filter}
@@ -660,7 +660,7 @@ export const FileExplorer = memo(function FileExplorer({
           )}
           <div
             ref={treeScrollRef}
-            className="tree-scroll"
+            className="tree-scroll flex-1 overflow-auto py-xs"
             data-file-tree
             onScroll={(event) => {
               pendingTreeScrollTopRef.current = Math.floor(
@@ -704,20 +704,20 @@ export const FileExplorer = memo(function FileExplorer({
               filteredFiles.length ? (
                 renderSearchResults()
               ) : (
-                <div className="empty-hint">No files found.</div>
+                <div className="empty-hint p-lg text-app-muted text-md">No files found.</div>
               )
             ) : tree.length ? (
               renderTree()
             ) : (
-              <div className="empty-hint">No visible files.</div>
+              <div className="empty-hint p-lg text-app-muted text-md">No visible files.</div>
             )}
           </div>
-          <div className="file-explorer-footer">{sidebarFooter}</div>
+          <div className="file-explorer-footer min-w-0 h-[28px] flex-none flex items-center px-sm border-t border-app-border bg-app-surface">{sidebarFooter}</div>
         </aside>
       )}
       {workspace && (
         <div
-          className={`file-explorer-resizer ${viewerOpen ? "" : "collapsed"}`}
+          className={`file-explorer-resizer relative z-resizer w-[2px] flex-none bg-app-border cursor-col-resize touch-none select-none before:absolute before:inset-y-0 before:-left-xs before:-right-xs before:content-[''] hover:bg-app-accent focus-visible:bg-app-accent active:bg-app-accent ${viewerOpen ? "" : "collapsed"}`}
           role="separator"
           tabIndex={0}
           aria-label="Resize file viewer"
@@ -738,20 +738,20 @@ export const FileExplorer = memo(function FileExplorer({
             }
           }}
         >
-          <span />
+          <span className="hidden" />
         </div>
       )}
       {workspace && !viewerOpen && !mounted && (
-        <div className="collapsed-file-explorer">
+        <div className="collapsed-file-explorer order-first w-[30px] flex-none self-stretch min-h-0 flex flex-col bg-app-surface">
           <button
             type="button"
-            className="show-file-explorer"
+            className="show-file-explorer w-full flex-1 min-h-0 flex items-start justify-center pt-sm bg-app-surface text-app-secondary hover:text-app-text"
             aria-label="Show file viewer (Ctrl+B)"
             onClick={() => setViewerOpen(true)}
           >
             <PanelLeftOpen size={15} />
           </button>
-          <div className="collapsed-file-explorer-footer">{sidebarFooter}</div>
+          <div className="collapsed-file-explorer-footer min-w-0 flex-none flex items-center justify-center py-xs border-t border-app-border bg-app-surface">{sidebarFooter}</div>
         </div>
       )}
     </>

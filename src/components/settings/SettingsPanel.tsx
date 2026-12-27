@@ -5,7 +5,6 @@ import { readRememberedSettingsCategory, rememberSettingsCategory, SETTINGS_INDE
 import type { SettingsCategoryId, SettingsIndexEntry } from "../../lib/settingsIndex";
 import { MOTION_HOLD_MS, scrollIntoViewWhenAllowed } from "../../lib/motion";
 import { Button, Dialog, IconButton, Input, useAnchoredPopover } from "../../ui";
-import "./common/settings.css";
 import { useAppStores, usePreferences } from "../../app/state/AppProviders";
 import { useUpdateContext } from "../../app/state/UpdateProvider";
 import AppearanceSettings from "./appearance/AppearanceSettings";
@@ -202,10 +201,29 @@ export default function SettingsPanel({
     setHighlightedSetting(entry.id);
   };
   const activeCategoryLabel = settingsCategories.find((category) => category.id === activeCategory)?.label ?? activeCategory;
-  return <Dialog open title="Settings" size="lg" className="settings-dialog" closeOnBackdrop onClose={onClose} initialFocusRef={searchInputRef}>
-    <section className="settings-panel" aria-label="Settings">
+  const settingsDialogClasses = [
+    "settings-dialog open:flex open:flex-col",
+    "[&.settings-dialog]:w-[min(calc(35*var(--space-3xl)),96vw)]",
+    "[&.settings-dialog]:h-[min(calc(26*var(--space-3xl)_+_var(--space-sm)),calc(100vh_-_var(--space-2xl)*2))]",
+    "[&.settings-dialog]:max-h-[calc(100vh_-_var(--space-2xl)*2)]",
+    "[&.settings-dialog]:overflow-hidden",
+    "[&.settings-dialog]:border-[color-mix(in_srgb,var(--app-border)_42%,transparent)]",
+    "[&.settings-dialog]:bg-[color-mix(in_srgb,var(--app-canvas)_94%,var(--app-text))]",
+    "[&.settings-dialog]:max-860:w-full",
+    "[&.settings-dialog]:max-860:h-[calc(100vh_-_var(--space-2xl))]",
+    "[&.settings-dialog]:max-860:max-h-[calc(100vh_-_var(--space-2xl))]",
+    "[&>.ui-dialog-header]:hidden",
+    "[&>.ui-dialog-body]:flex-1 [&>.ui-dialog-body]:min-h-0 [&>.ui-dialog-body]:flex [&>.ui-dialog-body]:flex-col [&>.ui-dialog-body]:p-0 [&>.ui-dialog-body]:overflow-hidden",
+  ].join(" ");
+  const settingsNavClasses = [
+    "settings-nav flex flex-none flex-col gap-0.5 p-lg overflow-visible border-r border-app-border bg-[color-mix(in_srgb,var(--app-raised)_30%,transparent)] w-[calc(6*var(--space-3xl)_+_var(--space-xl))]",
+    "max-860:absolute max-860:inset-y-0 max-860:left-0 max-860:z-overlay max-860:w-[min(calc(8*var(--space-3xl)_+_var(--space-2xl)),82%)] max-860:border-r max-860:border-app-border max-860:bg-app-canvas max-860:shadow-[var(--space-lg)_0_calc(var(--space-3xl)_+_var(--space-sm))_var(--app-overlay)] max-860:transition-transform max-860:duration-base max-860:ease-standard motion-reduce:transition-none",
+    navOpen ? "open max-860:translate-x-0 max-860:visible" : "max-860:-translate-x-full max-860:invisible",
+  ].join(" ");
+  return <Dialog open title="Settings" size="lg" className={settingsDialogClasses} closeOnBackdrop onClose={onClose} initialFocusRef={searchInputRef}>
+    <section className="settings-panel relative w-full h-full min-h-0 flex flex-col border-0 rounded-none bg-transparent! shadow-none" aria-label="Settings">
       <IconButton
-        className="settings-nav-toggle"
+        className="settings-nav-toggle hidden max-860:grid max-860:absolute max-860:top-sm max-860:left-sm max-860:z-content"
         label="Toggle settings menu"
         aria-expanded={navOpen}
         aria-controls="settings-nav"
@@ -213,10 +231,10 @@ export default function SettingsPanel({
       >
         <Menu size={16} />
       </IconButton>
-      <div className="settings-layout">
-        {navOpen && <div className="settings-nav-scrim" aria-hidden="true" onClick={() => setNavOpen(false)} />}
-        <nav id="settings-nav" className={`settings-nav${navOpen ? " open" : ""}`} aria-label="Settings categories">
-          <div className="settings-search-wrap" ref={searchWrapRef} onKeyDown={(event) => {
+      <div className="settings-layout relative min-h-0 flex-1 flex">
+        {navOpen && <div className="settings-nav-scrim hidden max-860:block absolute inset-0 z-popover border-0 bg-app-overlay" aria-hidden="true" onClick={() => setNavOpen(false)} />}
+        <nav id="settings-nav" className={settingsNavClasses} aria-label="Settings categories">
+          <div className="settings-search-wrap relative z-popover flex-none w-full mb-sm [&_.ui-input]:text-lg [&_.ui-input]:bg-transparent [&_.ui-input]:enabled:hover:bg-app-hover" ref={searchWrapRef} onKeyDown={(event) => {
             if (event.key !== "Escape" || !searchQuery) return;
             event.preventDefault();
             event.stopPropagation();
@@ -269,7 +287,7 @@ export default function SettingsPanel({
                 }
               }}
             />
-            {resultsOpen && <div ref={searchResultsRef} popover="manual" className="settings-search-results" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
+            {resultsOpen && <div ref={searchResultsRef} popover="manual" className="settings-search-results absolute top-[calc(100%_+_var(--space-xs))] left-0 right-0 z-popover max-h-[calc(11*var(--space-3xl)_+_var(--space-sm))] flex flex-col gap-0.5 p-xs overflow-y-auto overflow-x-hidden border border-app-border-subtle rounded-lg bg-app-surface shadow-md" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
               {searchResults.map((entry, index) => {
                 const category = settingsCategories.find((item) => item.id === entry.category);
                 return <Button
@@ -278,17 +296,22 @@ export default function SettingsPanel({
                   variant="ghost"
                   role="option"
                   aria-selected={index === activeResultIndex}
-                  className={`settings-search-result${index === activeResultIndex ? " is-active" : ""}`}
+                  className={[
+                    "settings-search-result w-full flex-none justify-start py-sm px-lg rounded-sm text-left",
+                    "[&.action-button]:min-h-0 [&_.ui-button-content]:flex [&_.ui-button-content]:flex-col [&_.ui-button-content]:items-start [&_.ui-button-content]:gap-0.5 [&_.ui-button-content]:min-w-0",
+                    "aria-selected:bg-app-selected enabled:hover:aria-selected:bg-app-selected",
+                    index === activeResultIndex ? "is-active" : "",
+                  ].join(" ")}
                   onMouseEnter={() => setActiveResult(index)}
                   onClick={() => selectSearchResult(entry)}
                 >
-                  <span className="settings-search-result-label">{entry.label}</span>
-                  <span className="settings-search-result-path">{category?.label ?? entry.category} / {entry.section}</span>
+                  <span className="settings-search-result-label text-app-text text-lg font-medium">{entry.label}</span>
+                  <span className="settings-search-result-path text-app-muted text-sm">{category?.label ?? entry.category} / {entry.section}</span>
                 </Button>;
               })}
-              {!searchResults.length && <div className="settings-search-empty">
-                <p>No settings match &quot;{searchQuery}&quot;.</p>
-                <div className="settings-search-suggestions">
+              {!searchResults.length && <div className="settings-search-empty p-lg text-app-muted text-md">
+                <p className="mt-0 mb-sm">No settings match &quot;{searchQuery}&quot;.</p>
+                <div className="settings-search-suggestions flex flex-wrap gap-xs">
                   {(["appearance", "editor", "terminal"] as const).map((id) => {
                     const category = settingsCategories.find((item) => item.id === id);
                     return category ? <Button key={id} variant="ghost" onClick={() => selectCategory(id)}>{category.label}</Button> : null;
@@ -297,31 +320,31 @@ export default function SettingsPanel({
               </div>}
             </div>}
           </div>
-          <div className="settings-nav-list">
-            {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group" key={group.label}>
-              <p className="settings-nav-caption">{group.label}</p>
+          <div className="settings-nav-list min-h-0 flex-1 flex flex-col gap-0.5 overflow-y-auto scrollbar-none [&::-webkit-scrollbar]:hidden">
+            {SETTINGS_NAV_GROUPS.map((group) => <div className="settings-nav-group flex flex-col gap-0.5 [&:first-child>p]:mt-0" key={group.label}>
+              <p className="settings-nav-caption mx-sm mt-xl mb-xs text-app-muted text-sm font-medium">{group.label}</p>
               {group.categories.map((id) => {
                 const category = settingsCategories.find((item) => item.id === id);
                 if (!category) return null;
                 const Icon = category.icon;
-                return <button type="button" key={id} className="settings-nav-button" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}><Icon size={14} />{category.label}</button>;
+                return <button type="button" key={id} className="settings-nav-button h-control-md flex items-center gap-sm px-[calc(var(--space-sm)_+_2px)] py-0 border border-transparent rounded-sm bg-transparent text-app-muted text-lg text-left cursor-pointer hover:bg-app-hover hover:text-app-text focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:outline-offset-1 aria-[current=page]:bg-app-selected aria-[current=page]:text-app-text" aria-current={activeCategory === id ? "page" : undefined} onClick={() => selectCategory(id)}><Icon size={14} />{category.label}</button>;
               })}
             </div>)}
           </div>
-          <div className="settings-nav-footer">
-            <Button variant="ghost" className="settings-reset" onClick={() => setResetConfirmOpen(true)}><RotateCcw size={15} /> Reset all settings</Button>
+          <div className="settings-nav-footer mt-sm pt-sm border-t border-app-border">
+            <Button variant="ghost" className="settings-reset h-control-md w-full justify-start px-[calc(var(--space-sm)_+_2px)] py-0 border-0 rounded-sm bg-transparent! text-app-muted! enabled:hover:bg-app-hover! enabled:hover:text-app-error! [&.action-button]:px-[calc(var(--space-sm)_+_2px)] [&.action-button]:text-lg" onClick={() => setResetConfirmOpen(true)}><RotateCcw size={15} /> Reset all settings</Button>
           </div>
         </nav>
-        <section className="settings-main" aria-label="Settings content">
-          <header className="settings-main-header">
-            <div className="settings-breadcrumb">
-              <span>Settings</span>
-              <span aria-hidden="true">/</span>
-              <strong>{activeCategoryLabel}</strong>
+        <section className="settings-main min-w-0 min-h-0 flex-1 flex flex-col" aria-label="Settings content">
+          <header className="settings-main-header flex-none min-h-[calc(var(--control-height-lg)_+_var(--space-lg))] flex items-center justify-between gap-lg px-xl border-b border-app-border max-860:pl-[calc(var(--space-sm)_+_var(--control-height-sm)_+_var(--space-sm))]">
+            <div className="settings-breadcrumb min-w-0 flex items-center gap-sm text-lg">
+              <span className="text-app-muted">Settings</span>
+              <span className="text-app-muted" aria-hidden="true">/</span>
+              <strong className="overflow-hidden text-app-text font-medium text-ellipsis whitespace-nowrap">{activeCategoryLabel}</strong>
             </div>
             <IconButton label="Close settings" onClick={onClose}><X size={16} /></IconButton>
           </header>
-          <div className="settings-scroll" ref={scrollRef}>
+          <div className="settings-scroll relative z-0 min-h-0 flex-1 px-3xl pt-2xl pb-[calc(var(--space-3xl)_+_var(--space-sm))] overflow-y-auto contain-paint will-change-transform max-860:px-xl max-860:pt-2xl max-860:pb-xl" ref={scrollRef}>
             <SettingsPageSlot title="Appearance" hidden={activeCategory !== "appearance"}><AppearanceSettings /></SettingsPageSlot>
             <SettingsPageSlot title="Effects" hidden={activeCategory !== "effects"}><EffectsSettings /></SettingsPageSlot>
             <SettingsPageSlot title="Editor" hidden={activeCategory !== "editor"}><EditorSettings /></SettingsPageSlot>

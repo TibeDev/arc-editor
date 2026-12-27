@@ -25,7 +25,7 @@ describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
-    expect(APP_SETTINGS_VERSION).toBe(18);
+    expect(APP_SETTINGS_VERSION).toBe(19);
   });
 
   it("validates debug settings and defaults", () => {
@@ -128,10 +128,16 @@ describe("loadSettings", () => {
     expect(settings.sidebarWidth).toBe(140);
   });
 
+  it("maps the legacy beta update channel to nightly", () => {
+    storeSettings({ version: 18, updateChannel: "beta" });
+    expect(loadSettings().updateChannel).toBe("nightly");
+    expect(validateSettings({ ...DEFAULT_SETTINGS, updateChannel: "beta" }).updateChannel).toBe("nightly");
+  });
+
   it("rejects unknown union values and keeps valid ones", () => {
     storeSettings({
       version: 12,
-      updateChannel: "nightly",
+      updateChannel: "canary",
       terminalCursorStyle: "beam",
       agentOpenInEditor: "emacs",
       tabSize: 3,
@@ -152,6 +158,7 @@ describe("loadSettings", () => {
       terminalFontFamily: 42,
       agentEnabledProviderIds: ["a", 3, "", "b"],
       agentHiddenModelIds: ["provider/model", 7, "", "other/model"],
+      agentHtmlRenderData: "yes",
       agentSidebarWidth: "300",
       editorBackgroundImage: null,
       appTheme: "not a valid theme id",
@@ -163,6 +170,7 @@ describe("loadSettings", () => {
     expect(settings.terminalFontFamily).toBe(DEFAULT_SETTINGS.terminalFontFamily);
     expect(settings.agentEnabledProviderIds).toEqual(["a", "b"]);
     expect(settings.agentHiddenModelIds).toEqual(["provider/model", "other/model"]);
+    expect(settings.agentHtmlRenderData).toBe(DEFAULT_SETTINGS.agentHtmlRenderData);
     expect(settings.agentSidebarWidth).toBe(DEFAULT_SETTINGS.agentSidebarWidth);
     expect(settings.editorBackgroundImage).toBe("");
     expect(settings.appTheme).toBe(DEFAULT_SETTINGS.appTheme);

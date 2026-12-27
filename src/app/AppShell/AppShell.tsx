@@ -98,6 +98,9 @@ import { useDebugContext } from "../state/DebugProvider";
 const SettingsPanel = lazy(() => import("../../components/settings/SettingsPanel"));
 const ThemeMaker = lazy(() => import("../../components/ThemeMaker/ThemeMaker"));
 
+const TOOLBAR_LAUNCH_CLASS =
+  "settings-launch relative z-content inline-grid place-items-center w-2xl h-2xl p-0 leading-none border-0 bg-transparent text-app-muted cursor-pointer *:block enabled:hover:bg-transparent! enabled:hover:text-app-text";
+
 function AppShell() {
   const stores = useAppStores();
   const {
@@ -512,11 +515,7 @@ function AppShell() {
   const profileSync = useProfileSync({
     settings,
     setSettings: preferences.setSettings,
-    themes,
-    appThemes,
     themesReady,
-    replaceCustomThemes: preferences.replaceCustomThemes,
-    replaceCustomAppThemes: preferences.replaceCustomAppThemes,
     pluginRuntime,
     toolbarLayout,
     setToolbarLayout,
@@ -686,6 +685,7 @@ function AppShell() {
     fileClipboard,
     undoStack,
     workspace: workspacePath,
+    screen,
     pluginCommands: pluginRuntime.commands,
     pluginKeybindings: pluginRuntime.keybindings,
     conditionMatches: pluginRuntime.conditionMatches,
@@ -782,14 +782,14 @@ function AppShell() {
       toolbarDrag.targetId !== id ||
       toolbarDrag.targetId === toolbarDrag.sourceId
     ) {
-      return "settings-launch";
+      return TOOLBAR_LAUNCH_CLASS;
     }
     const cue = toolbarDrag.group
-      ? "toolbar-drop-group"
+      ? "toolbar-drop-group rounded-sm bg-app-hover shadow-[0_0_0_2px_var(--app-accent)]"
       : toolbarDrag.after
-        ? "toolbar-drop-after"
-        : "toolbar-drop-before";
-    return `settings-launch ${cue}`;
+        ? "toolbar-drop-after after:content-[''] after:absolute after:top-1/2 after:-right-0.5 after:z-content after:w-0.5 after:h-xl after:rounded-xs after:bg-app-accent after:-translate-y-1/2"
+        : "toolbar-drop-before before:content-[''] before:absolute before:top-1/2 before:-left-0.5 before:z-content before:w-0.5 before:h-xl before:rounded-xs before:bg-app-accent before:-translate-y-1/2";
+    return `${TOOLBAR_LAUNCH_CLASS} ${cue}`;
   };
 
   const openToolbarMenu = (
@@ -1084,7 +1084,7 @@ function AppShell() {
   const lightTheme = isLightTheme(activeTheme);
   const renderSidebarFooter = useCallback(
     (forScreen: AppScreen) => (
-      <div className="sidebar-footer-content">
+      <div className="sidebar-footer-content flex-1 min-w-0 flex items-center gap-xs">
         <ProfileBar
           account={profileSync.account}
           accountLoading={profileSync.accountLoading}
@@ -1140,10 +1140,11 @@ function AppShell() {
     );
   return (
     <main
-      className={`app-shell app-theme-${activeAppTheme.id} ${editorBackgroundUrl ? "has-editor-background" : ""}       ${settings.titleBarEnabled ? "" : "titlebar-off"}`}
+      className={`app-shell h-screen min-h-[420px] flex flex-col pt-titlebar bg-app-canvas app-theme-${activeAppTheme.id} ${editorBackgroundUrl ? "has-editor-background" : ""}       ${settings.titleBarEnabled ? "" : "titlebar-off"}`}
       style={
         {
           fontFamily: resolveInterfaceFont(settings),
+          "--collapsed-file-explorer-width": "30px",
           "--editor-background-image": editorBackgroundUrl
             ? `url("${editorBackgroundUrl}")`
             : "none",
@@ -1199,11 +1200,11 @@ function AppShell() {
           onRetry={retryStartupChoice}
         />
       ) : (
-      <div className="app-body">
+      <div className="app-body relative min-w-0 min-h-0 flex-1 flex bg-transparent">
         {startupReady && (
         <>
         <section
-          className="app-screen app-screen-editor"
+          className="app-screen app-screen-editor flex-1 min-w-0 min-h-0 flex aria-hidden:absolute aria-hidden:inset-0 aria-hidden:invisible aria-hidden:pointer-events-none"
           hidden={screen !== "editor"}
           inert={screen !== "editor"}
           aria-hidden={screen !== "editor" || undefined}
@@ -1224,30 +1225,30 @@ function AppShell() {
               sidebarFooter={editorSidebarFooter}
             />
             {!workspacePath && (
-              <div className="terminal-global-tools">
+              <div className="terminal-global-tools fixed z-tools top-[calc(var(--titlebar-height)+var(--space-sm)-1px)] right-sm flex gap-xs">
                 <IconButton
-                  className="settings-launch"
+                  className="settings-launch static inline-grid place-items-center w-2xl h-2xl p-0 leading-none bg-transparent text-app-muted border-0 *:block enabled:hover:bg-transparent! enabled:hover:text-app-text"
                   label="Open folder"
                   onClick={() => void actions.openWorkspace()}
                 >
                   <FolderOpen size={15} />
                 </IconButton>
                 <IconButton
-                  className="settings-launch"
+                  className="settings-launch static inline-grid place-items-center w-2xl h-2xl p-0 leading-none bg-transparent text-app-muted border-0 *:block enabled:hover:bg-transparent! enabled:hover:text-app-text"
                   label="New terminal (Ctrl+T)"
                   onClick={() => actions.openTerminal()}
                 >
                   <TerminalIcon size={15} />
                 </IconButton>
                 <IconButton
-                  className="settings-launch"
+                  className="settings-launch static inline-grid place-items-center w-2xl h-2xl p-0 leading-none bg-transparent text-app-muted border-0 *:block enabled:hover:bg-transparent! enabled:hover:text-app-text"
                   label="Open plugins"
                   onClick={actions.openPluginPanel}
                 >
                   <Puzzle size={15} />
                 </IconButton>
                 <IconButton
-                  className="settings-launch"
+                  className="settings-launch static inline-grid place-items-center w-2xl h-2xl p-0 leading-none bg-transparent text-app-muted border-0 *:block enabled:hover:bg-transparent! enabled:hover:text-app-text"
                   label="Open settings (Ctrl+,)"
                   onClick={() => setSettingsOpen(true)}
                 >
@@ -1267,7 +1268,7 @@ function AppShell() {
               <div
                 ref={pluginToolbarMenuRef}
                 popover="manual"
-                className="context-menu ui-menu toolbar-context-menu"
+                className="context-menu ui-menu toolbar-context-menu left-0 top-0 invisible"
                 role="menu"
                 aria-label={
                   pluginToolbarMenu.target.kind === "group"
@@ -1443,7 +1444,7 @@ function AppShell() {
         </section>
         {(agentsMounted || screen === "agents") && (
           <section
-            className="app-screen app-screen-agents"
+            className="app-screen app-screen-agents flex-1 min-w-0 min-h-0 flex aria-hidden:absolute aria-hidden:inset-0 aria-hidden:invisible aria-hidden:pointer-events-none"
             hidden={screen !== "agents"}
             inert={screen !== "agents"}
             aria-hidden={screen !== "agents" || undefined}

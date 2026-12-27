@@ -394,6 +394,10 @@ export function useOrchestratorEffects(stores: AppStores) {
     preferences,
     (state) => state.settings.agentNotifications,
   );
+  const agentHtmlRenderData = useStoreValue(
+    preferences,
+    (state) => state.settings.agentHtmlRenderData,
+  );
 
   useEffect(() => {
     editor.saveSession(workspacePath);
@@ -421,6 +425,13 @@ export function useOrchestratorEffects(stores: AppStores) {
       enabled: agentNotifications,
     }).catch(() => undefined);
   }, [agentNotifications]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke("agent_html_render_prefs_set", {
+      enabled: agentHtmlRenderData,
+    }).catch(() => undefined);
+  }, [agentHtmlRenderData]);
 
   useEffect(() => {
     if (!isTauri()) return;

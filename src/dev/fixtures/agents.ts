@@ -480,6 +480,14 @@ const items: AgentItem[] = [
     status: "running",
     createdAt: minutesAgo(3),
   },
+  {
+    id: "item-visual",
+    runId: "run-1",
+    kind: "visual",
+    name: "Revenue overview",
+    text: "<div class=\"arc-grid\"><div class=\"arc-stat\"><span class=\"arc-stat-label\">Revenue</span><span class=\"arc-stat-value\">$48,230</span><span class=\"arc-stat-delta\" data-tone=\"success\">+18% this month</span></div><div class=\"arc-stat\"><span class=\"arc-stat-label\">Orders</span><span class=\"arc-stat-value\">1,284</span><span class=\"arc-stat-delta\" data-tone=\"muted\">+6% this month</span></div></div>",
+    createdAt: minutesAgo(3),
+  },
 ];
 
 export function threadDetail(threadId: string): AgentThreadDetail {

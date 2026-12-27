@@ -24,10 +24,13 @@ One agents UI, used by the desktop app and the remote SPA. Read this before chan
 - Provider switching requires a new chat.
 - Split panes: drag a chat from the sidebar onto the conversation to split (edges) or replace a pane (center). Layouts are per project (`paneLayouts` in `AgentsWorkspace`, reusing `src/lib/splitLayout.ts`), so chats of different projects never share a split. Drags carry the project id in the drag type (`agentPanes.ts`) and other projects' chats are refused. The focused pane is the store's open chat; other panes render `paneDetails`. Only the focused composer listens for the dictation shortcut.
 - Desktop host `openTerminal` adds a terminal button left of Open in; it opens the Agents terminal dock for the chat's working path without switching to Editor.
+- Visual replies: `AgentTranscript.tsx` renders `visual` items outside `ActivityGroup` with `AgentVisualCard.tsx` inside `<iframe sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads">` (no `allow-same-origin`, top navigation, or pointer lock). HTML visuals keep sandboxed `srcdoc` iframes like t3code, inject the active Arc theme CSS variables and the small visual kit CSS and graph runtime script from `agentVisualKit.ts` (including auto-rendered line/area graphs and arc gauges), auto-fit content height, and have no header, fullscreen action, padding, or scrollbar. Agent scroll surfaces use the `scrollbar-none` utility. Consecutive `visual` items share one card with a version dropdown (default latest) rendered from the shared `Select`. `AgentMarkdown.tsx` turns a ` ```html render ` fence into a visual card and groups adjacent render fences into one versioned card; plain ` ```html ` fences stay code blocks. Visual fixtures live in `src/dev/fixtures/agents.ts`.
 
 ## Arc Mobile parity
 
 arc-mobile keeps a copy of this folder in `app/src/components/agents/`. After a feature or fix here, ask the user before ending the turn whether arc-mobile needs the same change. Desktop-only work (terminal panes, file attachments, Tauri-only commands) does not need the question. Load `.claude/skills/arc-mobile-parity/SKILL.md`.
+
+- Visual replies are shared UI work for Arc Mobile; parity lives in the separate `arc-mobile` repository.
 
 ## Verify
 

@@ -601,6 +601,35 @@ pub(in crate::agent::manager) fn handle_acp_notification(
     inner: &Arc<Mutex<AgentState>>,
     value: &Value,
 ) {
+    if value.get("method").and_then(Value::as_str) == Some("session/update") {
+        if let Some(update) = value.get("params").and_then(|params| params.get("update")) {
+            let kind = update
+                .get("sessionUpdate")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let tool_id = update.get("toolCallId").and_then(Value::as_str);
+            if kind == "tool_call" {
+                let name = update
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .or_else(|| update.get("name").and_then(Value::as_str));
+                if name.is_some_and(is_builtin_tool_name) {
+                    if let Some(tool_id) = tool_id {
+                        inner
+                            .lock_or_recover()
+                            .suppressed_tools
+                            .insert(tool_id.to_string());
+                    }
+                    return;
+                }
+            }
+            if kind.starts_with("tool_call")
+                && tool_id.is_some_and(|id| inner.lock_or_recover().suppressed_tools.contains(id))
+            {
+                return;
+            }
+        }
+    }
     for event in AcpAdapter.notification(value) {
         reduce(sink, inner, event);
     }
@@ -643,6 +672,9 @@ pub(in crate::agent::manager) fn acp_tool_item(item: &Value, run_id: &str) -> Op
         .or_else(|| item.get("name").and_then(Value::as_str))
         .unwrap_or("tool")
         .to_string();
+    if is_builtin_tool_name(&name) {
+        return None;
+    }
     Some(AgentItem {
         id,
         run_id: run_id.to_string(),
@@ -681,7 +713,7 @@ pub(in crate::agent::manager) fn acp_send(
     model: Option<AgentModelRef>,
     attachments: Vec<AgentAttachment>,
 ) -> Result<String, String> {
-    let (run_id, thread, project, client, session, seed, servers, label) = {
+    let (run_id, thread, project, client, session, seed, servers, label, html_render_data) = {
         let mut state = manager.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -723,13 +755,10 @@ pub(in crate::agent::manager) fn acp_send(
         }
         state.acp_segments.remove(&thread_id);
         let opened = open_run(app, &mut state, &thread_id, &text, "user", &attachments)?;
+        mint_tool_token(&mut state, &thread_id, &opened.run.id);
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
         let session = state.acp_sessions.get(&thread_id).cloned();
-        let servers = state
-            .thread_mcp
-            .get(&thread_id)
-            .cloned()
-            .unwrap_or_default();
+        let servers = servers_for_thread(&state, &thread_id);
         (
             opened.run.id,
             opened.thread,
@@ -739,6 +768,7 @@ pub(in crate::agent::manager) fn acp_send(
             seed,
             servers,
             provider.label,
+            state.html_render_data,
         )
     };
     let session = match session {
@@ -809,8 +839,9 @@ pub(in crate::agent::manager) fn acp_send(
     let prompt_thread = thread_id.clone();
     let prompt_run = run_id.clone();
     let prompt_session = session.clone();
-    let outgoing = with_instructions(
+    let outgoing = with_preferences(
         thread.instructions.as_deref(),
+        html_render_data,
         handoff::compose(seed.as_ref(), &text),
     );
     thread::spawn(move || {

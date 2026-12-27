@@ -1,7 +1,17 @@
 {
   "unusedCommands": {},
   "notCommands": [
-    "terminal_binary"
+    "terminal_binary",
+    "plugin_secret_",
+    "preview_webview_"
+  ],
+  "paths": [
+    "src/main.js",
+    "owner/repo",
+    "TibeDev/arc-editor",
+    "csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17",
+    "csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26",
+    "csukuangfj/sherpa-onnx-whisper-tiny.en"
   ],
   "pathPrefixes": [
     "app/",

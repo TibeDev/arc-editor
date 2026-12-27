@@ -215,11 +215,11 @@ export default function TerminalView({ session, active, theme, settings, onTitle
 
   return (
     <div
-      className="terminal-view"
+      className="terminal-view w-full h-full p-sm"
       style={{ padding: settings.terminalPadding }}
       aria-label="Terminal"
     >
-      <div ref={host} className="terminal-surface" />
+      <div ref={host} className="terminal-surface w-full h-full overflow-hidden" />
     </div>
   );
 }

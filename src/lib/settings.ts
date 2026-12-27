@@ -1,5 +1,5 @@
 
-export type UpdateChannel = "stable" | "beta";
+export type UpdateChannel = "stable" | "nightly";
 
 export type AppTheme = string;
 
@@ -111,6 +111,7 @@ export type AppSettings = {
   agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
   agentConfirmDirtyFiles: boolean;
   agentNotifications: boolean;
+  agentHtmlRenderData: boolean;
   agentSpeechToTextEnabled: boolean;
   agentSpeechToTextModel: SpeechToTextModelId;
   agentSpeechToTextActivation: SpeechToTextActivation;
@@ -125,7 +126,7 @@ const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 18;
+export const APP_SETTINGS_VERSION = 19;
 
 export type ThemeColors = {
   background: string;
@@ -238,7 +239,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   editorBackgroundImage: str(4096),
   editorBackgroundTransparency: num(SETTINGS_LIMITS.transparency.min, SETTINGS_LIMITS.transparency.max),
   editorBackgroundBlur: num(SETTINGS_LIMITS.editorBackgroundBlur.min, SETTINGS_LIMITS.editorBackgroundBlur.max),
-  updateChannel: oneOf(["stable", "beta"]),
+  updateChannel: oneOf(["stable", "nightly"]),
   autoCheckUpdates: bool(),
   autoInstallUpdates: bool(),
   agentEnabledProviderIds: strArray(),
@@ -248,6 +249,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   agentOpenInEditor: oneOf(["arc", "vscode", "cursor", "zed"]),
   agentConfirmDirtyFiles: bool(),
   agentNotifications: bool(),
+  agentHtmlRenderData: bool(),
   agentSpeechToTextEnabled: bool(),
   agentSpeechToTextModel: oneOf(STT_MODEL_IDS),
   agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
@@ -304,6 +306,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentSidebarHidden: false,
   agentConfirmDirtyFiles: true,
   agentNotifications: true,
+  agentHtmlRenderData: false,
   agentSpeechToTextEnabled: false,
   agentSpeechToTextModel: "zipformer-en-live",
   agentSpeechToTextActivation: "push-to-talk",
@@ -514,6 +517,8 @@ function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
   else if (saved.appTheme === "modern" || saved.appTheme === "t3") saved.appTheme = "arc-modern";
   if (saved.selectedTheme === "t3-code" || saved.selectedTheme === "modern") saved.selectedTheme = "obsidian";
   if (saved.selectedTheme === "midnight") saved.selectedTheme = "dark";
+  const updateChannel: unknown = saved.updateChannel;
+  if (updateChannel === "beta") saved.updateChannel = "nightly";
   return saved;
 }
 
@@ -539,7 +544,7 @@ function coerceSetting(rule: SettingRule, value: unknown, fallback: unknown): un
 export function normalizeSettings(value: unknown): AppSettings {
   const settings = { ...DEFAULT_SETTINGS };
   if (!value || typeof value !== "object" || Array.isArray(value)) return settings;
-  const saved = value as Record<string, unknown>;
+  const saved = migrateSettings({ ...value });
   for (const key of Object.keys(SETTING_RULES) as (keyof AppSettings)[]) {
     Object.assign(settings, {
       [key]: coerceSetting(

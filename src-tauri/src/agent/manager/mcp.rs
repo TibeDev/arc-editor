@@ -80,6 +80,8 @@ pub(super) fn normalize_instructions(instructions: Option<String>) -> Option<Str
         .filter(|text| !text.is_empty())
 }
 
+const HTML_RENDER_PREFERENCE: &str = "When you present data, use an HTML visual instead of plain text, ASCII, or Markdown tables: call the render_html tool or use an html render fence. Charts, tables, dashboards, metrics, and comparisons should use the injected Arc visual kit classes listed in the render_html tool description.";
+
 pub(super) fn with_instructions(instructions: Option<&str>, text: String) -> String {
     match instructions {
         Some(instructions) if !instructions.is_empty() => {
@@ -87,6 +89,23 @@ pub(super) fn with_instructions(instructions: Option<&str>, text: String) -> Str
         }
         _ => text,
     }
+}
+
+pub(super) fn with_preferences(
+    instructions: Option<&str>,
+    html_render_data: bool,
+    text: String,
+) -> String {
+    if !html_render_data {
+        return with_instructions(instructions, text);
+    }
+    let combined = match instructions {
+        Some(instructions) if !instructions.is_empty() => {
+            format!("{instructions}\n\n{HTML_RENDER_PREFERENCE}")
+        }
+        _ => HTML_RENDER_PREFERENCE.to_string(),
+    };
+    with_instructions(Some(&combined), text)
 }
 
 pub(super) fn acp_mcp_servers(servers: &[McpServerConfig]) -> Value {
@@ -210,7 +229,7 @@ pub(super) fn sync_opencode_mcp(
 ) -> Result<(), String> {
     let (servers, fingerprint, previous) = {
         let state = manager.lock();
-        let servers = state.thread_mcp.get(thread_id).cloned().unwrap_or_default();
+        let servers = servers_for_thread(&state, thread_id);
         let fingerprint = opencode_fingerprint(&servers);
         let previous = state.opencode_mcp_applied.get(directory).cloned();
         if previous
@@ -441,6 +460,15 @@ mod tests {
             with_instructions(Some("Be brief."), "hi".to_string()),
             "<instructions>\nBe brief.\n</instructions>\n\nhi"
         );
+        assert_eq!(
+            with_preferences(Some("Be brief."), false, "hi".to_string()),
+            "<instructions>\nBe brief.\n</instructions>\n\nhi"
+        );
+        let preference = with_preferences(None, true, "hi".to_string());
+        assert!(preference.contains("render_html"));
+        assert!(preference.ends_with("</instructions>\n\nhi"));
+        let combined = with_preferences(Some("Be brief."), true, "hi".to_string());
+        assert!(combined.starts_with("<instructions>\nBe brief.\n\nWhen you present data"));
         assert_eq!(normalize_instructions(Some("  ".to_string())), None);
         assert_eq!(
             normalize_instructions(Some("x".repeat(9_000))).map(|text| text.len()),

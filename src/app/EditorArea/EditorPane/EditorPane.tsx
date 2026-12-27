@@ -29,7 +29,6 @@ import {
   PLUGIN_VIEW_PREFIX,
   RUN_DEBUG_TAB_KEY,
 } from "../../constants";
-import "./EditorPane.css";
 import { isImageName, shouldActivatePaneOnHover } from "../../helpers";
 import { ImageView } from "./ImageView";
 import { editorOptionsFor } from "./monacoOptions";
@@ -642,7 +641,7 @@ export const EditorPane = memo(function EditorPane({
 
   return (
     <section
-      className={`editor-pane ${dropPreview.visible ? "drop-target" : ""}`}
+      className={`editor-pane relative isolate min-w-0 min-h-0 w-full h-full flex-1 flex flex-col bg-app-canvas ${dropPreview.visible ? "drop-target" : ""}`}
       onMouseDown={() => onActivate(group.id)}
       onPointerEnter={(event) => {
         const root = event.currentTarget.ownerDocument.documentElement;
@@ -726,7 +725,7 @@ export const EditorPane = memo(function EditorPane({
       }}
     >
       <div
-        className="tab-strip"
+        className="tab-strip h-tab flex-[0_0_var(--tab-strip-height)] flex items-stretch overflow-hidden border-b border-app-border bg-app-raised"
         role="tablist"
         aria-label="Open editors"
         tabIndex={-1}
@@ -761,7 +760,7 @@ export const EditorPane = memo(function EditorPane({
           return (
             <div
               key={key}
-              className={`editor-tab ${active ? "active" : ""}`}
+              className={`editor-tab group min-w-[110px] max-w-[190px] h-[36px] flex items-center border-r border-app-border text-left text-sm cursor-grab active:cursor-grabbing ${active ? "active bg-app-canvas text-app-text" : "bg-transparent text-app-secondary"}`}
               draggable
               onDragStart={(event) => {
                 writeEditorTabDrag(event.dataTransfer, key, {
@@ -776,7 +775,7 @@ export const EditorPane = memo(function EditorPane({
                 role="tab"
                 aria-selected={active}
                 tabIndex={active ? 0 : -1}
-                className="editor-tab-main"
+                className="editor-tab-main min-w-0 flex-1 h-full flex items-center gap-sm pl-lg pr-xs border-0 bg-transparent text-inherit text-left cursor-grab active:cursor-grabbing focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:-outline-offset-1"
                 onClick={() => onSelect(group.id, key)}
                 onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
                   const next = rovingIndex(tabIndex, tabItems.length, event.key, "horizontal");
@@ -791,20 +790,20 @@ export const EditorPane = memo(function EditorPane({
                 }}
               >
                 <TabIcon tabKey={key} fileName={tab?.name} />
-                <span className="tab-name">{label}</span>
+                <span className="tab-name overflow-hidden text-ellipsis whitespace-nowrap">{label}</span>
                 {tab?.dirty ? (
-                  <Circle size={8} className="dirty-dot" fill="currentColor" />
+                  <Circle size={8} className="dirty-dot flex-none text-app-secondary m-auto" fill="currentColor" />
                 ) : null}
               </button>
               <IconButton
                 label={`Close ${label}`}
-                className="tab-close"
+                className={`tab-close w-xl h-xl flex-none mx-xs p-0 border-0 rounded-xs bg-transparent text-app-muted cursor-pointer transition duration-fast ease-standard focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:-outline-offset-1 ${active ? "opacity-100 translate-x-0 scale-100" : "opacity-0 -translate-x-[calc(var(--motion-distance-xs)/2)] scale-[var(--motion-scale-pop-in)] group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:translate-x-0 group-focus-within:scale-100"} hover:bg-transparent hover:text-app-text active:bg-transparent active:text-app-text disabled:opacity-40 disabled:cursor-default`}
                 onClick={(event) => {
                   event.stopPropagation();
                   onClose(group.id, key);
                 }}
               >
-                <X size={15} />
+                <X size={15} className="transition-transform duration-fast ease-standard hover:rotate-90" />
               </IconButton>
             </div>
           );
@@ -812,12 +811,12 @@ export const EditorPane = memo(function EditorPane({
         <div className="tab-spacer" />
       </div>
       {file && diskConflict && (
-        <div className="disk-conflict">
-          <span>{file.name} changed on disk.</span>
-          <button type="button" onClick={() => onConflictReload?.(file.path)}>
+        <div className="disk-conflict flex-none flex items-center gap-sm px-lg py-xs border-b border-app-border bg-app-raised text-app-warning text-sm">
+          <span className="overflow-hidden text-ellipsis whitespace-nowrap">{file.name} changed on disk.</span>
+          <button type="button" className="flex-none bg-app-raised border-0 text-app-text px-sm py-xs text-sm cursor-pointer hover:bg-app-hover" onClick={() => onConflictReload?.(file.path)}>
             Reload
           </button>
-          <button type="button" onClick={() => onConflictKeep?.(file.path)}>
+          <button type="button" className="flex-none bg-app-raised border-0 text-app-text px-sm py-xs text-sm cursor-pointer hover:bg-app-hover" onClick={() => onConflictKeep?.(file.path)}>
             Keep mine
           </button>
         </div>
@@ -826,7 +825,7 @@ export const EditorPane = memo(function EditorPane({
         (isImageName(file.name) ? (
           <ImageView path={file.path} name={file.name} workspace={workspace} />
         ) : (
-          <div className="editor-host" ref={host} />
+          <div className="editor-host min-h-0 flex-1 overflow-hidden p-0" ref={host} />
         ))}
       {group.activePath === GITHUB_TAB_KEY && <GithubTab />}
       {group.activePath === ISSUES_TAB_KEY && <IssuesTab />}
@@ -843,10 +842,10 @@ export const EditorPane = memo(function EditorPane({
         return (
           <div
             key={key}
-            className={`preview-host ${group.activePath === key ? "active" : ""}`}
+            className={`preview-host flex-1 min-h-0 ${group.activePath === key ? "flex" : "hidden"}`}
             aria-hidden={group.activePath !== key}
           >
-            <Suspense fallback={<div className="editor-empty" />}>
+            <Suspense fallback={<div className="editor-empty flex-1 flex flex-col items-center justify-center gap-sm text-app-secondary" />}>
               <Browser
                 tab={preview}
                 workspace={workspace}
@@ -868,7 +867,7 @@ export const EditorPane = memo(function EditorPane({
       })}
       {group.tabs.includes(BUILDER_TAB_KEY) && (
         <div
-          className={`builder-host ${group.activePath === BUILDER_TAB_KEY ? "active" : ""}`}
+          className={`builder-host min-w-0 min-h-0 flex-1 ${group.activePath === BUILDER_TAB_KEY ? "flex" : "hidden"}`}
           aria-hidden={group.activePath !== BUILDER_TAB_KEY}
         >
           <BuildTab />
@@ -877,19 +876,19 @@ export const EditorPane = memo(function EditorPane({
       {!file &&
         !activeTerminal &&
         !isPanelTabKey(group.activePath) && (
-          <div className="editor-empty">
+          <div className="editor-empty flex-1 flex flex-col items-center justify-center gap-sm text-app-secondary">
             <span>Choose a file to begin.</span>
-            <span>Drop a file on an edge to split the editor.</span>
+            <span className="text-app-secondary text-sm">Drop a file on an edge to split the editor.</span>
           </div>
         )}
       {groupTerminals.length > 0 && (
-        <div className={`terminal-stack ${activeTerminal ? "active" : ""}`}>
+        <div className={`terminal-stack absolute inset-x-0 bottom-0 top-tab z-content min-h-0 flex-1 overflow-hidden bg-app-canvas pointer-events-none ${activeTerminal ? "active visible" : "invisible"}`}>
           {groupTerminals.map((session) => (
             <div
               key={session.id}
-              className={`terminal-host ${activeTerminal?.id === session.id ? "active" : ""}`}
+              className={`terminal-host absolute inset-0 ${activeTerminal?.id === session.id ? "active visible" : "invisible"}`}
             >
-              <Suspense fallback={<div className="terminal-view" />}>
+              <Suspense fallback={<div className="terminal-view w-full h-full p-sm" />}>
                 <TerminalView
                   session={session}
                   active={activeTerminal?.id === session.id}
@@ -903,7 +902,7 @@ export const EditorPane = memo(function EditorPane({
         </div>
       )}
       <div
-        className="editor-drop-preview"
+        className="editor-drop-preview absolute z-drop top-0 left-0 w-full h-full border-2 border-app-focus-ring rounded-sm bg-[color-mix(in_srgb,var(--app-accent)_12%,transparent)] opacity-0 pointer-events-none transition-opacity duration-fast ease-standard data-[visible=true]:opacity-100 data-[placement=left]:w-1/2 data-[placement=right]:left-1/2 data-[placement=right]:w-1/2 data-[placement=top]:h-1/2 data-[placement=bottom]:top-1/2 data-[placement=bottom]:h-1/2"
         data-placement={dropPlacementKey(dropPreview.placement)}
         data-visible={dropPreview.visible ? "true" : "false"}
         aria-hidden="true"

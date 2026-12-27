@@ -90,7 +90,7 @@ pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
                 Some("error") => "failed",
                 _ => "running",
             };
-            Some(AgentItem {
+            let item = AgentItem {
                 id: part
                     .get("callID")
                     .and_then(Value::as_str)
@@ -111,7 +111,8 @@ pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
                 subagent_id: None,
                 attachments: None,
                 created_at: iso_now(),
-            })
+            };
+            (!is_builtin_tool_item(&item)).then_some(item)
         }
         _ => None,
     }

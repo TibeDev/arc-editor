@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, SETTINGS_LIMITS } from "../../lib/settings";
 import type { AppSettings } from "../../lib/settings";
 import type { DiskFile } from "../../lib/files";
 import { matchesShortcut } from "../../lib/shortcuts";
+import type { AppScreen } from "../../lib/machinePreferences";
 import { parentDirectory } from "../helpers";
 import type { PluginCommand, PluginKeybinding } from "../../lib/pluginRuntime";
 import type {
@@ -49,6 +50,7 @@ export function useKeyboard({
   fileClipboard,
   undoStack,
   workspace,
+  screen,
   pluginCommands,
   pluginKeybindings,
   conditionMatches,
@@ -110,6 +112,7 @@ export function useKeyboard({
   fileClipboard: FileClipboard | null;
   undoStack: UndoBatch[];
   workspace: string;
+  screen: AppScreen;
   pluginCommands: PluginCommand[];
   pluginKeybindings: PluginKeybinding[];
   conditionMatches: (pluginId: string, condition?: string) => boolean;
@@ -450,7 +453,11 @@ export function useKeyboard({
     }
     if (key === "b") {
       event.preventDefault();
-      setViewerOpen((value) => !value);
+      if (screen === "agents") {
+        updateSettings({ agentSidebarHidden: !settings.agentSidebarHidden });
+      } else {
+        setViewerOpen((value) => !value);
+      }
     } else if (key === "w") {
       event.preventDefault();
       const group = groups.find((entry) => entry.id === activeGroupId);

@@ -32,11 +32,11 @@ function renderMermaidSvg(
   return result;
 }
 
-function readColor(style: CSSStyleDeclaration, name: string, fallback: string) {
+export function readColor(style: CSSStyleDeclaration, name: string, fallback: string) {
   return style.getPropertyValue(name).trim() || fallback;
 }
 
-function isDarkColor(color: string) {
+export function isDarkColor(color: string) {
   const value = color.trim();
   const hex = /^#([\da-f]{6})$/i.exec(value);
   if (hex) {
@@ -198,7 +198,7 @@ function observeTheme(container: HTMLElement, onChange: () => void) {
   return () => observer.disconnect();
 }
 
-function useThemeRevision(ref: RefObject<HTMLDivElement | null>) {
+export function useThemeRevision(ref: RefObject<HTMLElement | null>) {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const container = ref.current;
@@ -243,21 +243,21 @@ export default function AgentMermaid({ code }: { code: string }) {
   }, [code, renderId, revision]);
 
   return (
-    <div className="agents-mermaid" ref={containerRef}>
+    <div className="agents-mermaid my-lg p-sm overflow-x-auto border border-app-border-subtle rounded-md bg-app-surface" ref={containerRef}>
       {svg ? (
         <div
-          className="agents-mermaid-diagram"
+          className="agents-mermaid-diagram *:block *:max-w-full *:h-auto *:mx-auto"
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : error ? (
-        <div className="agents-mermaid-error">
+        <div className="agents-mermaid-error flex flex-col gap-sm text-app-muted text-sm">
           <span>Diagram could not be rendered.</span>
-          <pre>
+          <pre className="m-0 overflow-x-auto scrollbar-none p-lg rounded-md border-0 bg-transparent font-code text-md leading-[calc(var(--leading-normal)*1.033333)]">
             <code>{code}</code>
           </pre>
         </div>
       ) : (
-        <div className="agents-mermaid-status">Rendering diagram…</div>
+        <div className="agents-mermaid-status text-app-muted text-sm">Rendering diagram…</div>
       )}
     </div>
   );

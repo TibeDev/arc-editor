@@ -1,6 +1,6 @@
 import { restoreFocus, trapTabKey } from "./a11y";
 import { runMotionExit } from "./motion";
-import "../ui/ui.css";
+import { buttonClasses } from "../ui/Button/Button";
 
 type DialogButton = {
   label: string;
@@ -100,7 +100,7 @@ function addDialogButtons(
     const element = document.createElement("button");
     element.type = "button";
     const variant = button.danger ? "danger" : button.primary ? "primary" : "secondary";
-    element.className = `action-button action-button--${variant}${button.danger ? " arc-dialog-danger" : ""}`;
+    element.className = `${buttonClasses({ variant })}${button.danger ? " arc-dialog-danger" : ""}`;
     element.textContent = button.label;
     element.addEventListener("click", () => close(button.value));
     actions.append(element);
@@ -173,12 +173,12 @@ export function showArcPrompt(options: {
   });
   const cancel = document.createElement("button");
   cancel.type = "button";
-  cancel.className = "action-button action-button--secondary";
+  cancel.className = buttonClasses({ variant: "secondary" });
   cancel.textContent = "Cancel";
   cancel.addEventListener("click", () => close(null));
   const confirm = document.createElement("button");
   confirm.type = "button";
-  confirm.className = "action-button action-button--primary";
+  confirm.className = buttonClasses({ variant: "primary" });
   confirm.textContent = options.confirmLabel ?? "Save";
   confirm.addEventListener("click", submit);
   actions.append(cancel, confirm);

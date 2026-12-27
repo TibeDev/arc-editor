@@ -1,5 +1,5 @@
-import agentKit from "../../../ARC_AGENT_KIT.md?raw";
-import pluginApi from "../../../PLUGIN_API.md?raw";
+import agentKit from "../../../docs/ARC_AGENT_KIT.md?raw";
+import pluginApi from "../../../docs/PLUGIN_API.md?raw";
 import type { BuilderTarget } from "./builders";
 
 export const AGENT_KIT_FILES = {

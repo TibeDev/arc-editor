@@ -1,6 +1,7 @@
 :root {
   --font-ui: "Allo", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-glyph: "JetBrainsMono Nerd Font", "JetBrains Mono Nerd Font", "Symbols Nerd Font", "JetBrains Mono", monospace;
   font-family: var(--font-ui);
   color: var(--text);
   background: var(--bg);
@@ -98,6 +99,7 @@
   --app-accent-text: #111315;
   --app-input: #1b1e21;
   --app-warning: #d19a66;
+  --app-warning-ink: #241a05;
   --app-error: #e06c75;
   --app-success: #98c379;
   --app-highlight: rgba(213, 217, 224, 0.07);

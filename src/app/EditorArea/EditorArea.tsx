@@ -77,8 +77,8 @@ export function EditorArea({
     return <EditorPane key={node.groupId} groupId={node.groupId} />;
   };
   return (
-    <section className="editor-root">
-      <div className="editor-content">{renderLayout(layout)}</div>
+    <section className="editor-root min-w-0 min-h-0 flex-1 flex flex-col overflow-hidden">
+      <div className="editor-content min-w-0 min-h-0 flex-1 flex overflow-hidden">{renderLayout(layout)}</div>
       {pluginStatusItems.length > 0 && (
         <div className="plugin-status-bar">
           {pluginStatusItems
@@ -107,7 +107,7 @@ export function EditorArea({
         </div>
       )}
       <div
-        className="editor-footer"
+        className="editor-footer min-w-0 h-[28px] flex-none flex items-center gap-0.5 px-sm border-t border-app-border bg-app-surface"
         onDragOver={(event) => {
           if (!toolbarDrag) return;
           event.preventDefault();

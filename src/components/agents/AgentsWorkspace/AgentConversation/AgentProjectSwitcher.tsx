@@ -52,11 +52,11 @@ export default function ProjectSwitcher({
           .filter((section) => section.projects.length > 0)
       : [{ id: "local", name: "", projects }];
   return (
-    <span className="agents-start-project-switcher" ref={rootRef}>
+    <span className="agents-start-project-switcher relative inline-flex min-w-0" ref={rootRef}>
       <Button
         ref={triggerRef}
         variant="ghost"
-        className="agents-start-project-trigger"
+        className="agents-start-project-trigger h-auto! min-h-control-sm! max-w-full px-xs! py-0 text-3xl! font-medium text-app-accent-strong! enabled:hover:bg-app-hover! enabled:hover:text-app-accent-strong! agents-max-520:text-2xl!"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -74,7 +74,7 @@ export default function ProjectSwitcher({
         <div
           ref={menu.menuRef}
           popover="manual"
-          className="agents-start-project-menu ui-menu"
+          className="agents-start-project-menu ui-menu absolute top-[calc(100%+var(--space-xs))] left-1/2 z-popover w-[min(calc(var(--space-xs)*80),80vw)]! max-h-[calc(var(--space-xs)*80)]! min-w-0! overflow-y-auto scrollbar-none flex flex-col gap-xs p-xs border border-app-border rounded-xl! bg-app-raised shadow-md -translate-x-1/2 text-left"
           role="menu"
           aria-label="Switch project"
           tabIndex={-1}
@@ -83,12 +83,12 @@ export default function ProjectSwitcher({
           {sections.map((section) => (
             <div
               key={section.id}
-              className="agents-start-project-group"
+              className="agents-start-project-group flex flex-col gap-px min-w-0"
               role="group"
               aria-label={section.name || "Projects"}
             >
               {computers.length > 0 && section.name ? (
-                <div className="agents-start-project-group-label">
+                <div className="agents-start-project-group-label px-sm py-xs text-app-muted text-sm font-medium">
                   {section.name}
                 </div>
               ) : null}
@@ -99,15 +99,15 @@ export default function ProjectSwitcher({
                   size="sm"
                   role="menuitemradio"
                   aria-checked={project.id === projectId}
-                  className={`ui-menu-item agents-start-project-option${project.id === projectId ? " selected" : ""}`}
+                  className={`ui-menu-item agents-start-project-option w-full min-h-control-md! h-auto! justify-start! px-sm! py-xs! rounded-lg! text-app-text! text-md! font-normal! text-left enabled:hover:bg-app-selected! enabled:hover:text-app-text! [&_.ui-button-content]:flex [&_.ui-button-content]:w-full [&_.ui-button-content]:min-w-0 [&_.ui-button-content]:gap-sm ${project.id === projectId ? "selected bg-app-selected!" : "bg-transparent!"}`}
                   onClick={() => {
                     if (project.id !== projectId) onSwitchProject(project.id);
                   }}
                 >
-                  <span className="agents-start-project-option-label">
+                  <span className="agents-start-project-option-label flex-1 min-w-0 truncate">
                     {project.name}
                   </span>
-                  <span className="agents-start-project-option-path">
+                  <span className="agents-start-project-option-path min-w-0 max-w-[calc(45%+var(--space-xs)*0)] truncate text-app-muted text-xs">
                     {project.path}
                   </span>
                   {project.id === projectId ? <Check size={14} /> : null}
