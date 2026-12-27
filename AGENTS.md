@@ -105,10 +105,10 @@ Arc Mobile (`/home/tibevdb/Documents/Apps/arc-mobile`, a separate repo) copies `
 
 | File | Purpose |
 | --- | --- |
-| `README.md` | User-facing overview, shortcuts, install |
+| `README.md` | User-facing overview, shortcuts |
 | `DESIGN_SYSTEM.md` | Token contract, primitives, patterns, UI checklist |
 | `docs/design/README.md` | Design guide index, preview harness, screenshots |
-| `PLUGIN_API.md` | Plugin API reference (keep in sync with `src/lib/pluginRuntime.ts`) |
-| `ARC_AGENT_KIT.md` | Build tab wizard contract for plugin and theme generation |
-| `RELEASE_GUIDE.md` | Release steps, tags, channels, version bumps |
-| `THIRD_PARTY_NOTICES.md` | Third-party licenses |
+| `docs/PLUGIN_API.md` | Plugin API reference (keep in sync with `src/lib/pluginRuntime.ts`) |
+| `docs/ARC_AGENT_KIT.md` | Build tab wizard contract for plugin and theme generation |
+| `docs/RELEASE_GUIDE.md` | Release steps, tags, channels, version bumps |
+| `docs/THIRD_PARTY_NOTICES.md` | Third-party licenses |

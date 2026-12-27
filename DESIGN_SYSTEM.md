@@ -114,7 +114,7 @@ Legacy variables such as `--bg`, `--panel`, `--line`, `--text`, `--muted`, `--se
 | `--font-ui` | `"Allo", system-ui, ...` | All interface text |
 | `--font-code` | `"JetBrains Mono", ui-monospace, ...` | Monaco, terminal, diffs, logs, code blocks, keycaps |
 
-Allo is bundled from `allo-font@1.1.1` at `src/assets/fonts/AlloVariable.woff2`, declared in `src/styles/fonts.css`, and licensed under the SIL Open Font License 1.1 (`src/assets/fonts/OFL.txt`, `THIRD_PARTY_NOTICES.md`). Allo is proportional, so code surfaces keep `--font-code`. Do not use Allo for the Monaco editor, terminal, diffs, logs, aligned paths, code blocks, or keycap text.
+Allo is bundled from `allo-font@1.1.1` at `src/assets/fonts/AlloVariable.woff2`, declared in `src/styles/fonts.css`, and licensed under the SIL Open Font License 1.1 (`src/assets/fonts/OFL.txt`, `docs/THIRD_PARTY_NOTICES.md`). Allo is proportional, so code surfaces keep `--font-code`. Do not use Allo for the Monaco editor, terminal, diffs, logs, aligned paths, code blocks, or keycap text.
 
 ### Type tokens
 

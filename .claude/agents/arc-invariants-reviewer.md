@@ -16,7 +16,7 @@ Review `git diff` plus untracked files (`git status --porcelain`) unless the cal
 2. Classify the change and open the matching recipe:
    - `generate_handler!`, `#[tauri::command]`, `rpc.rs`, or a new `invoke("...")`: `.claude/skills/arc-tauri-command/SKILL.md`
    - `AppSettings` or `DEFAULT_SETTINGS`: `.claude/skills/arc-setting/SKILL.md`
-   - `pluginRuntime.ts`, `pluginInvoke.ts`, plugin-facing classes, `PLUGIN_API.md`: `.claude/skills/arc-plugin-api/SKILL.md`
+   - `pluginRuntime.ts`, `pluginInvoke.ts`, plugin-facing classes, `docs/PLUGIN_API.md`: `.claude/skills/arc-plugin-api/SKILL.md`
    - `catalog.rs`, `seed_providers`, `src/components/common/ProviderIcon.tsx`: `.claude/skills/arc-agent-provider/SKILL.md`
 3. Walk every step of each matching recipe and check the diff does it, or that skipping it is justified (for example, a new command that plugins must not call but is missing from `pluginInvoke.ts`, or a remote method missing from `METHOD_SCOPES`).
 4. Check the cross-cutting invariants: `import type` for types, no split of `App.tsx`, `dunce::canonicalize` only, capability scope changes are deliberate, plugin-facing classes unchanged, versions in sync, settings version bump when stored meaning changes, no prompts, tokens, passwords, or env values in logs or JSON, no edits to build output, no Tauri imports in `src/components/agents/` outside `src/components/agents/DesktopAgentsWorkspace/DesktopAgentsWorkspace.tsx` and `host.tsx`, no plugin runtime, terminal, or updater imports in `src/remote/`.

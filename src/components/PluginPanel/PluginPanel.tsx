@@ -5,7 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Eye, EyeOff, FolderOpen, Palette, Plug, Puzzle, RefreshCw, Search, SquareArrowOutUpRight, Trash2 } from "lucide-react";
 import { join } from "@tauri-apps/api/path";
 import { readFile } from "@tauri-apps/plugin-fs";
-import pluginApiMarkdown from "../../../PLUGIN_API.md?raw";
+import pluginApiMarkdown from "../../../docs/PLUGIN_API.md?raw";
 import type {
   InstalledPlugin,
   PluginManifest,
