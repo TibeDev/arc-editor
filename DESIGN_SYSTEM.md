@@ -15,7 +15,7 @@ How Arc should look and feel lives in `docs/design/`: `look-and-feel.md`, `surfa
 
 ## Token contract
 
-Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css` (ordered imports of `src/styles/app-themes/modern.css` and `src/styles/app-themes/sonoma.css`); custom app themes live in a folder with `app-theme.json` and `app-theme.css` and may use only `--app-*` color tokens, never literals.
+Canonical color prefix is `--app-*`. Runtime values come from `themeCss()` in `src/lib/settings.ts`. Fallbacks and scales live in `src/styles/tokens.css`. App theme presentation overrides live in `src/styles/app-themes.css` (imports `src/styles/app-themes/modern.css`); custom app themes live in a folder with `app-theme.json` and `app-theme.css` and may use only `--app-*` color tokens, never literals.
 
 No feature CSS may define `--settings-*`, `--macos-*`, `--bw-*`, or a local `--theme-*` palette. `npm run check:ui` fails on those prefixes.
 
@@ -225,7 +225,7 @@ Do not create a second `.foo-button` style. Change the primitive if a state is m
 
 ### IconButton
 
-Use for icon-only toolbar, close, and row actions. `label` is required and becomes the accessible name.
+Use for icon-only toolbar, close, and row actions. `label` is required and becomes the accessible name. Hover lights the icon with `text-app-text` and keeps the background unchanged.
 
 Props: `label`; `size: "sm" | "md"`; `variant: "ghost" | "secondary"`; `active`; native button props.
 
@@ -480,7 +480,7 @@ Plugin-facing classes are public API. Never rename `.action-button`, `.icon-butt
 - Components and feature surfaces use Tailwind utilities in TSX. Do not add a component CSS file for a new surface.
 - `src/styles/tailwind.css` is the Tailwind v4 entry: layer order, `@theme inline` mappings for `--app-*` and scale tokens, and shared `@utility` recipes. It must not hold component selectors.
 - `src/styles/styles.css` is an ordered manifest for the remaining app layer (`app/base.css` reset, `app/file-icons.css`, `app/editor.css`).
-- `src/styles/tokens.css` owns runtime token scales and the reduced-motion baseline. `src/styles/app-themes.css` is an ordered manifest for `src/styles/app-themes/modern.css` and `src/styles/app-themes/sonoma.css`, with the global focus suppression last.
+- `src/styles/tokens.css` owns runtime token scales and the reduced-motion baseline. `src/styles/app-themes.css` is an ordered manifest for `src/styles/app-themes/modern.css`, with the global focus suppression last.
 - `src/styles/motion.css` holds keyframes and shared motion recipes; components compose them with utilities.
 - `src/styles/pluginExtensions.css` holds plugin/editor fallback chains. `src/components/settings/common/settings-contract.css` is the shared settings row and control contract loaded by `src/lib/plugin/controls.tsx` for plugin panels that render raw class hooks instead of TSX utilities.
 - `src/remote/remote-base.css` holds remote-only runtime palette overrides and the base reset layer. Remote component styling uses utilities.

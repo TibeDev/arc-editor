@@ -1,14 +1,12 @@
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { DragEvent as ReactDragEvent } from "react";
 import type * as Monaco from "monaco-editor";
-import { Circle, X } from "lucide-react";
 import {
   documentTemplateFor,
   registerMonacoCompletions,
   shouldExpandDocumentTemplate,
 } from "../../../lib/editorCompletion";
 import { extensionOf } from "../../../lib/files";
-import { rovingIndex } from "../../../lib/a11y";
 import { getMonaco, getOrCreateModel, languageIdForPath } from "../../../lib/monaco";
 import { applyMonacoTheme } from "../../../lib/monacoTheme";
 import {
@@ -32,8 +30,8 @@ import {
 import { isImageName, shouldActivatePaneOnHover } from "../../helpers";
 import { ImageView } from "./ImageView";
 import { editorOptionsFor } from "./monacoOptions";
-import { TabIcon } from "./TabIcon";
-import { IconButton } from "../../../ui";
+import { EditorTabStrip } from "./EditorTabStrip";
+import type { EditorTabItem } from "./EditorTabStrip";
 import { useActiveTheme, useAppStores, useEditor, usePreferences, useShell, useTerminals, useWorkspace } from "../../state/AppProviders";
 import { usePluginHostContext } from "../../state/PluginProvider";
 import { useDebugContext } from "../../state/DebugProvider";
@@ -630,6 +628,25 @@ export const EditorPane = memo(function EditorPane({
   const groupTerminals = tabItems.flatMap((entry) =>
     entry.terminal ? [entry.terminal] : [],
   );
+  const stripItems: EditorTabItem[] = tabItems.map(({ key, file: tab, terminal, pluginView, preview }) => {
+    const previewTab = preview
+      ? (preview.tabs.find((entry) => entry.id === preview.activeId) ?? preview.tabs[0])
+      : undefined;
+    return {
+      key,
+      label: tabLabel({
+        key,
+        terminalTitle: terminal?.title,
+        showTerminalTitle: settings.terminalShowTitle,
+        pluginViewTitle: pluginView?.title,
+        previewTitle: previewTab?.title || previewTab?.url,
+        fileName: tab?.name,
+      }),
+      fileName: tab?.name,
+      dirty: tab?.dirty,
+      active: key === group.activePath,
+    };
+  });
 
   return (
     <section
@@ -716,11 +733,18 @@ export const EditorPane = memo(function EditorPane({
         }
       }}
     >
-      <div
-        className="tab-strip h-tab flex-[0_0_var(--tab-strip-height)] flex items-stretch overflow-hidden border-b border-app-border bg-app-raised"
-        role="tablist"
-        aria-label="Open editors"
-        tabIndex={-1}
+      <EditorTabStrip
+        ariaLabel="Open editors"
+        idPrefix={`editor-tab-${group.id}`}
+        items={stripItems}
+        onSelect={(key) => onSelect(group.id, key)}
+        onClose={(key) => onClose(group.id, key)}
+        onDragStart={(key, event) => {
+          writeEditorTabDrag(event.dataTransfer, key, {
+            groupId: group.id,
+            soleTab: group.tabs.length === 1,
+          });
+        }}
         onDrop={(event) => {
           if (!isPaneDropEvent(event.dataTransfer)) return;
           event.preventDefault();
@@ -733,75 +757,7 @@ export const EditorPane = memo(function EditorPane({
           const path = readPaneDropPath(event.dataTransfer);
           if (path) onDropFile(group.id, path);
         }}
-      >
-        {tabItems.map(({ key, file: tab, terminal, pluginView, preview }, tabIndex) => {
-          const previewTab = preview
-            ? (preview.tabs.find((entry) => entry.id === preview.activeId) ??
-              preview.tabs[0])
-            : undefined;
-          const label = tabLabel({
-            key,
-            terminalTitle: terminal?.title,
-            showTerminalTitle: settings.terminalShowTitle,
-            pluginViewTitle: pluginView?.title,
-            previewTitle: previewTab?.title || previewTab?.url,
-            fileName: tab?.name,
-          });
-          const active = key === group.activePath;
-          const tabId = `editor-tab-${group.id}-${tabIndex}`;
-          return (
-            <div
-              key={key}
-              className={`editor-tab group min-w-[110px] max-w-[190px] h-[36px] flex items-center border-r border-app-border text-left text-sm cursor-grab active:cursor-grabbing ${active ? "active bg-app-canvas text-app-text" : "bg-transparent text-app-secondary"}`}
-              draggable
-              onDragStart={(event) => {
-                writeEditorTabDrag(event.dataTransfer, key, {
-                  groupId: group.id,
-                  soleTab: group.tabs.length === 1,
-                });
-              }}
-            >
-              <button
-                type="button"
-                id={tabId}
-                role="tab"
-                aria-selected={active}
-                tabIndex={active ? 0 : -1}
-                className="editor-tab-main min-w-0 flex-1 h-full flex items-center gap-sm pl-lg pr-xs border-0 bg-transparent text-inherit text-left cursor-grab active:cursor-grabbing focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:-outline-offset-1"
-                onClick={() => onSelect(group.id, key)}
-                onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
-                  const next = rovingIndex(tabIndex, tabItems.length, event.key, "horizontal");
-                  if (next === null) return;
-                  event.preventDefault();
-                  const nextItem = tabItems[next];
-                  if (!nextItem) return;
-                  onSelect(group.id, nextItem.key);
-                  window.requestAnimationFrame(() => {
-                    document.getElementById(`editor-tab-${group.id}-${next}`)?.focus();
-                  });
-                }}
-              >
-                <TabIcon tabKey={key} fileName={tab?.name} />
-                <span className="tab-name overflow-hidden text-ellipsis whitespace-nowrap">{label}</span>
-                {tab?.dirty ? (
-                  <Circle size={8} className="dirty-dot flex-none text-app-secondary m-auto" fill="currentColor" />
-                ) : null}
-              </button>
-              <IconButton
-                label={`Close ${label}`}
-                className={`tab-close w-xl h-xl flex-none mx-xs p-0 border-0 rounded-xs bg-transparent text-app-muted cursor-pointer transition duration-fast ease-standard focus-visible:outline-1 focus-visible:outline-app-focus-ring focus-visible:-outline-offset-1 ${active ? "opacity-100 translate-x-0 scale-100" : "opacity-0 -translate-x-[calc(var(--motion-distance-xs)/2)] scale-[var(--motion-scale-pop-in)] group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:translate-x-0 group-focus-within:scale-100"} hover:bg-transparent hover:text-app-text active:bg-transparent active:text-app-text disabled:opacity-40 disabled:cursor-default`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onClose(group.id, key);
-                }}
-              >
-                <X size={15} className="transition-transform duration-fast ease-standard hover:rotate-90" />
-              </IconButton>
-            </div>
-          );
-        })}
-        <div className="tab-spacer" />
-      </div>
+      />
       {file && diskConflict && (
         <div className="disk-conflict flex-none flex items-center gap-sm px-lg py-xs border-b border-app-border bg-app-raised text-app-warning text-sm">
           <span className="overflow-hidden text-ellipsis whitespace-nowrap">{file.name} changed on disk.</span>

@@ -85,7 +85,7 @@ const GITHUB_CHANGE_STATUS_TONE = {
 } as const;
 
 const GITHUB_CHANGE_CLASSES =
-  "github-change min-h-[32px] flex items-center gap-sm px-xs py-0 border-b border-b-[color-mix(in_srgb,var(--app-border),transparent_40%)] cursor-pointer hover:bg-[color-mix(in_srgb,var(--app-surface),transparent_20%)]";
+  "github-change min-h-[32px] flex items-center gap-sm px-xs py-0 border-b border-b-app-border-subtle cursor-pointer hover:bg-[color-mix(in_srgb,var(--app-surface),transparent_20%)]";
 
 const GITHUB_CREATE_BRANCH_CLASSES = [
   "github-create-branch min-w-0 h-[32px] flex items-center border border-transparent rounded-sm",

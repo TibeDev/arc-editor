@@ -16,14 +16,14 @@ const BASE =
 
 const VARIANT_CLASSES = {
   ghost: {
-    idle: "icon-button--ghost border-transparent bg-transparent text-app-muted enabled:hover:bg-app-hover enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text",
+    idle: "icon-button--ghost border-transparent bg-transparent text-app-muted enabled:hover:bg-transparent enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text",
     active:
-      "icon-button--ghost is-active border-transparent bg-app-selected text-app-text enabled:hover:bg-app-hover enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text",
+      "icon-button--ghost is-active border-transparent bg-app-selected text-app-text enabled:hover:bg-app-selected enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text",
   },
   secondary: {
-    idle: "icon-button--secondary border-app-border bg-app-raised text-app-secondary enabled:hover:bg-app-hover enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text",
+    idle: "icon-button--secondary border-app-border bg-app-raised text-app-secondary enabled:hover:bg-app-raised enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text",
     active:
-      "icon-button--secondary is-active border-app-border bg-app-selected text-app-text enabled:hover:bg-app-hover enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text",
+      "icon-button--secondary is-active border-app-border bg-app-selected text-app-text enabled:hover:bg-app-selected enabled:hover:text-app-text enabled:active:bg-app-selected enabled:active:text-app-text",
   },
 } as const;
 

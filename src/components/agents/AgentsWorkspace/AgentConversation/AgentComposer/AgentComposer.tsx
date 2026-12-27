@@ -5,13 +5,11 @@ import { formatShortcut } from "../../../../../lib/shortcuts";
 import {
   DICTATION_BARS,
   DICTATION_PREVIEW_CHARS,
-  formatCompactTokens,
   isImageAttachment,
   measureCaretRect,
 } from "./agentComposerDom";
 import type {
   AgentAttachment,
-  AgentContextUsage,
   AgentPermissionMode,
   AgentProviderInstance,
   ProviderCommand,
@@ -48,8 +46,6 @@ export default function AgentComposer({
   permissionMode,
   onPermissionModeChange,
   providerRunning,
-  contextUsage,
-  contextWindow,
   seedText = null,
   shortcutEnabled = true,
   initialText = "",
@@ -79,8 +75,6 @@ export default function AgentComposer({
   permissionMode: AgentPermissionMode;
   onPermissionModeChange: (mode: AgentPermissionMode) => void;
   providerRunning: boolean;
-  contextUsage?: AgentContextUsage;
-  contextWindow?: number;
   seedText?: { id: number; text: string } | null;
   shortcutEnabled?: boolean;
   initialText?: string;
@@ -325,25 +319,6 @@ export default function AgentComposer({
     onSend(body, imageAttachments);
   };
 
-  const contextSize =
-    contextUsage && contextWindow && contextWindow > 0
-      ? contextWindow
-      : undefined;
-  const contextPercent =
-    contextUsage && contextSize
-      ? Math.round((contextUsage.used / contextSize) * 100)
-      : 0;
-  const contextText = contextUsage
-    ? contextSize !== undefined
-      ? `Context ${formatCompactTokens(contextUsage.used)} / ${formatCompactTokens(contextSize)} (${contextPercent}%)`
-      : `${formatCompactTokens(contextUsage.used)} tokens in context`
-    : null;
-  const contextTitle = contextUsage
-    ? contextSize !== undefined
-      ? `Context: ${contextUsage.used.toLocaleString("en-US")} of ${contextSize.toLocaleString("en-US")} tokens, ${contextPercent} percent`
-      : `Context: ${contextUsage.used.toLocaleString("en-US")} tokens`
-    : undefined;
-
   const dictationPreview =
     speech.state.partial.length > DICTATION_PREVIEW_CHARS
       ? `…${speech.state.partial.slice(-DICTATION_PREVIEW_CHARS)}`
@@ -354,7 +329,7 @@ export default function AgentComposer({
   return (
     <div
       className={[
-        "agents-composer flex-none w-full max-w-[calc(var(--space-3xl)*30)] mx-auto pt-sm px-3xl pb-xl bg-transparent relative agents-max-760:p-sm agents-max-420:px-xs agents-max-420:pt-xs agents-max-420:pb-sm",
+        "agents-composer flex-none w-full max-w-[calc(var(--space-3xl)*30)] mx-auto pt-sm px-3xl pb-sm bg-transparent relative agents-max-760:p-sm agents-max-420:px-xs agents-max-420:pt-xs agents-max-420:pb-sm",
         dock ? "pointer-events-none *:pointer-events-auto" : "",
         className,
       ]
@@ -479,7 +454,7 @@ export default function AgentComposer({
       ) : null}
       <div
         ref={boxRef}
-        className="agents-composer-box relative flex flex-col border border-[color-mix(in_srgb,var(--app-text)_14%,transparent)] rounded-xl bg-[color-mix(in_srgb,var(--app-surface)_82%,transparent)] backdrop-blur-[calc(var(--space-xl)+2px)] backdrop-saturate-140 overflow-visible"
+        className="agents-composer-box relative flex flex-col border border-app-border rounded-xl bg-[color-mix(in_srgb,var(--app-raised)_94%,transparent)] backdrop-blur-[calc(var(--space-xl)+2px)] backdrop-saturate-140 overflow-visible"
         onDragOver={composer.handleDragOver}
         onDrop={composer.handleDrop}
       >
@@ -576,6 +551,10 @@ export default function AgentComposer({
               open={modelPickerOpen}
               onOpenChange={setModelPickerOpen}
             />
+            <AgentModePicker
+              mode={permissionMode}
+              onChange={onPermissionModeChange}
+            />
             {host.speechToText && (
               <IconButton
                 label={`${
@@ -651,19 +630,7 @@ export default function AgentComposer({
         </div>
       </div>
       <div className={`agents-composer-footer flex flex-wrap items-center justify-end gap-sm mt-sm agents-max-520:gap-xs ${dock ? "pointer-events-none! *:pointer-events-auto" : ""}`.trim()}>
-        {contextText ? (
-          <div
-            className="agents-context-usage mr-auto text-app-muted text-md leading-tight"
-            aria-label={contextTitle}
-          >
-            {contextText}
-          </div>
-        ) : null}
         <AgentBranchPicker root={projectPath} />
-        <AgentModePicker
-          mode={permissionMode}
-          onChange={onPermissionModeChange}
-        />
       </div>
     </div>
   );

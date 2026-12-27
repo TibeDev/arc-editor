@@ -16,12 +16,13 @@ function splitTemplate(ratio: number) {
   return `minmax(0, ${ratio}fr) 1px minmax(0, ${1 - ratio}fr)`;
 }
 
-export default function AgentPaneSplit({ node, first, second, onResize, smoothness }: {
+export default function AgentPaneSplit({ node, first, second, onResize, smoothness, label = "Resize chats" }: {
   node: Extract<LayoutNode, { type: "split" }>;
   first: ReactNode;
   second: ReactNode;
   onResize: (ratio: number) => void;
   smoothness: number;
+  label?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
@@ -106,7 +107,7 @@ export default function AgentPaneSplit({ node, first, second, onResize, smoothne
         }`}
         role="separator"
         tabIndex={0}
-        aria-label="Resize chats"
+        aria-label={label}
         aria-orientation={vertical ? "vertical" : "horizontal"}
         onPointerDown={beginResize}
         onMouseDown={beginResize}

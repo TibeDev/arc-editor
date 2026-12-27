@@ -11,7 +11,7 @@ Arc's plain CSS grew into a few large mixed-owner stylesheets. `src/styles/style
 Feature styles live beside the component or owner folder that renders them. App-wide styles stay in `src/styles/`. Aggregate stylesheets remain ordered entry manifests using `@import` in the original source order so the cascade stays unchanged:
 
 - `src/styles/styles.css` imports `src/styles/app/*.css` partials in source order. Intentional file-type colors live together in `src/styles/app/file-icons.css`.
-- `src/styles/app-themes.css` imports `src/styles/app-themes/modern.css` and `sonoma.css`, then keeps the global focus suppression last.
+- `src/styles/app-themes.css` imports `src/styles/app-themes/modern.css`, then keeps the global focus suppression last.
 - `src/components/settings/common/settings-contract.css` is the plugin-facing settings shell, row, toggle, range, and card contract; `src/lib/plugin/controls.tsx` imports that path. Remote and Agents settings surfaces use token utilities.
 - Agents workspace styles use Tailwind utilities in TSX; shared sidebar, conversation, composer, terminal, and dialog patterns live in the owning components.
 - Shared rendered-markdown rules live in the rendering components (`AgentMarkdown.tsx`, `MarketplaceReadme.tsx`); plugin docs match the shared markdown headings at `--leading-tight` and follow token changes.

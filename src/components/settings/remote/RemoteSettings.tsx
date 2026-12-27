@@ -26,14 +26,14 @@ import {
 
 let remoteStopped = false;
 
-const REMOTE_ROW_BORDER_CLASSES = "[.remote-card-note+&]:border-t [.remote-card-note+&]:border-[color-mix(in_srgb,var(--app-border)_32%,transparent)]";
+const REMOTE_ROW_BORDER_CLASSES = "[.remote-card-note+&]:border-t [.remote-card-note+&]:border-app-border-subtle";
 const REMOTE_ROW_CLASSES = [SETTINGS_ROW_CLASSES, REMOTE_ROW_BORDER_CLASSES].join(" ");
 const REMOTE_ROW_WIDE_CLASSES = [SETTINGS_ROW_WIDE_CLASSES, REMOTE_ROW_BORDER_CLASSES].join(" ");
 const REMOTE_NOTE_BASE_CLASSES = "remote-card-note m-0 px-xl pb-lg text-md leading-normal first:pt-xl";
 const REMOTE_NOTE_CLASSES = [REMOTE_NOTE_BASE_CLASSES, "text-app-muted"].join(" ");
 const REMOTE_NOTE_WARNING_CLASSES = ["remote-card-note settings-note-warning", "m-0 px-xl pb-lg text-md leading-normal first:pt-xl", "text-app-warning"].join(" ");
 const REMOTE_NOTE_ERROR_CLASSES = ["remote-card-note settings-note-error", "m-0 px-xl pb-lg text-md leading-normal first:pt-xl", "text-app-error"].join(" ");
-const REMOTE_QR_CLASSES = "remote-qr overflow-hidden border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-md bg-app-raised leading-[calc(0*var(--leading-normal))] [&_svg]:block max-560:justify-self-center";
+const REMOTE_QR_CLASSES = "remote-qr overflow-hidden border border-app-border-subtle rounded-md bg-app-raised leading-[calc(0*var(--leading-normal))] [&_svg]:block max-560:justify-self-center";
 const REMOTE_QR_PLACEHOLDER_CLASSES = [REMOTE_QR_CLASSES, "remote-qr-placeholder [&_svg]:blur-[calc(var(--space-xs))] [&_svg]:opacity-40"].join(" ");
 
 export default function RemoteSettings({ active }: { active: boolean }) {
@@ -262,8 +262,8 @@ export default function RemoteSettings({ active }: { active: boolean }) {
                   const copiedRoute = copied === route.label;
                   const link = routeLink(route);
                   return (
-                    <div className="remote-route-card min-w-0 overflow-hidden border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-md bg-app-canvas" key={route.kind}>
-                      <div className="remote-route-head flex items-center justify-between gap-sm px-lg py-sm border-b border-[color-mix(in_srgb,var(--app-border)_32%,transparent)] bg-app-raised">
+                    <div className="remote-route-card min-w-0 overflow-hidden border border-app-border-subtle rounded-md bg-app-canvas" key={route.kind}>
+                      <div className="remote-route-head flex items-center justify-between gap-sm px-lg py-sm border-b border-app-border-subtle bg-app-raised">
                         <span className="remote-route-label min-w-0 overflow-hidden text-app-text text-md font-medium text-ellipsis whitespace-nowrap">{route.label}</span>
                         <span className="remote-route-kind text-app-muted font-code text-xs">{route.secure ? "HTTPS" : "HTTP"}</span>
                       </div>
@@ -292,8 +292,8 @@ export default function RemoteSettings({ active }: { active: boolean }) {
                   );
                 })
               ) : url ? (
-                <div className="remote-route-card min-w-0 overflow-hidden border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-md bg-app-canvas">
-                  <div className="remote-route-head flex items-center justify-between gap-sm px-lg py-sm border-b border-[color-mix(in_srgb,var(--app-border)_32%,transparent)] bg-app-raised">
+                <div className="remote-route-card min-w-0 overflow-hidden border border-app-border-subtle rounded-md bg-app-canvas">
+                  <div className="remote-route-head flex items-center justify-between gap-sm px-lg py-sm border-b border-app-border-subtle bg-app-raised">
                     <span className="remote-route-label min-w-0 overflow-hidden text-app-text text-md font-medium text-ellipsis whitespace-nowrap">Access link</span>
                   </div>
                   <div className="remote-route-row min-w-0 flex items-center gap-sm pl-lg pr-xs">
@@ -311,7 +311,7 @@ export default function RemoteSettings({ active }: { active: boolean }) {
                   </div>
                 </div>
               ) : (
-                <div className="remote-route-empty p-lg border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-md bg-app-canvas text-app-muted text-md leading-normal">Start the server to create an access link.</div>
+                <div className="remote-route-empty p-lg border border-app-border-subtle rounded-md bg-app-canvas text-app-muted text-md leading-normal">Start the server to create an access link.</div>
               )}
             </div>
             {url && status?.accessTokenExpiresAt ? (
@@ -349,7 +349,7 @@ export default function RemoteSettings({ active }: { active: boolean }) {
             </div>
           )}
         </div>
-        <div className="remote-share-footer flex justify-end px-xl py-lg border-t border-[color-mix(in_srgb,var(--app-border)_32%,transparent)] max-560:justify-start">
+        <div className="remote-share-footer flex justify-end px-xl py-lg border-t border-app-border-subtle max-560:justify-start">
           <div className="remote-actions flex flex-wrap items-center gap-sm">
             {running ? (
               <Button variant="secondary" loading={busy} disabled={busy} onClick={() => void stop()}>Stop server</Button>

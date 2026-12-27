@@ -25,7 +25,7 @@ describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
-    expect(APP_SETTINGS_VERSION).toBe(19);
+    expect(APP_SETTINGS_VERSION).toBe(20);
   });
 
   it("validates debug settings and defaults", () => {
@@ -82,6 +82,8 @@ describe("loadSettings", () => {
     expect(loadSettings().appTheme).toBe("arc-classic");
     storeSettings({ version: 12, appTheme: "t3" });
     expect(loadSettings().appTheme).toBe("arc-modern");
+    storeSettings({ version: 19, appTheme: "arc-sonoma" });
+    expect(loadSettings().appTheme).toBe("arc-modern");
   });
 
   it("maps legacy color theme ids", () => {
@@ -91,9 +93,11 @@ describe("loadSettings", () => {
     expect(loadSettings().selectedTheme).toBe("obsidian");
   });
 
-  it("moves the retired midnight color theme to dark", () => {
+  it("moves retired color themes to obsidian", () => {
     storeSettings({ version: 15, selectedTheme: "midnight" });
-    expect(loadSettings().selectedTheme).toBe("dark");
+    expect(loadSettings().selectedTheme).toBe("obsidian");
+    storeSettings({ version: 19, selectedTheme: "dark" });
+    expect(loadSettings().selectedTheme).toBe("obsidian");
   });
 
   it("forces the modern app theme below version 3", () => {

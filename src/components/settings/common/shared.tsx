@@ -133,7 +133,7 @@ const SETTINGS_BY_ID = new Map(SETTINGS_INDEX.map((entry) => [entry.id, entry]))
 
 const SETTINGS_ROW_BASE_CLASSES = [
   "settings-row min-h-[calc(13*var(--space-xs))] grid",
-  "[&+&]:border-t [&+&]:border-[color-mix(in_srgb,var(--app-border)_30%,transparent)]",
+  "[&+&]:border-t [&+&]:border-app-border-subtle",
   "[&_.ui-input]:text-lg",
   "[&_.arc-select]:w-full",
   "[&_.arc-select-trigger]:h-control-md [&_.arc-select-trigger]:px-sm [&_.arc-select-trigger]:py-0 [&_.arc-select-trigger]:border-app-border [&_.arc-select-trigger]:rounded-sm [&_.arc-select-trigger]:bg-app-input [&_.arc-select-trigger]:text-app-text [&_.arc-select-trigger]:text-lg [&_.arc-select-trigger]:enabled:hover:border-app-focus-ring [&_.arc-select-trigger]:focus-visible:border-app-focus-ring [&_.arc-select-trigger]:focus-visible:outline-1 [&_.arc-select-trigger]:focus-visible:outline-app-focus-ring [&_.arc-select-trigger]:focus-visible:outline-offset-1",
@@ -220,7 +220,7 @@ export function SettingsSection({ title, description, action, hidden = false, ch
       {action}
     </div>
     {description && <p className="settings-section-description -mt-xs mb-sm text-app-muted text-md">{description}</p>}
-    <div className="settings-card overflow-hidden border border-[color-mix(in_srgb,var(--app-border)_38%,transparent)] rounded-lg bg-app-surface [&>.settings-note]:px-xl [&>.settings-note]:pb-lg">{children}</div>
+    <div className="settings-card overflow-hidden border border-app-border-subtle rounded-lg bg-app-surface [&>.settings-note]:px-xl [&>.settings-note]:pb-lg">{children}</div>
   </section>;
 }
 

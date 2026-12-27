@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import AgentConversation from "./AgentConversation";
 import { AgentsHostProvider, browserAgentsHost } from "../../host";
@@ -136,6 +137,28 @@ describe("AgentConversation", () => {
     expect(stage).not.toBeNull();
     expect(dock).not.toBeNull();
     expect(stage?.style.getPropertyValue("--agents-dock-height")).toMatch(/px$/);
+  });
+
+  it("enables the right and bottom panel buttons independently", async () => {
+    const user = userEvent.setup();
+    const onTogglePanel = vi.fn();
+    render(
+      <AgentsHostProvider value={browserAgentsHost}>
+        <AgentConversation
+          {...conversationProps(detailFor("thread-panels", "Panels", true))}
+          openPanels={{ horizontal: true, vertical: true }}
+          onTogglePanel={onTogglePanel}
+        />
+      </AgentsHostProvider>,
+    );
+    const right = screen.getByRole("button", { name: "Split panel right" });
+    const below = screen.getByRole("button", { name: "Split panel below" });
+    expect(right.getAttribute("aria-pressed")).toBe("true");
+    expect(below.getAttribute("aria-pressed")).toBe("true");
+    await user.click(right);
+    expect(onTogglePanel).toHaveBeenCalledWith("horizontal");
+    await user.click(below);
+    expect(onTogglePanel).toHaveBeenCalledWith("vertical");
   });
 
   it("renders user attachment images", () => {

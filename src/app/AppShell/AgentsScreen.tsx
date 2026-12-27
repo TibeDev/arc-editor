@@ -8,10 +8,9 @@ import {
   useAppStores,
   useEditor,
   usePreferences,
-  useTerminals,
   useWorkspace,
 } from "../state/AppProviders";
-import AgentsTerminalDock from "./AgentsTerminalDock";
+import AgentsSidePanel from "./AgentsSidePanel";
 
 const DesktopAgentsWorkspace = lazy(
   () =>
@@ -35,11 +34,6 @@ function AgentsScreen({
       .join("\u0000"),
   );
   const workspacePath = useWorkspace((state) => state.workspace);
-  const dockTerminalId = useTerminals((state) => state.agentsDockTerminalId);
-  const dockFocusNonce = useTerminals((state) => state.agentsDockFocusNonce);
-  const dockTerminal = useTerminals((state) =>
-    state.terminals.find((terminal) => terminal.id === state.agentsDockTerminalId),
-  );
   const theme = useActiveTheme();
   const updateSettings = preferences.updateSettings;
   const editorDirtyPaths = useMemo(
@@ -84,29 +78,27 @@ function AgentsScreen({
     ),
     [shell],
   );
-  const renderTerminalDock = useCallback(
-    () =>
-      dockTerminal && dockTerminal.id === dockTerminalId ? (
-        <AgentsTerminalDock
-          key={dockTerminal.id}
-          session={dockTerminal}
-          active={visible}
-          focusToken={dockFocusNonce}
-          theme={theme}
-          settings={settings}
-          onTitleChange={terminals.updateTerminalTitle}
-          onClose={() => terminals.closeAgentsDockTerminal()}
-        />
-      ) : null,
-    [
-      dockFocusNonce,
-      dockTerminal,
-      dockTerminalId,
-      settings,
-      terminals,
-      theme,
-      visible,
-    ],
+  const renderAgentPanel = useCallback(
+    ({
+      workspace,
+      onClose,
+      initialTab,
+    }: {
+      workspace: string;
+      onClose: () => void;
+      initialTab?: "terminal";
+    }) => (
+      <AgentsSidePanel
+        workspace={workspace}
+        onClose={onClose}
+        onStartChat={orchestrator.startIssueChat}
+        initialTab={initialTab}
+        onCloseTerminal={() => {
+          terminals.closeAgentsDockTerminal();
+        }}
+      />
+    ),
+    [orchestrator, terminals],
   );
   return (
     <Suspense fallback={<div className="editor-empty" />}>
@@ -131,7 +123,7 @@ function AgentsScreen({
         onOpenTerminal={terminals.openAgentsDockTerminal}
         sidebarTopAction={settingsButton}
         sidebarFooter={sidebarFooter}
-        renderTerminalDock={renderTerminalDock}
+        renderAgentPanel={renderAgentPanel}
       />
     </Suspense>
   );

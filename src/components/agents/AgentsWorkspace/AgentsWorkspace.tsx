@@ -25,6 +25,7 @@ import { Button, IconButton, usePresence } from "../../../ui";
 import AgentPaneSplit from "./AgentPaneSplit";
 import AddProjectDialog from "./AddProjectDialog";
 import AgentConversation from "./AgentConversation/AgentConversation";
+import type { AgentPanelOrientation } from "./AgentConversation/AgentConversation";
 import AgentSidebar from "./AgentSidebar/AgentSidebar";
 import {
   AGENT_THREAD_DRAG_TYPE,
@@ -84,6 +85,8 @@ function AgentPane({
   onDraftChange,
   onSwitchProject,
   onClosePane,
+  openPanels,
+  onTogglePanel,
 }: {
   threadId: string;
   focused: boolean;
@@ -110,6 +113,8 @@ function AgentPane({
   onDraftChange: (text: string) => void;
   onSwitchProject: (projectId: string) => void;
   onClosePane?: () => void;
+  openPanels: Record<AgentPanelOrientation, boolean>;
+  onTogglePanel?: (orientation: AgentPanelOrientation) => void;
 }) {
   const state = useAgentsSelector((snapshot) => ({
     detail: focused ? snapshot.detail : snapshot.paneDetails[threadId],
@@ -173,6 +178,8 @@ function AgentPane({
       seed={state.composerSeed}
       onClosePane={onClosePane}
       focused={focused}
+      openPanels={openPanels}
+      onTogglePanel={onTogglePanel}
     />
   );
 }
@@ -203,6 +210,7 @@ export default function AgentsWorkspace({
   sidebarTopAction,
   sidebarFooter,
   renderTerminalDock,
+  renderAgentPanel,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -229,6 +237,7 @@ export default function AgentsWorkspace({
   sidebarTopAction?: ReactNode;
   sidebarFooter?: ReactNode;
   renderTerminalDock?: () => ReactNode;
+  renderAgentPanel?: (props: { workspace: string; onClose: () => void; initialTab?: "terminal" }) => ReactNode;
 }) {
   const state = useAgentsSelector(selectAgentsWorkspace, shallowEqual);
   const pageRef = useRef<HTMLElement>(null);
@@ -282,6 +291,14 @@ export default function AgentsWorkspace({
     else onSidebarHiddenChange(true);
   };
   const [paneLayouts, setPaneLayouts] = useState<Record<string, LayoutNode>>(loadAgentPaneLayouts);
+  const [openPanels, setOpenPanels] = useState<Record<AgentPanelOrientation, boolean>>({ horizontal: false, vertical: false });
+  const [panelRatios, setPanelRatios] = useState<Record<AgentPanelOrientation, number>>({ horizontal: 0.68, vertical: 0.62 });
+  const togglePanel = (orientation: AgentPanelOrientation) => {
+    setOpenPanels((current) => ({ ...current, [orientation]: !current[orientation] }));
+  };
+  const closePanel = (orientation: AgentPanelOrientation) => {
+    setOpenPanels((current) => (current[orientation] ? { ...current, [orientation]: false } : current));
+  };
   const [paneDrop, setPaneDrop] = useState<{ threadId: string; placement: SplitPlacement | null } | null>(null);
   const lastFocusedPane = useRef<Record<string, string>>({});
   const paneSplitCounter = useRef(maxAgentSplitCounter(paneLayouts));
@@ -787,6 +804,8 @@ export default function AgentsWorkspace({
             }
             onSwitchProject={(projectId) => void openFreshChat(projectId)}
             onClosePane={paneThreadIds.length > 1 ? () => closePane(threadId) : undefined}
+            openPanels={openPanels}
+            onTogglePanel={renderAgentPanel ? togglePanel : undefined}
           />
         ) : (
           <div className="agents-pane-loading flex-1 bg-app-canvas" />
@@ -840,6 +859,72 @@ export default function AgentsWorkspace({
         </Button>
       </section>
     ) : null;
+
+  const mainPaneContent = renderTerminalDock ? (
+    <div className="agents-main-pane flex-1 min-w-0 min-h-0 flex flex-col">
+      {mainPane}
+      {renderTerminalDock()}
+    </div>
+  ) : mainPane;
+  const panelWorkspace = activeThread
+    ? allowWorktreeOpen
+      ? activeThread.worktreePath ?? activeProject?.path ?? ""
+      : activeProject?.path ?? ""
+    : activeProject?.path ?? "";
+  let mainArea: ReactNode = mainPaneContent;
+  if (renderAgentPanel && openPanels.vertical) {
+    const renderPanel = renderAgentPanel;
+    mainArea = (
+      <AgentPaneSplit
+        key="bottom-panel"
+        node={{
+          type: "split",
+          id: "agents-bottom-panel",
+          direction: "horizontal",
+          ratio: panelRatios.vertical,
+          first: { type: "group", groupId: "main" },
+          second: { type: "group", groupId: "bottom-panel" },
+        }}
+        label="Resize bottom panel"
+        smoothness={resizeSmoothness / 100}
+        first={mainArea}
+        second={renderPanel({
+          workspace: panelWorkspace,
+          onClose: () => closePanel("vertical"),
+          initialTab: "terminal",
+        })}
+        onResize={(ratio) =>
+          setPanelRatios((current) => ({ ...current, vertical: ratio }))
+        }
+      />
+    );
+  }
+  if (renderAgentPanel && openPanels.horizontal) {
+    const renderPanel = renderAgentPanel;
+    mainArea = (
+      <AgentPaneSplit
+        key="right-panel"
+        node={{
+          type: "split",
+          id: "agents-side-panel",
+          direction: "vertical",
+          ratio: panelRatios.horizontal,
+          first: { type: "group", groupId: "main" },
+          second: { type: "group", groupId: "side-panel" },
+        }}
+        label="Resize side panel"
+        smoothness={resizeSmoothness / 100}
+        first={mainArea}
+        second={renderPanel({
+          workspace: panelWorkspace,
+          onClose: () => closePanel("horizontal"),
+        })}
+        onResize={(ratio) =>
+          setPanelRatios((current) => ({ ...current, horizontal: ratio }))
+        }
+      />
+    );
+  }
 
   return (
     <AgentsHostProvider value={host}>
@@ -933,7 +1018,7 @@ export default function AgentsWorkspace({
         ) : null}
         {!narrow && (
           <div
-            className={`agents-sidebar-resizer flex-[0_0_calc(var(--space-sm)_+_1px)] relative z-content -mx-[calc(var(--space-xs)*1.125)] bg-transparent cursor-col-resize touch-none after:content-[''] after:absolute after:top-0 after:bottom-0 after:left-1/2 after:w-[2px] after:-translate-x-1/2 after:bg-app-border after:transition-colors after:duration-fast after:ease-standard hover:after:bg-app-accent active:after:bg-app-accent [&.collapsed]:after:bg-transparent agents-max-760:flex-[0_0_var(--space-xs)] ${sidebarOpen ? "" : "collapsed"}`}
+            className="agents-sidebar-resizer flex-[0_0_calc(var(--space-sm)_+_1px)] relative z-content -mx-[calc(var(--space-xs)*1.125)] bg-transparent cursor-col-resize touch-none after:content-[''] after:absolute after:top-0 after:bottom-0 after:left-1/2 after:w-[2px] after:-translate-x-1/2 after:bg-app-border after:transition-colors after:duration-fast after:ease-standard hover:after:bg-app-accent active:after:bg-app-accent agents-max-760:flex-[0_0_var(--space-xs)]"
             role="separator"
             tabIndex={0}
             aria-orientation="vertical"
@@ -945,12 +1030,7 @@ export default function AgentsWorkspace({
             onKeyDown={resizeWithKeyboard}
           />
         )}
-        {renderTerminalDock ? (
-          <div className="agents-main-pane flex-1 min-w-0 min-h-0 flex flex-col">
-            {mainPane}
-            {renderTerminalDock()}
-          </div>
-        ) : mainPane}
+        {mainArea}
       </div>
       {addProjectDialogOpen ? (
         <AddProjectDialog

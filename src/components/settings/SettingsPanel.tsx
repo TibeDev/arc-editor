@@ -207,8 +207,8 @@ export default function SettingsPanel({
     "[&.settings-dialog]:h-[min(calc(26*var(--space-3xl)_+_var(--space-sm)),calc(100vh_-_var(--space-2xl)*2))]",
     "[&.settings-dialog]:max-h-[calc(100vh_-_var(--space-2xl)*2)]",
     "[&.settings-dialog]:overflow-hidden",
-    "[&.settings-dialog]:border-[color-mix(in_srgb,var(--app-border)_42%,transparent)]",
-    "[&.settings-dialog]:bg-[color-mix(in_srgb,var(--app-canvas)_94%,var(--app-text))]",
+    "[&.settings-dialog]:border-app-border-subtle",
+    "[&.settings-dialog]:bg-[color-mix(in_srgb,var(--app-canvas)_98%,var(--app-text))]",
     "[&.settings-dialog]:max-860:w-full",
     "[&.settings-dialog]:max-860:h-[calc(100vh_-_var(--space-2xl))]",
     "[&.settings-dialog]:max-860:max-h-[calc(100vh_-_var(--space-2xl))]",
@@ -216,7 +216,7 @@ export default function SettingsPanel({
     "[&>.ui-dialog-body]:flex-1 [&>.ui-dialog-body]:min-h-0 [&>.ui-dialog-body]:flex [&>.ui-dialog-body]:flex-col [&>.ui-dialog-body]:p-0 [&>.ui-dialog-body]:overflow-hidden",
   ].join(" ");
   const settingsNavClasses = [
-    "settings-nav flex flex-none flex-col gap-0.5 p-lg overflow-visible border-r border-app-border bg-[color-mix(in_srgb,var(--app-raised)_30%,transparent)] w-[calc(6*var(--space-3xl)_+_var(--space-xl))]",
+    "settings-nav flex flex-none flex-col gap-0.5 p-lg overflow-visible border-r border-app-border bg-app-surface w-[calc(6*var(--space-3xl)_+_var(--space-xl))]",
     "max-860:absolute max-860:inset-y-0 max-860:left-0 max-860:z-overlay max-860:w-[min(calc(8*var(--space-3xl)_+_var(--space-2xl)),82%)] max-860:border-r max-860:border-app-border max-860:bg-app-canvas max-860:shadow-[var(--space-lg)_0_calc(var(--space-3xl)_+_var(--space-sm))_var(--app-overlay)] max-860:transition-transform max-860:duration-base max-860:ease-standard motion-reduce:transition-none",
     navOpen ? "open max-860:translate-x-0 max-860:visible" : "max-860:-translate-x-full max-860:invisible",
   ].join(" ");
