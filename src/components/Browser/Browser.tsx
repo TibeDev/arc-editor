@@ -11,7 +11,6 @@ type Props = {
   active: boolean;
   focused: boolean;
   obscured: boolean;
-  appZoom: number;
   onChange: (
     tabId: string,
     patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>,
@@ -29,7 +28,6 @@ export default function Browser({
   active,
   focused,
   obscured,
-  appZoom,
   onChange,
   onAddTab,
   onCloseTab,
@@ -105,7 +103,6 @@ export default function Browser({
                 active={active && browserTab.id === tab.activeId}
                 focused={focused && browserTab.id === tab.activeId}
                 obscured={obscured}
-                appZoom={appZoom}
                 onChange={(patch) => onChange(browserTab.id, patch)}
               />
             </div>

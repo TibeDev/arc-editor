@@ -61,6 +61,7 @@ export const EditorPane = memo(function EditorPane({
   const commandPaletteOpen = useShell((state) => state.commandPaletteOpen);
   const settingsOpen = useShell((state) => state.settingsOpen);
   const themeMakerOpen = useShell((state) => state.themeMakerOpen);
+  const screen = useShell((state) => state.screen);
   const pluginHost = usePluginHostContext();
   const { debug } = useDebugContext();
   const { pluginRuntime } = pluginHost;
@@ -107,6 +108,7 @@ export const EditorPane = memo(function EditorPane({
   const onPreviewCloseTab = terminalStore.closePreviewTab;
   const onPreviewActivateTab = terminalStore.activatePreviewTab;
   const previewObscured =
+    screen !== "editor" ||
     commandPaletteOpen ||
     settingsOpen ||
     themeMakerOpen ||
@@ -852,7 +854,6 @@ export const EditorPane = memo(function EditorPane({
                 active={group.activePath === key}
                 focused={groupActive && group.activePath === key}
                 obscured={previewObscured}
-                appZoom={settings.zoomLevel}
                 onChange={(tabId, patch) =>
                   onPreviewChange(key, tabId, patch)
                 }

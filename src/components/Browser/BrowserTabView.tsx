@@ -24,7 +24,6 @@ type TabViewProps = {
   active: boolean;
   focused: boolean;
   obscured: boolean;
-  appZoom: number;
   onChange: (patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>) => void;
 };
 
@@ -82,7 +81,6 @@ export default function BrowserTabView({
   active,
   focused,
   obscured,
-  appZoom,
   onChange,
 }: TabViewProps) {
   const label = useMemo(
@@ -144,15 +142,15 @@ export default function BrowserTabView({
     if (!element) return null;
     const rect = element.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return null;
-    const scale =
-      (window.devicePixelRatio || 1) * (Number.isFinite(appZoom) && appZoom > 0 ? appZoom : 1);
+    // App zoom is already reflected in devicePixelRatio.
+    const scale = window.devicePixelRatio || 1;
     return {
       x: rect.x * scale,
       y: rect.y * scale,
       width: rect.width * scale,
       height: rect.height * scale,
     };
-  }, [appZoom]);
+  }, []);
 
   const setVisible = useCallback(
     (knownBounds?: PreviewBounds | null) => {

@@ -33,7 +33,6 @@ function renderBrowser(tab = makeTab()) {
     active: true,
     focused: true,
     obscured: false,
-    appZoom: 1,
     onChange: vi.fn(),
     onAddTab: vi.fn(),
     onCloseTab: vi.fn(),
