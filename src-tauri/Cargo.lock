@@ -149,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "arc"
-version = "0.1.8-nightly.20261227"
+version = "0.1.9-nightly.20261227"
 dependencies = [
  "axum",
  "base64 0.22.1",
