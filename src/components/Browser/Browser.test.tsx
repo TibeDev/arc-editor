@@ -8,12 +8,6 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
   isTauri: () => false,
 }));
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async () => () => undefined),
-}));
-vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
-  readText: vi.fn(async () => ""),
-}));
 
 function makeTab(): PreviewTab {
   return {
@@ -32,7 +26,6 @@ function renderBrowser(tab = makeTab()) {
     workspace: "/tmp/project",
     active: true,
     focused: true,
-    obscured: false,
     onChange: vi.fn(),
     onAddTab: vi.fn(),
     onCloseTab: vi.fn(),
@@ -71,6 +64,16 @@ describe("Browser", () => {
       "textContent",
       expect.stringContaining("Enter a valid http:// or https:// URL."),
     );
+  });
+
+  it("renders only the active tab iframe while active", () => {
+    const { props, view } = renderBrowser();
+    const frames = view.container.querySelectorAll("iframe");
+    expect(frames).toHaveLength(1);
+    expect(frames[0].getAttribute("src")).toBe("http://first.test");
+    expect(screen.getByTitle("First")).toBe(frames[0]);
+    view.rerender(<Browser {...props} active={false} />);
+    expect(view.container.querySelector("iframe")).toBeNull();
   });
 
   it("closes the panel when the only browser tab is closed", async () => {

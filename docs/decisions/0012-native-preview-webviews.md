@@ -1,6 +1,6 @@
 # 0012 Web preview uses native child webviews
 
-Status: accepted
+Status: superseded by 0019
 
 ## Context
 

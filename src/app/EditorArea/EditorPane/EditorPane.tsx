@@ -34,7 +34,7 @@ import { ImageView } from "./ImageView";
 import { editorOptionsFor } from "./monacoOptions";
 import { TabIcon } from "./TabIcon";
 import { IconButton } from "../../../ui";
-import { useActiveTheme, useAppStores, useEditor, useFileTree, usePreferences, useShell, useTerminals, useWorkspace } from "../../state/AppProviders";
+import { useActiveTheme, useAppStores, useEditor, usePreferences, useShell, useTerminals, useWorkspace } from "../../state/AppProviders";
 import { usePluginHostContext } from "../../state/PluginProvider";
 import { useDebugContext } from "../../state/DebugProvider";
 import { BuildTab, DebugConsoleTab, GithubTab, IssuesTab, PluginTab, PluginViewTab, RunDebugTab } from "./TabPanels";
@@ -57,10 +57,6 @@ export const EditorPane = memo(function EditorPane({
   const workspace = useWorkspace((state) => state.workspace);
   const terminals = useTerminals((state) => state.terminals);
   const previews = useTerminals((state) => state.previews);
-  const contextMenu = useFileTree((state) => state.contextMenu);
-  const commandPaletteOpen = useShell((state) => state.commandPaletteOpen);
-  const settingsOpen = useShell((state) => state.settingsOpen);
-  const themeMakerOpen = useShell((state) => state.themeMakerOpen);
   const screen = useShell((state) => state.screen);
   const pluginHost = usePluginHostContext();
   const { debug } = useDebugContext();
@@ -107,12 +103,6 @@ export const EditorPane = memo(function EditorPane({
   const onPreviewAddTab = terminalStore.addPreviewTab;
   const onPreviewCloseTab = terminalStore.closePreviewTab;
   const onPreviewActivateTab = terminalStore.activatePreviewTab;
-  const previewObscured =
-    screen !== "editor" ||
-    commandPaletteOpen ||
-    settingsOpen ||
-    themeMakerOpen ||
-    Boolean(contextMenu);
   const selectionEventAt = useRef(0);
   const onSelectionChange = (path: string) => {
     const now = performance.now();
@@ -851,9 +841,8 @@ export const EditorPane = memo(function EditorPane({
               <Browser
                 tab={preview}
                 workspace={workspace}
-                active={group.activePath === key}
-                focused={groupActive && group.activePath === key}
-                obscured={previewObscured}
+                active={screen === "editor" && group.activePath === key}
+                focused={groupActive && screen === "editor" && group.activePath === key}
                 onChange={(tabId, patch) =>
                   onPreviewChange(key, tabId, patch)
                 }

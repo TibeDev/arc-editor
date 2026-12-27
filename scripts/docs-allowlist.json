@@ -2,8 +2,7 @@
   "unusedCommands": {},
   "notCommands": [
     "terminal_binary",
-    "plugin_secret_",
-    "preview_webview_"
+    "plugin_secret_"
   ],
   "paths": [
     "src/main.js",

@@ -17,10 +17,11 @@ Format: `NNNN-kebab-title.md` with Status, Context, Decision, Consequences.
 | `0009-remote-rpc-scope-table.md` | Remote RPC methods declare a scope in one table |
 | `0010-oxlint-with-documented-exceptions.md` | Oxlint is the only lint config, with documented exceptions |
 | `0011-github-issues-via-gh-cli.md` | Issues come from the `gh` CLI search endpoint with lazy paging |
-| `0012-native-preview-webviews.md` | Web preview uses native child webviews and Tauri 2.13 |
+| `0012-native-preview-webviews.md` | Web preview uses native child webviews and Tauri 2.13 (superseded by 0019) |
 | `0013-editor-tab-registry.md` | Editor tabs use one registry, session gate, and animated drop preview |
 | `0014-arc-peer-chat-sharing.md` | Arc computers pair directly with separate peer tokens and qualified owner ids |
 | `0015-react-state-ownership.md` | React state lives in app-local stores with selector subscriptions (supersedes 0003) |
 | `0016-css-ownership-and-cascade.md` | CSS is owned per surface, with ordered entry manifests and frozen plugin/settings contracts |
 | `0017-tailwind-utilities.md` | Tailwind CSS v4 token utilities own component and feature styling (amends 0016) |
 | `0018-agent-visuals.md` | Agent visuals use transcript items, a built-in MCP server, and a small injected visual kit |
+| `0019-browser-preview-iframe.md` | Browser preview uses a simple iframe |
