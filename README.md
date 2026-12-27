@@ -23,7 +23,7 @@ Files, editor, terminal, browser, GitHub, and AI agents in one window. Works wit
 
 - **Files and editor.** Browse, search, and manage project files. Monaco editing with syntax highlighting, completions, image preview, and Prettier formatting.
 - **Tabs and splits.** Drag tabs between panes, or to a pane edge to create a split. Click to activate, hover to focus, and drag files to move or copy them.
-- **Terminal and browser.** Embedded terminal sessions and a native browser panel for dev servers and previews.
+- **Terminal and browser.** Embedded terminal sessions and an iframe browser preview for dev servers and workspace files.
 - **Run and debug.** Run JavaScript or TypeScript files in a terminal, set breakpoints, inspect call stacks and variables, and use a Debug Console. Supports Node.js, TypeScript, `.arc/launch.json`, and plugin DAP adapters.
 - **Git and GitHub.** Create or connect a repo, switch branches, stage, commit, pull, and push. Browse Issues and start an Agents chat from one.
 - **Agents.** One dedicated screen for OpenCode, Codex, Claude, Cursor, Grok, Antigravity, Muse Code, Pi, FreePi, and Freebuff. Projects, chat folders, split panes, model and effort pickers, inline approvals and questions, provider usage, and visual replies.

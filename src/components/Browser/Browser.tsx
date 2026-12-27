@@ -10,8 +10,6 @@ type Props = {
   workspace: string;
   active: boolean;
   focused: boolean;
-  obscured: boolean;
-  appZoom: number;
   onChange: (
     tabId: string,
     patch: Partial<Pick<PreviewBrowserTab, "url" | "title">>,
@@ -28,8 +26,6 @@ export default function Browser({
   workspace,
   active,
   focused,
-  obscured,
-  appZoom,
   onChange,
   onAddTab,
   onCloseTab,
@@ -39,6 +35,7 @@ export default function Browser({
   const activeTab =
     tab.tabs.find((browserTab) => browserTab.id === tab.activeId) ??
     tab.tabs[0];
+  if (!active || !activeTab) return null;
 
   return (
     <div className="browser min-h-0 flex-1 flex flex-col bg-app-canvas">
@@ -89,27 +86,17 @@ export default function Browser({
         </IconButton>
       </div>
       <div className="browser-bodies min-h-0 flex-1 flex">
-        {activeTab &&
-          tab.tabs.map((browserTab) => (
-            <div
-              key={browserTab.id}
-              className={`browser-tab-host flex-1 min-h-0 ${
-                browserTab.id === tab.activeId ? "active flex" : "hidden"
-              }`}
-              aria-hidden={browserTab.id !== tab.activeId}
-            >
-              <BrowserTabView
-                panelKey={tab.key}
-                browserTab={browserTab}
-                workspace={workspace}
-                active={active && browserTab.id === tab.activeId}
-                focused={focused && browserTab.id === tab.activeId}
-                obscured={obscured}
-                appZoom={appZoom}
-                onChange={(patch) => onChange(browserTab.id, patch)}
-              />
-            </div>
-          ))}
+        <div
+          key={activeTab.id}
+          className="browser-tab-host flex-1 min-h-0 flex"
+        >
+          <BrowserTabView
+            browserTab={activeTab}
+            workspace={workspace}
+            focused={focused}
+            onChange={(patch) => onChange(activeTab.id, patch)}
+          />
+        </div>
       </div>
     </div>
   );

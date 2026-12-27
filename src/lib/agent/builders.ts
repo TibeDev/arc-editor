@@ -103,12 +103,12 @@ export function themeSeed(base: string): ThemeColors {
 }
 
 export function emptyThemeAnswers(): ThemeAnswers {
-  const colors = themeSeed("dark");
+  const colors = themeSeed(DEFAULT_THEME.id);
   return {
     name: "",
     mood: "",
     mode: "dark",
-    base: "dark",
+    base: DEFAULT_THEME.id,
     colors,
     autoColors: false,
     notes: "",

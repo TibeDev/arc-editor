@@ -36,17 +36,6 @@ export const APP_THEMES: AppThemeDefinition[] = [
     source: "builtin",
   },
   {
-    id: "arc-sonoma",
-    name: "Arc Sonoma",
-    description: "Floating panels, continuous corners, and borderless depth.",
-    tags: ["Squircle", "Floating panels", "Borderless"],
-    interfaceFont: UI_FONT_STACK,
-    editorFont: CODE_FONT_STACK,
-    terminalFont: CODE_FONT_STACK,
-    defaultColorTheme: "obsidian",
-    source: "builtin",
-  },
-  {
     id: "arc-classic",
     name: "Arc Classic",
     description: "The default Arc layout with flat chrome and tight spacing.",
@@ -54,7 +43,7 @@ export const APP_THEMES: AppThemeDefinition[] = [
     interfaceFont: UI_FONT_STACK,
     editorFont: CODE_FONT_STACK,
     terminalFont: CODE_FONT_STACK,
-    defaultColorTheme: "dark",
+    defaultColorTheme: "obsidian",
     source: "builtin",
   },
 ];
@@ -126,7 +115,7 @@ const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 19;
+export const APP_SETTINGS_VERSION = 20;
 
 export type ThemeColors = {
   background: string;
@@ -290,7 +279,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lineHeight: 1.7,
   tabSize: 2,
   zoomLevel: 1,
-  selectedTheme: "dark",
+  selectedTheme: "obsidian",
   appTheme: "arc-modern",
   titleBarEnabled: true,
   editorBackgroundImage: "",
@@ -336,87 +325,43 @@ export function resolveTerminalFont(settings: Pick<AppSettings, "terminalFontFam
 }
 
 export const DEFAULT_THEME: ThemeDefinition = {
-  id: "dark",
-  name: "Dark",
-  colors: {
-    background: "#0b0d10",
-    sidebar: "#111316",
-    editor: "#0b0d10",
-    raised: "#17191c",
-    border: "#2f3134",
-    text: "#d2d5da",
-    secondaryText: "#b6bbc3",
-    muted: "#949ca8",
-    selected: "#212326",
-    hover: "#17191c",
-    lineNumber: "#7b828d",
-    activeLine: "#d2d5da0d",
-    cursor: "#d2d5da",
-    selection: "#94bfc766",
-    indentGuide: "#2f3134",
-    keyword: "#9690df",
-    control: "#dfbd90",
-    string: "#df90c5",
-    number: "#90abdf",
-    function: "#90d3df",
-    type: "#df9690",
-    tag: "#dfd190",
-    attribute: "#df90d3",
-    meta: "#df909e",
-    property: "#a0c8cf",
-    comment: "#76a8b1",
-    operator: "#d2d5da",
-    invalid: "#111315",
-    invalidBackground: "#e48981",
-    accent: "#94bfc7",
-    accentStrong: "#afcfd5",
-    accentText: "#111315",
-    highlight: "#d2d5da14",
-    input: "#17191c",
-    warning: "#e4bb81",
-    error: "#e48981",
-    success: "#81e4aa",
-  },
-};
-
-const OBSIDIAN_THEME: ThemeDefinition = {
   id: "obsidian",
   name: "Obsidian",
   colors: {
-    background: "#08090a",
-    sidebar: "#0e0f11",
-    editor: "#08090a",
-    raised: "#0f1011",
-    border: "#23252a",
+    background: "#08090b",
+    sidebar: "#161a22",
+    editor: "#08090b",
+    raised: "#202530",
+    border: "#404757",
     text: "#f7f8f8",
-    secondaryText: "#d0d6e0",
-    muted: "#9aa0a9",
-    selected: "#232326",
-    hover: "#141516",
-    lineNumber: "#62666d",
-    activeLine: "#ffffff06",
+    secondaryText: "#d6dae2",
+    muted: "#a3a9b5",
+    selected: "#363d50",
+    hover: "#2a303d",
+    lineNumber: "#7d8492",
+    activeLine: "#ffffff0c",
     cursor: "#f7f8f8",
-    selection: "#5e6ad240",
-    indentGuide: "#2b2c30",
+    selection: "#5e6ad24d",
+    indentGuide: "#3b4250",
     keyword: "#c792ea",
     control: "#eb5757",
     string: "#a5d6a7",
     number: "#f0bf00",
     function: "#8a94ec",
     type: "#7a7fad",
-    property: "#d0d6e0",
+    property: "#d6dae2",
     tag: "#eb5757",
     attribute: "#a5d6a7",
-    comment: "#9aa0a9",
-    operator: "#9aa0a9",
+    comment: "#a3a9b5",
+    operator: "#a3a9b5",
     meta: "#8a94ec",
     invalid: "#ffffff",
     invalidBackground: "#eb5757",
     accent: "#5e6ad2",
     accentStrong: "#8a94ec",
     accentText: "#ffffff",
-    highlight: "rgb(255 255 255 / 0.08)",
-    input: "#1c1c1f",
+    highlight: "rgb(255 255 255 / 0.10)",
+    input: "#1e232d",
     warning: "#f0bf00",
     error: "#eb5757",
   },
@@ -468,7 +413,6 @@ const DAYBREAK_THEME: ThemeDefinition = {
 
 export const BUILTIN_THEMES: ThemeDefinition[] = [
   DEFAULT_THEME,
-  OBSIDIAN_THEME,
   DAYBREAK_THEME,
 ];
 
@@ -514,9 +458,8 @@ function migrateSettings(stored: StoredSettings): Partial<AppSettings> {
   delete saved.panelZoom;
   delete saved.themeTransitionEnabled;
   if (saved.appTheme === "classic") saved.appTheme = "arc-classic";
-  else if (saved.appTheme === "modern" || saved.appTheme === "t3") saved.appTheme = "arc-modern";
-  if (saved.selectedTheme === "t3-code" || saved.selectedTheme === "modern") saved.selectedTheme = "obsidian";
-  if (saved.selectedTheme === "midnight") saved.selectedTheme = "dark";
+  else if (saved.appTheme === "modern" || saved.appTheme === "t3" || saved.appTheme === "arc-sonoma") saved.appTheme = "arc-modern";
+  if (saved.selectedTheme === "t3-code" || saved.selectedTheme === "modern" || saved.selectedTheme === "midnight" || saved.selectedTheme === "dark") saved.selectedTheme = "obsidian";
   const updateChannel: unknown = saved.updateChannel;
   if (updateChannel === "beta") saved.updateChannel = "nightly";
   return saved;
@@ -702,7 +645,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .explorer-heading,.empty-hint,.tree-row,.welcome-shortcuts>div { color:${c.secondaryText}; }
     .search-row,.tab-close,.show-file-explorer { color:${c.muted}; }
     .tree-row:hover { background:${c.hover}; }
-    .tool-button:hover,.tool-button.selected,.editor-tab:hover,.welcome-open:hover { background:${c.hover}; }
+    .editor-tab:hover,.welcome-open:hover { background:${c.hover}; }
     .context-menu button:hover { background:${c.hover}; }
     .split-divider:hover,.split-divider:active { background:${c.selected}; }
     .tree-row.selected { background:${c.selected}; color:${c.text}; }
@@ -732,6 +675,7 @@ export function themeCss(theme: ThemeDefinition, settings: AppSettings): string 
     .context-menu kbd,.context-menu button kbd,.setting-note,.setting-toggle small { color:${c.muted}; }
     .menu-divider { background:${c.border}; }
     .tool-button,.tab-close { color:${c.muted}; }
+    .tool-button:not(:disabled):hover,.tab-close:hover,.show-file-explorer:hover { color:${c.text}; }
     .tree-row.selected,.editor-tab.active { color:${c.text}; }
     .welcome-open { border:1px solid ${c.border}; }
     .welcome-shortcuts kbd { background:${c.raised}; border-color:${c.border}; color:${c.secondaryText}; }

@@ -6,7 +6,7 @@ Every control and surface covers the states that apply. Check each one in the pr
 
 | State | Requirement |
 | --- | --- |
-| Hover | `--app-hover` background or a token color shift, `--motion-fast` |
+| Hover | `--app-hover` background or a token color shift, `--motion-fast`. Icon buttons (`IconButton` and icon-only actions) never change background on hover; only the icon lights up with `text-app-text` |
 | Active | Pressed look comes from the primitive; do not add one |
 | Focus-visible | Visible ring from `--app-focus-ring`. Never `outline: none` without a replacement |
 | Disabled | Primitive disabled style, no hover effect, still readable |

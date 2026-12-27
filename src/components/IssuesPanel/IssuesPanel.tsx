@@ -66,7 +66,7 @@ const ISSUES_LIST_BASE = "issues-list grid gap-sm content-start m-0 p-0 list-non
 const ISSUES_LIST_GRID =
   "grid-cols-[repeat(auto-fill,minmax(calc(var(--space-3xl)*8.125),1fr))]";
 const ISSUES_ROW_SHARED =
-  "issues-row min-w-0 grid items-start gap-x-lg gap-y-sm p-lg border border-app-border-subtle rounded-md bg-app-surface transition-colors duration-(--duration-fast) ease-standard hover:border-app-border focus-within:border-app-border [@container_issues_(max-width:480px)]:grid-cols-[auto_minmax(calc(var(--space-xs)_-_var(--space-xs)),1fr)]";
+  "issues-row min-w-0 grid items-start gap-x-lg gap-y-sm p-lg border border-app-border-subtle rounded-md bg-app-raised transition-colors duration-(--duration-fast) ease-standard hover:border-app-border focus-within:border-app-border [@container_issues_(max-width:480px)]:grid-cols-[auto_minmax(calc(var(--space-xs)_-_var(--space-xs)),1fr)]";
 const ISSUES_ROW_LIST =
   "grid-cols-[auto_minmax(calc(var(--space-xs)_-_var(--space-xs)),1fr)_auto]";
 const ISSUES_ROW_GRID =

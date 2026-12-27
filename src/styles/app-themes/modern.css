@@ -224,10 +224,6 @@
   height: 28px;
   border-radius: var(--radius-sm);
 }
-.app-theme-arc-modern .icon-button:hover:not(:disabled) {
-  background: var(--app-selected);
-  color: var(--app-text);
-}
 .app-theme-arc-modern .arc-select-menu {
   border-radius: var(--radius-lg);
 }

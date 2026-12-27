@@ -22,7 +22,6 @@ const BLOCKED_COMMANDS = new Set([
 
 const BLOCKED_PREFIXES = [
   "plugin_secret_",
-  "preview_webview_",
   "remote_",
   "peer_",
   "push_",

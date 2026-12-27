@@ -39,7 +39,7 @@ export default function AgentApprovalCard({
         "agents-card agents-approval border min-w-0",
         compact
           ? "p-sm border-app-border rounded-lg bg-app-raised"
-          : "p-lg border-app-border rounded-xl bg-app-surface",
+          : "p-lg border-app-border rounded-xl bg-app-raised",
       ].join(" ")}
       aria-label="Approval request"
     >

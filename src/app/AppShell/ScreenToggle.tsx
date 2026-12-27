@@ -31,7 +31,7 @@ export default function ScreenToggle({
             key={option.screen}
             variant="ghost"
             size="sm"
-            className={`screen-toggle-option${compact ? " w-2xl h-2xl min-h-2xl p-0 gap-0 justify-center border-0 rounded-sm" : " min-h-2xl px-sm gap-xs border-transparent bg-transparent text-app-secondary text-sm"}${active ? " is-selected" : ""}`}
+            className={`screen-toggle-option [html_&]:enabled:hover:bg-transparent [html_&]:enabled:hover:text-app-text${compact ? " w-2xl h-2xl min-h-2xl p-0 gap-0 justify-center border-0 rounded-sm" : " min-h-2xl px-sm gap-xs border-transparent bg-transparent text-app-secondary text-sm"}${active ? " is-selected" : ""}`}
             aria-label={compact ? `${option.label} screen` : undefined}
             aria-pressed={active}
             onClick={() => onChange(option.screen)}

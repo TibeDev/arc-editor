@@ -78,7 +78,7 @@ ${scope} .tree-row { padding-top: 5px; padding-bottom: 5px; }`);
 
   const corners = traits.has("Square corners")
     ? "square"
-    : traits.has("Rounded corners") || draft.base === "arc-sonoma"
+    : traits.has("Rounded corners")
       ? "rounded"
       : draft.base === "arc-modern"
         ? "soft"

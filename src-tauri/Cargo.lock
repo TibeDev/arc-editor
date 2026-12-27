@@ -190,7 +190,6 @@ dependencies = [
  "tokio-tungstenite",
  "ureq",
  "web-push",
- "webkit2gtk",
  "windows-sys 0.60.2",
 ]
 

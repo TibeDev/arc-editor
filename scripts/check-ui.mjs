@@ -13,6 +13,7 @@ const structuralAllowlist = new Set([
   "src/components/ThemeMaker/ThemeMaker.tsx",
   "src/components/common/TerminalView.tsx",
   "src/app/AppShell/TitleBar.tsx",
+  "src/app/EditorArea/EditorPane/EditorTabStrip.tsx",
   "src/remote/RemoteApp/files/FileBrowser.tsx",
 ]);
 
@@ -606,7 +607,6 @@ const allowedCssFiles = new Set([
   "src/styles/app/file-icons.css",
   "src/styles/app-themes.css",
   "src/styles/app-themes/modern.css",
-  "src/styles/app-themes/sonoma.css",
   "src/styles/fonts.css",
   "src/styles/layout-overrides.css",
   "src/styles/motion.css",

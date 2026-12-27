@@ -79,6 +79,7 @@ export default function UiGallery() {
         </Section>
 
         <Section title="IconButton">
+          <p className="ui-gallery-note text-app-muted text-sm mb-md">Hover lights the icon only. Icon buttons never change background on hover.</p>
           <div className="ui-gallery-row flex flex-wrap items-center gap-sm mb-lg">
             <IconButton label="Add"><Plus size={15} /></IconButton>
             <IconButton label="Search" variant="secondary"><Search size={15} /></IconButton>

@@ -100,7 +100,7 @@ export function ToolbarIconPicker({
             key={name}
             label={name}
             size="sm"
-            className={`toolbar-icon-picker-item w-full h-[32px] rounded-sm bg-transparent text-app-muted enabled:hover:bg-app-hover enabled:hover:text-app-text focus-visible:bg-app-hover focus-visible:text-app-text aria-pressed:bg-app-hover aria-pressed:text-app-accent ${selected === name ? "is-selected" : ""}`}
+            className={`toolbar-icon-picker-item w-full h-[32px] rounded-sm bg-transparent text-app-muted enabled:hover:bg-transparent enabled:hover:text-app-text focus-visible:bg-app-hover focus-visible:text-app-text aria-pressed:bg-app-hover aria-pressed:text-app-accent ${selected === name ? "is-selected" : ""}`}
             active={selected === name}
             onClick={() => onSelect(name)}
           >

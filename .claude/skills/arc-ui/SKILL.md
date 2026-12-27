@@ -49,7 +49,7 @@ Run `npm run check:ui` and `npm run verify:fast`. The Tailwind guardrail names t
 
 ## 7. Walk the states
 
-Go through `docs/design/states.md` for every state that applies: hover, focus-visible, active, disabled, loading, invalid, selected, empty, error, long text, narrow width, many items, keyboard. Verify focus rings and theme switching (default, Arc Modern, Sonoma, one custom theme).
+Go through `docs/design/states.md` for every state that applies: hover, focus-visible, active, disabled, loading, invalid, selected, empty, error, long text, narrow width, many items, keyboard. Verify focus rings and theme switching (default, Arc Modern, one custom theme).
 
 ## 8. Review
 

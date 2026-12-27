@@ -12,7 +12,6 @@ mod peer;
 mod perf;
 mod plugin;
 mod preview;
-mod preview_browser;
 mod process;
 mod push;
 mod remote;
@@ -45,7 +44,6 @@ use plugin::net::*;
 use plugin::process::*;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use preview::*;
-use preview_browser::*;
 use process::*;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -218,7 +216,6 @@ pub fn run() {
         .manage(TerminalState::default())
         .manage(DebugState::default())
         .manage(LocalHttpServerState::default())
-        .manage(PreviewBrowserState::default())
         .manage(PluginProcessState::default())
         .manage(PluginSocketState::default())
         .manage(PluginHttpServerState::default())
@@ -311,13 +308,6 @@ pub fn run() {
             plugin_local_server_start,
             plugin_local_server_stop,
             preview_server_start,
-            preview_webview_ensure,
-            preview_webview_set_bounds,
-            preview_webview_set_visible,
-            preview_webview_navigate,
-            preview_webview_action,
-            preview_webview_set_zoom,
-            preview_webview_close,
             startup::startup_screen_check,
             startup::startup_screen_confirm,
             open_external_url,

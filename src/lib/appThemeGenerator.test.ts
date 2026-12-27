@@ -45,7 +45,7 @@ describe("generateAppTheme", () => {
     const generated = generateAppTheme("all-traits", {
       name: "All Traits",
       feel: "Everything on.",
-      base: "arc-sonoma",
+      base: "arc-modern",
       traits,
     });
     expect(validateAppThemeCss(generated.css, "all-traits")).toEqual({ ok: true });

@@ -184,7 +184,7 @@ export default function AgentQuestionCard({
       className={
         compact
           ? "agents-card agents-question min-w-0 p-sm border border-app-border rounded-lg bg-app-raised"
-          : "agents-card agents-question border border-app-border-subtle rounded-xl bg-app-surface p-lg"
+          : "agents-card agents-question border border-app-border rounded-xl bg-app-raised p-lg"
       }
       aria-label="Question"
       ref={cardRef}

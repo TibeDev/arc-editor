@@ -380,54 +380,58 @@ function AgentTranscript({
   }, [entries]);
   return (
     <div
-      className={`agents-transcript flex-1 w-full max-w-[calc(var(--space-3xl)*30)] min-h-0 mx-auto overflow-y-auto scrollbar-none px-3xl py-2xl flex flex-col gap-xl select-text selection:bg-[color-mix(in_srgb,var(--app-accent)_35%,transparent)] selection:text-app-text agents-max-760:px-2xl agents-max-760:py-xl agents-max-760:gap-lg agents-max-520:p-lg agents-max-420:p-sm ${className}`.trim()}
+      className="agents-transcript flex-1 w-full min-h-0 overflow-y-auto scrollbar-none"
       role="log"
       aria-live={activity ? "off" : "polite"}
       ref={scroller}
     >
-      {hidden ? (
-        <p className="agents-transcript-truncated m-0 text-center text-sm text-app-muted">
-          {hidden} earlier items are kept on disk.
-        </p>
-      ) : null}
-      {renderedEntries.map((entry) => {
-        if (entry.kind === "activity") {
-          return <ActivityGroup key={entry.key} items={entry.items} />;
-        }
-        if (entry.kind === "question") {
-          return (
-            <AgentQuestionCard
-              key={entry.key}
-              question={entry.question}
-              onRespond={() => undefined}
-              onReject={() => undefined}
-            />
-          );
-        }
-        if (entry.kind === "visuals") {
-          return (
-            <AgentVisualCard
-              key={entry.key}
-              versions={entry.items.map((item) => ({
-                id: item.id,
-                html: item.text ?? "",
-                title: item.name,
-              }))}
-            />
-          );
-        }
-        return <ItemView key={entry.key} item={entry.item} />;
-      })}
-      {activity ? (
-        <ActivityStatus
-          status={activity.status}
-          startedAt={activity.startedAt}
-          handoffActive={activity.handoffActive}
-          runningTool={activity.runningTool}
-        />
-      ) : workedFor ? (
-        <p className="agents-worked m-0 text-app-muted text-sm">{workedFor}</p>
-      ) : null}
+      <div
+        className={`agents-transcript-inner w-full max-w-[calc(var(--space-3xl)*30)] mx-auto px-3xl py-2xl flex flex-col gap-xl select-text selection:bg-[color-mix(in_srgb,var(--app-accent)_35%,transparent)] selection:text-app-text agents-max-760:px-2xl agents-max-760:py-xl agents-max-760:gap-lg agents-max-520:p-lg agents-max-420:p-sm ${className}`.trim()}
+      >
+        {hidden ? (
+          <p className="agents-transcript-truncated m-0 text-center text-sm text-app-muted">
+            {hidden} earlier items are kept on disk.
+          </p>
+        ) : null}
+        {renderedEntries.map((entry) => {
+          if (entry.kind === "activity") {
+            return <ActivityGroup key={entry.key} items={entry.items} />;
+          }
+          if (entry.kind === "question") {
+            return (
+              <AgentQuestionCard
+                key={entry.key}
+                question={entry.question}
+                onRespond={() => undefined}
+                onReject={() => undefined}
+              />
+            );
+          }
+          if (entry.kind === "visuals") {
+            return (
+              <AgentVisualCard
+                key={entry.key}
+                versions={entry.items.map((item) => ({
+                  id: item.id,
+                  html: item.text ?? "",
+                  title: item.name,
+                }))}
+              />
+            );
+          }
+          return <ItemView key={entry.key} item={entry.item} />;
+        })}
+        {activity ? (
+          <ActivityStatus
+            status={activity.status}
+            startedAt={activity.startedAt}
+            handoffActive={activity.handoffActive}
+            runningTool={activity.runningTool}
+          />
+        ) : workedFor ? (
+          <p className="agents-worked m-0 text-app-muted text-sm">{workedFor}</p>
+        ) : null}
+      </div>
     </div>
   );
 }

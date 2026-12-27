@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
+  PanelBottom,
   PanelLeftClose,
   PanelLeftOpen,
-  SquareTerminal,
+  PanelRight,
   X,
 } from "lucide-react";
 import { Button, IconButton } from "../../../../ui";
@@ -44,6 +45,8 @@ function formatWorked(startedAt: string, endedAt: string): string {
   return rest ? `Worked for ${minuteText} ${rest} second${rest === 1 ? "" : "s"}` : `Worked for ${minuteText}`;
 }
 
+export type AgentPanelOrientation = "horizontal" | "vertical";
+
 export default function AgentConversation({
   detail,
   subagentDetail,
@@ -77,6 +80,8 @@ export default function AgentConversation({
   seed = null,
   onClosePane,
   focused = true,
+  openPanels,
+  onTogglePanel,
 }: {
   detail: AgentThreadDetail;
   subagentDetail: AgentSubagentDetail | null;
@@ -110,6 +115,8 @@ export default function AgentConversation({
   seed?: ComposerSeed | null;
   onClosePane?: () => void;
   focused?: boolean;
+  openPanels?: Partial<Record<AgentPanelOrientation, boolean>>;
+  onTogglePanel?: (orientation: AgentPanelOrientation) => void;
 }) {
   const thread = detail.thread;
   const threadModelKey = thread.model
@@ -155,7 +162,6 @@ export default function AgentConversation({
     );
   }, [thread.id, providerId, thread.sourceId, thread.projectId]);
   const models = modelsByProvider[providerId] ?? [];
-  const conversationModels = modelsByProvider[thread.providerInstanceId] ?? [];
   const providerChanged = providerId !== thread.providerInstanceId;
   const host = useAgentsHost();
   const openPath = allowWorktreeOpen ? thread.worktreePath ?? projectPath : projectPath;
@@ -201,13 +207,6 @@ export default function AgentConversation({
   const workedFor = lastCompletedRun?.endedAt
     ? formatWorked(lastCompletedRun.startedAt, lastCompletedRun.endedAt)
     : "";
-  const conversationModelEntry = thread.model
-    ? conversationModels.find(
-        (entry) =>
-          entry.providerID === thread.model?.providerID &&
-          entry.modelID === thread.model?.modelID,
-      )
-    : undefined;
   const child =
     subagentDetail && subagentDetail.subagent.threadId === thread.id
       ? subagentDetail
@@ -387,12 +386,6 @@ export default function AgentConversation({
       providerRunning={Boolean(
         status?.running && status.instanceId === providerId,
       )}
-      contextUsage={startMode ? undefined : thread.contextUsage}
-      contextWindow={
-        startMode
-          ? undefined
-          : (thread.contextUsage?.size ?? conversationModelEntry?.contextWindow)
-      }
       initialText={startMode ? initialDraft : ""}
       onDraftChange={startMode ? onDraftChange : undefined}
       className={startMode ? "p-0! bg-transparent!" : undefined}
@@ -466,13 +459,23 @@ export default function AgentConversation({
           <div className="agents-chat-topbar-heading flex-1 min-w-0 flex items-center">
             <span className="agents-chat-topbar-title min-w-0 truncate text-app-text text-lg font-medium leading-tight">{chatTitle}</span>
           </div>
-          {host.openTerminal ? (
-            <IconButton
-              label="Open terminal in project"
-              onClick={() => host.openTerminal?.(openPath)}
-            >
-              <SquareTerminal size={16} />
-            </IconButton>
+          {onTogglePanel ? (
+            <>
+              <IconButton
+                label="Split panel right"
+                active={openPanels?.horizontal === true}
+                onClick={() => onTogglePanel("horizontal")}
+              >
+                <PanelRight size={16} />
+              </IconButton>
+              <IconButton
+                label="Split panel below"
+                active={openPanels?.vertical === true}
+                onClick={() => onTogglePanel("vertical")}
+              >
+                <PanelBottom size={16} />
+              </IconButton>
+            </>
           ) : null}
           <OpenInEditorButton
             editor={openInEditor}
