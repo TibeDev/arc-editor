@@ -381,6 +381,7 @@ pub fn run() {
             peer::commands::agent_question_reject,
             peer::commands::agent_reconcile,
             agent::manager::agent_notification_prefs_set,
+            agent::manager::agent_html_render_prefs_set,
             agent::manager::agent_active_thread_set,
             agent::manager::agent_notification_test,
             stt::stt_status,

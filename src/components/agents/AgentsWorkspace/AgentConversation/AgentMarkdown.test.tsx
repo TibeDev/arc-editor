@@ -188,6 +188,84 @@ describe("AgentMarkdown", () => {
     });
   });
 
+  it("renders html render fences as visual cards without duplicate code blocks", () => {
+    const { container } = renderMarkdown(
+      [
+        "Before",
+        "```html render",
+        "<section><strong>Chart</strong></section>",
+        "```",
+        "```html",
+        "<p>plain code</p>",
+        "```",
+      ].join("\n"),
+    );
+    expect(container.querySelector(".agents-visual-card")).not.toBeNull();
+    expect(container.querySelector(".agents-visual-card iframe")?.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-forms allow-modals allow-popups allow-downloads",
+    );
+    expect(container.querySelector(".agents-visual-card iframe")?.getAttribute("srcdoc")).toContain(
+      "<strong>Chart</strong>",
+    );
+    expect(container.querySelectorAll(".agents-code-block")).toHaveLength(1);
+    expect(container.querySelector(".agents-code-block")?.textContent).toContain(
+      "<p>plain code</p>",
+    );
+  });
+
+  it("renders multiple visual fences in order", () => {
+    const { container } = renderMarkdown(
+      [
+        "```html render",
+        "<div>one</div>",
+        "```",
+        "Middle",
+        "```html render",
+        "<div>two</div>",
+        "```",
+      ].join("\n"),
+    );
+    const cards = Array.from(container.querySelectorAll(".agents-visual-card iframe"));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.getAttribute("srcdoc")).toContain("<div>one</div>");
+    expect(cards[1]?.getAttribute("srcdoc")).toContain("<div>two</div>");
+  });
+
+  it("groups adjacent visual fences into one version dropdown card and keeps html code separate", () => {
+    const { container } = renderMarkdown(
+      [
+        "```html render",
+        "<div>one</div>",
+        "```",
+        "```html render",
+        "<div>two</div>",
+        "```",
+        "```html",
+        "<p>plain code</p>",
+        "```",
+      ].join("\n"),
+    );
+    expect(container.querySelectorAll(".agents-visual-card")).toHaveLength(1);
+    expect(container.querySelectorAll(".agents-code-block")).toHaveLength(1);
+    expect(container.querySelector(".agents-code-block")?.textContent).toContain("<p>plain code</p>");
+    expect(container.querySelector(".agents-visual-card iframe")?.getAttribute("srcdoc")).toContain(
+      "<div>two</div>",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Visual version" }));
+    fireEvent.click(screen.getByText("Version 1"));
+    expect(container.querySelector(".agents-visual-card iframe")?.getAttribute("srcdoc")).toContain(
+      "<div>one</div>",
+    );
+  });
+
+  it("keeps sanitization for raw HTML in markdown", () => {
+    const { container } = renderMarkdown(
+      '<script>window.__bad = 1</script><img src="javascript:alert(1)" alt="bad">',
+    );
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
   it("renders mermaid diagrams with the current theme", async () => {
     const { container } = renderMarkdown(
       "```mermaid\ngraph LR\n  A --> B\n```",

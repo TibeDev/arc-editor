@@ -111,6 +111,7 @@ export type AppSettings = {
   agentOpenInEditor: "arc" | "vscode" | "cursor" | "zed";
   agentConfirmDirtyFiles: boolean;
   agentNotifications: boolean;
+  agentHtmlRenderData: boolean;
   agentSpeechToTextEnabled: boolean;
   agentSpeechToTextModel: SpeechToTextModelId;
   agentSpeechToTextActivation: SpeechToTextActivation;
@@ -248,6 +249,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   agentOpenInEditor: oneOf(["arc", "vscode", "cursor", "zed"]),
   agentConfirmDirtyFiles: bool(),
   agentNotifications: bool(),
+  agentHtmlRenderData: bool(),
   agentSpeechToTextEnabled: bool(),
   agentSpeechToTextModel: oneOf(STT_MODEL_IDS),
   agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
@@ -304,6 +306,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentSidebarHidden: false,
   agentConfirmDirtyFiles: true,
   agentNotifications: true,
+  agentHtmlRenderData: false,
   agentSpeechToTextEnabled: false,
   agentSpeechToTextModel: "zipformer-en-live",
   agentSpeechToTextActivation: "push-to-talk",

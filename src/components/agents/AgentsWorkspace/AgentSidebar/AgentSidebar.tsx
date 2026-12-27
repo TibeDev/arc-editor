@@ -1451,7 +1451,7 @@ export default function AgentSidebar({
           <span className="agents-active-count flex-none ml-auto px-xs rounded-pill bg-app-hover text-app-muted text-xs">{visible.length}</span>
         </Button>
         {workingOpen ? (
-          <ul className="agents-thread-list agents-active-list max-h-[calc(46vh_+_var(--space-xs)*0)] overflow-y-auto pr-0.5">
+          <ul className="agents-thread-list agents-active-list list-none m-0 p-0 flex flex-col gap-sm pl-0! max-h-[calc(46vh_+_var(--space-xs)*0)] overflow-y-auto scrollbar-none pr-0.5">
             {visible.map((thread) => renderThread(thread, { inSection: true }))}
           </ul>
         ) : null}
@@ -1492,7 +1492,7 @@ export default function AgentSidebar({
           </IconButton>
         ) : null}
       </div>
-      <div className="agents-sidebar-scroll flex-auto min-h-0 flex flex-col gap-xl overflow-y-auto">
+      <div className="agents-sidebar-scroll flex-auto min-h-0 flex flex-col gap-xl overflow-y-auto scrollbar-none">
         <label className="agents-sidebar-search flex items-center gap-sm min-h-[calc(var(--space-xs)*11)] px-sm border border-app-border rounded-xl bg-app-input text-app-muted transition-colors duration-fast ease-standard focus-within:border-app-focus-ring focus-within:outline-1 focus-within:outline-app-focus-ring focus-within:outline-offset-0">
           <Search size={16} />
           <Input

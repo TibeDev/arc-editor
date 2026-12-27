@@ -21,6 +21,7 @@ import type {
   ProviderStatus,
 } from "../../../../lib/agents/types";
 import { store, sourceOfId } from "../../../../lib/agents/store";
+import { rememberModelPreference } from "../../../../lib/agents/preferences";
 import type { AgentCatalog } from "../../../../lib/agents/store";
 import { samePath } from "../../../../lib/agents/paths";
 import { ensureProjectTrusted } from "../../../../lib/agents/trust";
@@ -277,16 +278,25 @@ export default function AgentConversation({
       variant: nextVariantValue,
     });
     void store.ensureModels(nextProviderId, composerSourceId);
+    let ref: AgentModelRef | null = null;
+    if (nextModel) {
+      ref = {
+        providerID: nextModel.providerID,
+        modelID: nextModel.modelID,
+      };
+      if (nextVariantValue) ref.variant = nextVariantValue;
+    }
+    if (ref) {
+      rememberModelPreference({
+        providerInstanceId: nextProviderId,
+        model: ref,
+      });
+    }
     if (nextProviderId !== thread.providerInstanceId) return;
-    if (!nextModel) {
+    if (!ref) {
       void store.setThreadModel(thread.id, null);
       return;
     }
-    const ref: AgentModelRef = {
-      providerID: nextModel.providerID,
-      modelID: nextModel.modelID,
-    };
-    if (nextVariantValue) ref.variant = nextVariantValue;
     void store.setThreadModel(thread.id, ref);
   };
   const showStartScreen =
@@ -514,7 +524,7 @@ export default function AgentConversation({
           </section>
         )
       ) : showStartScreen ? (
-        <div className="agents-start-screen relative flex-1 min-h-0 overflow-y-auto flex p-2xl agents-max-760:p-xl agents-max-520:px-lg agents-max-520:py-xl">
+        <div className="agents-start-screen relative flex-1 min-h-0 overflow-y-auto scrollbar-none flex p-2xl agents-max-760:p-xl agents-max-520:px-lg agents-max-520:py-xl">
           {onToggleSidebar ? (
             <div className="agents-start-actions absolute top-sm left-sm z-content">
               <IconButton
@@ -565,7 +575,7 @@ export default function AgentConversation({
           />
           <div className="agents-conversation-dock absolute right-0 bottom-0 left-0 z-message flex flex-col pointer-events-none" ref={dockRef}>
             {pending.length ? (
-              <div className="agents-pending pointer-events-auto flex-none flex flex-col gap-sm mx-auto px-0 py-sm border-t border-app-border rounded-xl bg-[color-mix(in_srgb,var(--app-surface)_92%,transparent)] max-h-[calc(46vh_+_var(--space-xs)*0)] overflow-y-auto w-[calc(100%_-_var(--space-3xl)*2)] max-w-[calc(var(--space-xs)*240_-_var(--space-3xl)*2)] agents-max-760:w-[calc(100%_-_var(--space-sm)*2)] agents-max-760:max-w-[calc(var(--space-xs)*240_-_var(--space-sm)*2)] agents-max-420:w-[calc(100%_-_var(--space-xs)*2)] agents-max-420:max-w-[calc(var(--space-xs)*240_-_var(--space-xs)*2)]">
+              <div className="agents-pending pointer-events-auto flex-none flex flex-col gap-sm mx-auto px-0 py-sm border-t border-app-border rounded-xl bg-[color-mix(in_srgb,var(--app-surface)_92%,transparent)] max-h-[calc(46vh_+_var(--space-xs)*0)] overflow-y-auto scrollbar-none w-[calc(100%_-_var(--space-3xl)*2)] max-w-[calc(var(--space-xs)*240_-_var(--space-3xl)*2)] agents-max-760:w-[calc(100%_-_var(--space-sm)*2)] agents-max-760:max-w-[calc(var(--space-xs)*240_-_var(--space-sm)*2)] agents-max-420:w-[calc(100%_-_var(--space-xs)*2)] agents-max-420:max-w-[calc(var(--space-xs)*240_-_var(--space-xs)*2)]">
                 {pending.map((entry) =>
                   entry.kind === "approval" ? (
                     <AgentApprovalCard

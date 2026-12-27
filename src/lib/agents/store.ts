@@ -8,6 +8,14 @@ import {
 } from "./actions";
 import { errorMessage } from "../errors";
 import { lastFolderFor } from "./folders";
+import {
+  lastActiveThreadId,
+  lastModelPreference,
+  lastPermissionMode,
+  rememberActiveThreadId,
+  rememberModelPreference,
+  rememberPermissionMode,
+} from "./preferences";
 import type {
   AgentApproval,
   AgentAttachment,
@@ -156,9 +164,28 @@ let detectProvidersRequest: Promise<ProviderAvailability[]> | null = null;
 const threadOpenRequests = new Map<string, Promise<AgentThreadDetail>>();
 const catalogRequests = new Map<string, Promise<void>>();
 
+let restoringThreadId: string | null = null;
+let refreshOpenedThreadId: string | null = null;
+
 function setState(patch: Partial<AgentsState>) {
+  const previousThreadId = state.activeThreadId;
   state = { ...state, ...patch };
+  if (state.activeThreadId !== previousThreadId) {
+    rememberActiveThreadId(state.activeThreadId);
+  }
   for (const subscriber of subscribers) subscriber();
+}
+
+function sameModelRef(
+  left: AgentModelRef | null | undefined,
+  right: AgentModelRef | null | undefined,
+): boolean {
+  if (!left || !right) return left === right;
+  return (
+    left.providerID === right.providerID &&
+    left.modelID === right.modelID &&
+    (left.variant ?? "") === (right.variant ?? "")
+  );
 }
 
 function upsertById<T extends { id: string }>(list: T[], value: T): T[] {
@@ -816,6 +843,8 @@ export const store = {
     catalogRequests.clear();
     clearLiveModels();
     pendingDeletes.clear();
+    restoringThreadId = null;
+    refreshOpenedThreadId = null;
     state = initialState;
     for (const subscriber of subscribers) subscriber();
   },
@@ -835,6 +864,11 @@ export const store = {
     if (state.loaded) return Promise.resolve();
     if (ensureLoadedRequest) return ensureLoadedRequest;
     ensureLoadedRequest = (async () => {
+      const rememberedThread = lastActiveThreadId();
+      if (rememberedThread && !state.activeThreadId) {
+        restoringThreadId = rememberedThread;
+        setState({ activeThreadId: rememberedThread });
+      }
       setState({ loading: true, error: "" });
       try {
         await startListeners();
@@ -847,9 +881,15 @@ export const store = {
         void store.detectProviders();
         if (state.activeProjectId) {
           await store.refreshThreads();
-          if (state.activeThreadId) await store.openThread(state.activeThreadId);
+          if (
+            state.activeThreadId &&
+            state.activeThreadId !== refreshOpenedThreadId
+          ) {
+            await store.openThread(state.activeThreadId);
+          }
         }
         setState({ loaded: true, loading: false });
+        restoringThreadId = null;
         const local = statusForSource(undefined);
         if (local?.running) void loadCatalog(local.instanceId);
       } catch (error) {
@@ -881,22 +921,58 @@ export const store = {
       try {
         const threads = await agentsApi.listThreads();
       const activeThreadId = state.activeThreadId;
+      const restoring = restoringThreadId;
+      restoringThreadId = null;
+      refreshOpenedThreadId = null;
       const latest = latestThreadIn(threads, state.activeProjectId);
+      const restoredMissing =
+        restoring !== null && !threads.some((thread) => thread.id === restoring);
       const activeMissing =
         activeThreadId !== null &&
         !threads.some((thread) => thread.id === activeThreadId);
-      setState({
-        threads: threads.map((thread) => {
-          const previous = state.threads.find((entry) => entry.id === thread.id);
-          if (!previous) return thread;
-          const merged = new Map(
-            previous.subagents.map((subagent) => [subagent.id, subagent]),
+      const mergedThreads = threads.map((thread) => {
+        const previous = state.threads.find((entry) => entry.id === thread.id);
+        if (!previous) return thread;
+        const merged = new Map(
+          previous.subagents.map((subagent) => [subagent.id, subagent]),
+        );
+        for (const subagent of thread.subagents) {
+          merged.set(subagent.id, subagent);
+        }
+        return { ...thread, subagents: [...merged.values()] };
+      });
+      if (restoredMissing) {
+        setState({
+          threads: mergedThreads,
+          activeThreadId: null,
+          activeSubagentId: null,
+          detail: null,
+          subagentDetail: null,
+          error: "",
+        });
+        const activeProject = state.projects.find(
+          (project) => project.id === state.activeProjectId,
+        );
+        if (
+          activeProject &&
+          isLocalSource(projectSource(activeProject.id)) &&
+          activeProject.trusted
+        ) {
+          const draft = latestThreadIn(
+            mergedThreads.filter((thread) => !thread.hasMessages),
+            activeProject.id,
           );
-          for (const subagent of thread.subagents) {
-            merged.set(subagent.id, subagent);
+          if (draft) {
+            await store.openThread(draft.id);
+            refreshOpenedThreadId = draft.id;
+          } else {
+            refreshOpenedThreadId = await store.createThreadFor(activeProject.id);
           }
-          return { ...thread, subagents: [...merged.values()] };
-        }),
+        }
+        return;
+      }
+      setState({
+        threads: mergedThreads,
         activeThreadId:
           activeThreadId && !activeMissing ? activeThreadId : (latest?.id ?? null),
       });
@@ -905,7 +981,7 @@ export const store = {
         (project) => project.id === state.activeProjectId,
       );
       if (!state.activeThreadId && activeProject && isLocalSource(projectSource(activeProject.id)) && activeProject.trusted) {
-        await store.createThreadFor(activeProject.id);
+        refreshOpenedThreadId = await store.createThreadFor(activeProject.id);
       }
       } catch (error) {
         fail(error);
@@ -1097,11 +1173,21 @@ export const store = {
       await loadSourceProviders(source);
     }
     const candidates = providersForSource(source);
-    const provider = providerId
-      ? state.providers.find((entry) => entry.id === providerId)
+    const modelPreference = lastModelPreference();
+    const preferredProvider = modelPreference
+      ? candidates.find((entry) => entry.id === modelPreference.providerInstanceId)
+      : undefined;
+    const selectedProviderId = providerId ?? preferredProvider?.id;
+    const provider = selectedProviderId
+      ? state.providers.find((entry) => entry.id === selectedProviderId)
       : (candidates.find((entry) => entry.id === statusForSource(source)?.instanceId) ??
         candidates[0]);
     if (!projectId || !provider) return null;
+    const chosenModel =
+      model ??
+      (modelPreference && modelPreference.providerInstanceId === provider.id
+        ? modelPreference.model
+        : undefined);
     try {
       const remembered = lastFolderFor(projectId);
       const folder = remembered
@@ -1112,17 +1198,48 @@ export const store = {
       const thread = await agentsApi.createThread(
         projectId,
         provider.id,
-        model,
+        chosenModel,
         folder?.id,
       );
       upsertThread(thread);
       setState({ activeProjectId: projectId, activeThreadId: thread.id });
       await store.openThread(thread.id);
+      await store.applyChatPreferences(thread.id);
       setState({ error: "" });
       return thread.id;
     } catch (error) {
       fail(error);
       return null;
+    }
+  },
+  async applyChatPreferences(threadId: string) {
+    const readThread = () =>
+      state.detail?.thread.id === threadId ? state.detail.thread : null;
+    let thread = readThread();
+    if (!thread) return;
+    const mode = lastPermissionMode();
+    if (mode && thread.permissionMode !== mode) {
+      await store.setThreadPermissionMode(threadId, mode);
+      thread = readThread();
+      if (!thread) return;
+    }
+    const preference = lastModelPreference();
+    if (!preference) return;
+    if (thread.providerInstanceId !== preference.providerInstanceId) {
+      if (!state.providers.some((entry) => entry.id === preference.providerInstanceId)) return;
+      try {
+        await store.setThreadProvider(threadId, preference.providerInstanceId);
+      } catch {
+        return;
+      }
+      thread = readThread();
+      if (!thread) return;
+    }
+    if (
+      thread.providerInstanceId === preference.providerInstanceId &&
+      !sameModelRef(thread.model, preference.model)
+    ) {
+      await store.setThreadModel(threadId, preference.model);
     }
   },
   async createThread(providerId?: string, model?: AgentModelRef) {
@@ -1251,6 +1368,12 @@ export const store = {
     try {
       const thread = await agentsApi.setThreadModel(threadId, model);
       upsertThread(thread);
+      if (thread.model) {
+        rememberModelPreference({
+          providerInstanceId: thread.providerInstanceId,
+          model: thread.model,
+        });
+      }
     } catch (error) {
       fail(error);
     }
@@ -1259,6 +1382,7 @@ export const store = {
     try {
       const thread = await agentsApi.setThreadPermissionMode(threadId, mode);
       upsertThread(thread);
+      rememberPermissionMode(thread.permissionMode);
     } catch (error) {
       fail(error);
     }

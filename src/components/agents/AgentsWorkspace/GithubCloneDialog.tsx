@@ -117,7 +117,7 @@ export default function GithubCloneDialog({
     : repos;
 
   return (
-    <Dialog open title="Clone from GitHub" size="lg" className="agents-clone-dialog max-h-[min(calc(var(--space-xs)*140),calc(100vh-var(--space-xs)*12))]! overflow-hidden! flex flex-col [&_.ui-dialog-body]:flex [&_.ui-dialog-body]:flex-col [&_.ui-dialog-body]:gap-lg [&_.ui-dialog-body]:flex-auto [&_.ui-dialog-body]:min-h-0 [&_.ui-dialog-body]:overflow-auto" closeButton onClose={onClose}>
+    <Dialog open title="Clone from GitHub" size="lg" className="agents-clone-dialog max-h-[min(calc(var(--space-xs)*140),calc(100vh-var(--space-xs)*12))]! overflow-hidden! flex flex-col [&_.ui-dialog-body]:flex [&_.ui-dialog-body]:flex-col [&_.ui-dialog-body]:gap-lg [&_.ui-dialog-body]:flex-auto [&_.ui-dialog-body]:min-h-0 [&_.ui-dialog-body]:overflow-auto [&_.ui-dialog-body]:scrollbar-none" closeButton onClose={onClose}>
         {loading ? (
           <p className="agents-dialog-hint flex flex-col gap-sm m-0 text-app-secondary text-lg">
             <LoaderCircle size={15} className="github-spin" /> Checking GitHub
@@ -218,7 +218,7 @@ export default function GithubCloneDialog({
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            <ul className="agents-repo-list list-none m-0 p-0 overflow-auto flex flex-col gap-sm flex-auto min-h-0">
+            <ul className="agents-repo-list list-none m-0 p-0 overflow-auto scrollbar-none flex flex-col gap-sm flex-auto min-h-0">
               {visible.map((repo) => (
                 <li key={repo.nameWithOwner} className="flex items-center gap-lg p-sm border border-app-border rounded-xl">
                   <div className="flex-1 min-w-0">

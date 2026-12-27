@@ -74,7 +74,7 @@ export default function ProjectSwitcher({
         <div
           ref={menu.menuRef}
           popover="manual"
-          className="agents-start-project-menu ui-menu absolute top-[calc(100%+var(--space-xs))] left-1/2 z-popover w-[min(calc(var(--space-xs)*80),80vw)]! max-h-[calc(var(--space-xs)*80)]! min-w-0! overflow-y-auto flex flex-col gap-xs p-xs border border-app-border rounded-xl! bg-app-raised shadow-md -translate-x-1/2 text-left"
+          className="agents-start-project-menu ui-menu absolute top-[calc(100%+var(--space-xs))] left-1/2 z-popover w-[min(calc(var(--space-xs)*80),80vw)]! max-h-[calc(var(--space-xs)*80)]! min-w-0! overflow-y-auto scrollbar-none flex flex-col gap-xs p-xs border border-app-border rounded-xl! bg-app-raised shadow-md -translate-x-1/2 text-left"
           role="menu"
           aria-label="Switch project"
           tabIndex={-1}

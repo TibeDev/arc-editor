@@ -5,7 +5,7 @@ import { Badge, Button, EmptyState, Input } from "../../../ui";
 import ProviderIcon from "../../common/ProviderIcon";
 import ProviderUsage from "./ProviderUsage/ProviderUsage";
 import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
-import { SETTINGS_NOTE_CLASSES, SETTINGS_NOTE_ERROR_CLASSES, SettingsSection, SettingsToggleInput, TERMINAL_PROVIDER_NOTE } from "../common/shared";
+import { SETTINGS_NOTE_CLASSES, SETTINGS_NOTE_ERROR_CLASSES, SettingToggleRow, SettingsSection, SettingsToggleInput, TERMINAL_PROVIDER_NOTE } from "../common/shared";
 
 function focusAfterRender(selector: string) {
   window.requestAnimationFrame(() => {
@@ -100,6 +100,13 @@ export default function AgentsSettings({ agent }: { agent: AgentSettingsValue })
   const modelsError =
     modelsResource.state.status === "error" ? modelsResource.state.error : "";
   return <>
+              <SettingsSection title="Replies">
+                <SettingToggleRow
+                  id="agentHtmlRenderData"
+                  checked={settings.agentHtmlRenderData}
+                  onChange={(checked) => onChange({ agentHtmlRenderData: checked })}
+                />
+              </SettingsSection>
               <SettingsSection
                 title="Providers"
                 description={agentProviders.length > 0 ? `${enabledAgentProviders.length} of ${agentProviders.length} enabled. Select a provider to see its usage and models.` : undefined}

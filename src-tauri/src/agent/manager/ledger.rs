@@ -126,6 +126,9 @@ pub(super) fn update_run(
     }
     run.error = error.map(str::to_string);
     let run = run.clone();
+    if ended || !active_run(run.status) {
+        revoke_tool_tokens_for_run(state, &run.id);
+    }
     append(state, thread_id, &AgentRecord::Run { run: run.clone() });
     events::emit(sink, events::RUN_UPDATED, &run);
     Some(run)
@@ -503,6 +506,7 @@ pub(super) fn fail_run(
         run.ended_at = Some(iso_now());
         run.error = Some(error.to_string());
         let run = run.clone();
+        revoke_tool_tokens_for_run(&mut state, &run.id);
         append(&state, thread_id, &AgentRecord::Run { run: run.clone() });
         events::emit(sink, events::RUN_UPDATED, &run);
     }
@@ -575,6 +579,7 @@ pub(super) fn end_runs(
         }
     }
     for run in &runs {
+        revoke_tool_tokens_for_run(state, &run.id);
         append(
             state,
             &run.thread_id,
@@ -820,6 +825,38 @@ mod tests {
             .names()
             .iter()
             .any(|name| name == events::QUESTION_RESOLVED));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ending_runs_revokes_builtin_tool_tokens() {
+        let (mut state, root) = terminal_test_state("run-token-revoke");
+        state.tool_server = Some(ToolServerInfo {
+            port: 45123,
+            secret: "secret".to_string(),
+        });
+        state.runs.insert(
+            "run-1".into(),
+            AgentRun {
+                id: "run-1".into(),
+                thread_id: "thread-1".into(),
+                status: RunStatus::Running,
+                started_at: "now".into(),
+                ended_at: None,
+                error: None,
+            },
+        );
+        let token = mint_tool_token(&mut state, "thread-1", "run-1").unwrap();
+        assert!(state.tool_tokens.contains_key(&token));
+        end_runs(
+            &mut state,
+            Some("thread-1"),
+            RunStatus::Completed,
+            None,
+            UiStatus::Idle,
+        );
+        assert!(state.tool_tokens.is_empty());
+        assert!(builtin_mcp_server(&state, "thread-1").is_none());
         let _ = std::fs::remove_dir_all(root);
     }
 

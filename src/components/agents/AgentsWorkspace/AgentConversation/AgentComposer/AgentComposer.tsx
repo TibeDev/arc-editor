@@ -362,7 +362,7 @@ export default function AgentComposer({
         .join(" ")}
     >
       {hints.length ? (
-        <div className="agents-composer-hints absolute bottom-[calc(100%-var(--space-xs))] left-xl right-xl max-h-[calc(var(--space-xs)*47.5)] overflow-y-auto flex flex-col p-xs border border-app-border rounded-md bg-app-raised shadow-[0_calc(var(--space-sm))_calc(var(--space-2xl)-2px)_rgba(0,0,0,0.35)] z-split agents-max-760:left-sm agents-max-760:right-sm" role="listbox">
+        <div className="agents-composer-hints absolute bottom-[calc(100%-var(--space-xs))] left-xl right-xl max-h-[calc(var(--space-xs)*47.5)] overflow-y-auto scrollbar-none flex flex-col p-xs border border-app-border rounded-md bg-app-raised shadow-[0_calc(var(--space-sm))_calc(var(--space-2xl)-2px)_rgba(0,0,0,0.35)] z-split agents-max-760:left-sm agents-max-760:right-sm" role="listbox">
           {hints.map((hint) => (
             <button
               type="button"
@@ -485,7 +485,7 @@ export default function AgentComposer({
       >
         <div tabIndex={0}
           ref={editorRef}
-          className="agents-composer-input w-full min-h-[calc(var(--space-xs)*19)] max-h-[220px] overflow-x-hidden overflow-y-auto whitespace-pre-wrap wrap-anywhere pt-lg px-xl pb-sm border-0 bg-transparent text-app-text font-ui text-lg leading-normal outline-none agents-max-520:min-h-[calc(var(--space-xs)*15)] agents-max-520:px-sm agents-max-520:pt-sm agents-max-520:pb-xs agents-max-420:p-sm"
+          className="agents-composer-input w-full min-h-[calc(var(--space-xs)*19)] max-h-[220px] overflow-x-hidden overflow-y-auto scrollbar-none whitespace-pre-wrap wrap-anywhere pt-lg px-xl pb-sm border-0 bg-transparent text-app-text font-ui text-lg leading-normal outline-none agents-max-520:min-h-[calc(var(--space-xs)*15)] agents-max-520:px-sm agents-max-520:pt-sm agents-max-520:pb-xs agents-max-420:p-sm"
           contentEditable
           role="textbox"
           aria-multiline="true"

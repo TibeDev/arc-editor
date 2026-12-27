@@ -104,7 +104,7 @@ export default function AgentBranchPicker({ root }: { root: string }) {
         <div
           ref={menu.menuRef}
           popover="manual"
-          className="agents-branch-popover absolute right-0 bottom-[calc(100%+var(--space-sm))] z-popover w-[calc(var(--space-xs)*60)] max-h-[calc(var(--space-xs)*75)] overflow-y-auto p-sm border border-app-border-subtle rounded-xl bg-app-raised shadow-md"
+          className="agents-branch-popover absolute right-0 bottom-[calc(100%+var(--space-sm))] z-popover w-[calc(var(--space-xs)*60)] max-h-[calc(var(--space-xs)*75)] overflow-y-auto scrollbar-none p-sm border border-app-border-subtle rounded-xl bg-app-raised shadow-md"
           role="menu"
           aria-label="Branches"
           tabIndex={-1}

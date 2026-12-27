@@ -375,7 +375,7 @@ export default function AgentModelPicker({
           onKeyDown={onPopoverKeyDown}
         >
           <div
-            className="agents-model-rail min-w-0 min-h-0 flex flex-col items-center gap-xs px-xs py-sm border-r border-app-border overflow-y-auto"
+            className="agents-model-rail min-w-0 min-h-0 flex flex-col items-center gap-xs px-xs py-sm border-r border-app-border overflow-y-auto scrollbar-none"
             role="group"
             aria-label="Providers"
           >
@@ -410,7 +410,7 @@ export default function AgentModelPicker({
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </div>
-                <div className="agents-model-popover-list min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-[calc(var(--space-xs)*0.5)] scrollbar-gutter-stable">
+                <div className="agents-model-popover-list min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-[calc(var(--space-xs)*0.5)] scrollbar-none scrollbar-gutter-stable">
                   {visibleEntries.map((entry) => {
                     const { model, providerInstanceId } = entry;
                     const key = `${model.providerID}/${model.modelID}`;
@@ -451,7 +451,7 @@ export default function AgentModelPicker({
             )}
           </div>
           <div
-            className="agents-model-variant-column min-w-0 min-h-0 flex flex-col gap-sm p-sm border-app-border border-l overflow-y-auto agents-max-620:col-span-full agents-max-620:max-h-[calc(var(--control-height-lg)*4_+_var(--space-2xl))] agents-max-620:border-l-0 agents-max-620:border-t"
+            className="agents-model-variant-column min-w-0 min-h-0 flex flex-col gap-sm p-sm border-app-border border-l overflow-y-auto scrollbar-none agents-max-620:col-span-full agents-max-620:max-h-[calc(var(--control-height-lg)*4_+_var(--space-2xl))] agents-max-620:border-l-0 agents-max-620:border-t"
             role="group"
             aria-label="Variant"
           >

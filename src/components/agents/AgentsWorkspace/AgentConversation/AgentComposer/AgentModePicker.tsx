@@ -77,7 +77,7 @@ export default function AgentModePicker({
         <div
           ref={menu.menuRef}
           popover="manual"
-          className="agents-mode-popover absolute right-0 bottom-[calc(100%+var(--space-sm))] z-popover w-[calc(var(--space-xs)*57.5)] overflow-y-auto p-sm border border-app-border-subtle rounded-xl bg-app-raised shadow-md"
+          className="agents-mode-popover absolute right-0 bottom-[calc(100%+var(--space-sm))] z-popover w-[calc(var(--space-xs)*57.5)] overflow-y-auto scrollbar-none p-sm border border-app-border-subtle rounded-xl bg-app-raised shadow-md"
           role="menu"
           aria-label="Permission mode"
           tabIndex={-1}

@@ -295,6 +295,13 @@
   font-variant-ligatures: none;
 }
 
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @utility menu-divider {
   height: 1px;
   margin: var(--space-xs) 0;

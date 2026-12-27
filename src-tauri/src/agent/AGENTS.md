@@ -16,14 +16,14 @@ Rust owns all Agents state. Read this before changing anything in this folder. A
 ## Manager layout (`manager/`)
 
 - `mod.rs`: `AgentManager`, `AgentState`, `ProviderRuntime`, `RuntimeCommon`, `blocking`. Commands are re-exported here, so `generate_handler!` and `src-tauri/src/remote/rpc.rs` use `agent::manager::<command>`.
-- `state.rs` (lookups, `fold_records`, `save_*`, `purge_thread`), `folders.rs` (folder commands and sidebar order), `repair.rs`, `worktree.rs`, `terminal.rs` (terminal providers and their commands), `commands.rs` (project, thread, send, interrupt, approval, question, reconcile commands), `lifecycle.rs` (detect, start, stop, restart, `mark_*_down`), `models.rs` (model cache and catalog commands), `ledger.rs` (transcript writes and updates), `runs.rs`, `items.rs`, `subagents.rs`, `questions.rs`.
+- `state.rs` (lookups, `fold_records`, `save_*`, `purge_thread`), `folders.rs` (folder commands and sidebar order), `repair.rs`, `worktree.rs`, `terminal.rs` (terminal providers and their commands), `commands.rs` (project, thread, send, interrupt, approval, question, reconcile commands), `tool_server.rs` (built-in `arc_preview` visual MCP server), `lifecycle.rs` (detect, start, stop, restart, `mark_*_down`), `models.rs` (model cache and catalog commands), `ledger.rs` (transcript writes and updates), `runs.rs`, `items.rs`, `subagents.rs`, `questions.rs`.
 - `manager/runtime/opencode.rs`, `manager/runtime/codex.rs`, `manager/runtime/acp.rs`: each protocol's start, send, interrupt, and reader handlers. `manager/runtime/provider.rs` maps OpenCode 2.x, Codex, and ACP frames to `ProviderEvent`, and `reduce` applies them. `manager/runtime/mod.rs` holds the runtime generation counter.
 - Tests sit beside their module; shared fixtures are in `test_support.rs`, transcript fixtures in `src-tauri/fixtures/agent/`, and golden snapshots in `manager/golden.rs`.
 
 ## Providers
 
 - OpenCode, Codex, Claude, Cursor, Grok, Antigravity, Muse Code, and Pi run behind one manager. One provider process runs at a time.
-- `opencode.rs` speaks the OpenCode 1.x legacy `/session` surface and the 2.x `/api` surface. `provider_process.rs` accepts `>=1.19.5, <3.0.0`, loopback, Basic auth.
+- `opencode.rs` speaks the OpenCode 1.x legacy `/session` surface and the 2.x `/api` surface. `provider_process.rs` accepts `>=1.19.5, <3.0.0`, loopback, Basic auth. On the 2.x surface, directory scoping uses the `location[directory]` deep-object query parameter; the legacy `directory` key is only for 1.x.
 - `jsonrpc.rs` is the shared stdio JSON-RPC client (`StdioClient`, `read_loop`). Codex ids are numbers on the wire, ACP ids strings.
 - `codex.rs` speaks the Codex `app-server` JSON-RPC protocol over stdio.
 - `acp.rs` speaks ACP v1 JSON-RPC over stdio. `acp_launch` in `manager/runtime/acp.rs` resolves each ACP driver through `catalog.rs`: `claude-agent-acp`, `cursor-agent acp`, `grok agent stdio`, `agy acp`, `muse acp` with `MUSE_EXPERIMENTAL_ACP=on`, `pi-acp` (also requires `pi`).
@@ -58,7 +58,14 @@ Rust owns all Agents state. Read this before changing anything in this folder. A
 - `manager/mcp.rs` owns `agent_thread_create_owned`, `agent_thread_set_instructions`, `agent_thread_mcp_set`, and `agent_thread_mcp_clear`. All four are desktop-only, stay out of the remote RPC allowlist, and are in the plugin `api.invoke` denylist (plugins use `api.agents`).
 - Owned chats (`AgentThread.owner`) are memory-only: the threads index skips them, `AgentStore::set_ephemeral` drops their transcript writes, `agent_thread_list` hides them, `events::emit` does not broadcast their thread updates, and they raise no notifications. They skip the empty-chat rule and the worktree and do not count toward either. `AgentThread.instructions` is prepended to every provider payload by `with_instructions`, never to the transcript.
 - `AgentState.thread_mcp` holds per-chat MCP servers with their bearer headers in memory only; nothing writes them to thread JSON or logs. At most 8 http servers per chat.
-- ACP sends them with the new session; Codex as a `config` override when a thread starts or resumes; OpenCode through its runtime MCP add endpoint (2.x experimental PUT, 1.x POST) per directory, tracked in `opencode_mcp_applied` and reset on provider start. A provider that rejects them still runs the chat and gets an `info` item.
+- ACP sends them with the new session; Codex as a `config` override when a thread starts or resumes; OpenCode through its runtime MCP add endpoint (2.x experimental PUT scoped with `location[directory]`, 1.x POST with `directory`) per directory, tracked in `opencode_mcp_applied` and reset on provider start. A provider that rejects them still runs the chat and gets an `info` item.
+
+## Visual replies
+
+- `AgentItem.kind` includes `visual` (HTML in `text`, optional title in `name`). No schema migration; visuals stay ordinary transcript items.
+- `manager/tool_server.rs` runs a token-protected loopback Streamable HTTP MCP server named `arc_preview` for the app lifetime. It speaks Streamable HTTP JSON-RPC (`initialize`, the `initialized` notification, tool listing, and tool calls) for `render_html(title?, html)`; HTML is capped at 1 MiB. The tool description documents the injected theme-aware visual kit. Tool calls append items through `manager/ledger.rs`, so persistence and `agent://item-updated` events match normal items.
+- On protocol-provider sends the manager mints/re-activates a per-thread bearer token mapped to the active run and injects `arc_preview` alongside `thread_mcp` for OpenCode, Codex, and ACP; tokens never persist or log. Tokens are revoked when the run ends, while the chat keeps its provider-session token string so reused Codex/ACP sessions keep working. Terminal providers never receive MCP. Raw provider tool rows for `arc_preview` names are suppressed in provider reduction and kept out of transcript items; provider fixtures cover OpenCode, Codex, and ACP.
+- `agent_html_render_prefs_set` stores the desktop Agents setting in `AgentState.html_render_data`, default false. When enabled, every protocol send prepends an instruction through `mcp::with_preferences` telling the agent to present data as HTML visuals using `render_html` or an `html render` fence and the injected kit classes.
 
 ## Model cache
 
