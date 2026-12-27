@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Select } from "../../../../ui";
 import { isDarkColor, readColor, useThemeRevision } from "./AgentMermaid";
-import { AGENT_VISUAL_KIT_CSS } from "./agentVisualKit";
+import { AGENT_VISUAL_KIT_CSS, AGENT_VISUAL_KIT_JS } from "./agentVisualKit";
 
 const SANDBOX = "allow-scripts allow-forms allow-modals allow-popups allow-downloads";
 const DEFAULT_VISUAL_HEIGHT = 180;
@@ -63,7 +63,8 @@ function themedDocument(html: string, theme: VisualTheme): string {
     "<\\/style",
   );
   const kitCss = AGENT_VISUAL_KIT_CSS.replaceAll("</style", "<\\/style");
-  const injected = `<style data-arc-visual-theme>${css}</style><style data-arc-visual-kit>${kitCss}</style>${HEIGHT_SCRIPT}`;
+  const kitJs = AGENT_VISUAL_KIT_JS;
+  const injected = `<style data-arc-visual-theme>${css}</style><style data-arc-visual-kit>${kitCss}</style><script data-arc-visual-kit-script>${kitJs}</script>${HEIGHT_SCRIPT}`;
   if (/<\/head\s*>/i.test(html)) {
     return html.replace(/<\/head\s*>/i, `${injected}</head>`);
   }

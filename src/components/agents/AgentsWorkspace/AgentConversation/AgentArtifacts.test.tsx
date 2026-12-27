@@ -5,6 +5,7 @@ import { AgentsHostProvider } from "../../host";
 import type { AgentsHost } from "../../host";
 import AgentTranscript from "./AgentTranscript";
 import AgentVisualCard from "./AgentVisualCard";
+import { AGENT_VISUAL_KIT_JS, initAgentVisualKit } from "./agentVisualKit";
 import type { AgentItem } from "../../../../lib/agents/types";
 
 function testHost(overrides: Partial<AgentsHost> = {}): AgentsHost {
@@ -89,6 +90,7 @@ describe("AgentVisualCard", () => {
     const srcdoc = inline.getAttribute("srcdoc") ?? "";
     expect(srcdoc).toContain("data-arc-visual-theme");
     expect(srcdoc).toContain("data-arc-visual-kit");
+    expect(srcdoc).toContain("data-arc-visual-kit-script");
     expect(srcdoc).toContain(".arc-card");
     expect(srcdoc).toContain("--app-canvas");
     expect(srcdoc).toContain("--app-text");
@@ -118,5 +120,29 @@ describe("AgentVisualCard", () => {
     expect(
       document.querySelector<HTMLElement>(".agents-visual-body")?.style.height,
     ).toBe("7000px");
+  });
+  it("renders line graphs and arc gauges from data attributes", () => {
+    const host = document.createElement("div");
+    host.innerHTML =
+      '<div class="arc-graph" data-arc-graph="12,18,15,24" data-arc-labels="Mon,Tue,Wed,Thu" data-arc-area data-tone="success"></div>' +
+      '<div class="arc-gauge" data-arc-gauge="72" data-arc-unit="%" data-arc-label="Coverage"></div>';
+    document.body.append(host);
+    try {
+      expect(AGENT_VISUAL_KIT_JS).toContain("arc-gauge");
+      initAgentVisualKit();
+      const graph = host.querySelector<HTMLElement>(".arc-graph");
+      expect(graph?.getAttribute("data-arc-rendered")).toBe("true");
+      expect(graph?.querySelector("svg")?.getAttribute("role")).toBe("img");
+      expect(graph?.querySelector(".arc-graph-line")).not.toBeNull();
+      expect(graph?.querySelector(".arc-graph-area")).not.toBeNull();
+      expect(graph?.textContent).toContain("24");
+      expect(graph?.textContent).toContain("Thu");
+      const gauge = host.querySelector<HTMLElement>(".arc-gauge");
+      expect(gauge?.querySelector(".arc-gauge-value")).not.toBeNull();
+      expect(gauge?.querySelector(".arc-gauge-number")?.textContent).toBe("72%");
+      expect(gauge?.textContent).toContain("Coverage");
+    } finally {
+      host.remove();
+    }
   });
 });
