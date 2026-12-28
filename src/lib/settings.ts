@@ -59,6 +59,7 @@ export type AppSettings = {
   lineNumbers: boolean;
   indentGuides: boolean;
   activeLine: boolean;
+  smoothCaretAnimation: boolean;
   wordWrap: boolean;
   autoCloseBrackets: boolean;
   bracketMatching: boolean;
@@ -197,6 +198,7 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   lineNumbers: bool(),
   indentGuides: bool(),
   activeLine: bool(),
+  smoothCaretAnimation: bool(),
   wordWrap: bool(),
   autoCloseBrackets: bool(),
   bracketMatching: bool(),
@@ -254,6 +256,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lineNumbers: true,
   indentGuides: true,
   activeLine: true,
+  smoothCaretAnimation: true,
   wordWrap: false,
   autoCloseBrackets: true,
   bracketMatching: true,

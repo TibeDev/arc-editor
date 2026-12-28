@@ -70,6 +70,7 @@ export const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "lineNumbers", label: "Line numbers", description: "Show line numbers beside code.", category: "editor", section: "Display", keywords: ["numbers", "gutter"] },
   { id: "indentGuides", label: "Indent guides", description: "Show vertical guides for indented code.", category: "editor", section: "Display", keywords: ["indent", "guides"] },
   { id: "activeLine", label: "Highlight active line", description: "Highlight line under the caret.", category: "editor", section: "Display", keywords: ["line", "highlight", "caret"] },
+  { id: "smoothCaretAnimation", label: "Smooth caret animation", description: "Animate the caret as it moves between positions.", category: "editor", section: "Display", keywords: ["caret", "cursor", "smooth", "animation"] },
   { id: "wordWrap", label: "Word wrap", description: "Wrap long lines to editor width.", category: "editor", section: "Display", keywords: ["wrap", "line"] },
   { id: "autocomplete", label: "Autocomplete", description: "Show code completion suggestions.", category: "editor", section: "Editing", keywords: ["autocomplete", "intellisense", "completion", "suggestions"] },
   { id: "autoCloseBrackets", label: "Auto-close brackets", description: "Insert matching brackets and quotes.", category: "editor", section: "Editing", keywords: ["brackets", "quotes"] },

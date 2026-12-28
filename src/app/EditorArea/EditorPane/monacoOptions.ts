@@ -27,4 +27,5 @@ export const editorOptionsFor = (
   suggestOnTriggerCharacters: settings.autocomplete,
   parameterHints: { enabled: settings.autocomplete },
   colorDecorators: ["css", "scss"].includes(extensionOf(name)),
+  cursorSmoothCaretAnimation: settings.smoothCaretAnimation ? "on" : "off",
 });
