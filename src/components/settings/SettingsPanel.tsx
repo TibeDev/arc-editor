@@ -172,7 +172,6 @@ export default function SettingsPanel({
     active: resultsOpen,
     popoverRef: searchResultsRef,
     anchorRef: searchWrapRef,
-    matchWidth: true,
   });
 
   const selectCategory = (id: SettingsCategoryId) => {
@@ -287,7 +286,7 @@ export default function SettingsPanel({
                 }
               }}
             />
-            {resultsOpen && <div ref={searchResultsRef} popover="manual" className="settings-search-results absolute top-[calc(100%_+_var(--space-xs))] left-0 right-0 z-popover max-h-[calc(11*var(--space-3xl)_+_var(--space-sm))] flex flex-col gap-0.5 p-xs overflow-y-auto overflow-x-hidden border border-app-border-subtle rounded-lg bg-app-surface shadow-md" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
+            {resultsOpen && <div ref={searchResultsRef} popover="manual" className="settings-search-results absolute top-[calc(100%_+_var(--space-xs))] left-0 w-max z-popover max-h-[calc(11*var(--space-3xl)_+_var(--space-sm))] flex flex-col gap-0.5 p-xs overflow-y-auto overflow-x-hidden border border-app-border-subtle rounded-lg bg-app-surface shadow-md" id={searchListId} role={searchResults.length ? "listbox" : undefined} aria-label="Settings search results">
               {searchResults.map((entry, index) => {
                 const category = settingsCategories.find((item) => item.id === entry.category);
                 return <Button

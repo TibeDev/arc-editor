@@ -29,6 +29,7 @@ export default function EditorSettings() {
                 {toggle("lineNumbers")}
                 {toggle("indentGuides")}
                 {toggle("activeLine")}
+                {toggle("smoothCaretAnimation")}
                 {toggle("wordWrap")}
               </SettingsSection>
               <SettingsSection title="Editing">
