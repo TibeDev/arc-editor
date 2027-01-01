@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { BudgetError, estimateCall, estimateTokens, hasUsablePrices } from "./budget.mjs";
 import { shuffleDeterministic } from "./stats.mjs";
 
@@ -113,7 +114,11 @@ export async function judgeTask({
     checkWall: false,
   });
   if (!preflight.ok) throw new BudgetError(preflight.reason, { estimate: preflight.estimate });
-  const headers = { "Content-Type": "application/json" };
+  const headers = {
+    "Content-Type": "application/json",
+    "User-Agent": judge.userAgent ?? "arc-agent-bench/1.0",
+    "x-opencode-session": judge.sessionId ?? randomUUID(),
+  };
   if (judge.apiKey) headers.Authorization = `Bearer ${judge.apiKey}`;
   const body = {
     model: judge.model,
