@@ -102,6 +102,19 @@ export type AppSettings = {
   agentConfirmDirtyFiles: boolean;
   agentNotifications: boolean;
   agentHtmlRenderData: boolean;
+  agentSideTaskModel: string;
+  agentLeanInstructions: boolean;
+  agentContextAttachments: boolean;
+  agentWorkspaceTool: boolean;
+  agentTokenReport: boolean;
+  agentIdleCompaction: boolean;
+  agentFreshMode: "off" | "manual" | "auto";
+  agentFreshThreshold: number;
+  agentFreshCap: number;
+  agentTools: string[];
+  agentOutputCompressor: "" | "rtk" | "downshift" | "sift";
+  agentOutputWrapper: boolean;
+  agentToolAutoUpdate: boolean;
   agentSpeechToTextEnabled: boolean;
   agentSpeechToTextModel: SpeechToTextModelId;
   agentSpeechToTextActivation: SpeechToTextActivation;
@@ -116,7 +129,7 @@ const STT_MODEL_IDS = ["zipformer-20m-live", "zipformer-en-live", "whisper-tiny-
 export type SpeechToTextModelId = (typeof STT_MODEL_IDS)[number];
 export type SpeechToTextActivation = "push-to-talk" | "toggle";
 
-export const APP_SETTINGS_VERSION = 20;
+export const APP_SETTINGS_VERSION = 21;
 
 export type ThemeColors = {
   background: string;
@@ -174,6 +187,8 @@ export const SETTINGS_LIMITS = {
   sidebarWidth: { min: 140, max: 480 },
   resizeSmoothness: { min: 0, max: 100, step: 5 },
   agentSidebarWidth: { min: 200, max: 520 },
+  agentFreshThreshold: { min: 50, max: 95, step: 1 },
+  agentFreshCap: { min: 1, max: 20, step: 1 },
   debugToolbar: { min: -10000, max: 10000 },
 } as const;
 
@@ -241,6 +256,19 @@ const SETTING_RULES: Record<keyof AppSettings, SettingRule> = {
   agentConfirmDirtyFiles: bool(),
   agentNotifications: bool(),
   agentHtmlRenderData: bool(),
+  agentSideTaskModel: str(300),
+  agentLeanInstructions: bool(),
+  agentContextAttachments: bool(),
+  agentWorkspaceTool: bool(),
+  agentTokenReport: bool(),
+  agentIdleCompaction: bool(),
+  agentFreshMode: oneOf(["off", "manual", "auto"]),
+  agentFreshThreshold: num(SETTINGS_LIMITS.agentFreshThreshold.min, SETTINGS_LIMITS.agentFreshThreshold.max),
+  agentFreshCap: num(SETTINGS_LIMITS.agentFreshCap.min, SETTINGS_LIMITS.agentFreshCap.max),
+  agentTools: strArray(),
+  agentOutputCompressor: oneOf(["", "rtk", "downshift", "sift"]),
+  agentOutputWrapper: bool(),
+  agentToolAutoUpdate: bool(),
   agentSpeechToTextEnabled: bool(),
   agentSpeechToTextModel: oneOf(STT_MODEL_IDS),
   agentSpeechToTextActivation: oneOf(["push-to-talk", "toggle"]),
@@ -299,6 +327,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentConfirmDirtyFiles: true,
   agentNotifications: true,
   agentHtmlRenderData: false,
+  agentSideTaskModel: "",
+  agentLeanInstructions: true,
+  agentContextAttachments: true,
+  agentWorkspaceTool: true,
+  agentTokenReport: true,
+  agentIdleCompaction: true,
+  agentFreshMode: "manual",
+  agentFreshThreshold: 80,
+  agentFreshCap: 5,
+  agentTools: [],
+  agentOutputCompressor: "",
+  agentOutputWrapper: false,
+  agentToolAutoUpdate: true,
   agentSpeechToTextEnabled: false,
   agentSpeechToTextModel: "zipformer-en-live",
   agentSpeechToTextActivation: "push-to-talk",

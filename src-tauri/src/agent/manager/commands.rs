@@ -425,6 +425,12 @@ pub(super) fn create_thread(
         folder_id,
         sort_order,
         context_usage: None,
+        fresh_mode_override: None,
+        fresh_threshold_override: None,
+        fresh_count: 0,
+        fresh_session_pending: false,
+        handoff_note: None,
+        archive_segments: Vec::new(),
         owner: owner.as_ref().map(|owner| owner.plugin_id.clone()),
         instructions: owner.and_then(|owner| owner.instructions),
     };
@@ -516,11 +522,15 @@ pub(crate) async fn local_agent_thread_open(
     let mut runs: Vec<AgentRun> = state
         .runs
         .values()
-        .filter(|run| run.thread_id == thread_id)
+        .filter(|run| run.thread_id == thread_id && !run.hidden)
         .cloned()
         .collect();
     runs.sort_by(|a, b| a.started_at.cmp(&b.started_at));
-    let items = state.items.get(&thread_id).cloned().unwrap_or_default();
+    let items: Vec<AgentItem> = state
+        .items
+        .get(&thread_id)
+        .map(|items| items.iter().filter(|item| !item.hidden).cloned().collect())
+        .unwrap_or_default();
     let mut approvals: Vec<AgentApproval> = state
         .approvals
         .values()
@@ -551,6 +561,7 @@ pub(crate) async fn local_agent_thread_open(
         .collect();
     subagents.sort_by(|a, b| a.updated_at.cmp(&b.updated_at));
     events::emit(&app, events::THREAD_UPDATED, &thread);
+    let (usage, usage_events, usage_summary) = load_thread_usage(&state, &thread_id);
     Ok(AgentThreadDetail {
         thread,
         runs,
@@ -558,6 +569,9 @@ pub(crate) async fn local_agent_thread_open(
         approvals,
         questions,
         subagents,
+        usage,
+        usage_summary,
+        usage_events,
     })
 }
 
@@ -662,6 +676,29 @@ fn switch_thread_provider(
         return Err(error);
     }
     let native = state.threads[index].native_session_id.take();
+    let visible_items = state
+        .items
+        .get(thread_id)
+        .map(|items| items.iter().filter(|item| !item.hidden).count())
+        .unwrap_or(0);
+    if native.is_some() || visible_items > 0 {
+        let now = iso_now();
+        let started_at = state.threads[index]
+            .archive_segments
+            .last()
+            .map(|segment| segment.ended_at.clone())
+            .unwrap_or_else(|| state.threads[index].created_at.clone());
+        state.threads[index]
+            .archive_segments
+            .push(AgentArchiveSegment {
+                id: new_id("archive"),
+                reason: "provider-switch".to_string(),
+                native_session_id: native.clone(),
+                started_at,
+                ended_at: now,
+                item_count: visible_items,
+            });
+    }
     state.threads[index].provider_instance_id = provider_instance_id.to_string();
     state.threads[index].model = None;
     state.threads[index].handoff_pending = true;
@@ -945,6 +982,35 @@ pub async fn agent_thread_delete(
     local_agent_thread_delete(&app, &state, thread_id).await
 }
 
+fn finish_fresh_dispatch(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: &str,
+    result: Result<String, String>,
+) -> Result<String, String> {
+    let had_pending = manager.lock().fresh_rollback.contains_key(thread_id);
+    match result {
+        Ok(run_id) => {
+            if had_pending {
+                let mut state = manager.lock();
+                finish_fresh_success(app, &mut state, thread_id);
+            }
+            Ok(run_id)
+        }
+        Err(error) => {
+            if had_pending {
+                let mut state = manager.lock();
+                restore_fresh_rollback(app, &mut state, thread_id);
+                Err(format!(
+                    "Could not start the fresh session; restored the previous session. {error}"
+                ))
+            } else {
+                Err(error)
+            }
+        }
+    }
+}
+
 pub(crate) async fn local_agent_thread_send(
     app: &AppHandle,
     manager: &AgentManager,
@@ -952,13 +1018,19 @@ pub(crate) async fn local_agent_thread_send(
     text: String,
     model: Option<AgentModelRef>,
     attachments: Option<Vec<AgentAttachment>>,
+    context: Option<Vec<AgentContextAttachment>>,
 ) -> Result<String, String> {
     let app = app.clone();
     let state = manager;
 
     let attachments = normalize_attachments(attachments.unwrap_or_default())?;
-    if text.trim().is_empty() && attachments.is_empty() {
+    let context_attachments =
+        crate::agent::context::normalize_context_attachments(context.unwrap_or_default())?;
+    if text.trim().is_empty() && attachments.is_empty() && context_attachments.is_empty() {
         return Err("A message is required.".to_string());
+    }
+    if !context_attachments.is_empty() && !state.lock().efficiency.context_attachments {
+        return Err("Context attachments are disabled in Settings.".to_string());
     }
     {
         let mut state = state.lock();
@@ -1000,129 +1072,179 @@ pub(crate) async fn local_agent_thread_send(
             .map(|provider| provider.driver)
             .ok_or_else(|| "Chat not found.".to_string())?
     };
-    if driver == Driver::Codex {
-        return codex_send(&app, state, thread_id, text, model, attachments);
-    }
-    if driver.is_acp() {
-        return acp_send(&app, state, thread_id, text, model, attachments);
-    }
-    let (run_id, thread, project, api, seed, html_render_data) = {
-        let mut state = state.lock();
-        let index =
-            thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
-        let thread = state.threads[index].clone();
-        if !project_trusted(&state, &thread.project_id) {
+    {
+        let locked = state.lock();
+        let thread = locked
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .ok_or_else(|| "Chat not found.".to_string())?;
+        if !project_trusted(&locked, &thread.project_id) {
             return Err("Grant trust to this project before sending a message.".to_string());
         }
-        if active_run_id(&state, &thread_id).is_some() {
+        if active_run_id(&locked, &thread_id).is_some() {
             return Err("This chat already has a running request. Stop it first.".to_string());
         }
-        let project =
-            thread_working_path(&state, &thread).ok_or_else(|| "Project not found.".to_string())?;
-        let api = state
+        if !locked
             .runtime
             .as_ref()
-            .and_then(|runtime| runtime.opencode_api())
-            .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
-        if model.is_some() && model != thread.model {
-            state.threads[index].model = model.clone();
+            .is_some_and(|runtime| runtime.provider_id() == thread.provider_instance_id)
+        {
+            return Err("Start the provider before sending a message.".to_string());
         }
-        let opened = open_run(&app, &mut state, &thread_id, &text, "local", &attachments)?;
-        mint_tool_token(&mut state, &thread_id, &opened.run.id);
-        let seed = {
-            let label = state
-                .providers
-                .iter()
-                .find(|provider| provider.id == thread.provider_instance_id)
-                .map(|provider| provider.label.clone())
-                .unwrap_or_default();
-            build_pending_handoff(&state, &thread_id, &project, &label)
-        };
-        (
-            opened.run.id,
-            opened.thread,
-            project,
-            api,
-            seed,
-            state.html_render_data,
-        )
-    };
-    if let Err(error) = opencode::health(&api) {
-        fail_run(
-            &app,
-            &state.inner,
-            &thread_id,
-            &run_id,
-            &format!("OpenCode is unavailable: {error}"),
-        );
-        return Err(error);
     }
-    let mut native = thread.native_session_id.clone();
-    if native.is_none() {
-        match opencode::create_session(&api, &project, &thread.title, thread.model.as_ref()) {
-            Ok(session) => {
-                native = Some(session.clone());
-                let mut state = state.lock();
-                if let Some(index) = thread_index(&state, &thread_id) {
-                    state.threads[index].native_session_id = Some(session);
-                    save_threads(&state)?;
-                    let thread = state.threads[index].clone();
-                    events::emit(&app, events::THREAD_UPDATED, &thread);
+    if auto_fresh_eligible(&state.lock(), &thread_id) {
+        perform_fresh_session(&app, state, &thread_id, "auto").await?;
+    }
+    if driver == Driver::Codex {
+        let result = codex_send(
+            &app,
+            state,
+            thread_id.clone(),
+            text,
+            model,
+            attachments,
+            context_attachments,
+        );
+        return finish_fresh_dispatch(&app, state, &thread_id, result);
+    }
+    if driver.is_acp() {
+        let result = acp_send(
+            &app,
+            state,
+            thread_id.clone(),
+            text,
+            model,
+            attachments,
+            context_attachments,
+        );
+        return finish_fresh_dispatch(&app, state, &thread_id, result);
+    }
+    let result: Result<String, String> = (|| {
+        let (run_id, thread, project, api, seed, html_render_data, efficiency) = {
+            let mut state = state.lock();
+            let index =
+                thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+            let thread = state.threads[index].clone();
+            let project = thread_working_path(&state, &thread)
+                .ok_or_else(|| "Project not found.".to_string())?;
+            let api = state
+                .runtime
+                .as_ref()
+                .and_then(|runtime| runtime.opencode_api())
+                .ok_or_else(|| "OpenCode is not running. Start it first.".to_string())?;
+            if model.is_some() && model != thread.model {
+                state.threads[index].model = model.clone();
+            }
+            let opened = open_run(
+                &app,
+                &mut state,
+                &thread_id,
+                &text,
+                "local",
+                &attachments,
+                &context_attachments,
+            )?;
+            mint_tool_token(&mut state, &thread_id, &opened.run.id);
+            let seed = {
+                let label = state
+                    .providers
+                    .iter()
+                    .find(|provider| provider.id == thread.provider_instance_id)
+                    .map(|provider| provider.label.clone())
+                    .unwrap_or_default();
+                build_pending_handoff(&state, &thread_id, &project, &label)
+            };
+            (
+                opened.run.id,
+                opened.thread,
+                project,
+                api,
+                seed,
+                state.html_render_data,
+                state.efficiency.clone(),
+            )
+        };
+        if let Err(error) = opencode::health(&api) {
+            fail_run(
+                &app,
+                &state.inner,
+                &thread_id,
+                &run_id,
+                &format!("OpenCode is unavailable: {error}"),
+            );
+            return Err(error);
+        }
+        let mut native = thread.native_session_id.clone();
+        if native.is_none() {
+            match opencode::create_session(&api, &project, &thread.title, thread.model.as_ref()) {
+                Ok(session) => {
+                    native = Some(session.clone());
+                    let mut state = state.lock();
+                    if let Some(index) = thread_index(&state, &thread_id) {
+                        state.threads[index].native_session_id = Some(session);
+                        save_threads(&state)?;
+                        let thread = state.threads[index].clone();
+                        events::emit(&app, events::THREAD_UPDATED, &thread);
+                    }
+                }
+                Err(error) => {
+                    fail_run(&app, &state.inner, &thread_id, &run_id, &error);
+                    return Err(error);
                 }
             }
+        }
+        let native = native.unwrap_or_default();
+        if sync_opencode_mcp(state, &api, &project, &thread_id).is_err() {
+            let mut locked = state.lock();
+            append_item(
+                &app,
+                &mut locked,
+                &thread_id,
+                mcp_unavailable_item(&run_id, "OpenCode"),
+            );
+        }
+        if let Err(error) = opencode::switch_model(&api, &project, &native, thread.model.as_ref()) {
+            fail_run(&app, &state.inner, &thread_id, &run_id, &error);
+            return Err(error);
+        }
+        let contextual_text = crate::agent::context::compose_user_text(&text, &context_attachments);
+        let outgoing = with_preferences(
+            thread.instructions.as_deref(),
+            html_render_data,
+            &efficiency,
+            handoff::compose(seed.as_ref(), &contextual_text),
+        );
+        let message_id = match opencode::send_prompt(
+            &api,
+            &project,
+            &native,
+            &outgoing,
+            thread.model.as_ref(),
+            &attachments,
+        ) {
+            Ok(id) => id,
             Err(error) => {
                 fail_run(&app, &state.inner, &thread_id, &run_id, &error);
                 return Err(error);
             }
-        }
-    }
-    let native = native.unwrap_or_default();
-    if sync_opencode_mcp(state, &api, &project, &thread_id).is_err() {
-        let mut locked = state.lock();
-        append_item(
+        };
+        let mut state = state.lock();
+        clear_handoff_pending(&app, &mut state, &thread_id);
+        let _ = message_id;
+        update_run(
             &app,
-            &mut locked,
+            &mut state,
             &thread_id,
-            mcp_unavailable_item(&run_id, "OpenCode"),
+            &run_id,
+            RunStatus::Running,
+            None,
+            false,
         );
-    }
-    if let Err(error) = opencode::switch_model(&api, &project, &native, thread.model.as_ref()) {
-        fail_run(&app, &state.inner, &thread_id, &run_id, &error);
-        return Err(error);
-    }
-    let outgoing = with_preferences(
-        thread.instructions.as_deref(),
-        html_render_data,
-        handoff::compose(seed.as_ref(), &text),
-    );
-    let message_id = match opencode::send_prompt(
-        &api,
-        &project,
-        &native,
-        &outgoing,
-        thread.model.as_ref(),
-        &attachments,
-    ) {
-        Ok(id) => id,
-        Err(error) => {
-            fail_run(&app, &state.inner, &thread_id, &run_id, &error);
-            return Err(error);
-        }
-    };
-    let mut state = state.lock();
-    clear_handoff_pending(&app, &mut state, &thread_id);
-    let _ = message_id;
-    update_run(
-        &app,
-        &mut state,
-        &thread_id,
-        &run_id,
-        RunStatus::Running,
-        None,
-        false,
-    );
-    save_threads(&state)?;
-    Ok(run_id)
+        save_threads(&state)?;
+        Ok(run_id)
+    })();
+    finish_fresh_dispatch(&app, state, &thread_id, result)
 }
 
 pub async fn agent_thread_send(
@@ -1132,8 +1254,9 @@ pub async fn agent_thread_send(
     text: String,
     model: Option<AgentModelRef>,
     attachments: Option<Vec<AgentAttachment>>,
+    context: Option<Vec<AgentContextAttachment>>,
 ) -> Result<String, String> {
-    local_agent_thread_send(&app, &state, thread_id, text, model, attachments).await
+    local_agent_thread_send(&app, &state, thread_id, text, model, attachments, context).await
 }
 
 pub(crate) async fn local_agent_thread_interrupt(

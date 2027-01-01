@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Bell, Bot, Code2, Globe, Mic, Palette, RefreshCw, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
+import { Bell, Bot, Code2, Globe, Mic, Package, Palette, RefreshCw, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
 import type { AppSettings } from "../../../lib/settings";
 import { SETTINGS_INDEX } from "../../../lib/settingsIndex";
 import type { SettingsCategoryId } from "../../../lib/settingsIndex";
@@ -26,6 +26,7 @@ export const settingsCategories: SettingsCategoryDefinition[] = [
   { id: "editor", label: "Editor", icon: Code2 },
   { id: "terminal", label: "Terminal", icon: SquareTerminal },
   { id: "ai", label: "Agents", icon: Bot },
+  { id: "tools", label: "Tools", icon: Package },
   { id: "speech", label: "Speech", icon: Mic },
   { id: "remote", label: "Remote", icon: Globe },
   { id: "general", label: "General", icon: SlidersHorizontal },
@@ -35,7 +36,7 @@ export const settingsCategories: SettingsCategoryDefinition[] = [
 
 export const SETTINGS_NAV_GROUPS: { label: string; categories: SettingsCategoryId[] }[] = [
   { label: "Personalize", categories: ["appearance", "effects", "editor", "terminal"] },
-  { label: "Workspace", categories: ["ai", "speech", "remote"] },
+  { label: "Workspace", categories: ["ai", "tools", "speech", "remote"] },
   { label: "Application", categories: ["general", "notifications", "updates"] },
 ];
 

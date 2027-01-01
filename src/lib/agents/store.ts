@@ -20,6 +20,10 @@ import type {
   AgentApproval,
   AgentAttachment,
   AgentComputer,
+  AgentContextAttachment,
+  AgentUsageEvent,
+  AgentUsageRecord,
+  AgentUsageSummary,
   AgentFolder,
   AgentItem,
   AgentModel,
@@ -792,6 +796,20 @@ async function startListeners() {
       onSidebarChanged: ({ projectId }) => {
         void store.refreshThreads();
         void store.refreshFolders(projectId);
+      },
+      onUsage: (update: {
+        threadId: string;
+        usage: AgentUsageRecord[];
+        usageEvents: AgentUsageEvent[];
+        usageSummary: AgentUsageSummary;
+      }) => {
+        const patch = patchDetails(update.threadId, (detail) => ({
+          ...detail,
+          usage: update.usage,
+          usageEvents: update.usageEvents,
+          usageSummary: update.usageSummary,
+        }));
+        if (Object.keys(patch).length) setState(patch);
       },
     });
     listenerCleanup = unsubscribe;
@@ -1701,6 +1719,7 @@ export const store = {
     text: string,
     model?: AgentModelRef,
     attachments?: AgentAttachment[],
+    context?: AgentContextAttachment[],
   ) {
     const thread = state.threads.find((entry) => entry.id === threadId);
     if (isTerminalProvider(thread?.providerInstanceId)) {
@@ -1738,7 +1757,8 @@ export const store = {
       }
     }
     try {
-      await agentsApi.send(threadId, text, model, attachments);
+      if (context?.length) await agentsApi.send(threadId, text, model, attachments, context);
+      else await agentsApi.send(threadId, text, model, attachments);
       setState({ error: "" });
     } catch (error) {
       const message = errorMessage(error);
@@ -1765,13 +1785,63 @@ export const store = {
           setState({ status });
         }
         await loadCatalog(status.instanceId, peer);
-        await agentsApi.send(threadId, text, model, attachments);
+        if (context?.length) await agentsApi.send(threadId, text, model, attachments, context);
+      else await agentsApi.send(threadId, text, model, attachments);
         setState({ error: "" });
       } catch (retryError) {
         setIdle(threadId);
         fail(retryError);
         throw retryError;
       }
+    }
+  },
+  async setThreadPolicy(
+    threadId: string,
+    freshModeOverride: "off" | "manual" | "auto" | null,
+    freshThresholdOverride: number | null,
+  ) {
+    try {
+      const thread = await agentsApi.setThreadPolicy(
+        threadId,
+        freshModeOverride,
+        freshThresholdOverride,
+      );
+      setState({
+        threads: state.threads.map((entry) =>
+          entry.id === threadId
+            ? {
+                ...entry,
+                freshModeOverride: thread.freshModeOverride,
+                freshThresholdOverride: thread.freshThresholdOverride,
+              }
+            : entry,
+        ),
+        ...patchDetails(threadId, (detail) => ({ ...detail, thread })),
+      });
+    } catch (error) {
+      fail(error);
+      throw error;
+    }
+  },
+  async freshSession(threadId: string) {
+    try {
+      const thread = await agentsApi.freshSession(threadId);
+      setState({
+        threads: state.threads.map((entry) =>
+          entry.id === threadId
+            ? {
+                ...entry,
+                freshSessionPending: thread.freshSessionPending,
+                freshCount: thread.freshCount,
+                handoffPending: thread.handoffPending,
+              }
+            : entry,
+        ),
+        ...patchDetails(threadId, (detail) => ({ ...detail, thread })),
+      });
+    } catch (error) {
+      fail(error);
+      throw error;
     }
   },
   async interrupt(threadId: string) {

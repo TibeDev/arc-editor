@@ -1,5 +1,7 @@
 use crate::agent::manager;
-use crate::agent::types::{AgentAttachment, AgentModelRef, AgentSidebarEntry};
+use crate::agent::types::{
+    AgentAttachment, AgentContextAttachment, AgentModelRef, AgentSidebarEntry,
+};
 use crate::agent::AgentManager;
 use crate::peer::graph::SourceCatalog;
 use crate::peer::ids;
@@ -63,6 +65,15 @@ fn opt_model(params: &Value, name: &str) -> Result<Option<AgentModelRef>, String
 }
 
 fn opt_attachments(params: &Value, name: &str) -> Result<Option<Vec<AgentAttachment>>, String> {
+    match params.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone())
+            .map(Some)
+            .map_err(|_| format!("Invalid parameter: {name}")),
+    }
+}
+
+fn opt_context(params: &Value, name: &str) -> Result<Option<Vec<AgentContextAttachment>>, String> {
     match params.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => serde_json::from_value(value.clone())
@@ -259,14 +270,81 @@ pub(crate) async fn execute_local(
             let text = req_str(&params, "text")?;
             let model = opt_model(&params, "model")?;
             let attachments = opt_attachments(&params, "attachments")?;
+            let context = opt_context(&params, "context")?;
             value(
-                manager::local_agent_thread_send(app, manager, thread_id, text, model, attachments)
-                    .await,
+                manager::local_agent_thread_send(
+                    app,
+                    manager,
+                    thread_id,
+                    text,
+                    model,
+                    attachments,
+                    context,
+                )
+                .await,
             )
         }
         "agent_thread_interrupt" => {
             let thread_id = req_str(&params, "threadId")?;
             value(manager::local_agent_thread_interrupt(app, manager, thread_id).await)
+        }
+        "agent_thread_policy_set" => {
+            let thread_id = req_str(&params, "threadId")?;
+            let fresh_mode_override = opt_str(&params, "freshModeOverride");
+            let fresh_threshold_override = params
+                .get("freshThresholdOverride")
+                .and_then(Value::as_u64)
+                .map(|value| value as u8);
+            value(
+                manager::agent_thread_policy_set(
+                    app.clone(),
+                    app.state::<AgentManager>(),
+                    thread_id,
+                    fresh_mode_override,
+                    fresh_threshold_override,
+                )
+                .await,
+            )
+        }
+        "agent_thread_fresh_session" => {
+            let thread_id = req_str(&params, "threadId")?;
+            value(
+                manager::agent_thread_fresh_session(
+                    app.clone(),
+                    app.state::<AgentManager>(),
+                    thread_id,
+                )
+                .await,
+            )
+        }
+        "agent_efficiency_prefs_get" => value(Ok(manager::agent_efficiency_prefs_get(
+            app.state::<AgentManager>(),
+        ))),
+        "agent_efficiency_prefs_set" => {
+            let prefs = params
+                .get("prefs")
+                .cloned()
+                .ok_or_else(|| "Missing parameter: prefs".to_string())
+                .and_then(|value| {
+                    serde_json::from_value(value)
+                        .map_err(|_| "Invalid parameter: prefs".to_string())
+                })?;
+            value(Ok(manager::agent_efficiency_prefs_set(
+                app.clone(),
+                app.state::<AgentManager>(),
+                prefs,
+            )))
+        }
+        "agent_tools_status" => value(Ok(manager::agent_tools_status(app.state::<AgentManager>()))),
+        "agent_tool_set_enabled" => {
+            let tool_id = req_str(&params, "toolId")?;
+            let enabled = req_bool(&params, "enabled")?;
+            value(manager::agent_tool_set_enabled(
+                app.clone(),
+                app.state::<AgentManager>(),
+                tool_id,
+                enabled,
+            ))
         }
         "agent_model_list" => {
             let provider_id = req_str(&params, "providerInstanceId")?;

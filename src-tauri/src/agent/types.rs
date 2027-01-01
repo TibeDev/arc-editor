@@ -230,6 +230,154 @@ pub struct AgentContextUsage {
     pub size: Option<u64>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFocus {
+    #[serde(default)]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    pub column: Option<u32>,
+    #[serde(default)]
+    pub selection_start: Option<u32>,
+    #[serde(default)]
+    pub selection_end: Option<u32>,
+    #[serde(default)]
+    pub selection_text: Option<String>,
+    #[serde(default)]
+    pub git_root: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentEfficiencyPrefs {
+    pub lean_instructions: bool,
+    pub context_attachments: bool,
+    pub workspace_tool: bool,
+    pub token_report: bool,
+    pub idle_compaction: bool,
+    pub fresh_mode: String,
+    pub fresh_threshold: u8,
+    pub fresh_cap: u32,
+    pub tools: Vec<String>,
+    pub output_compressor: String,
+    pub output_wrapper: bool,
+    pub tool_auto_update: bool,
+    pub side_task_model: String,
+}
+
+impl Default for AgentEfficiencyPrefs {
+    fn default() -> Self {
+        Self {
+            lean_instructions: true,
+            context_attachments: true,
+            workspace_tool: true,
+            token_report: true,
+            idle_compaction: true,
+            fresh_mode: "manual".to_string(),
+            fresh_threshold: 80,
+            fresh_cap: 5,
+            tools: Vec::new(),
+            output_compressor: String::new(),
+            output_wrapper: false,
+            tool_auto_update: true,
+            side_task_model: String::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentContextAttachment {
+    pub kind: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUsageRecord {
+    pub id: String,
+    pub thread_id: String,
+    pub run_id: String,
+    pub step_id: String,
+    pub timestamp: String,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_used: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported_cost_usd: Option<f64>,
+    pub cost_source: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUsageSummary {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
+    pub total_tokens: Option<u64>,
+    pub reported_cost_usd: Option<f64>,
+    pub cost_reported: bool,
+    pub peak_context_used: Option<u64>,
+    pub context_size: Option<u64>,
+    pub provider_steps: u32,
+    pub compactions: u32,
+    pub fresh_sessions: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUsageEvent {
+    pub id: String,
+    pub thread_id: String,
+    pub run_id: String,
+    pub timestamp: String,
+    pub kind: String,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_used: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_used: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentArchiveSegment {
+    pub id: String,
+    pub reason: String,
+    pub native_session_id: Option<String>,
+    pub started_at: String,
+    pub ended_at: String,
+    pub item_count: usize,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentThread {
@@ -263,6 +411,18 @@ pub struct AgentThread {
     pub sort_order: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_usage: Option<AgentContextUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh_mode_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh_threshold_override: Option<u8>,
+    #[serde(default)]
+    pub fresh_count: u32,
+    #[serde(default)]
+    pub fresh_session_pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archive_segments: Vec<AgentArchiveSegment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -386,6 +546,8 @@ pub struct AgentRun {
     pub ended_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -493,6 +655,10 @@ pub struct AgentItem {
     pub subagent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<AgentAttachment>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Vec<AgentContextAttachment>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     pub created_at: String,
 }
 
@@ -588,6 +754,12 @@ pub struct AgentThreadDetail {
     pub questions: Vec<AgentQuestion>,
     #[serde(default)]
     pub subagents: Vec<AgentSubagent>,
+    #[serde(default)]
+    pub usage: Vec<AgentUsageRecord>,
+    #[serde(default)]
+    pub usage_summary: AgentUsageSummary,
+    #[serde(default)]
+    pub usage_events: Vec<AgentUsageEvent>,
 }
 
 #[derive(Serialize, Clone, Debug, Deserialize)]

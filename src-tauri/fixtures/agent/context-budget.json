@@ -1,0 +1,5 @@
+{
+  "opencode": { "instructionsBytes": 2500, "toolDefinitionsBytes": 5000, "totalBytes": 7500 },
+  "codex": { "instructionsBytes": 2500, "toolDefinitionsBytes": 5000, "totalBytes": 7500 },
+  "acp": { "instructionsBytes": 2500, "toolDefinitionsBytes": 5000, "totalBytes": 7500 }
+}

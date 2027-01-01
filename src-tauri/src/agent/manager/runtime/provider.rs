@@ -1,5 +1,6 @@
 use super::*;
 use crate::agent::opencode::form_questions;
+use crate::agent::usage::UsageMetrics;
 
 #[derive(Default)]
 pub(in crate::agent::manager) struct ProviderAdapter {
@@ -67,8 +68,13 @@ impl ProviderAdapter {
             "session.step.ended" => {
                 #[cfg(all(feature = "agent-bench", debug_assertions))]
                 crate::agent::bench_usage::record_opencode_v2_step(data, &session);
-                opencode_context_usage(data.get("tokens")?)
-                    .map(|usage| ProviderEvent::Context { session, usage })
+                crate::agent::usage::opencode_v2_usage(data, &session).map(|(step_id, metrics)| {
+                    ProviderEvent::Usage {
+                        session,
+                        step_id,
+                        metrics,
+                    }
+                })
             }
             "session.text.delta" => Some(ProviderEvent::TextDelta {
                 session,
@@ -283,13 +289,10 @@ pub(in crate::agent::manager) enum ProviderEvent {
         session: String,
         message: String,
     },
-    Context {
+    Usage {
         session: String,
-        usage: AgentContextUsage,
-    },
-    ThreadContext {
-        session: String,
-        usage: AgentContextUsage,
+        step_id: String,
+        metrics: UsageMetrics,
     },
     TextDelta {
         session: String,
@@ -529,9 +532,19 @@ pub(in crate::agent::manager) fn reduce(
                 );
             }
         }
-        ProviderEvent::Context { session, usage } => {
-            if let Some(thread_id) = thread_for(&state, &session) {
-                set_thread_context_usage(sink, &mut state, &thread_id, usage);
+        ProviderEvent::Usage {
+            session,
+            step_id,
+            metrics,
+        } => {
+            let child = child_for(&state, &session).is_some();
+            if let Some(thread_id) = root_thread_for_provider_session(&state, &session) {
+                if !child {
+                    if let Some(usage) = metrics.context_usage() {
+                        set_thread_context_usage(sink, &mut state, &thread_id, usage);
+                    }
+                }
+                record_usage(sink, &mut state, &thread_id, step_id, metrics);
             }
         }
         ProviderEvent::TextDelta {
@@ -682,6 +695,7 @@ pub(in crate::agent::manager) fn reduce(
                 append_subagent_item(sink, &mut state, &sub, item);
             } else if let Some(thread_id) = thread_for(&state, &session) {
                 append_item(sink, &mut state, &thread_id, item);
+                record_usage_event(sink, &mut state, &thread_id, "compaction", None);
             }
         }
         ProviderEvent::MessageDelta {
@@ -741,13 +755,6 @@ pub(in crate::agent::manager) fn reduce(
                 append_subagent_output(sink, &mut state, &sub, &item_id, &delta);
             } else if let Some(thread_id) = thread_for(&state, &session) {
                 append_codex_output(sink, &mut state, &thread_id, &item_id, &delta);
-            }
-        }
-        ProviderEvent::ThreadContext { session, usage } => {
-            if child_for(&state, &session).is_none() {
-                if let Some(thread_id) = thread_for(&state, &session) {
-                    set_thread_context_usage(sink, &mut state, &thread_id, usage);
-                }
             }
         }
         ProviderEvent::ThreadStatus { session, status } => {
@@ -954,6 +961,8 @@ pub(in crate::agent::manager) fn reduce(
                 message: None,
                 subagent_id: None,
                 attachments: None,
+                context: None,
+                hidden: false,
                 created_at: iso_now(),
             };
             if let Some(sub) = child_for(&state, &session) {
@@ -1192,6 +1201,8 @@ fn text_item(id: String, text: Option<&str>, reasoning: bool) -> AgentItem {
         message: None,
         subagent_id: None,
         attachments: None,
+        context: None,
+        hidden: false,
         created_at: iso_now(),
     }
 }
@@ -1216,6 +1227,8 @@ fn tool_item(
         message: None,
         subagent_id: None,
         attachments: None,
+        context: None,
+        hidden: false,
         created_at: iso_now(),
     }
 }
@@ -1234,6 +1247,8 @@ fn info_item(run_id: String, text: &str) -> AgentItem {
         message: None,
         subagent_id: None,
         attachments: None,
+        context: None,
+        hidden: false,
         created_at: iso_now(),
     }
 }

@@ -166,31 +166,34 @@ async fn handle_mcp(
             }
         })),
         "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
-        "tools/list" => json_response(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "result": { "tools": tool_definitions() }
-        })),
+        "tools/list" => {
+            let (lean, workspace, history) = context
+                .inner
+                .upgrade()
+                .map(|inner| {
+                    let state = inner.lock_or_recover();
+                    let thread = state
+                        .threads
+                        .iter()
+                        .find(|thread| thread.id == token.thread_id);
+                    (
+                        state.efficiency.lean_instructions,
+                        state.efficiency.workspace_tool,
+                        thread.is_some_and(|thread| !thread.archive_segments.is_empty()),
+                    )
+                })
+                .unwrap_or((true, true, false));
+            json_response(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "tools": crate::agent::tool_schema::builtin_tool_definitions(lean, workspace, history)
+                }
+            }))
+        }
         "tools/call" => handle_tool_call(&context, id, &params, &token),
         _ => rpc_error(id, -32601, "Method not found."),
     }
-}
-
-fn tool_definitions() -> Value {
-    json!([
-        {
-            "name": "render_html",
-            "description": "Publish a self-contained HTML visual (chart, table, dashboard, diagram, or mockup) inline in the chat. Arc injects a visual kit and theme CSS variables. Prefer kit classes over custom base CSS: .arc-card, .arc-grid, .arc-stat (.arc-stat-label, .arc-stat-value, .arc-stat-delta), .arc-table (.arc-num), .arc-badge[data-tone], .arc-callout[data-tone], .arc-progress with .arc-progress-bar and inline width, .arc-bars with .arc-bar and inline height, .arc-muted, .arc-note. Tone values: accent, success, warning, error, muted. Match the active theme with var(--app-canvas), var(--app-surface), var(--app-raised), var(--app-border), var(--app-text), var(--app-secondary), var(--app-muted), var(--app-accent), var(--app-accent-text), var(--app-success), var(--app-warning), var(--app-error), var(--font-ui), and var(--font-code) instead of hard-coded light or dark colors. Use separate render_html calls for alternative versions. Line and area graphs: use an empty .arc-graph element with data-arc-graph values and optional data-arc-labels, data-arc-min, data-arc-max, data-arc-unit, data-arc-label, data-arc-area, data-tone. Arc gauges: use an empty .arc-gauge element with data-arc-gauge and optional data-arc-unit=\"%\", data-arc-max, data-arc-label, data-tone. The injected kit script renders both automatically.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "title": { "type": "string", "description": "Optional short title." },
-                    "html": { "type": "string", "description": "Complete HTML document or fragment, at most 1 MiB." }
-                },
-                "required": ["html"]
-            }
-        }
-    ])
 }
 
 fn clean_title(value: Option<&Value>) -> Option<String> {
@@ -199,6 +202,30 @@ fn clean_title(value: Option<&Value>) -> Option<String> {
         .map(str::trim)
         .filter(|title| !title.is_empty())
         .map(|title| title.chars().take(120).collect())
+}
+
+fn bounded_tool_value(state: &AgentState, tool: &str, value: Value, max_bytes: usize) -> Value {
+    let serialized = value.to_string();
+    if serialized.len() <= max_bytes {
+        return value;
+    }
+    let directory = state.store.root().join("tool-output");
+    let _ = std::fs::create_dir_all(&directory);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700));
+    }
+    let path = directory.join(format!("{}-{}.json", tool, new_id("out")));
+    let pointer = crate::fsutil::write_private_file(&path, serialized.as_bytes())
+        .ok()
+        .map(|_| path.to_string_lossy().into_owned());
+    let preview = crate::agent::workspace_tool_support::bound_text(&serialized, max_bytes / 2);
+    json!({
+        "output": preview,
+        "truncated": true,
+        "fullOutputPath": pointer,
+    })
 }
 
 fn handle_tool_call(
@@ -225,6 +252,72 @@ fn handle_tool_call(
     if !active {
         return rpc_error(id, -32000, "The visual tool call is no longer active.");
     }
+    if name == "arc_workspace" || name == "arc_history" {
+        let mut state = inner.lock_or_recover();
+        ensure_thread_loaded(&mut state, &token.thread_id);
+        if active_run_id(&state, &token.thread_id).as_deref() != Some(token.run_id.as_str()) {
+            return rpc_error(id, -32000, "The workspace tool call is no longer active.");
+        }
+        let result = if name == "arc_workspace" {
+            if !state.efficiency.workspace_tool {
+                Err("The workspace tool is disabled.".to_string())
+            } else {
+                let thread = state
+                    .threads
+                    .iter()
+                    .find(|thread| thread.id == token.thread_id)
+                    .cloned();
+                let workspace = thread
+                    .as_ref()
+                    .and_then(|thread| thread_working_path(&state, thread));
+                match workspace {
+                    Some(workspace) => crate::agent::workspace_tool::workspace_action(
+                        &arguments,
+                        &workspace,
+                        state.workspace_focus.as_ref(),
+                    ),
+                    None => Err("Project folder is not found.".to_string()),
+                }
+            }
+        } else {
+            let archive_ready = state
+                .threads
+                .iter()
+                .find(|thread| thread.id == token.thread_id)
+                .is_some_and(|thread| !thread.archive_segments.is_empty());
+            if !archive_ready {
+                Err("No archived history is available for this chat.".to_string())
+            } else {
+                let log_path = state
+                    .store
+                    .thread_path(&token.thread_id)
+                    .ok()
+                    .map(|path| path.to_string_lossy().into_owned());
+                let items = state
+                    .items
+                    .get(&token.thread_id)
+                    .cloned()
+                    .unwrap_or_default();
+                crate::agent::workspace_tool::history_action(
+                    &items,
+                    log_path.as_deref(),
+                    &arguments,
+                )
+            }
+        };
+        let value = match result {
+            Ok(value) => {
+                let cap = if name == "arc_workspace" {
+                    crate::agent::workspace_tool::MAX_WORKSPACE_BYTES
+                } else {
+                    crate::agent::workspace_tool::MAX_HISTORY_BYTES
+                };
+                bounded_tool_value(&state, name, value, cap)
+            }
+            Err(error) => return rpc_error(id, -32602, &error),
+        };
+        return tool_result(id, value);
+    }
     let item = match name {
         "render_html" => {
             let Some(html) = arguments.get("html").and_then(Value::as_str) else {
@@ -249,6 +342,8 @@ fn handle_tool_call(
                 message: None,
                 subagent_id: None,
                 attachments: None,
+                context: None,
+                hidden: false,
                 created_at: iso_now(),
             }
         }
@@ -333,6 +428,12 @@ pub(super) fn is_builtin_tool_name(name: &str) -> bool {
     let normalized = lower
         .replace(['-', '.', ':', '/', ' '], "_")
         .replace("__", "_");
+    if normalized.contains("arc_workspace") || lower.contains("arc workspace") {
+        return true;
+    }
+    if normalized.contains("arc_history") || lower.contains("arc history") {
+        return true;
+    }
     let has_server = normalized.contains("arc_preview") || lower.contains("arc preview");
     if !has_server {
         return false;
@@ -346,6 +447,8 @@ pub(super) fn is_builtin_tool_ref(server: Option<&str>, name: Option<&str>) -> b
         if server == "arc_preview"
             || server.ends_with("__arc_preview")
             || server.ends_with("arc_preview")
+            || server == "arc_workspace"
+            || server == "arc_history"
         {
             if let Some(name) = name {
                 return is_builtin_tool_name(&format!("arc_preview_{name}"));
@@ -387,6 +490,7 @@ mod tests {
                 started_at: "now".into(),
                 ended_at: None,
                 error: None,
+                hidden: false,
             },
         );
         let token = mint_tool_token(&mut state, "thread-1", "run-1").unwrap();
@@ -464,7 +568,9 @@ mod tests {
             .iter()
             .filter_map(|tool| tool["name"].as_str())
             .collect();
-        assert_eq!(names, vec!["render_html"]);
+        assert!(names.contains(&"render_html"));
+        assert!(names.contains(&"arc_workspace"));
+        assert!(!names.contains(&"arc_history"));
 
         let visual = rpc(
             &client,
@@ -574,6 +680,7 @@ mod tests {
                 started_at: "now".into(),
                 ended_at: None,
                 error: None,
+                hidden: false,
             },
         );
         let token = mint_tool_token(&mut state, "thread-1", "run-1").unwrap();
@@ -600,6 +707,13 @@ mod tests {
             "arc_preview_render_html",
             "mcp__arc_preview__render_html",
             "arc-preview-render-html",
+        ] {
+            assert!(is_builtin_tool_name(name), "{name}");
+        }
+        for name in [
+            "arc_workspace",
+            "mcp__arc_preview__arc_workspace",
+            "arc_history_search",
         ] {
             assert!(is_builtin_tool_name(name), "{name}");
         }

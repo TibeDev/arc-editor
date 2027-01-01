@@ -181,6 +181,8 @@ pub(super) fn record_terminal_start(
         message: None,
         subagent_id: None,
         attachments: None,
+        context: None,
+        hidden: false,
         created_at: now.clone(),
     };
     state

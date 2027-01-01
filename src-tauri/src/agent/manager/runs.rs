@@ -13,15 +13,24 @@ pub(super) fn build_pending_handoff(
     {
         return None;
     }
+    let thread = state.threads.iter().find(|thread| thread.id == thread_id)?;
     let items = state.items.get(thread_id)?;
     let log_path = state
         .store
         .thread_path(thread_id)
         .ok()
         .map(|path| path.to_string_lossy().into_owned());
-    handoff::build(items, project, provider_label, log_path.as_deref())
+    handoff::build_with_note(
+        items,
+        project,
+        provider_label,
+        log_path.as_deref(),
+        thread.handoff_note.as_deref(),
+        thread.archive_segments.len(),
+    )
 }
 
+#[cfg(test)]
 pub(super) fn opencode_context_usage(tokens: &Value) -> Option<AgentContextUsage> {
     let mut used = tokens
         .get("total")
@@ -41,6 +50,7 @@ pub(super) fn opencode_context_usage(tokens: &Value) -> Option<AgentContextUsage
     (used > 0).then_some(AgentContextUsage { used, size: None })
 }
 
+#[cfg(test)]
 pub(super) fn codex_context_usage(token_usage: &Value) -> Option<AgentContextUsage> {
     let used = token_usage
         .get("last")
@@ -59,6 +69,7 @@ pub(super) fn codex_context_usage(token_usage: &Value) -> Option<AgentContextUsa
     })
 }
 
+#[cfg(test)]
 pub(super) fn acp_context_usage(update: &Value) -> Option<AgentContextUsage> {
     let used = update
         .get("used")

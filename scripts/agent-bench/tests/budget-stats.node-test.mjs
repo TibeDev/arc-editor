@@ -126,6 +126,14 @@ void test("quality gate fails on deterministic regression even when judge is equ
   assert.equal(result.qualityGate.overall, "fail");
 });
 
+void test("a check failing in both baseline and candidate is unproven, not a regression", () => {
+  const baseline = makeReport({ judgeScores: [3, 3, 3], tokens: [1000, 1000, 1000], checkPass: false });
+  const candidate = makeReport({ judgeScores: [3, 3, 3], tokens: [900, 900, 900], checkPass: false });
+  const result = qualityGate(baseline, candidate, { seed: "test", iterations: 500 });
+  assert.equal(result.qualityGate.deterministic, "unproven");
+  assert.equal(result.deterministicFindings[0].verdict, "unproven");
+});
+
 void test("quality gate fails judge below non-inferiority margin and marks missing judge unproven", () => {
   const baseline = makeReport({ judgeScores: [4, 4, 5], tokens: [1000, 1000, 1000] });
   const worse = makeReport({ judgeScores: [2, 2, 3], tokens: [900, 900, 900] });

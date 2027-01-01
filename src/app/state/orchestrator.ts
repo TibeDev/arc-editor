@@ -398,6 +398,7 @@ export function useOrchestratorEffects(stores: AppStores) {
     preferences,
     (state) => state.settings.agentHtmlRenderData,
   );
+  const allSettings = useStoreValue(preferences, (state) => state.settings);
 
   useEffect(() => {
     editor.saveSession(workspacePath);
@@ -432,6 +433,41 @@ export function useOrchestratorEffects(stores: AppStores) {
       enabled: agentHtmlRenderData,
     }).catch(() => undefined);
   }, [agentHtmlRenderData]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke("agent_efficiency_prefs_set", {
+      prefs: {
+        leanInstructions: allSettings.agentLeanInstructions,
+        contextAttachments: allSettings.agentContextAttachments,
+        workspaceTool: allSettings.agentWorkspaceTool,
+        tokenReport: allSettings.agentTokenReport,
+        idleCompaction: allSettings.agentIdleCompaction,
+        freshMode: allSettings.agentFreshMode,
+        freshThreshold: allSettings.agentFreshThreshold,
+        freshCap: allSettings.agentFreshCap,
+        tools: allSettings.agentTools,
+        outputCompressor: allSettings.agentOutputCompressor,
+        outputWrapper: allSettings.agentOutputWrapper,
+        toolAutoUpdate: allSettings.agentToolAutoUpdate,
+        sideTaskModel: allSettings.agentSideTaskModel,
+      },
+    }).catch(() => undefined);
+  }, [
+    allSettings.agentLeanInstructions,
+    allSettings.agentContextAttachments,
+    allSettings.agentWorkspaceTool,
+    allSettings.agentTokenReport,
+    allSettings.agentIdleCompaction,
+    allSettings.agentFreshMode,
+    allSettings.agentFreshThreshold,
+    allSettings.agentFreshCap,
+    allSettings.agentTools,
+    allSettings.agentOutputCompressor,
+    allSettings.agentOutputWrapper,
+    allSettings.agentToolAutoUpdate,
+    allSettings.agentSideTaskModel,
+  ]);
 
   useEffect(() => {
     if (!isTauri()) return;

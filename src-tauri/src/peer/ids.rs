@@ -267,7 +267,9 @@ pub fn qualify_rpc_response(method: &str, value: Value, owner: &str) -> Value {
         | "agent_thread_rename"
         | "agent_thread_set_model"
         | "agent_thread_set_provider"
-        | "agent_thread_set_permission_mode" => qualify_thread(value, owner),
+        | "agent_thread_set_permission_mode"
+        | "agent_thread_policy_set"
+        | "agent_thread_fresh_session" => qualify_thread(value, owner),
         "agent_thread_open" => qualify_thread_detail(value, owner),
         "agent_subagent_open" => qualify_subagent_detail(value, owner),
         "agent_thread_send" => match value {
@@ -328,6 +330,19 @@ pub fn qualify_event(event: &str, mut payload: Value, owner: &str) -> Value {
         }
         "agent://sidebar-changed" => {
             qualify_field(object, "projectId", owner);
+        }
+        "agent://thread-usage" => {
+            qualify_field(object, "threadId", owner);
+            for list_key in ["usage", "usageEvents"] {
+                if let Some(Value::Array(items)) = object.get_mut(list_key) {
+                    for item in items {
+                        if let Value::Object(record) = item {
+                            qualify_field(record, "threadId", owner);
+                            qualify_field(record, "runId", owner);
+                        }
+                    }
+                }
+            }
         }
         _ => {}
     }

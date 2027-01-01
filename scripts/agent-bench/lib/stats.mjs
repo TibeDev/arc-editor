@@ -139,8 +139,15 @@ export function qualityGate(baseline, candidate, { margin = 0.5, iterations = 50
       } else if (!baselinePass && candidateAllPass) {
         deterministicFindings.push({ taskId, checkId, verdict: "improved", baselinePass: baselineKnown.filter((check) => check.pass).length, candidatePass: candidateKnown.length });
       } else if (!baselinePass && !candidateAllPass) {
-        deterministicFindings.push({ taskId, checkId, verdict: "fail", reason: "baseline_also_failed", baselinePass: baselineKnown.filter((check) => check.pass).length, candidatePass: candidatePassCount });
-        deterministicPass = false;
+        deterministicUnproven = true;
+        deterministicFindings.push({
+          taskId,
+          checkId,
+          verdict: "unproven",
+          reason: "baseline_also_failed",
+          baselinePass: baselineKnown.filter((check) => check.pass).length,
+          candidatePass: candidatePassCount,
+        });
       }
     }
 

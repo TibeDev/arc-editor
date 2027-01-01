@@ -51,6 +51,63 @@ fn command(app: &AppHandle, id: &Value, name: &str, params: &Value) {
             }))
         }
         "usage" => Ok(bench_usage::snapshot()),
+        "efficiency_prefs_set" => {
+            let prefs: crate::agent::types::AgentEfficiencyPrefs = match params
+                .get("prefs")
+                .cloned()
+                .ok_or_else(|| "prefs is required".to_string())
+                .and_then(|value| {
+                    serde_json::from_value(value).map_err(|error| format!("Invalid prefs: {error}"))
+                }) {
+                Ok(prefs) => prefs,
+                Err(error) => return respond(id, Err(error)),
+            };
+            let state = app.state::<AgentManager>();
+            let updated =
+                crate::agent::manager::agent_efficiency_prefs_set(app.clone(), state, prefs);
+            Ok(serde_json::to_value(updated).unwrap_or(Value::Null))
+        }
+        "thread_policy_set" => {
+            let thread_id = params
+                .get("threadId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let fresh_mode_override = params
+                .get("freshModeOverride")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let fresh_threshold_override = params
+                .get("freshThresholdOverride")
+                .and_then(Value::as_u64)
+                .map(|value| value as u8);
+            let state = app.state::<AgentManager>();
+            block(crate::agent::manager::agent_thread_policy_set(
+                app.clone(),
+                state,
+                thread_id,
+                fresh_mode_override,
+                fresh_threshold_override,
+            ))
+            .map(|thread| json!(thread))
+        }
+        "model_list" => {
+            let provider_id = params
+                .get("providerInstanceId")
+                .and_then(Value::as_str)
+                .unwrap_or("opencode-default")
+                .to_string();
+            block(crate::agent::manager::agent_model_list(
+                app.clone(),
+                provider_id,
+            ))
+            .map(|models| json!(models))
+        }
+        "context_budget" => {
+            let manager = app.state::<AgentManager>();
+            let prefs = manager.lock_prefs_for_bench();
+            Ok(crate::agent::context_budget::report(&prefs))
+        }
         "project_add" => {
             let path = params
                 .get("path")
@@ -178,6 +235,7 @@ fn command(app: &AppHandle, id: &Value, name: &str, params: &Value) {
                 text,
                 model,
                 attachments,
+                None,
             ))
             .map(|run_id| json!({ "runId": run_id }))
         }

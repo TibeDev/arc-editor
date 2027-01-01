@@ -5,17 +5,21 @@ import { formatShortcut } from "../../../../../lib/shortcuts";
 import {
   DICTATION_BARS,
   DICTATION_PREVIEW_CHARS,
+  formatCompactTokens,
   isImageAttachment,
   measureCaretRect,
 } from "./agentComposerDom";
 import type {
   AgentAttachment,
+  AgentContextAttachment,
+  AgentContextUsage,
   AgentPermissionMode,
   AgentProviderInstance,
   ProviderCommand,
   ProviderSkill,
 } from "../../../../../lib/agents/types";
-import { IconButton } from "../../../../../ui";
+import { basename } from "../../../../../lib/paths";
+import { Button, IconButton } from "../../../../../ui";
 import AgentBranchPicker from "./AgentBranchPicker";
 import AgentModePicker from "./AgentModePicker";
 import AgentModelPicker from "../../../common/AgentModelPicker";
@@ -52,8 +56,13 @@ export default function AgentComposer({
   onDraftChange,
   className = "",
   dock = false,
+  contextAttachmentsEnabled = true,
+  contextUsage,
+  tokenReportEnabled = true,
+  tokenReportOpen = false,
+  onToggleTokenReport,
 }: {
-  onSend: (text: string, attachments: AgentAttachment[]) => void;
+  onSend: (text: string, attachments: AgentAttachment[], context?: AgentContextAttachment[]) => void | Promise<void>;
   onStop: () => void;
   busy: boolean;
   commands: ProviderCommand[];
@@ -81,8 +90,14 @@ export default function AgentComposer({
   onDraftChange?: (text: string) => void;
   className?: string;
   dock?: boolean;
+  contextAttachmentsEnabled?: boolean;
+  contextUsage?: AgentContextUsage;
+  tokenReportEnabled?: boolean;
+  tokenReportOpen?: boolean;
+  onToggleTokenReport?: () => void;
 }) {
   const [value, setValue] = useState(initialText);
+  const [contextItems, setContextItems] = useState<AgentContextAttachment[]>([]);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const historyNavRef = useRef<{ index: number | null; draft: string }>({
     index: null,
@@ -279,7 +294,42 @@ export default function AgentComposer({
     applySeedText(seedText);
   }, [seedText]);
 
-  const submit = () => {
+  const addWorkspaceContext = async () => {
+    if (!contextAttachmentsEnabled || !host.workspaceFocus) return;
+    const focus = await host.workspaceFocus().catch(() => null);
+    if (!focus) {
+      clearError();
+      return;
+    }
+    let item: AgentContextAttachment | null = null;
+    if (focus.filePath && focus.selectionText) {
+      item = {
+        kind: "selection",
+        label: basename(focus.filePath) || focus.filePath,
+        path: focus.filePath,
+        range:
+          focus.selectionStart != null && focus.selectionEnd != null
+            ? `${focus.selectionStart}-${focus.selectionEnd}`
+            : undefined,
+        text: focus.selectionText.slice(0, 2048),
+      };
+    } else if (focus.filePath) {
+      item = {
+        kind: "file",
+        label: basename(focus.filePath) || focus.filePath,
+        path: focus.filePath,
+        range: focus.line != null ? `line ${focus.line}` : undefined,
+      };
+    }
+    if (!item) return;
+    setContextItems((current) => {
+      const key = `${item.kind}:${item.path ?? ""}:${item.range ?? ""}:${item.text ?? ""}`;
+      if (current.some((entry) => `${entry.kind}:${entry.path ?? ""}:${entry.range ?? ""}:${entry.text ?? ""}` === key)) return current;
+      return [...current.slice(-7), item];
+    });
+  };
+
+  const submit = async () => {
     const editor = editorRef.current;
     if (!editor) return;
     const text = readEditorText().trim();
@@ -290,7 +340,7 @@ export default function AgentComposer({
         mime: attachment.mime,
         dataUrl: attachment.dataUrl,
       }));
-    if (!text && !imageAttachments.length) return;
+    if (!text && !imageAttachments.length && !contextItems.length) return;
     historyNavRef.current = { index: null, draft: "" };
     if (text === "/model") {
       editor.textContent = "";
@@ -307,16 +357,22 @@ export default function AgentComposer({
         ),
       ),
     ];
-    editor.textContent = "";
-    setValue("");
-    clearAttachments();
-    onDraftChange?.("");
     const body = paths.length
       ? [text, `Attached files:\n${paths.join("\n")}`]
           .filter(Boolean)
           .join("\n\n")
       : text;
-    onSend(body, imageAttachments);
+    try {
+      if (contextItems.length) await onSend(body, imageAttachments, contextItems);
+      else await onSend(body, imageAttachments);
+    } catch {
+      return;
+    }
+    editor.textContent = "";
+    setValue("");
+    clearAttachments();
+    setContextItems([]);
+    onDraftChange?.("");
   };
 
   const dictationPreview =
@@ -324,7 +380,7 @@ export default function AgentComposer({
       ? `…${speech.state.partial.slice(-DICTATION_PREVIEW_CHARS)}`
       : speech.state.partial;
   const canSubmit =
-    Boolean(value.trim()) || attachments.some(isImageAttachment);
+    Boolean(value.trim()) || attachments.some(isImageAttachment) || contextItems.length > 0;
 
   return (
     <div
@@ -353,6 +409,23 @@ export default function AgentComposer({
               <strong>{hint.label}</strong>
               <small className="text-app-muted">{hint.hint}</small>
             </button>
+          ))}
+        </div>
+      ) : null}
+      {contextItems.length ? (
+        <div className="agents-composer-context flex flex-wrap gap-sm mb-sm">
+          {contextItems.map((item) => (
+            <div className="agents-context-chip inline-flex items-center gap-xs max-w-[min(calc(var(--space-xs)*60),100%)] pl-sm pr-xs py-xs border border-app-border rounded-lg bg-app-raised text-app-muted" key={`${item.kind}:${item.path ?? item.label}:${item.range ?? ""}`}>
+              <FileText size={14} />
+              <span className="min-w-0 truncate text-app-secondary text-sm">{item.kind}: {item.label}{item.range ? ` (${item.range})` : ""}</span>
+              <IconButton
+                size="sm"
+                label={`Remove context ${item.label}`}
+                onClick={() => setContextItems((current) => current.filter((entry) => entry !== item))}
+              >
+                <X size={14} />
+              </IconButton>
+            </div>
           ))}
         </div>
       ) : null}
@@ -515,7 +588,7 @@ export default function AgentComposer({
             }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
-              submit();
+              void submit();
               return;
             }
           }}
@@ -537,7 +610,27 @@ export default function AgentComposer({
               <Paperclip size={15} />
             </IconButton>
           )}
+          {contextAttachmentsEnabled && host.workspaceFocus && (
+            <IconButton
+              label="Attach workspace context"
+              onClick={() => void addWorkspaceContext()}
+            >
+              <FileText size={15} />
+            </IconButton>
+          )}
           <div className="agents-composer-controls ml-auto flex items-center flex-wrap justify-end min-w-0 gap-sm agents-max-520:gap-xs">
+            {tokenReportEnabled && onToggleTokenReport && contextUsage && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="agents-context-meter tabular-nums"
+                aria-label="Open token report"
+                aria-expanded={tokenReportOpen}
+                onClick={onToggleTokenReport}
+              >
+                {formatCompactTokens(contextUsage.used)}{contextUsage.size ? ` / ${formatCompactTokens(contextUsage.size)}` : ""}
+              </Button>
+            )}
             <AgentModelPicker
               providers={providers}
               providerId={providerId}
@@ -620,7 +713,7 @@ export default function AgentComposer({
               <IconButton
                 label="Send"
                 className="agents-composer-send inline-flex! items-center! justify-center! w-control-md! h-control-md! border-0! rounded-circle! bg-app-accent! text-app-accent-text! enabled:hover:bg-app-accent! enabled:hover:text-app-accent-text! disabled:opacity-40! disabled:cursor-not-allowed!"
-                onClick={submit}
+                onClick={() => void submit()}
                 disabled={!canSubmit}
               >
                 <ArrowUp size={16} />

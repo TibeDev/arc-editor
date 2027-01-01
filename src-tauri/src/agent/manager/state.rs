@@ -441,6 +441,12 @@ mod tests {
             context_usage: None,
             owner: None,
             instructions: None,
+            fresh_mode_override: None,
+            fresh_threshold_override: None,
+            fresh_count: 0,
+            fresh_session_pending: false,
+            handoff_note: None,
+            archive_segments: Vec::new(),
         };
         let summary = AgentThreadSummary::from(&thread);
         assert_eq!(summary.id, "thread-1");

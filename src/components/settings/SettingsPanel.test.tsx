@@ -11,6 +11,8 @@ const agentsMocks = vi.hoisted(() => ({
   pushStatus: vi.fn(),
   testNotification: vi.fn(),
   testPush: vi.fn(),
+  toolsStatus: vi.fn(),
+  setToolEnabled: vi.fn(),
 }));
 const sttMocks = vi.hoisted(() => ({
   models: vi.fn(),
@@ -162,6 +164,8 @@ beforeEach(() => {
   agentsMocks.pushStatus.mockResolvedValue({ webSubscriptions: 0 });
   agentsMocks.testNotification.mockResolvedValue(undefined);
   agentsMocks.testPush.mockResolvedValue(undefined);
+  agentsMocks.toolsStatus.mockResolvedValue([]);
+  agentsMocks.setToolEnabled.mockResolvedValue([]);
   sttMocks.models.mockResolvedValue([
     { id: "zipformer-en-live", label: "Zipformer", size: 1024, installed: false, pros: "Fast", cons: "English" },
   ]);

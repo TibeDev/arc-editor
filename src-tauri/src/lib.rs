@@ -10,6 +10,7 @@ mod http;
 mod linux_vblank;
 #[cfg(target_os = "linux")]
 mod linux_webview;
+mod managed_tools;
 mod peer;
 mod perf;
 mod plugin;
@@ -383,6 +384,18 @@ pub fn run() {
             agent::manager::agent_html_render_prefs_set,
             agent::manager::agent_active_thread_set,
             agent::manager::agent_notification_test,
+            agent::manager::agent_efficiency_prefs_set,
+            agent::manager::agent_efficiency_prefs_get,
+            agent::manager::agent_thread_policy_set,
+            agent::manager::agent_thread_fresh_session,
+            agent::manager::agent_workspace_focus_set,
+            agent::manager::agent_workspace_focus_get,
+            agent::manager::agent_tools_status,
+            agent::manager::agent_tool_set_enabled,
+            agent::manager::agent_tool_install,
+            agent::manager::agent_tool_update,
+            agent::manager::agent_tool_rollback,
+            agent::manager::agent_tool_uninstall,
             stt::stt_status,
             stt::stt_models,
             stt::stt_model_install,
@@ -422,6 +435,8 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|error| format!("Could not resolve app data: {error}"))?;
+            managed_tools::set_root(app_data.join("tools"));
+            managed_tools::start_auto_update_thread();
             let push = push::PushState::new(&app_data)
                 .map_err(|error| format!("Could not start push notifications: {error}"))?;
             app.manage(push);

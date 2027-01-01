@@ -1,11 +1,11 @@
 import { LoaderCircle, Search } from "lucide-react";
 import type { AgentModel } from "../../../lib/agents/types";
 import type { AgentSettingsValue } from "./useAgentSettings";
-import { Badge, Button, EmptyState, Input } from "../../../ui";
+import { Badge, Button, EmptyState, Input, Select } from "../../../ui";
 import ProviderIcon from "../../common/ProviderIcon";
 import ProviderUsage from "./ProviderUsage/ProviderUsage";
 import { useAppStores, usePreferences } from "../../../app/state/AppProviders";
-import { SETTINGS_NOTE_CLASSES, SETTINGS_NOTE_ERROR_CLASSES, SettingToggleRow, SettingsSection, SettingsToggleInput, TERMINAL_PROVIDER_NOTE } from "../common/shared";
+import { SETTINGS_NOTE_CLASSES, SETTINGS_NOTE_ERROR_CLASSES, SettingRow, SettingToggleRow, SettingsSection, SettingsToggleInput, TERMINAL_PROVIDER_NOTE } from "../common/shared";
 
 function focusAfterRender(selector: string) {
   window.requestAnimationFrame(() => {
@@ -54,6 +54,7 @@ export default function AgentsSettings({ agent }: { agent: AgentSettingsValue })
     agentModels,
     selectedAgentModels,
     selectedAgentModelsLoading,
+    allModels,
     modelsResource,
     selectAgentProvider,
     reloadAgentModels,
@@ -106,6 +107,119 @@ export default function AgentsSettings({ agent }: { agent: AgentSettingsValue })
                   checked={settings.agentHtmlRenderData}
                   onChange={(checked) => onChange({ agentHtmlRenderData: checked })}
                 />
+                <SettingRow
+                  id="agentSideTaskModel"
+                  description={settings.agentSideTaskModel
+                    ? `Resolved: ${settings.agentSideTaskModel}`
+                    : "Resolved from the current chat model (same as chat)."}
+                >
+                  <Select
+                    ariaLabel="Side-task model"
+                    value={settings.agentSideTaskModel}
+                    options={[
+                      { value: "", label: "Same as chat" },
+                      ...allModels.map((model) => ({
+                        value: `${model.providerID}/${model.modelID}`,
+                        label: `${model.providerName} · ${model.name}`,
+                      })),
+                      ...(settings.agentSideTaskModel &&
+                      !allModels.some(
+                        (model) =>
+                          `${model.providerID}/${model.modelID}` ===
+                          settings.agentSideTaskModel,
+                      )
+                        ? [{ value: settings.agentSideTaskModel, label: settings.agentSideTaskModel }]
+                        : []),
+                    ]}
+                    onChange={(value) => onChange({ agentSideTaskModel: value })}
+                  />
+                </SettingRow>
+              </SettingsSection>
+              <SettingsSection
+                title="Efficiency"
+                description="Keep the fixed instruction and context overhead small."
+              >
+                <SettingToggleRow
+                  id="agentLeanInstructions"
+                  checked={settings.agentLeanInstructions}
+                  onChange={(checked) => onChange({ agentLeanInstructions: checked })}
+                />
+                <SettingToggleRow
+                  id="agentTokenReport"
+                  checked={settings.agentTokenReport}
+                  onChange={(checked) => onChange({ agentTokenReport: checked })}
+                />
+                <SettingToggleRow
+                  id="agentIdleCompaction"
+                  description="Inactive for providers without a cache expiry hint and safe idle compact method."
+                  checked={settings.agentIdleCompaction}
+                  onChange={(checked) => onChange({ agentIdleCompaction: checked })}
+                />
+              </SettingsSection>
+              <SettingsSection title="Context">
+                <SettingToggleRow
+                  id="agentContextAttachments"
+                  checked={settings.agentContextAttachments}
+                  onChange={(checked) => onChange({ agentContextAttachments: checked })}
+                />
+                <SettingToggleRow
+                  id="agentWorkspaceTool"
+                  checked={settings.agentWorkspaceTool}
+                  onChange={(checked) => onChange({ agentWorkspaceTool: checked })}
+                />
+              </SettingsSection>
+              <SettingsSection
+                title="Fresh sessions"
+                description="Start a new provider session in the same chat with a bounded handoff checklist and archive."
+              >
+                <SettingRow id="agentFreshMode">
+                  <Select
+                    ariaLabel="Fresh session default"
+                    value={settings.agentFreshMode}
+                    options={[
+                      { value: "off", label: "Off" },
+                      { value: "manual", label: "Manual button" },
+                      { value: "auto", label: "Automatic" },
+                    ]}
+                    onChange={(value) =>
+                      onChange({ agentFreshMode: value as "off" | "manual" | "auto" })
+                    }
+                  />
+                </SettingRow>
+                <SettingRow id="agentFreshThreshold">
+                  <Input
+                    type="number"
+                    min={50}
+                    max={95}
+                    value={settings.agentFreshThreshold}
+                    aria-label="Fresh session threshold percentage"
+                    onChange={(event) =>
+                      onChange({
+                        agentFreshThreshold: Math.min(
+                          95,
+                          Math.max(50, Number(event.target.value) || 80),
+                        ),
+                      })
+                    }
+                  />
+                </SettingRow>
+                <SettingRow id="agentFreshCap">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={settings.agentFreshCap}
+                    aria-label="Automatic fresh session cap"
+                    onChange={(event) =>
+                      onChange({
+                        agentFreshCap: Math.min(
+                          20,
+                          Math.max(1, Number(event.target.value) || 5),
+                        ),
+                      })
+                    }
+                  />
+                </SettingRow>
               </SettingsSection>
               <SettingsSection
                 title="Providers"

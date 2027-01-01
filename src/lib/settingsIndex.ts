@@ -6,6 +6,7 @@ export type SettingsCategoryId =
   | "editor"
   | "terminal"
   | "ai"
+  | "tools"
   | "speech"
   | "general"
   | "remote"
@@ -19,6 +20,7 @@ const SETTINGS_CATEGORY_IDS = new Set<SettingsCategoryId>([
   "editor",
   "terminal",
   "ai",
+  "tools",
   "speech",
   "general",
   "remote",
@@ -86,6 +88,23 @@ export const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { id: "terminalScrollback", label: "Scrollback lines", category: "terminal", section: "Behavior", keywords: ["scrollback", "history", "lines"] },
   { id: "terminalPadding", label: "Padding", category: "terminal", section: "Behavior", keywords: ["padding", "spacing"] },
   { id: "agentHtmlRenderData", label: "Use HTML renders for data", description: "When an agent presents data, ask it to render charts, tables, and metrics as HTML visuals instead of plain text.", category: "ai", section: "Replies", keywords: ["agent", "html", "render", "visual", "chart", "table", "data", "dashboard", "metrics"] },
+  { id: "agentSideTaskModel", label: "Side-task model", description: "Model used for side tasks such as fresh-session checklists. Same as chat uses the current chat model.", category: "ai", section: "Replies", keywords: ["agent", "side task", "model", "checklist", "fresh"] },
+  { id: "agentLeanInstructions", label: "Lean instructions", description: "Use shorter Arc instructions, compact tool descriptions, and output-discipline rules.", category: "ai", section: "Efficiency", keywords: ["agent", "instructions", "tokens", "efficiency", "lean"] },
+  { id: "agentContextAttachments", label: "Context attachments", description: "Show explicit context chips in the composer for files, selections, diffs, and terminal excerpts.", category: "ai", section: "Context", keywords: ["agent", "context", "attach", "files", "selection"] },
+  { id: "agentWorkspaceTool", label: "Workspace context tool", description: "Let agents request open file, selection, git status, and project brief context on demand with arc_workspace.", category: "ai", section: "Context", keywords: ["agent", "workspace", "tool", "brief", "git status"] },
+  { id: "agentTokenReport", label: "Token report", description: "Show the live token report from the composer context meter.", category: "ai", section: "Efficiency", keywords: ["agent", "tokens", "cost", "cache", "usage", "report"] },
+  { id: "agentIdleCompaction", label: "Idle compaction", description: "Compact provider context just before a cache expiry when the provider supports it. Providers without an expiry hint stay inert.", category: "ai", section: "Efficiency", keywords: ["agent", "compact", "context", "cache", "idle"] },
+  { id: "agentFreshMode", label: "Fresh session default", description: "Off disables automatic fresh sessions. Manual exposes the button. Auto starts a fresh session before a message at the threshold.", category: "ai", section: "Fresh sessions", keywords: ["agent", "fresh", "session", "handoff", "context"] },
+  { id: "agentFreshThreshold", label: "Fresh session threshold", description: "Context usage percentage that triggers a fresh session.", category: "ai", section: "Fresh sessions", keywords: ["agent", "fresh", "threshold", "context"] },
+  { id: "agentFreshCap", label: "Automatic fresh session cap", description: "Maximum automatic fresh sessions per chat.", category: "ai", section: "Fresh sessions", keywords: ["agent", "fresh", "cap", "limit"] },
+  { id: "tool:ripgrep", label: "ripgrep", description: "Precise text search.", category: "tools", section: "Managed tools", keywords: ["tool", "ripgrep", "rg", "search"] },
+  { id: "tool:ast-grep", label: "ast-grep", description: "Lazy structural code search.", category: "tools", section: "Managed tools", keywords: ["tool", "ast-grep", "structural", "codemod"] },
+  { id: "tool:rtk", label: "rtk", description: "Command output compressor.", category: "tools", section: "Managed tools", keywords: ["tool", "rtk", "output", "compress"] },
+  { id: "tool:downshift", label: "Downshift", description: "Command output compressor.", category: "tools", section: "Managed tools", keywords: ["tool", "downshift", "output", "compress"] },
+  { id: "tool:sift", label: "Sift", description: "Command output compressor.", category: "tools", section: "Managed tools", keywords: ["tool", "sift", "output", "compress"] },
+  { id: "agentOutputCompressor", label: "Output compressor", description: "Choose at most one installed compressor for noisy shell, test, and git output.", category: "tools", section: "Output", keywords: ["tool", "compressor", "rtk", "downshift", "sift", "output"] },
+  { id: "agentOutputWrapper", label: "Output wrapper hook", description: "Configure a provider-scoped output wrapper where the provider supports one.", category: "tools", section: "Output", keywords: ["tool", "wrapper", "hook", "compressor", "output"] },
+  { id: "agentToolAutoUpdate", label: "Automatic tool updates", description: "Check installed and enabled Arc-managed tools once per day.", category: "tools", section: "Updates", keywords: ["tool", "update", "automatic", "managed"] },
   { id: "agentEnabledProviderIds", label: "Agent providers", description: "Enabled providers appear in Agents. Arc starts the active provider so models load automatically.", category: "ai", section: "Providers", keywords: ["agent", "provider", "claude", "codex", "opencode", "cursor", "grok", "freepi", "freebuff", "terminal"] },
   { id: "agentHiddenModelIds", label: "Model visibility", description: "Hidden models stay out of the Agents model picker. Open chats keep their current model.", category: "ai", section: "Models", keywords: ["agent", "model", "hide", "hidden", "picker", "list"] },
   { id: "providerUsage", label: "Provider usage", description: "Remaining quota, local history, and forecasts for each provider.", category: "ai", section: "Usage", keywords: ["usage", "quota", "limit", "forecast", "tokens", "cost", "provider"] },

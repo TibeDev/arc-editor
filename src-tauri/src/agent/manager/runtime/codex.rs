@@ -312,10 +312,13 @@ impl CodexAdapter {
                         turn_id,
                         token_usage,
                     );
-                    if let Some(usage) = codex_context_usage(token_usage) {
-                        events.push(ProviderEvent::ThreadContext {
-                            session: native,
-                            usage,
+                    if let Some((step_id, metrics)) =
+                        crate::agent::usage::codex_usage(token_usage, &native, turn_id)
+                    {
+                        events.push(ProviderEvent::Usage {
+                            session: native.clone(),
+                            step_id,
+                            metrics,
                         });
                     }
                 }
@@ -652,6 +655,8 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             message: None,
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: iso_now(),
         }),
         "reasoning" => Some(AgentItem {
@@ -667,6 +672,8 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             message: None,
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: iso_now(),
         }),
         "commandExecution" => Some(AgentItem {
@@ -688,6 +695,8 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             message: None,
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: iso_now(),
         }),
         "fileChange" => Some(AgentItem {
@@ -703,6 +712,8 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
             message: None,
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: iso_now(),
         }),
         "mcpToolCall" | "functionCall" | "webSearch" => {
@@ -732,6 +743,8 @@ pub(in crate::agent::manager) fn codex_item(item: &Value, run_id: &str) -> Optio
                 message: None,
                 subagent_id: None,
                 attachments: None,
+                context: None,
+                hidden: false,
                 created_at: iso_now(),
             })
         }
@@ -782,8 +795,9 @@ pub(in crate::agent::manager) fn codex_send(
     text: String,
     model: Option<AgentModelRef>,
     attachments: Vec<AgentAttachment>,
+    context_attachments: Vec<AgentContextAttachment>,
 ) -> Result<String, String> {
-    let (run_id, thread, project, client, native, loaded, seed, mcp, html_render_data) = {
+    let (run_id, thread, project, client, native, loaded, seed, mcp, html_render_data, efficiency) = {
         let mut state = manager.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -820,7 +834,15 @@ pub(in crate::agent::manager) fn codex_send(
         if model.is_some() && model != thread.model {
             state.threads[index].model = model.clone();
         }
-        let opened = open_run(app, &mut state, &thread_id, &text, "user", &attachments)?;
+        let opened = open_run(
+            app,
+            &mut state,
+            &thread_id,
+            &text,
+            "user",
+            &attachments,
+            &context_attachments,
+        )?;
         mint_tool_token(&mut state, &thread_id, &opened.run.id);
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
         let native = state.threads[index].native_session_id.clone();
@@ -836,6 +858,7 @@ pub(in crate::agent::manager) fn codex_send(
             seed,
             codex_mcp_config(&servers),
             state.html_render_data,
+            state.efficiency.clone(),
         )
     };
     let native = match native {
@@ -914,10 +937,12 @@ pub(in crate::agent::manager) fn codex_send(
             }
         }
     };
+    let contextual_text = crate::agent::context::compose_user_text(&text, &context_attachments);
     let outgoing = with_preferences(
         thread.instructions.as_deref(),
         html_render_data,
-        handoff::compose(seed.as_ref(), &text),
+        &efficiency,
+        handoff::compose(seed.as_ref(), &contextual_text),
     );
     let mut input = vec![json!({ "type": "text", "text": outgoing })];
     for attachment in &attachments {

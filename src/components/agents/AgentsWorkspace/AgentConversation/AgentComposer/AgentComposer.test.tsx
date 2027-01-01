@@ -119,6 +119,56 @@ afterEach(() => {
 });
 
 describe("AgentComposer", () => {
+  it("attaches explicit workspace context chips and sends them", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const host: AgentsHost = {
+      ...browserAgentsHost,
+      workspaceFocus: async () => ({
+        filePath: "/tmp/project/src/app.ts",
+        line: 12,
+        selectionStart: 4,
+        selectionEnd: 20,
+        selectionText: "const answer = 42;",
+        gitRoot: "/tmp/project",
+      }),
+    };
+    render(
+      <AgentsHostProvider value={host}>
+        <AgentComposer
+          onSend={onSend}
+          onStop={vi.fn()}
+          busy={false}
+          commands={[]}
+          skills={[]}
+          providers={[provider]}
+          providerId="p1"
+          onProviderChange={vi.fn()}
+          projectPath="/tmp/project"
+          modelKey=""
+          onModelChange={vi.fn()}
+          permissionMode="smart"
+          onPermissionModeChange={vi.fn()}
+          providerRunning
+        />
+      </AgentsHostProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Attach workspace context" }));
+    expect(await screen.findByText(/selection: app\.ts/)).toBeTruthy();
+    await user.type(editor(), "review this");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenCalledWith("review this", [], [
+      {
+        kind: "selection",
+        label: "app.ts",
+        path: "/tmp/project/src/app.ts",
+        range: "4-20",
+        text: "const answer = 42;",
+      },
+    ]);
+    await waitFor(() => expect(document.querySelector(".agents-context-chip")).toBeNull());
+  });
+
   it("attaches picked files in the chip strip and ignores duplicate paths", async () => {
     const user = userEvent.setup();
     const { files } = renderComposer();

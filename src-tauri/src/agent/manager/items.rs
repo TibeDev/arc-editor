@@ -8,6 +8,7 @@ pub(super) fn push_text_delta(
     delta: &str,
     reasoning: bool,
 ) -> Option<AgentItem> {
+    let hidden = preflight_active(state, thread_id);
     let items = state.items.entry(thread_id.to_string()).or_default();
     let index = match items.iter().position(|item| item.id == item_id) {
         Some(index) => index,
@@ -25,6 +26,8 @@ pub(super) fn push_text_delta(
                 message: None,
                 subagent_id: None,
                 attachments: None,
+                context: None,
+                hidden,
                 created_at: iso_now(),
             });
             items.len() - 1
@@ -66,6 +69,8 @@ pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
             message: None,
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: iso_now(),
         }),
         "reasoning" => Some(AgentItem {
@@ -81,6 +86,8 @@ pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
             message: None,
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: iso_now(),
         }),
         "tool" => {
@@ -110,6 +117,8 @@ pub(super) fn part_item(part: &Value, run_id: &str) -> Option<AgentItem> {
                 message: None,
                 subagent_id: None,
                 attachments: None,
+                context: None,
+                hidden: false,
                 created_at: iso_now(),
             };
             (!is_builtin_tool_item(&item)).then_some(item)

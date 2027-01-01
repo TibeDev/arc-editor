@@ -295,7 +295,24 @@ export async function renderPreview(root: Root, params: URLSearchParams): Promis
   const surface: Surface = isSurface(requested) ? requested : "app";
   const themeParam = params.get("theme") ?? "modern";
   const themeId: PreviewThemeId = themeParam in PREVIEW_THEMES ? (themeParam as PreviewThemeId) : "modern";
-  const initialCategory: SettingsCategoryId | undefined = params.get("category") === "remote" ? "remote" : undefined;
+  const requestedCategory = params.get("category");
+  const initialCategory: SettingsCategoryId | undefined =
+    requestedCategory &&
+    [
+      "appearance",
+      "effects",
+      "editor",
+      "terminal",
+      "ai",
+      "tools",
+      "speech",
+      "general",
+      "remote",
+      "notifications",
+      "updates",
+    ].includes(requestedCategory)
+      ? (requestedCategory as SettingsCategoryId)
+      : undefined;
   const width = Number(params.get("width"));
   if (Number.isFinite(width) && width > 0) document.documentElement.style.setProperty("--preview-width", `${width}px`);
 

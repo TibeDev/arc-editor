@@ -6,11 +6,12 @@ import {
   PanelRight,
   X,
 } from "lucide-react";
-import { Button, IconButton } from "../../../../ui";
+import { Button, IconButton, Input, Select } from "../../../../ui";
 import { showArcDialog } from "../../../../lib/dialog";
 import type {
   AgentAttachment,
   AgentComputer,
+  AgentContextAttachment,
   AgentModel,
   AgentModelRef,
   AgentProject,
@@ -32,6 +33,7 @@ import AgentQuestionCard from "./AgentQuestionCard";
 import { useAgentsHost } from "../../host";
 import ProviderIcon from "../../../common/ProviderIcon";
 import AgentTranscript from "./AgentTranscript";
+import AgentTokenReport from "./AgentTokenReport";
 import OpenInEditorButton from "./OpenInEditorButton/OpenInEditorButton";
 import ProjectSwitcher from "./AgentProjectSwitcher";
 
@@ -82,6 +84,8 @@ export default function AgentConversation({
   focused = true,
   openPanels,
   onTogglePanel,
+  tokenReportEnabled = true,
+  contextAttachmentsEnabled = true,
 }: {
   detail: AgentThreadDetail;
   subagentDetail: AgentSubagentDetail | null;
@@ -117,6 +121,8 @@ export default function AgentConversation({
   focused?: boolean;
   openPanels?: Partial<Record<AgentPanelOrientation, boolean>>;
   onTogglePanel?: (orientation: AgentPanelOrientation) => void;
+  tokenReportEnabled?: boolean;
+  contextAttachmentsEnabled?: boolean;
 }) {
   const thread = detail.thread;
   const threadModelKey = thread.model
@@ -301,8 +307,17 @@ export default function AgentConversation({
   const showStartScreen =
     !child && !terminalProvider && !started && pending.length === 0;
   const chatTitle = thread.title.trim() || "New chat";
+  const [tokenReportOpen, setTokenReportOpen] = useState(false);
+  const [freshMenuOpen, setFreshMenuOpen] = useState(false);
+  const [freshError, setFreshError] = useState("");
+  const freshMode = thread.freshModeOverride ?? "";
+  const freshThreshold = thread.freshThresholdOverride;
 
-  const send = async (text: string, attachments?: AgentAttachment[]) => {
+  const send = async (
+    text: string,
+    attachments?: AgentAttachment[],
+    context?: AgentContextAttachment[],
+  ) => {
     if (!(await ensureProjectTrusted(project))) return;
     if (
       confirmDirtyFiles &&
@@ -332,7 +347,7 @@ export default function AgentConversation({
       if (providerChanged) {
         await store.setThreadProvider(thread.id, providerId);
       }
-      await store.send(thread.id, text, selectedModel, attachments);
+      await store.send(thread.id, text, selectedModel, attachments, context);
     } catch (error) {
       setHandoffState((current) =>
         current.threadId === thread.id ? { ...current, active: false } : current,
@@ -361,7 +376,7 @@ export default function AgentConversation({
     <AgentComposer
       seedText={composerInsert}
       shortcutEnabled={focused}
-      onSend={(text, attachments) => void send(text, attachments)}
+      onSend={(text, attachments, context) => send(text, attachments, context)}
       onStop={() => void store.interrupt(thread.id)}
       busy={busy}
       commands={catalogs[providerId]?.commands ?? []}
@@ -390,6 +405,11 @@ export default function AgentConversation({
       onDraftChange={startMode ? onDraftChange : undefined}
       className={startMode ? "p-0! bg-transparent!" : undefined}
       dock={!startMode}
+      contextAttachmentsEnabled={contextAttachmentsEnabled}
+      tokenReportEnabled={tokenReportEnabled}
+      contextUsage={thread.contextUsage}
+      tokenReportOpen={tokenReportOpen}
+      onToggleTokenReport={() => setTokenReportOpen((open) => !open)}
     />
   );
 
@@ -476,6 +496,84 @@ export default function AgentConversation({
                 <PanelBottom size={16} />
               </IconButton>
             </>
+          ) : null}
+          {!terminalProvider ? (
+            <div className="relative">
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-expanded={freshMenuOpen}
+                onClick={() => setFreshMenuOpen((open) => !open)}
+              >
+                Fresh{typeof thread.freshCount === "number" && thread.freshCount > 0 ? ` (${thread.freshCount})` : ""}
+              </Button>
+              {freshMenuOpen && (
+                <div className="agents-fresh-menu absolute right-0 top-full z-popover mt-xs w-[calc(var(--space-3xl)*10)] flex flex-col gap-sm p-lg border border-app-border rounded-lg bg-app-raised shadow-md">
+                  <div className="flex flex-col gap-xs text-app-muted text-sm">
+                    <span>Fresh session mode</span>
+                    <Select
+                      ariaLabel="Fresh session mode"
+                      value={freshMode}
+                      options={[
+                        { value: "", label: "Use global default" },
+                        { value: "off", label: "Off" },
+                        { value: "manual", label: "Manual" },
+                        { value: "auto", label: "Automatic" },
+                      ]}
+                      onChange={(value) => {
+                        void store
+                          .setThreadPolicy(
+                            thread.id,
+                            value ? (value as "off" | "manual" | "auto") : null,
+                            freshThreshold ?? null,
+                          )
+                          .catch((policyError: unknown) =>
+                            setFreshError(policyError instanceof Error ? policyError.message : "Could not update fresh policy."),
+                          );
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-xs text-app-muted text-sm">
+                    <span>Threshold override (%)</span>
+                    <Input
+                      type="number"
+                      min={50}
+                      max={95}
+                      value={freshThreshold ?? ""}
+                      placeholder="Inherit"
+                      aria-label="Fresh session threshold override"
+                      onChange={(event) => {
+                        const raw = event.target.value.trim();
+                        const value = raw ? Math.min(95, Math.max(50, Number(raw) || 80)) : null;
+                        void store
+                          .setThreadPolicy(thread.id, freshMode ? freshMode : null, value)
+                          .catch((policyError: unknown) =>
+                            setFreshError(policyError instanceof Error ? policyError.message : "Could not update fresh policy."),
+                          );
+                      }}
+                    />
+                  </div>
+                  <span className="text-app-muted text-sm">Fresh sessions in this chat: {thread.freshCount ?? 0}</span>
+                  <Button
+                    size="sm"
+                    disabled={busy || Boolean(thread.freshSessionPending)}
+                    onClick={() => {
+                      setFreshError("");
+                      setFreshMenuOpen(false);
+                      void store.freshSession(thread.id).catch((error: unknown) =>
+                        setFreshError(
+                          error instanceof Error
+                            ? error.message
+                            : "Could not start a fresh session.",
+                        ),
+                      );
+                    }}
+                  >
+                    Continue in fresh session
+                  </Button>
+                </div>
+              )}
+            </div>
           ) : null}
           <OpenInEditorButton
             editor={openInEditor}
@@ -577,6 +675,27 @@ export default function AgentConversation({
             workedFor={busy ? "" : workedFor}
           />
           <div className="agents-conversation-dock absolute right-0 bottom-0 left-0 z-message flex flex-col pointer-events-none" ref={dockRef}>
+            {freshError ? (
+              <div className="agents-fresh-error pointer-events-auto flex items-center justify-between gap-sm mx-auto mb-xs px-lg py-xs border border-app-border rounded-lg bg-app-raised text-app-error text-sm" role="alert">
+                <span>{freshError}</span>
+                <Button size="sm" variant="ghost" onClick={() => setFreshError("")}>Dismiss</Button>
+              </div>
+            ) : null}
+            {thread.freshSessionPending ? (
+              <div className="agents-fresh-status pointer-events-auto flex items-center gap-sm mx-auto mb-xs px-lg py-xs border border-app-border rounded-lg bg-app-raised text-app-secondary text-sm" role="status">
+                <span>Preparing fresh session</span>
+                {thread.handoffNote ? <span className="min-w-0 truncate text-app-muted">{thread.handoffNote}</span> : null}
+              </div>
+            ) : thread.handoffPending && !providerChanged ? (
+              <div className="agents-fresh-status pointer-events-auto flex items-center gap-sm mx-auto mb-xs px-lg py-xs border border-app-border rounded-lg bg-app-raised text-app-secondary text-sm" role="status">
+                <span>Fresh session ready; the next message continues here with the handoff.</span>
+              </div>
+            ) : null}
+            {tokenReportOpen && tokenReportEnabled ? (
+              <div className="pointer-events-auto mx-auto mb-sm w-full max-w-[calc(var(--space-xs)*180)]">
+                <AgentTokenReport detail={detail} onClose={() => setTokenReportOpen(false)} />
+              </div>
+            ) : null}
             {pending.length ? (
               <div className="agents-pending pointer-events-auto flex-none flex flex-col gap-sm mx-auto px-0 py-sm border-t border-app-border rounded-xl bg-[color-mix(in_srgb,var(--app-surface)_92%,transparent)] max-h-[calc(46vh_+_var(--space-xs)*0)] overflow-y-auto scrollbar-none w-[calc(100%_-_var(--space-3xl)*2)] max-w-[calc(var(--space-xs)*240_-_var(--space-3xl)*2)] agents-max-760:w-[calc(100%_-_var(--space-sm)*2)] agents-max-760:max-w-[calc(var(--space-xs)*240_-_var(--space-sm)*2)] agents-max-420:w-[calc(100%_-_var(--space-xs)*2)] agents-max-420:max-w-[calc(var(--space-xs)*240_-_var(--space-xs)*2)]">
                 {pending.map((entry) =>

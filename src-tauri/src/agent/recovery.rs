@@ -87,6 +87,12 @@ mod tests {
             context_usage: None,
             owner: None,
             instructions: None,
+            fresh_mode_override: None,
+            fresh_threshold_override: None,
+            fresh_count: 0,
+            fresh_session_pending: false,
+            handoff_note: None,
+            archive_segments: Vec::new(),
         }
     }
 
@@ -98,6 +104,7 @@ mod tests {
             started_at: "2026-01-01T00:00:00.000Z".into(),
             ended_at: None,
             error: None,
+            hidden: false,
         }
     }
 

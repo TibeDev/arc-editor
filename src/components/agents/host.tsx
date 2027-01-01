@@ -7,6 +7,7 @@ import type {
   AgentProject,
   AgentProviderInstance,
   AgentThread,
+  WorkspaceFocus,
 } from "../../lib/agents/types";
 
 type AgentTerminalPaneProps = {
@@ -39,6 +40,7 @@ export type AgentsHost = {
   startGithubAuth?: (onCode: (code: string) => void) => Promise<() => void>;
   speechToText?: SpeechToTextAdapter;
   openTerminal?: (path: string) => void;
+  workspaceFocus?: () => Promise<WorkspaceFocus | null>;
 };
 
 export const browserAgentsHost: AgentsHost = {

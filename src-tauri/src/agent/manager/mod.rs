@@ -35,7 +35,9 @@ use super::types::*;
 use crate::sync::MutexExt;
 
 mod commands;
+mod efficiency;
 mod folders;
+mod fresh;
 #[cfg(test)]
 mod golden;
 mod items;
@@ -53,12 +55,15 @@ mod terminal;
 #[cfg(test)]
 mod test_support;
 mod tool_server;
+mod usage;
 mod worktree;
 
-pub(crate) use self::{commands::*, folders::*, lifecycle::*, mcp::*, models::*, terminal::*};
+pub(crate) use self::{
+    commands::*, efficiency::*, folders::*, fresh::*, lifecycle::*, mcp::*, models::*, terminal::*,
+};
 use self::{
     items::*, ledger::*, questions::*, repair::*, runs::*, runtime::*, state::*, subagents::*,
-    tool_server::*, worktree::*,
+    tool_server::*, usage::*, worktree::*,
 };
 
 const DETECT_CACHE_TTL: Duration = Duration::from_secs(2);
@@ -101,6 +106,10 @@ pub(crate) struct AgentState {
     notify_enabled: bool,
     html_render_data: bool,
     active_thread: Option<String>,
+    workspace_focus: Option<WorkspaceFocus>,
+    efficiency: AgentEfficiencyPrefs,
+    checklist_preflight: Option<ChecklistPreflight>,
+    fresh_rollback: HashMap<String, FreshRollback>,
     terminal_generations: HashMap<String, u32>,
     acp_segments: HashMap<String, (String, String)>,
     availability: Option<(Instant, Vec<catalog::Availability>)>,
@@ -282,6 +291,10 @@ impl AgentState {
             notify_enabled: true,
             html_render_data: false,
             active_thread: None,
+            workspace_focus: None,
+            efficiency: AgentEfficiencyPrefs::default(),
+            checklist_preflight: None,
+            fresh_rollback: HashMap::new(),
             terminal_generations: HashMap::new(),
             acp_segments: HashMap::new(),
             availability: None,
@@ -424,6 +437,11 @@ impl AgentManager {
             provider_lock: Mutex::new(()),
             model_probes: Mutex::new(HashMap::new()),
         })
+    }
+
+    #[cfg(all(feature = "agent-bench", debug_assertions))]
+    pub(crate) fn lock_prefs_for_bench(&self) -> AgentEfficiencyPrefs {
+        self.lock().efficiency.clone()
     }
 
     pub fn flush_transcripts(&self) {

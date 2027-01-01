@@ -520,6 +520,24 @@ fn model_variants(model: &Value) -> Vec<String> {
     variants
 }
 
+fn model_context_window(model: &Value) -> Option<u64> {
+    model
+        .get("limit")
+        .and_then(|limit| limit.get("context"))
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            model
+                .get("limits")
+                .and_then(|limit| limit.get("context"))
+                .and_then(Value::as_u64)
+        })
+        .or_else(|| model.get("contextWindow").and_then(Value::as_u64))
+        .or_else(|| model.get("context_window").and_then(Value::as_u64))
+        .or_else(|| model.get("contextLimit").and_then(Value::as_u64))
+        .or_else(|| model.get("maxContextTokens").and_then(Value::as_u64))
+        .filter(|context| *context > 0)
+}
+
 fn extract_models_v2(value: &Value, providers: Option<&Value>) -> Vec<AgentModel> {
     let provider_names: HashMap<String, String> = providers
         .and_then(|providers| providers.get("data").and_then(Value::as_array))
@@ -569,7 +587,7 @@ fn extract_models_v2(value: &Value, providers: Option<&Value>) -> Vec<AgentModel
                 .to_string(),
             provider_id,
             model_id,
-            context_window: None,
+            context_window: model_context_window(model),
             variants: model_variants(model),
         });
     }
@@ -632,11 +650,7 @@ fn extract_models(value: &Value) -> Vec<AgentModel> {
                 model_id,
                 name,
                 provider_name: provider_name.clone(),
-                context_window: model
-                    .get("limit")
-                    .and_then(|limit| limit.get("context"))
-                    .and_then(Value::as_u64)
-                    .filter(|context| *context > 0),
+                context_window: model_context_window(model),
                 variants: model_variants(model),
             });
         }

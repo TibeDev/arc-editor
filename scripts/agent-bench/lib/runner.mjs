@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
@@ -419,18 +419,19 @@ async function tryOptionalCommand(client, cmd, params) {
 }
 
 const ALL_ON_PREFS = {
-  agentLeanInstructions: true,
-  agentContextAttachments: true,
-  agentWorkspaceTool: true,
-  agentTokenReport: true,
-  agentIdleCompaction: true,
-  agentFreshMode: "auto",
-  agentFreshThreshold: 80,
-  agentFreshCap: 5,
-  agentTools: [],
-  agentOutputCompressor: "",
-  agentOutputWrapper: false,
-  agentToolAutoUpdate: true,
+  leanInstructions: true,
+  contextAttachments: true,
+  workspaceTool: true,
+  tokenReport: true,
+  idleCompaction: true,
+  freshMode: "auto",
+  freshThreshold: 80,
+  freshCap: 5,
+  tools: [],
+  outputCompressor: "",
+  outputWrapper: false,
+  toolAutoUpdate: true,
+  sideTaskModel: "",
 };
 
 export async function runSingleRun({
@@ -453,6 +454,7 @@ export async function runSingleRun({
   client: injectedClient = null,
   variant = "default",
 }) {
+  rmSync(runDir, { recursive: true, force: true });
   mkdirSync(runDir, { recursive: true });
   const workspace = prepareFixture({ taskDir, destination: path.join(runDir, "fixture") });
   const dataDir = path.join(runDir, "app-data");
@@ -490,10 +492,11 @@ export async function runSingleRun({
   try {
     await client.call("hello");
     if (variant === "all-on") {
-      run.settings.efficiencyPrefsApplied = await tryOptionalCommand(client, "efficiency_prefs_set", ALL_ON_PREFS);
+      run.settings.efficiencyPrefsApplied = await tryOptionalCommand(client, "efficiency_prefs_set", { prefs: ALL_ON_PREFS });
     }
     const project = await client.call("project_add", { path: workspace, trusted: true });
     await client.call("provider_start", { providerInstanceId });
+    await tryOptionalCommand(client, "model_list", { providerInstanceId });
     const thread = await client.call("thread_create", {
       projectId: project.id,
       providerInstanceId,
@@ -503,8 +506,8 @@ export async function runSingleRun({
     const threadId = thread.id;
     if (task.kind === "long-chat") {
       const policy = { threadId };
-      if (task.freshThresholdOverride) policy.freshThreshold = task.freshThresholdOverride;
-      if (variant === "all-on") policy.freshMode = "auto";
+      if (task.freshThresholdOverride) policy.freshThresholdOverride = task.freshThresholdOverride;
+      if (variant === "all-on") policy.freshModeOverride = "auto";
       if (task.freshThresholdOverride || policy.freshMode) {
         run.settings.threadPolicyApplied = await tryOptionalCommand(client, "thread_policy_set", policy);
       }
