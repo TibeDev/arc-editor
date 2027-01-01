@@ -513,6 +513,26 @@ fn validate_url(url: &str, allow_hosts: &[&str], allow_http: bool) -> Result<Str
     Ok(url.to_string())
 }
 
+fn resolve_redirect(
+    current: &str,
+    location: Option<&str>,
+    missing: &str,
+) -> Result<String, String> {
+    let location = location.ok_or_else(|| missing.to_string())?;
+    if location.starts_with("https://") || location.starts_with("http://") {
+        return Ok(location.to_string());
+    }
+    if !location.starts_with('/') {
+        return Err("Unsupported redirect target.".to_string());
+    }
+    let scheme_end = current.find("://").map(|index| index + 3).unwrap_or(0);
+    let host_end = current[scheme_end..]
+        .find('/')
+        .map(|index| scheme_end + index)
+        .unwrap_or(current.len());
+    Ok(format!("{}{}", &current[..host_end], location))
+}
+
 pub(crate) fn fetch_limited(
     url: &str,
     max_bytes: usize,
@@ -529,11 +549,17 @@ pub(crate) fn fetch_limited(
             .build();
         match agent.get(&current).call() {
             Ok(response) => {
-                if response.status() != 200 {
-                    return Err(format!(
-                        "Download failed with status {}.",
-                        response.status()
-                    ));
+                let status = response.status();
+                if (300..400).contains(&status) {
+                    current = resolve_redirect(
+                        &current,
+                        response.header("location"),
+                        "Download redirect had no location.",
+                    )?;
+                    continue;
+                }
+                if status != 200 {
+                    return Err(format!("Download failed with status {status}."));
                 }
                 let mut bytes = Vec::new();
                 response
@@ -547,24 +573,11 @@ pub(crate) fn fetch_limited(
                 return Ok(bytes);
             }
             Err(ureq::Error::Status(code, response)) if (300..400).contains(&code) => {
-                let location = response
-                    .header("location")
-                    .ok_or_else(|| "Download redirect had no location.".to_string())?;
-                if location.starts_with("https://") || location.starts_with("http://") {
-                    current = location.to_string();
-                } else if location.contains('/') {
-                    if !location.starts_with('/') {
-                        return Err("Unsupported redirect target.".to_string());
-                    }
-                    let scheme_end = current.find("://").map(|index| index + 3).unwrap_or(0);
-                    let host_end = current[scheme_end..]
-                        .find('/')
-                        .map(|index| scheme_end + index)
-                        .unwrap_or(current.len());
-                    current = format!("{}{}", &current[..host_end], location);
-                } else {
-                    return Err("Unsupported redirect target.".to_string());
-                }
+                current = resolve_redirect(
+                    &current,
+                    response.header("location"),
+                    "Download redirect had no location.",
+                )?;
             }
             Err(error) => return Err(format!("Download failed: {error}")),
         }
@@ -902,6 +915,15 @@ pub fn auto_update_due(last_checked_ms: u64, now_ms: u64, enabled: bool) -> bool
             || now_ms.saturating_sub(last_checked_ms) >= AUTO_UPDATE_INTERVAL_MS)
 }
 
+fn release_tag_from_location(location: Option<&str>) -> Result<String, String> {
+    let location = location.ok_or_else(|| "Release check had no redirect.".to_string())?;
+    let tag = location
+        .rsplit('/')
+        .find(|part| !part.is_empty())
+        .ok_or_else(|| "Release tag is missing.".to_string())?;
+    Ok(tag.trim_start_matches('v').to_string())
+}
+
 pub fn latest_release_tag(repo: &str) -> Result<String, String> {
     let url = format!("https://github.com/{repo}/releases/latest");
     validate_url(&url, &["github.com"], false)?;
@@ -911,17 +933,13 @@ pub fn latest_release_tag(repo: &str) -> Result<String, String> {
         .timeout_read(Duration::from_secs(20))
         .build();
     match agent.get(&url).call() {
-        Err(ureq::Error::Status(code, response)) if (300..400).contains(&code) => {
-            let location = response
-                .header("location")
-                .ok_or_else(|| "Release check had no redirect.".to_string())?;
-            let tag = location
-                .rsplit('/')
-                .find(|part| !part.is_empty())
-                .ok_or_else(|| "Release tag is missing.".to_string())?;
-            Ok(tag.trim_start_matches('v').to_string())
+        Ok(response) if (300..400).contains(&response.status()) => {
+            release_tag_from_location(response.header("location"))
         }
         Ok(_) => Err("Unexpected release check response.".to_string()),
+        Err(ureq::Error::Status(code, response)) if (300..400).contains(&code) => {
+            release_tag_from_location(response.header("location"))
+        }
         Err(error) => Err(format!("Release check failed: {error}")),
     }
 }
@@ -1053,6 +1071,29 @@ mod tests {
             }
         });
         (format!("http://127.0.0.1:{port}/tool"), handle)
+    }
+
+    #[test]
+    fn fetch_limited_follows_redirect() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let responses = [
+                "HTTP/1.1 301 Moved Permanently\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            ];
+            for response in responses {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut buffer = [0u8; 1024];
+                    let _ = stream.read(&mut buffer);
+                    let _ = stream.write_all(response.as_bytes());
+                }
+            }
+        });
+        let url = format!("http://127.0.0.1:{port}/start");
+        let bytes = fetch_limited(&url, 10, &["127.0.0.1"], true).unwrap();
+        handle.join().unwrap();
+        assert_eq!(bytes, b"ok");
     }
 
     #[test]
