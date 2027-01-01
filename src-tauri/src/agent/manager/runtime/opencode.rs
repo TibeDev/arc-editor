@@ -714,6 +714,8 @@ pub(in crate::agent::manager) fn apply_event(
                 state.user_message_ids.insert(message_id.to_string());
             }
             if role == "assistant" {
+                #[cfg(all(feature = "agent-bench", debug_assertions))]
+                crate::agent::bench_usage::record_opencode_message(info, session);
                 if let Some(tokens) = info.get("tokens") {
                     if let Some(usage) = opencode_context_usage(tokens) {
                         set_thread_context_usage(sink, &mut state, &thread_id, usage);
@@ -891,6 +893,8 @@ pub(in crate::agent::manager) fn apply_event(
             resolve_question_by_request(sink, &mut state, request_id, status);
         }
         "session.compacted" => {
+            #[cfg(all(feature = "agent-bench", debug_assertions))]
+            crate::agent::bench_usage::record_event("compaction", "opencode", session);
             let item = AgentItem {
                 id: new_id("info"),
                 run_id,

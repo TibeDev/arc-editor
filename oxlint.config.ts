@@ -47,6 +47,7 @@ export default defineConfig({
     "playwright-report/**",
     "src/remote/public/**",
     ".claude/worktrees/**",
+    "scripts/agent-bench/tasks/**",
   ],
   jsPlugins: [{ name: "arc", specifier: "./scripts/lint/arc-plugin.mjs" }],
   rules: {

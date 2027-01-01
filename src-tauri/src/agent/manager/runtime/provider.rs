@@ -64,8 +64,12 @@ impl ProviderAdapter {
                 session,
                 message: provider_error(data.get("error").unwrap_or(&Value::Null)),
             }),
-            "session.step.ended" => opencode_context_usage(data.get("tokens")?)
-                .map(|usage| ProviderEvent::Context { session, usage }),
+            "session.step.ended" => {
+                #[cfg(all(feature = "agent-bench", debug_assertions))]
+                crate::agent::bench_usage::record_opencode_v2_step(data, &session);
+                opencode_context_usage(data.get("tokens")?)
+                    .map(|usage| ProviderEvent::Context { session, usage })
+            }
             "session.text.delta" => Some(ProviderEvent::TextDelta {
                 session,
                 item_id: part_id("text", message, ordinal),
@@ -245,7 +249,11 @@ impl ProviderAdapter {
                 request_id: data.get("id").and_then(Value::as_str)?.to_string(),
                 status: "rejected".to_string(),
             }),
-            "session.compaction.ended" => Some(ProviderEvent::Compacted { session }),
+            "session.compaction.ended" => {
+                #[cfg(all(feature = "agent-bench", debug_assertions))]
+                crate::agent::bench_usage::record_event("compaction", "opencode", &session);
+                Some(ProviderEvent::Compacted { session })
+            }
             _ => None,
         }
     }

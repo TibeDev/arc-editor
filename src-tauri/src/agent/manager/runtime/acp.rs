@@ -437,10 +437,14 @@ impl AcpAdapter {
         }
         let session = session_id.to_string();
         match kind {
-            "usage_update" => acp_context_usage(update)
-                .map(|usage| ProviderEvent::ThreadContext { session, usage })
-                .into_iter()
-                .collect(),
+            "usage_update" => {
+                #[cfg(all(feature = "agent-bench", debug_assertions))]
+                crate::agent::bench_usage::record_acp_usage(session_id, update);
+                acp_context_usage(update)
+                    .map(|usage| ProviderEvent::ThreadContext { session, usage })
+                    .into_iter()
+                    .collect()
+            }
             "agent_message_chunk" => acp_text(update)
                 .map(|delta| ProviderEvent::AcpMessage {
                     session,

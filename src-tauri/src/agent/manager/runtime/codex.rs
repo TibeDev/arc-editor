@@ -305,11 +305,19 @@ impl CodexAdapter {
         let turn_id = params.get("turnId").and_then(Value::as_str).unwrap_or("");
         match method {
             "thread/tokenUsage/updated" => {
-                if let Some(usage) = params.get("tokenUsage").and_then(codex_context_usage) {
-                    events.push(ProviderEvent::ThreadContext {
-                        session: native,
-                        usage,
-                    });
+                if let Some(token_usage) = params.get("tokenUsage") {
+                    #[cfg(all(feature = "agent-bench", debug_assertions))]
+                    crate::agent::bench_usage::record_codex_token_usage(
+                        &native,
+                        turn_id,
+                        token_usage,
+                    );
+                    if let Some(usage) = codex_context_usage(token_usage) {
+                        events.push(ProviderEvent::ThreadContext {
+                            session: native,
+                            usage,
+                        });
+                    }
                 }
             }
             "thread/status/changed" => {

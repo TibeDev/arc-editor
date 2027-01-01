@@ -9,6 +9,9 @@ edition = "2021"
 name = "arc_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+agent-bench = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

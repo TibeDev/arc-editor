@@ -1,4 +1,6 @@
 mod agent;
+#[cfg(all(feature = "agent-bench", debug_assertions))]
+mod bench;
 mod debug;
 mod fsutil;
 mod github;
@@ -203,6 +205,11 @@ pub(crate) fn hide_main_window_for_quit(app: &tauri::AppHandle) {
 fn app_quit(app: tauri::AppHandle) {
     hide_main_window_for_quit(&app);
     app.exit(0);
+}
+
+#[cfg(all(feature = "agent-bench", debug_assertions))]
+pub fn run_agent_bench() {
+    bench::run();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

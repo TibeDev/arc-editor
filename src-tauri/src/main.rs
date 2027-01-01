@@ -1,6 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    #[cfg(all(feature = "agent-bench", debug_assertions))]
+    if std::env::args().any(|arg| arg == "--agent-bench") {
+        arc_lib::run_agent_bench();
+        return;
+    }
+
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     migrate_app_data();
 

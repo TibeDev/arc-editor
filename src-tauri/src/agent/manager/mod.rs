@@ -401,6 +401,10 @@ impl AgentManager {
             .path()
             .app_data_dir()
             .map_err(|error| format!("Could not resolve app data directory: {error}"))?;
+        Self::new_at(app, data_dir)
+    }
+
+    fn new_at(app: &AppHandle, data_dir: std::path::PathBuf) -> Result<Self, String> {
         let store = AgentStore::new(data_dir.join("agent"))?;
         let mut state = load_initial_state(store)?;
         for warning in &state.warnings {
@@ -425,6 +429,16 @@ impl AgentManager {
     pub fn flush_transcripts(&self) {
         let state = self.lock();
         state.store.flush_streaming(None);
+    }
+
+    #[cfg(all(feature = "agent-bench", debug_assertions))]
+    pub fn new_for_bench(app: &AppHandle, data_dir: std::path::PathBuf) -> Result<Self, String> {
+        Self::new_at(app, data_dir)
+    }
+
+    #[cfg(all(feature = "agent-bench", debug_assertions))]
+    pub(crate) fn bench_disable_notifications(&self) {
+        self.lock().notify_enabled = false;
     }
 
     pub(crate) fn providers_snapshot(&self) -> Vec<AgentProviderInstance> {
