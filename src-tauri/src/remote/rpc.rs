@@ -1,5 +1,7 @@
 use crate::agent::manager;
-use crate::agent::types::{AgentAttachment, AgentModelRef, AgentSidebarEntry};
+use crate::agent::types::{
+    AgentAttachment, AgentContextAttachment, AgentEfficiencyPrefs, AgentModelRef, AgentSidebarEntry,
+};
 use crate::agent::AgentManager;
 use crate::process::ProcessManager;
 use crate::push::PushState;
@@ -115,6 +117,29 @@ struct EndpointArgs {
 struct ThreadListArgs {
     #[serde(default)]
     project_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadPolicyArgs {
+    thread_id: String,
+    #[serde(default)]
+    fresh_mode_override: Option<String>,
+    #[serde(default)]
+    fresh_threshold_override: Option<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EfficiencyPrefsArgs {
+    prefs: AgentEfficiencyPrefs,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolEnableArgs {
+    tool_id: String,
+    enabled: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -302,6 +327,8 @@ struct ThreadSendArgs {
     model: Option<AgentModelRef>,
     #[serde(default)]
     attachments: Option<Vec<AgentAttachment>>,
+    #[serde(default)]
+    context: Option<Vec<AgentContextAttachment>>,
 }
 
 #[derive(Deserialize)]
@@ -753,9 +780,79 @@ rpc!(
                 args.text,
                 args.model,
                 args.attachments,
+                args.context,
             )
             .await,
         )
+    }
+);
+rpc!(
+    rpc_agent_thread_policy_set,
+    ThreadPolicyArgs,
+    |ctx, session, app, args| {
+        value(
+            manager::agent_thread_policy_set(
+                app.clone(),
+                app.state::<AgentManager>(),
+                args.thread_id,
+                args.fresh_mode_override,
+                args.fresh_threshold_override,
+            )
+            .await,
+        )
+    }
+);
+rpc!(
+    rpc_agent_thread_fresh_session,
+    ThreadArgs,
+    |ctx, session, app, args| {
+        value(
+            manager::agent_thread_fresh_session(
+                app.clone(),
+                app.state::<AgentManager>(),
+                args.thread_id,
+            )
+            .await,
+        )
+    }
+);
+rpc!(
+    rpc_agent_efficiency_prefs_get,
+    NoArgs,
+    |ctx, session, app, _args| {
+        value(Ok(manager::agent_efficiency_prefs_get(
+            app.state::<AgentManager>(),
+        )))
+    }
+);
+rpc!(
+    rpc_agent_efficiency_prefs_set,
+    EfficiencyPrefsArgs,
+    |ctx, session, app, args| {
+        value(Ok(manager::agent_efficiency_prefs_set(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.prefs,
+        )))
+    }
+);
+rpc!(
+    rpc_agent_tools_status,
+    NoArgs,
+    |ctx, session, app, _args| {
+        value(Ok(manager::agent_tools_status(app.state::<AgentManager>())))
+    }
+);
+rpc!(
+    rpc_agent_tool_set_enabled,
+    ToolEnableArgs,
+    |ctx, session, app, args| {
+        value(manager::agent_tool_set_enabled(
+            app.clone(),
+            app.state::<AgentManager>(),
+            args.tool_id,
+            args.enabled,
+        ))
     }
 );
 rpc!(
@@ -1174,6 +1271,36 @@ const METHODS: &[Rpc] = &[
         call: rpc_agent_reconcile,
     },
     Rpc {
+        name: "agent_thread_policy_set",
+        scope: OPERATE,
+        call: rpc_agent_thread_policy_set,
+    },
+    Rpc {
+        name: "agent_thread_fresh_session",
+        scope: OPERATE,
+        call: rpc_agent_thread_fresh_session,
+    },
+    Rpc {
+        name: "agent_efficiency_prefs_get",
+        scope: READ,
+        call: rpc_agent_efficiency_prefs_get,
+    },
+    Rpc {
+        name: "agent_efficiency_prefs_set",
+        scope: OPERATE,
+        call: rpc_agent_efficiency_prefs_set,
+    },
+    Rpc {
+        name: "agent_tools_status",
+        scope: READ,
+        call: rpc_agent_tools_status,
+    },
+    Rpc {
+        name: "agent_tool_set_enabled",
+        scope: OPERATE,
+        call: rpc_agent_tool_set_enabled,
+    },
+    Rpc {
         name: "github_status",
         scope: READ,
         call: rpc_github_status,
@@ -1320,6 +1447,12 @@ mod tests {
             "agent_active_thread_set",
             "agent_notification_test",
             "agent_project_pick",
+            "agent_workspace_focus_set",
+            "agent_workspace_focus_get",
+            "agent_tool_install",
+            "agent_tool_update",
+            "agent_tool_rollback",
+            "agent_tool_uninstall",
         ] {
             assert!(find_method(name).is_none(), "{name} must stay desktop-only");
         }

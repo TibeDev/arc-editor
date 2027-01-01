@@ -1,0 +1,867 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2027-01-01T03:05:22.986Z",
+  "mode": "baseline",
+  "version": "baseline",
+  "provider": "opencode-default",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "budget": {
+    "caps": {
+      "maxUsd": 1,
+      "maxTokens": 20000000,
+      "maxTurnsPerTask": 50,
+      "maxOutputTokensPerTurn": 8192,
+      "maxWallMsPerRun": 600000
+    },
+    "billing": "api",
+    "priorSpentUsd": 0.16304,
+    "spentUsd": 0.24460522800000012,
+    "reportedUsd": 0.08156522799999996,
+    "tokens": 2644265,
+    "subscriptionTokens": 0,
+    "turns": 1,
+    "stopped": null
+  },
+  "judge": {
+    "model": "gpt-6-luna",
+    "urlConfigured": true,
+    "requested": true,
+    "skippedReason": null
+  },
+  "tasks": {
+    "fix-parse-range": {
+      "kind": "coding",
+      "title": "Fix inclusive range parser",
+      "runs": [
+        {
+          "runIndex": 0,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 5,
+          "wallMs": 13795,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "parseRange:\"1-3,5\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:\" 2 , 4-4 \"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:\"\"",
+                "pass": true
+              },
+              {
+                "id": "parseRange:\"   \"",
+                "pass": true
+              },
+              {
+                "id": "parseRange:\"7\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"a\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"1-\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"1--2\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"3-1\"",
+                "pass": false
+              }
+            ]
+          },
+          "judge": {
+            "score": 3
+          },
+          "usage": {
+            "inputTokens": 21614,
+            "outputTokens": 668,
+            "reasoningTokens": 566,
+            "cacheReadTokens": 92928,
+            "cacheWriteTokens": 0,
+            "totalTokens": 115776,
+            "billableTokens": 115776,
+            "providerSteps": 5,
+            "turnRows": 5,
+            "peakContextUsed": 23747,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 1,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        },
+        {
+          "runIndex": 1,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 5,
+          "wallMs": 12315,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "parseRange:\"1-3,5\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:\" 2 , 4-4 \"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:\"\"",
+                "pass": true
+              },
+              {
+                "id": "parseRange:\"   \"",
+                "pass": true
+              },
+              {
+                "id": "parseRange:\"7\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"a\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"1-\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"1--2\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"3-1\"",
+                "pass": false
+              }
+            ]
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 8425,
+            "outputTokens": 711,
+            "reasoningTokens": 420,
+            "cacheReadTokens": 105472,
+            "cacheWriteTokens": 0,
+            "totalTokens": 115028,
+            "billableTokens": 115028,
+            "providerSteps": 5,
+            "turnRows": 5,
+            "peakContextUsed": 23590,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 1,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        },
+        {
+          "runIndex": 2,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 5,
+          "wallMs": 12499,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "parseRange:\"1-3,5\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:\" 2 , 4-4 \"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:\"\"",
+                "pass": true
+              },
+              {
+                "id": "parseRange:\"   \"",
+                "pass": true
+              },
+              {
+                "id": "parseRange:\"7\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"a\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"1-\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"1--2\"",
+                "pass": false
+              },
+              {
+                "id": "parseRange:throws:\"3-1\"",
+                "pass": false
+              }
+            ]
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 21682,
+            "outputTokens": 749,
+            "reasoningTokens": 569,
+            "cacheReadTokens": 93440,
+            "cacheWriteTokens": 0,
+            "totalTokens": 116440,
+            "billableTokens": 116440,
+            "providerSteps": 5,
+            "turnRows": 5,
+            "peakContextUsed": 23954,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 1,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        }
+      ]
+    },
+    "fix-slugify": {
+      "kind": "coding",
+      "title": "Fix slugify punctuation handling",
+      "runs": [
+        {
+          "runIndex": 0,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 4,
+          "wallMs": 8695,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "slugify:\" Hello, World! \"",
+                "pass": false
+              },
+              {
+                "id": "slugify:\"Already Fine\"",
+                "pass": true
+              },
+              {
+                "id": "slugify:\"---x___y---\"",
+                "pass": false
+              },
+              {
+                "id": "slugify:\"\"",
+                "pass": true
+              },
+              {
+                "id": "slugify:\"A  B\"",
+                "pass": true
+              }
+            ]
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 7848,
+            "outputTokens": 586,
+            "reasoningTokens": 119,
+            "cacheReadTokens": 83200,
+            "cacheWriteTokens": 0,
+            "totalTokens": 91753,
+            "billableTokens": 91753,
+            "providerSteps": 4,
+            "turnRows": 4,
+            "peakContextUsed": 23253,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 1,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        },
+        {
+          "runIndex": 1,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 3,
+          "wallMs": 9712,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "slugify:\" Hello, World! \"",
+                "pass": false
+              },
+              {
+                "id": "slugify:\"Already Fine\"",
+                "pass": true
+              },
+              {
+                "id": "slugify:\"---x___y---\"",
+                "pass": false
+              },
+              {
+                "id": "slugify:\"\"",
+                "pass": true
+              },
+              {
+                "id": "slugify:\"A  B\"",
+                "pass": true
+              }
+            ]
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 7450,
+            "outputTokens": 420,
+            "reasoningTokens": 434,
+            "cacheReadTokens": 82944,
+            "cacheWriteTokens": 0,
+            "totalTokens": 91248,
+            "billableTokens": 91248,
+            "providerSteps": 4,
+            "turnRows": 4,
+            "peakContextUsed": 23203,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 1,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        },
+        {
+          "runIndex": 2,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 5,
+          "wallMs": 9788,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "slugify:\" Hello, World! \"",
+                "pass": false
+              },
+              {
+                "id": "slugify:\"Already Fine\"",
+                "pass": true
+              },
+              {
+                "id": "slugify:\"---x___y---\"",
+                "pass": false
+              },
+              {
+                "id": "slugify:\"\"",
+                "pass": true
+              },
+              {
+                "id": "slugify:\"A  B\"",
+                "pass": true
+              }
+            ]
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 7854,
+            "outputTokens": 926,
+            "reasoningTokens": 62,
+            "cacheReadTokens": 83456,
+            "cacheWriteTokens": 0,
+            "totalTokens": 92298,
+            "billableTokens": 92298,
+            "providerSteps": 4,
+            "turnRows": 4,
+            "peakContextUsed": 23508,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 1,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        }
+      ]
+    },
+    "long-chat": {
+      "kind": "long-chat",
+      "title": "Long chat middle fact recovery",
+      "runs": [
+        {
+          "runIndex": 0,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 21,
+          "toolCalls": 3,
+          "wallMs": 41440,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "long-chat:middle-fact",
+                "pass": true
+              }
+            ]
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 15672,
+            "outputTokens": 911,
+            "reasoningTokens": 1127,
+            "cacheReadTokens": 552448,
+            "cacheWriteTokens": 0,
+            "totalTokens": 570158,
+            "billableTokens": 570158,
+            "providerSteps": 24,
+            "turnRows": 24,
+            "peakContextUsed": 25138,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": {
+            "threshold": 50,
+            "reached": false,
+            "fillerTurns": 16,
+            "contextUsed": 24483,
+            "contextSize": null
+          },
+          "approvalsAutoApproved": 0,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": false
+          }
+        },
+        {
+          "runIndex": 1,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 21,
+          "toolCalls": 0,
+          "wallMs": 30002,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "long-chat:middle-fact",
+                "pass": true
+              }
+            ]
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 13267,
+            "outputTokens": 378,
+            "reasoningTokens": 451,
+            "cacheReadTokens": 504064,
+            "cacheWriteTokens": 0,
+            "totalTokens": 518160,
+            "billableTokens": 518160,
+            "providerSteps": 21,
+            "turnRows": 21,
+            "peakContextUsed": 27063,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": {
+            "threshold": 50,
+            "reached": false,
+            "fillerTurns": 16,
+            "contextUsed": 27027,
+            "contextSize": null
+          },
+          "approvalsAutoApproved": 0,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": false
+          }
+        },
+        {
+          "runIndex": 2,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 21,
+          "toolCalls": 8,
+          "wallMs": 48194,
+          "deterministic": {
+            "checks": [
+              {
+                "id": "long-chat:middle-fact",
+                "pass": true
+              }
+            ]
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 26022,
+            "outputTokens": 457,
+            "reasoningTokens": 2071,
+            "cacheReadTokens": 676608,
+            "cacheWriteTokens": 0,
+            "totalTokens": 705158,
+            "billableTokens": 705158,
+            "providerSteps": 29,
+            "turnRows": 29,
+            "peakContextUsed": 26441,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": {
+            "threshold": 50,
+            "reached": false,
+            "fillerTurns": 16,
+            "contextUsed": 25239,
+            "contextSize": null
+          },
+          "approvalsAutoApproved": 0,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": false
+          }
+        }
+      ]
+    },
+    "review-search": {
+      "kind": "review",
+      "title": "Review timed cache expiration bug",
+      "runs": [
+        {
+          "runIndex": 0,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 4,
+          "wallMs": 7610,
+          "deterministic": {
+            "checks": []
+          },
+          "judge": {
+            "score": 5
+          },
+          "usage": {
+            "inputTokens": 7469,
+            "outputTokens": 280,
+            "reasoningTokens": 54,
+            "cacheReadTokens": 81664,
+            "cacheWriteTokens": 0,
+            "totalTokens": 89467,
+            "billableTokens": 89467,
+            "providerSteps": 4,
+            "turnRows": 4,
+            "peakContextUsed": 22808,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 0,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        },
+        {
+          "runIndex": 1,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 4,
+          "wallMs": 10167,
+          "deterministic": {
+            "checks": []
+          },
+          "judge": {
+            "score": 3
+          },
+          "usage": {
+            "inputTokens": 7302,
+            "outputTokens": 313,
+            "reasoningTokens": 273,
+            "cacheReadTokens": 59648,
+            "cacheWriteTokens": 0,
+            "totalTokens": 67536,
+            "billableTokens": 67536,
+            "providerSteps": 3,
+            "turnRows": 3,
+            "peakContextUsed": 23057,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 0,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        },
+        {
+          "runIndex": 2,
+          "variant": "default",
+          "status": "completed",
+          "stopReason": null,
+          "error": null,
+          "turns": 1,
+          "toolCalls": 2,
+          "wallMs": 7313,
+          "deterministic": {
+            "checks": []
+          },
+          "judge": {
+            "score": 3
+          },
+          "usage": {
+            "inputTokens": 7448,
+            "outputTokens": 391,
+            "reasoningTokens": 197,
+            "cacheReadTokens": 60416,
+            "cacheWriteTokens": 0,
+            "totalTokens": 68452,
+            "billableTokens": 68452,
+            "providerSteps": 3,
+            "turnRows": 3,
+            "peakContextUsed": 23376,
+            "contextSize": null,
+            "reportedCostUsd": 0,
+            "costReported": true,
+            "costComplete": true,
+            "compactions": 0,
+            "reportedFields": [
+              "inputTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "cacheReadTokens",
+              "cacheWriteTokens",
+              "totalTokens"
+            ],
+            "notReportedFields": [],
+            "events": []
+          },
+          "threshold": null,
+          "approvalsAutoApproved": 0,
+          "questionsRejected": 0,
+          "settings": {
+            "efficiencyPrefsApplied": null,
+            "threadPolicyApplied": null
+          }
+        }
+      ]
+    }
+  },
+  "complete": true,
+  "stopReason": null,
+  "failedTask": null
+}

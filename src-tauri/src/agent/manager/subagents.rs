@@ -54,6 +54,8 @@ pub(super) fn append_subagent_text(
                 message: None,
                 subagent_id: Some(subagent.id.clone()),
                 attachments: None,
+                context: None,
+                hidden: false,
                 created_at: iso_now(),
             });
             items.len() - 1

@@ -1,5 +1,14 @@
 use crate::*;
 
+pub(crate) fn find_system_executable(executable: &str) -> Option<PathBuf> {
+    let extensions = executable_extensions();
+    let dirs: Vec<PathBuf> = search_dirs(true)
+        .into_iter()
+        .filter(|directory| !crate::managed_tools::is_managed_path(directory))
+        .collect();
+    find_in_dirs(executable, &dirs, extensions.as_deref())
+}
+
 pub(crate) fn find_executable(executable: &str) -> Option<PathBuf> {
     let extensions = executable_extensions();
     let candidate = Path::new(executable);
@@ -127,6 +136,7 @@ fn executable_search_dirs() -> Vec<PathBuf> {
 }
 
 fn search_dirs(wait_for_shell: bool) -> Vec<PathBuf> {
+    let managed = crate::managed_tools::active_bin_dirs();
     #[cfg(windows)]
     {
         let _ = wait_for_shell;
@@ -136,7 +146,8 @@ fn search_dirs(wait_for_shell: bool) -> Vec<PathBuf> {
                 .into_iter()
                 .filter(|directory| directory.is_dir()),
         );
-        merge_path_dirs(process_path_dirs(), extra, true)
+        let process = managed.into_iter().chain(process_path_dirs()).collect();
+        merge_path_dirs(process, extra, true)
     }
     #[cfg(not(windows))]
     {
@@ -153,7 +164,8 @@ fn search_dirs(wait_for_shell: bool) -> Vec<PathBuf> {
                 .into_iter()
                 .filter(|directory| directory.is_dir()),
         );
-        merge_path_dirs(process_path_dirs(), extra, false)
+        let process = managed.into_iter().chain(process_path_dirs()).collect();
+        merge_path_dirs(process, extra, false)
     }
 }
 

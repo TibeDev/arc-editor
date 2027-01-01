@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { ComponentProps } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -81,6 +81,7 @@ const desktopAgentsHost: AgentsHost = {
   pickProjectFolder: true,
   files: desktopFiles,
   startGithubAuth,
+  workspaceFocus: () => agentsApi.getWorkspaceFocus(),
 };
 
 function useDesktopAgentsHost(
@@ -140,19 +141,32 @@ export default memo(function DesktopAgentsWorkspace({
   theme,
   terminalSettings,
   onOpenTerminal,
+  currentFilePath = "",
   ...props
 }: Omit<ComponentProps<typeof AgentsWorkspace>, "host"> & {
   theme: ThemeDefinition;
   terminalSettings: AppSettings;
   onOpenTerminal: (path: string) => void;
+  currentFilePath?: string;
 }) {
   const host = useDesktopAgentsHost(theme, terminalSettings, onOpenTerminal);
+  const workspacePath = props.editorWorkspace;
+  useEffect(() => {
+    void invoke("agent_workspace_focus_set", {
+      focus: {
+        filePath: currentFilePath || null,
+        gitRoot: workspacePath || null,
+      },
+    }).catch(() => undefined);
+  }, [currentFilePath, workspacePath]);
   return (
     <AgentsWorkspace
       {...props}
       resizeSmoothness={terminalSettings.resizeSmoothness}
       host={host}
       lightSurface={isLightTheme(theme)}
+      tokenReportEnabled={terminalSettings.agentTokenReport}
+      contextAttachmentsEnabled={terminalSettings.agentContextAttachments}
     />
   );
 });

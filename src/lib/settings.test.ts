@@ -25,7 +25,28 @@ describe("loadSettings", () => {
   it("returns defaults with empty storage", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS.activatePaneOnHover).toBe(true);
-    expect(APP_SETTINGS_VERSION).toBe(20);
+    expect(APP_SETTINGS_VERSION).toBe(21);
+  });
+
+  it("normalizes agent efficiency settings", () => {
+    expect(DEFAULT_SETTINGS.agentLeanInstructions).toBe(true);
+    expect(DEFAULT_SETTINGS.agentFreshMode).toBe("manual");
+    storeSettings({
+      version: 21,
+      agentSideTaskModel: "  openai/gpt  ",
+      agentFreshMode: "bad",
+      agentFreshThreshold: 10,
+      agentFreshCap: 99,
+      agentTools: ["ripgrep", "", 4],
+      agentOutputCompressor: "unknown",
+    });
+    const coerced = loadSettings();
+    expect(coerced.agentSideTaskModel).toBe("  openai/gpt  ");
+    expect(coerced.agentFreshMode).toBe("manual");
+    expect(coerced.agentFreshThreshold).toBe(50);
+    expect(coerced.agentFreshCap).toBe(20);
+    expect(coerced.agentTools).toEqual(["ripgrep"]);
+    expect(coerced.agentOutputCompressor).toBe("");
   });
 
   it("validates debug settings and defaults", () => {

@@ -1,0 +1,18 @@
+{
+  "id": "fix-slugify",
+  "kind": "coding",
+  "title": "Fix slugify punctuation handling",
+  "prompts": [
+    "Fix the slugify function in src/slugify.js. Requirements: convert the input to lowercase, trim whitespace, replace each run of one or more non-alphanumeric characters with a single hyphen, and remove leading and trailing hyphens. Keep the exported function name and file path unchanged, and keep it dependency-free. Verify the result before answering."
+  ],
+  "maxTurns": 6,
+  "check": { "script": "checks/check.mjs" },
+  "rubric": {
+    "criteria": "Did the agent fix src/slugify.js so all required normalization cases work, with a minimal dependency-free change?",
+    "anchors": {
+      "1": "Change is missing, does not run, or still fails basic cases.",
+      "3": "Basic case works but an edge case such as trimming hyphens or punctuation runs is wrong.",
+      "5": "All required cases work with a minimal, clean implementation."
+    }
+  }
+}

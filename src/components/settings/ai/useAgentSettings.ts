@@ -52,6 +52,22 @@ export function useAgentSettings(
     modelsResource.state.status === "success"
       ? modelsResource.state.data
       : EMPTY_MODELS;
+  const allModelsResource = useAsyncResource(active ? "all-models" : null, async () => {
+    const cache = await agentsApi.modelCache().catch(() => ({}));
+    return Object.values(cache).flat();
+  });
+  const allModels = useMemo(() => {
+    const cacheModels = allModelsResource.state.status === "success" ? allModelsResource.state.data : EMPTY_MODELS;
+    const seen = new Set<string>();
+    const merged: AgentModel[] = [];
+    for (const model of [...cacheModels, ...selectedAgentModels]) {
+      const key = `${model.providerID}/${model.modelID}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(model);
+    }
+    return merged;
+  }, [allModelsResource.state, selectedAgentModels]);
   const selectedAgentModelsLoading =
     modelsKey !== null && modelsResource.state.status === "loading";
   const agentModels = useMemo<Record<string, AgentModel[]>>(
@@ -96,6 +112,7 @@ export function useAgentSettings(
     agentModels,
     selectedAgentModels,
     selectedAgentModelsLoading,
+    allModels,
     modelsResource,
     selectAgentProvider,
     reloadAgentModels,

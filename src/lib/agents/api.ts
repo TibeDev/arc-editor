@@ -3,6 +3,11 @@ import type {
   AgentApproval,
   AgentAttachment,
   AgentComputer,
+  AgentContextAttachment,
+  AgentEfficiencyPrefs,
+  AgentUsageEvent,
+  AgentUsageRecord,
+  AgentUsageSummary,
   AgentFolder,
   AgentItem,
   AgentModel,
@@ -29,6 +34,8 @@ import type {
   ProviderSkill,
   ProviderStatus,
   PushStatus,
+  ToolStatus,
+  WorkspaceFocus,
 } from "./types";
 
 const sourceArg = (source?: string) => (source ? { source } : {});
@@ -142,13 +149,40 @@ export const agentsApi = {
     text: string,
     model?: AgentModelRef,
     attachments?: AgentAttachment[],
+    context?: AgentContextAttachment[],
   ) =>
     invoke<string>("agent_thread_send", {
       threadId,
       text,
       model: model ?? null,
       attachments: attachments?.length ? attachments : null,
+      context: context?.length ? context : null,
     }),
+  setThreadPolicy: (
+    threadId: string,
+    freshModeOverride: "off" | "manual" | "auto" | null,
+    freshThresholdOverride: number | null,
+  ) =>
+    invoke<AgentThread>("agent_thread_policy_set", {
+      threadId,
+      freshModeOverride,
+      freshThresholdOverride,
+    }),
+  freshSession: (threadId: string) =>
+    invoke<AgentThread>("agent_thread_fresh_session", { threadId }),
+  efficiencyPrefs: () => invoke<AgentEfficiencyPrefs>("agent_efficiency_prefs_get"),
+  setEfficiencyPrefs: (prefs: AgentEfficiencyPrefs) =>
+    invoke<AgentEfficiencyPrefs>("agent_efficiency_prefs_set", { prefs }),
+  setWorkspaceFocus: (focus: WorkspaceFocus | null) =>
+    invoke<void>("agent_workspace_focus_set", { focus }),
+  getWorkspaceFocus: () => invoke<WorkspaceFocus | null>("agent_workspace_focus_get"),
+  toolsStatus: () => invoke<ToolStatus[]>("agent_tools_status"),
+  setToolEnabled: (toolId: string, enabled: boolean) =>
+    invoke<ToolStatus[]>("agent_tool_set_enabled", { toolId, enabled }),
+  installTool: (toolId: string) => invoke<ToolStatus>("agent_tool_install", { toolId }),
+  updateTool: (toolId: string) => invoke<ToolStatus>("agent_tool_update", { toolId }),
+  rollbackTool: (toolId: string) => invoke<ToolStatus>("agent_tool_rollback", { toolId }),
+  uninstallTool: (toolId: string) => invoke<ToolStatus>("agent_tool_uninstall", { toolId }),
   terminalLaunch: (threadId: string, fresh = false) =>
     invoke<AgentTerminalLaunch>("agent_terminal_launch", { threadId, fresh }),
   terminalSession: (threadId: string, advance = false) =>
@@ -228,6 +262,12 @@ export type AgentsEventHandlers = {
   }) => void;
   onComputers?: (update: { computers?: AgentComputer[] }) => void;
   onSidebarChanged?: (change: { projectId: string }) => void;
+  onUsage?: (update: {
+    threadId: string;
+    usage: AgentUsageRecord[];
+    usageEvents: AgentUsageEvent[];
+    usageSummary: AgentUsageSummary;
+  }) => void;
 };
 
 export async function subscribeAgents(
@@ -264,6 +304,7 @@ export async function subscribeAgents(
     await add("agent://computers-changed", handlers.onComputers);
   if (handlers.onSidebarChanged)
     await add("agent://sidebar-changed", handlers.onSidebarChanged);
+  if (handlers.onUsage) await add("agent://thread-usage", handlers.onUsage);
   return () => {
     for (const unlisten of unlisteners) unlisten();
   };

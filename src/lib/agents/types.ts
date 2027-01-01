@@ -1,3 +1,118 @@
+export type AgentContextAttachment = {
+  kind: "file" | "path" | "mention" | "selection" | "diff" | "terminal";
+  label: string;
+  path?: string;
+  range?: string;
+  text?: string;
+};
+
+export type AgentArchiveSegment = {
+  id: string;
+  reason: string;
+  nativeSessionId?: string;
+  startedAt: string;
+  endedAt: string;
+  itemCount: number;
+};
+
+export type AgentUsageRecord = {
+  id: string;
+  threadId: string;
+  runId: string;
+  stepId: string;
+  timestamp: string;
+  provider: string;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  totalTokens?: number;
+  contextUsed?: number;
+  contextSize?: number;
+  reportedCostUsd?: number;
+  costSource: "reported" | "not_reported";
+};
+
+export type AgentUsageSummary = {
+  inputTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  totalTokens?: number;
+  reportedCostUsd?: number;
+  costReported: boolean;
+  peakContextUsed?: number;
+  contextSize?: number;
+  providerSteps: number;
+  compactions: number;
+  freshSessions: number;
+};
+
+export type AgentUsageEvent = {
+  id: string;
+  threadId: string;
+  runId: string;
+  timestamp: string;
+  kind: "compaction" | "fresh-session" | string;
+  provider: string;
+  reason?: string;
+  beforeUsed?: number;
+  afterUsed?: number;
+};
+
+export type AgentEfficiencyPrefs = {
+  leanInstructions: boolean;
+  contextAttachments: boolean;
+  workspaceTool: boolean;
+  tokenReport: boolean;
+  idleCompaction: boolean;
+  freshMode: "off" | "manual" | "auto";
+  freshThreshold: number;
+  freshCap: number;
+  tools: string[];
+  outputCompressor: "" | "rtk" | "downshift" | "sift";
+  outputWrapper: boolean;
+  toolAutoUpdate: boolean;
+  sideTaskModel: string;
+};
+
+export type WorkspaceFocus = {
+  filePath?: string | null;
+  line?: number | null;
+  column?: number | null;
+  selectionStart?: number | null;
+  selectionEnd?: number | null;
+  selectionText?: string | null;
+  gitRoot?: string | null;
+};
+
+export type ToolStatus = {
+  id: string;
+  name: string;
+  version: string;
+  summary: string;
+  repo: string;
+  homepage: string;
+  license: string;
+  licenseUrl: string;
+  status: "system" | "arc-managed" | "not-installed" | "update-available" | "unsupported" | "error";
+  source: "system" | "arc-managed" | "none";
+  supported: boolean;
+  platform: string;
+  installedVersion?: string | null;
+  managedVersion?: string | null;
+  managedCurrent?: string | null;
+  managedPrevious?: string | null;
+  binaryPath?: string | null;
+  systemBinaryPath?: string | null;
+  enabled: boolean;
+  updateAvailable: boolean;
+  error?: string | null;
+};
+
 export type AgentProject = {
   id: string;
   path: string;
@@ -71,6 +186,12 @@ export type AgentThread = {
   folderId?: string;
   sortOrder: number;
   contextUsage?: AgentContextUsage;
+  freshModeOverride?: "off" | "manual" | "auto";
+  freshThresholdOverride?: number;
+  freshCount?: number;
+  freshSessionPending?: boolean;
+  handoffNote?: string;
+  archiveSegments?: AgentArchiveSegment[];
   /** Plugin id when a plugin created the chat. */
   owner?: string;
   /** Role text sent to the provider ahead of each message, never shown in the transcript. */
@@ -151,6 +272,7 @@ export type AgentRun = {
   startedAt: string;
   endedAt?: string;
   error?: string;
+  hidden?: boolean;
   sourceId?: string;
 };
 
@@ -166,6 +288,8 @@ export type AgentItem = {
   kind: "user" | "assistant" | "tool" | "info" | "error" | "visual";
   text?: string;
   attachments?: AgentAttachment[];
+  context?: AgentContextAttachment[];
+  hidden?: boolean;
   reasoning?: string;
   name?: string;
   input?: unknown;
@@ -247,6 +371,9 @@ export type AgentThreadDetail = {
   approvals: AgentApproval[];
   questions: AgentQuestion[];
   subagents: AgentSubagentSummary[];
+  usage?: AgentUsageRecord[];
+  usageSummary?: AgentUsageSummary;
+  usageEvents?: AgentUsageEvent[];
 };
 
 export type AgentModel = {

@@ -51,9 +51,11 @@ pub(super) fn open_run(
     text: &str,
     item_prefix: &str,
     attachments: &[AgentAttachment],
+    context_attachments: &[AgentContextAttachment],
 ) -> Result<OpenedRun, String> {
     let index = thread_index(state, thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     let now = iso_now();
+    let hidden = preflight_active(state, thread_id);
     let run = AgentRun {
         id: new_id("run"),
         thread_id: thread_id.to_string(),
@@ -61,6 +63,7 @@ pub(super) fn open_run(
         started_at: now.clone(),
         ended_at: None,
         error: None,
+        hidden,
     };
     state.runs.insert(run.id.clone(), run.clone());
     state.threads[index].ui_status = UiStatus::Working;
@@ -92,6 +95,12 @@ pub(super) fn open_run(
         } else {
             Some(attachments.to_vec())
         },
+        context: if context_attachments.is_empty() {
+            None
+        } else {
+            Some(context_attachments.to_vec())
+        },
+        hidden,
         created_at: iso_now(),
     };
     state
@@ -104,9 +113,11 @@ pub(super) fn open_run(
         .append_record(thread_id, &AgentRecord::Item { item: item.clone() })?;
     let thread = state.threads[index].clone();
     save_threads(state)?;
-    events::emit(sink, events::THREAD_UPDATED, &thread);
-    events::emit(sink, events::RUN_UPDATED, &run);
-    events::emit_item(sink, thread_id, &item);
+    if !hidden {
+        events::emit(sink, events::THREAD_UPDATED, &thread);
+        events::emit(sink, events::RUN_UPDATED, &run);
+        events::emit_item(sink, thread_id, &item);
+    }
     Ok(OpenedRun { run, thread })
 }
 
@@ -130,7 +141,9 @@ pub(super) fn update_run(
         revoke_tool_tokens_for_run(state, &run.id);
     }
     append(state, thread_id, &AgentRecord::Run { run: run.clone() });
-    events::emit(sink, events::RUN_UPDATED, &run);
+    if !run.hidden {
+        events::emit(sink, events::RUN_UPDATED, &run);
+    }
     Some(run)
 }
 
@@ -138,21 +151,29 @@ pub(super) fn append_item(
     sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
-    item: AgentItem,
+    mut item: AgentItem,
 ) {
+    if preflight_active(state, thread_id) {
+        item.hidden = true;
+    }
     let items = state.items.entry(thread_id.to_string()).or_default();
     items.push(item.clone());
     trim_items(items);
     append(state, thread_id, &AgentRecord::Item { item: item.clone() });
-    events::emit_item(sink, thread_id, &item);
+    if !item.hidden {
+        events::emit_item(sink, thread_id, &item);
+    }
 }
 
 pub(super) fn upsert_item(
     sink: &dyn events::EventSink,
     state: &mut AgentState,
     thread_id: &str,
-    item: AgentItem,
+    mut item: AgentItem,
 ) {
+    if preflight_active(state, thread_id) {
+        item.hidden = true;
+    }
     let items = state.items.entry(thread_id.to_string()).or_default();
     let index = match items.iter().position(|existing| existing.id == item.id) {
         Some(index) => {
@@ -179,7 +200,9 @@ pub(super) fn upsert_item(
             item: stored.clone(),
         },
     );
-    events::emit_item(sink, thread_id, &stored);
+    if !stored.hidden {
+        events::emit_item(sink, thread_id, &stored);
+    }
 }
 
 pub(super) fn stream_item(
@@ -192,7 +215,9 @@ pub(super) fn stream_item(
     reasoning: bool,
 ) {
     if let Some(item) = push_text_delta(state, thread_id, run_id, item_id, delta, reasoning) {
-        events::emit_item(sink, thread_id, &item);
+        if !item.hidden {
+            events::emit_item(sink, thread_id, &item);
+        }
     }
 }
 
@@ -528,6 +553,8 @@ pub(super) fn fail_run(
             message: Some(error.to_string()),
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: iso_now(),
         },
     );
@@ -542,12 +569,26 @@ pub(super) fn set_thread_context_usage(
     if usage.used == 0 {
         return;
     }
-    let usage = AgentContextUsage {
-        used: usage.used,
-        size: usage.size.filter(|size| *size > 0),
-    };
     let Some(index) = thread_index(state, thread_id) else {
         return;
+    };
+    let mut size = usage.size.filter(|size| *size > 0);
+    if size.is_none() {
+        if let Some(model) = state.threads[index].model.as_ref() {
+            size = state
+                .model_cache
+                .values()
+                .flat_map(|entry| entry.models.iter())
+                .find(|entry| {
+                    entry.provider_id == model.provider_id && entry.model_id == model.model_id
+                })
+                .and_then(|entry| entry.context_window)
+                .filter(|size| *size > 0);
+        }
+    }
+    let usage = AgentContextUsage {
+        used: usage.used,
+        size,
     };
     if state.threads[index].context_usage.as_ref() == Some(&usage) {
         return;
@@ -635,11 +676,14 @@ pub(super) fn end_active_runs(
     notify: bool,
 ) {
     let ended = end_runs(state, thread_id, status, error, ui_status);
-    for run in &ended.runs {
+    let visible_runs: Vec<&AgentRun> = ended.runs.iter().filter(|run| !run.hidden).collect();
+    for run in &visible_runs {
         events::emit(sink, events::RUN_UPDATED, run);
     }
     for thread in &ended.threads {
-        events::emit(sink, events::THREAD_UPDATED, thread);
+        if visible_runs.iter().any(|run| run.thread_id == thread.id) {
+            events::emit(sink, events::THREAD_UPDATED, thread);
+        }
     }
     if !notify || !matches!(status, RunStatus::Completed | RunStatus::Failed) {
         return;
@@ -648,7 +692,7 @@ pub(super) fn end_active_runs(
         return;
     };
     for thread in &ended.threads {
-        if thread.owner.is_some() || !ended.runs.iter().any(|run| run.thread_id == thread.id) {
+        if thread.owner.is_some() || !visible_runs.iter().any(|run| run.thread_id == thread.id) {
             continue;
         }
         let title = if thread.title.trim().is_empty() {
@@ -688,6 +732,7 @@ mod tests {
                 started_at: "now".into(),
                 ended_at: None,
                 error: None,
+                hidden: false,
             },
         );
         let ended = end_runs(
@@ -724,6 +769,8 @@ mod tests {
             message: None,
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: "now".into(),
         };
         append_item(&sink, &mut state, "thread-1", item.clone());
@@ -844,6 +891,7 @@ mod tests {
                 started_at: "now".into(),
                 ended_at: None,
                 error: None,
+                hidden: false,
             },
         );
         let token = mint_tool_token(&mut state, "thread-1", "run-1").unwrap();

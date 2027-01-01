@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import AgentConversation from "./AgentConversation";
 import { AgentsHostProvider, browserAgentsHost } from "../../host";
+import { store } from "../../../../lib/agents/store";
 import type {
   AgentProject,
   AgentProviderInstance,
@@ -24,6 +25,8 @@ vi.mock("../../../../lib/agents/store", () => ({
     respondApproval: vi.fn(async () => undefined),
     respondQuestion: vi.fn(async () => undefined),
     rejectQuestion: vi.fn(async () => undefined),
+    setThreadPolicy: vi.fn(async () => undefined),
+    freshSession: vi.fn(async () => undefined),
   },
   providerNeedsInstall: () => false,
   sourceOfId: () => undefined,
@@ -159,6 +162,28 @@ describe("AgentConversation", () => {
     expect(onTogglePanel).toHaveBeenCalledWith("horizontal");
     await user.click(below);
     expect(onTogglePanel).toHaveBeenCalledWith("vertical");
+  });
+
+  it("opens fresh-session controls and starts a manual fresh session", async () => {
+    const user = userEvent.setup();
+    const detail = detailFor("thread-fresh", "Fresh chat", true);
+    detail.thread.freshCount = 2;
+    renderConversation(detail);
+    await user.click(screen.getByRole("button", { name: "Fresh (2)" }));
+    expect(await screen.findByText("Fresh sessions in this chat: 2")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Continue in fresh session" }));
+    expect(store.freshSession).toHaveBeenCalledWith("thread-fresh");
+  });
+
+  it("opens the token report from the composer context meter", async () => {
+    const user = userEvent.setup();
+    const detail = detailFor("thread-usage", "Usage chat", true);
+    detail.thread.contextUsage = { used: 18400, size: 200000 };
+    detail.usage = [];
+    detail.usageEvents = [];
+    renderConversation(detail);
+    await user.click(screen.getByRole("button", { name: "Open token report" }));
+    expect(screen.getByLabelText("Token report")).toBeTruthy();
   });
 
   it("renders user attachment images", () => {

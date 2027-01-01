@@ -34,6 +34,10 @@ function AgentsScreen({
       .join("\u0000"),
   );
   const workspacePath = useWorkspace((state) => state.workspace);
+  const currentFilePath = useEditor((state) => {
+    const group = state.groups.find((entry) => entry.id === state.activeGroupId);
+    return group?.activePath ?? "";
+  });
   const theme = useActiveTheme();
   const updateSettings = preferences.updateSettings;
   const editorDirtyPaths = useMemo(
@@ -105,6 +109,7 @@ function AgentsScreen({
       <DesktopAgentsWorkspace
         visible={visible}
         editorWorkspace={workspacePath}
+        currentFilePath={currentFilePath}
         editorDirtyPaths={editorDirtyPaths}
         confirmDirtyFiles={settings.agentConfirmDirtyFiles}
         onOpenProjectInEditor={openProjectInEditor}

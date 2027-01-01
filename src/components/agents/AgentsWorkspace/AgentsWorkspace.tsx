@@ -87,6 +87,8 @@ function AgentPane({
   onClosePane,
   openPanels,
   onTogglePanel,
+  tokenReportEnabled = true,
+  contextAttachmentsEnabled = true,
 }: {
   threadId: string;
   focused: boolean;
@@ -115,6 +117,8 @@ function AgentPane({
   onClosePane?: () => void;
   openPanels: Record<AgentPanelOrientation, boolean>;
   onTogglePanel?: (orientation: AgentPanelOrientation) => void;
+  tokenReportEnabled?: boolean;
+  contextAttachmentsEnabled?: boolean;
 }) {
   const state = useAgentsSelector((snapshot) => ({
     detail: focused ? snapshot.detail : snapshot.paneDetails[threadId],
@@ -180,6 +184,8 @@ function AgentPane({
       focused={focused}
       openPanels={openPanels}
       onTogglePanel={onTogglePanel}
+      tokenReportEnabled={tokenReportEnabled}
+      contextAttachmentsEnabled={contextAttachmentsEnabled}
     />
   );
 }
@@ -211,6 +217,8 @@ export default function AgentsWorkspace({
   sidebarFooter,
   renderTerminalDock,
   renderAgentPanel,
+  tokenReportEnabled = true,
+  contextAttachmentsEnabled = true,
 }: {
   editorWorkspace: string;
   editorDirtyPaths: string[];
@@ -238,6 +246,8 @@ export default function AgentsWorkspace({
   sidebarFooter?: ReactNode;
   renderTerminalDock?: () => ReactNode;
   renderAgentPanel?: (props: { workspace: string; onClose: () => void; initialTab?: "terminal" }) => ReactNode;
+  tokenReportEnabled?: boolean;
+  contextAttachmentsEnabled?: boolean;
 }) {
   const state = useAgentsSelector(selectAgentsWorkspace, shallowEqual);
   const pageRef = useRef<HTMLElement>(null);
@@ -812,6 +822,8 @@ export default function AgentsWorkspace({
             onClosePane={paneThreadIds.length > 1 ? () => closePane(threadId) : undefined}
             openPanels={openPanels}
             onTogglePanel={renderAgentPanel ? togglePanel : undefined}
+            tokenReportEnabled={tokenReportEnabled}
+            contextAttachmentsEnabled={contextAttachmentsEnabled}
           />
         ) : (
           <div className="agents-pane-loading flex-1 bg-app-canvas" />

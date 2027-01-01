@@ -35,6 +35,7 @@ fn seeded(label: &str) -> (Arc<Mutex<AgentState>>, PathBuf, RecordingSink) {
             started_at: "now".into(),
             ended_at: None,
             error: None,
+            hidden: false,
         },
     );
     (Arc::new(Mutex::new(state)), root, RecordingSink::new())
@@ -228,6 +229,7 @@ fn assert_codex(snapshot: &Value) {
             "agent://subagent-updated",
             "agent://question-requested",
             "agent://thread-updated",
+            "agent://thread-usage",
             "agent://run-updated",
             "agent://thread-updated",
         ])
@@ -297,6 +299,7 @@ fn assert_acp(snapshot: &Value) {
             "agent://item-updated",
             "agent://item-updated",
             "agent://thread-updated",
+            "agent://thread-usage",
             "agent://subagent-updated",
             "agent://item-updated",
             "agent://subagent-updated",

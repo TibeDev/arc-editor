@@ -16,6 +16,7 @@ pub const NOTICE: &str = "agent://notice";
 pub const MODELS_UPDATED: &str = "agent://models-updated";
 pub const COMPUTERS_CHANGED: &str = "agent://computers-changed";
 pub const SIDEBAR_CHANGED: &str = "agent://sidebar-changed";
+pub const THREAD_USAGE: &str = "agent://thread-usage";
 
 pub const ALL: &[&str] = &[
     THREAD_UPDATED,
@@ -32,6 +33,7 @@ pub const ALL: &[&str] = &[
     MODELS_UPDATED,
     COMPUTERS_CHANGED,
     SIDEBAR_CHANGED,
+    THREAD_USAGE,
 ];
 
 pub(crate) trait EventSink: Send + Sync {

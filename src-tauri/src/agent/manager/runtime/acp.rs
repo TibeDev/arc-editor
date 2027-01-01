@@ -1,6 +1,8 @@
 use super::*;
 use crate::agent::{acp, jsonrpc};
 
+static ACP_USAGE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 pub(in crate::agent::manager) fn acp_fallback_item_id(
     state: &mut AgentState,
     scope: &str,
@@ -437,10 +439,19 @@ impl AcpAdapter {
         }
         let session = session_id.to_string();
         match kind {
-            "usage_update" => acp_context_usage(update)
-                .map(|usage| ProviderEvent::ThreadContext { session, usage })
-                .into_iter()
-                .collect(),
+            "usage_update" => {
+                #[cfg(all(feature = "agent-bench", debug_assertions))]
+                crate::agent::bench_usage::record_acp_usage(session_id, update);
+                let seq = ACP_USAGE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                crate::agent::usage::acp_usage(session_id, update, seq)
+                    .map(|(step_id, metrics)| ProviderEvent::Usage {
+                        session,
+                        step_id,
+                        metrics,
+                    })
+                    .into_iter()
+                    .collect()
+            }
             "agent_message_chunk" => acp_text(update)
                 .map(|delta| ProviderEvent::AcpMessage {
                     session,
@@ -701,6 +712,8 @@ pub(in crate::agent::manager) fn acp_tool_item(item: &Value, run_id: &str) -> Op
         message: None,
         subagent_id: None,
         attachments: None,
+        context: None,
+        hidden: false,
         created_at: iso_now(),
     })
 }
@@ -712,8 +725,20 @@ pub(in crate::agent::manager) fn acp_send(
     text: String,
     model: Option<AgentModelRef>,
     attachments: Vec<AgentAttachment>,
+    context_attachments: Vec<AgentContextAttachment>,
 ) -> Result<String, String> {
-    let (run_id, thread, project, client, session, seed, servers, label, html_render_data) = {
+    let (
+        run_id,
+        thread,
+        project,
+        client,
+        session,
+        seed,
+        servers,
+        label,
+        html_render_data,
+        efficiency,
+    ) = {
         let mut state = manager.lock();
         let index =
             thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
@@ -754,7 +779,15 @@ pub(in crate::agent::manager) fn acp_send(
             state.threads[index].model = model.clone();
         }
         state.acp_segments.remove(&thread_id);
-        let opened = open_run(app, &mut state, &thread_id, &text, "user", &attachments)?;
+        let opened = open_run(
+            app,
+            &mut state,
+            &thread_id,
+            &text,
+            "user",
+            &attachments,
+            &context_attachments,
+        )?;
         mint_tool_token(&mut state, &thread_id, &opened.run.id);
         let seed = build_pending_handoff(&state, &thread_id, &project, &provider.label);
         let session = state.acp_sessions.get(&thread_id).cloned();
@@ -769,6 +802,7 @@ pub(in crate::agent::manager) fn acp_send(
             servers,
             provider.label,
             state.html_render_data,
+            state.efficiency.clone(),
         )
     };
     let session = match session {
@@ -839,10 +873,12 @@ pub(in crate::agent::manager) fn acp_send(
     let prompt_thread = thread_id.clone();
     let prompt_run = run_id.clone();
     let prompt_session = session.clone();
+    let contextual_text = crate::agent::context::compose_user_text(&text, &context_attachments);
     let outgoing = with_preferences(
         thread.instructions.as_deref(),
         html_render_data,
-        handoff::compose(seed.as_ref(), &text),
+        &efficiency,
+        handoff::compose(seed.as_ref(), &contextual_text),
     );
     thread::spawn(move || {
         let mut prompt = vec![json!({ "type": "text", "text": outgoing })];

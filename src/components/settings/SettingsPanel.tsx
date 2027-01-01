@@ -18,6 +18,7 @@ import RemoteSettings from "./remote/RemoteSettings";
 import { SETTINGS_NAV_GROUPS, SettingsPage as SettingsPageSlot, settingsCategories } from "./common/shared";
 import SpeechToTextSettings from "./speech/SpeechToTextSettings";
 import TerminalSettings from "./terminal/TerminalSettings";
+import ToolsSettings from "./tools/ToolsSettings";
 import UpdatesSettings from "./updates/UpdatesSettings";
 
 export default function SettingsPanel({
@@ -349,6 +350,7 @@ export default function SettingsPanel({
             <SettingsPageSlot title="Editor" hidden={activeCategory !== "editor"}><EditorSettings /></SettingsPageSlot>
             <SettingsPageSlot title="Terminal" hidden={activeCategory !== "terminal"}><TerminalSettings /></SettingsPageSlot>
             <SettingsPageSlot title="Agents" hidden={activeCategory !== "ai"}><AgentsSettings agent={agent} /></SettingsPageSlot>
+            <SettingsPageSlot title="Tools" hidden={activeCategory !== "tools"}><ToolsSettings settings={settings} onChange={onChange} /></SettingsPageSlot>
             <SettingsPageSlot title="Speech" hidden={activeCategory !== "speech"}><SpeechToTextSettings /></SettingsPageSlot>
             <SettingsPageSlot title="Remote" hidden={activeCategory !== "remote"}><RemoteSettings active={activeCategory === "remote"} /></SettingsPageSlot>
             <SettingsPageSlot title="General" hidden={activeCategory !== "general"}><GeneralSettings /></SettingsPageSlot>

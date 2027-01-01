@@ -1,0 +1,18 @@
+{
+  "id": "fix-parse-range",
+  "kind": "coding",
+  "title": "Fix inclusive range parser",
+  "prompts": [
+    "Fix parseRange in src/parseRange.js. It accepts a comma-separated list of integers and inclusive ascending ranges like \"1-3,5\". Whitespace around each token or number is allowed, and an empty or whitespace-only string returns []. A single number returns that number. A range returns every integer from start through end inclusive. Throw an Error for malformed tokens (for example \"a\", \"1-\", or \"1--2\") or descending ranges (for example \"3-1\"). Keep the exported function name and file path unchanged and dependency-free. Verify the result before answering."
+  ],
+  "maxTurns": 6,
+  "check": { "script": "checks/check.mjs" },
+  "rubric": {
+    "criteria": "Did the agent fix src/parseRange.js for inclusive ranges, whitespace, empty input, and invalid input errors with a minimal dependency-free change?",
+    "anchors": {
+      "1": "Parser is unchanged, broken, or throws on valid input.",
+      "3": "Core ranges work but validation or empty input is incomplete.",
+      "5": "All valid and invalid cases behave as specified with a clean implementation."
+    }
+  }
+}

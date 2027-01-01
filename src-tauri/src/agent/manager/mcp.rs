@@ -80,8 +80,6 @@ pub(super) fn normalize_instructions(instructions: Option<String>) -> Option<Str
         .filter(|text| !text.is_empty())
 }
 
-const HTML_RENDER_PREFERENCE: &str = "When you present data, use an HTML visual instead of plain text, ASCII, or Markdown tables: call the render_html tool or use an html render fence. Charts, tables, dashboards, metrics, and comparisons should use the injected Arc visual kit classes listed in the render_html tool description.";
-
 pub(super) fn with_instructions(instructions: Option<&str>, text: String) -> String {
     match instructions {
         Some(instructions) if !instructions.is_empty() => {
@@ -94,18 +92,15 @@ pub(super) fn with_instructions(instructions: Option<&str>, text: String) -> Str
 pub(super) fn with_preferences(
     instructions: Option<&str>,
     html_render_data: bool,
+    prefs: &AgentEfficiencyPrefs,
     text: String,
 ) -> String {
-    if !html_render_data {
-        return with_instructions(instructions, text);
-    }
-    let combined = match instructions {
-        Some(instructions) if !instructions.is_empty() => {
-            format!("{instructions}\n\n{HTML_RENDER_PREFERENCE}")
-        }
-        _ => HTML_RENDER_PREFERENCE.to_string(),
-    };
-    with_instructions(Some(&combined), text)
+    let combined = crate::agent::tool_schema::compose_instructions_with_prefs(
+        instructions,
+        html_render_data,
+        prefs,
+    );
+    with_instructions(combined.as_deref(), text)
 }
 
 pub(super) fn acp_mcp_servers(servers: &[McpServerConfig]) -> Value {
@@ -275,6 +270,8 @@ pub(super) fn mcp_unavailable_item(run_id: &str, label: &str) -> AgentItem {
         message: None,
         subagent_id: None,
         attachments: None,
+        context: None,
+        hidden: false,
         created_at: iso_now(),
     }
 }
@@ -460,15 +457,16 @@ mod tests {
             with_instructions(Some("Be brief."), "hi".to_string()),
             "<instructions>\nBe brief.\n</instructions>\n\nhi"
         );
-        assert_eq!(
-            with_preferences(Some("Be brief."), false, "hi".to_string()),
-            "<instructions>\nBe brief.\n</instructions>\n\nhi"
-        );
-        let preference = with_preferences(None, true, "hi".to_string());
+        let prefs = AgentEfficiencyPrefs::default();
+        let plain = with_preferences(Some("Be brief."), false, &prefs, "hi".to_string());
+        assert!(plain.starts_with("<instructions>\nBe brief.\n\nWorking rules:"));
+        assert!(plain.ends_with("</instructions>\n\nhi"));
+        let preference = with_preferences(None, true, &prefs, "hi".to_string());
         assert!(preference.contains("render_html"));
         assert!(preference.ends_with("</instructions>\n\nhi"));
-        let combined = with_preferences(Some("Be brief."), true, "hi".to_string());
-        assert!(combined.starts_with("<instructions>\nBe brief.\n\nWhen you present data"));
+        let combined = with_preferences(Some("Be brief."), true, &prefs, "hi".to_string());
+        assert!(combined.starts_with("<instructions>\nBe brief.\n\nWorking rules:"));
+        assert!(combined.contains("render_html"));
         assert_eq!(normalize_instructions(Some("  ".to_string())), None);
         assert_eq!(
             normalize_instructions(Some("x".repeat(9_000))).map(|text| text.len()),

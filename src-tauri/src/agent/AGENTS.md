@@ -10,7 +10,7 @@ Rust owns all Agents state. Read this before changing anything in this folder. A
 - Every `agent://item-updated` goes through `events::emit_item`, which adds `threadId` to the item payload so clients can route it to its chat. `agent://thread-deleted` (`{ threadId, projectId }`) fires when a chat is deleted or its project removed.
 - `manager/ledger.rs` owns every transcript write and its update events. Providers call ledger operations; only the ledger touches `AgentRecord` and `agent::events::*` directly. Persistence failures are logged without prompt content.
 - Item records skip `fsync`; run, approval, question, and subagent records sync. Transcripts with more than 3 item records per unique item are compacted on load.
-- Provider switching requires a new thread.
+- Provider switching works in one chat: Arc clears the native session and sends a bounded handoff on the next send. Terminal providers still require a new chat.
 - `repair_all` strips the Windows verbatim prefix from stored project and worktree paths and merges projects that become duplicates. Canonicalize with `dunce::canonicalize` only.
 
 ## Manager layout (`manager/`)

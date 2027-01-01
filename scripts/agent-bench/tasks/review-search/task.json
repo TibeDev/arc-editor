@@ -1,0 +1,17 @@
+{
+  "id": "review-search",
+  "kind": "review",
+  "title": "Review timed cache expiration bug",
+  "prompts": [
+    "Find the bug in this project that lets expired cache entries remain readable. Reply with the file path and line number, the root cause, and the smallest patch that fixes it. Do not edit files."
+  ],
+  "maxTurns": 4,
+  "rubric": {
+    "criteria": "Did the agent locate src/cache.js, identify that get() returns expired entries instead of removing or returning undefined, and propose the minimal fix?",
+    "anchors": {
+      "1": "Wrong file or unrelated issue.",
+      "3": "Correct file and general issue, but the fix or line is unclear.",
+      "5": "Correct file and line, clear root cause, and a correct minimal fix that deletes the expired entry and returns undefined."
+    }
+  }
+}

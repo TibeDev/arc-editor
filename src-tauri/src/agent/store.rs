@@ -10,8 +10,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use super::ids::now_millis;
 use super::types::{
     AgentApproval, AgentFolder, AgentItem, AgentModel, AgentProject, AgentProviderInstance,
-    AgentQuestion, AgentRun, AgentSubagent, AgentThread,
+    AgentQuestion, AgentRun, AgentSubagent, AgentThread, AgentUsageEvent, AgentUsageRecord,
 };
+use super::usage::UsageLogEntry;
 use crate::fsutil::{write_private_file, write_private_file_with};
 use crate::sync::MutexExt;
 
@@ -332,6 +333,98 @@ impl AgentStore {
         Ok(self.threads_dir.join(format!("{thread_id}.jsonl")))
     }
 
+    pub fn usage_path(&self, thread_id: &str) -> Result<PathBuf, String> {
+        let base = self.thread_path(thread_id)?;
+        Ok(base.with_file_name(format!("{thread_id}.usage.jsonl")))
+    }
+
+    fn append_usage_entry(&self, thread_id: &str, entry: &UsageLogEntry) -> Result<(), String> {
+        if self.ephemeral.lock_or_recover().contains(thread_id) {
+            return Ok(());
+        }
+        let path = self.usage_path(thread_id)?;
+        let line = serde_json::to_string(entry)
+            .map_err(|error| format!("Could not serialize usage record: {error}"))?;
+        let mut options = OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&path)
+            .map_err(|error| format!("Could not open usage log: {error}"))?;
+        file.write_all(line.as_bytes())
+            .and_then(|_| file.write_all(b"\n"))
+            .map_err(|error| format!("Could not append usage log: {error}"))
+    }
+
+    pub fn append_usage(&self, thread_id: &str, record: &AgentUsageRecord) -> Result<(), String> {
+        self.append_usage_entry(
+            thread_id,
+            &UsageLogEntry::Record {
+                record: record.clone(),
+            },
+        )
+    }
+
+    pub fn append_usage_event(
+        &self,
+        thread_id: &str,
+        event: &AgentUsageEvent,
+    ) -> Result<(), String> {
+        self.append_usage_entry(
+            thread_id,
+            &UsageLogEntry::Event {
+                event: event.clone(),
+            },
+        )
+    }
+
+    pub fn read_usage(
+        &self,
+        thread_id: &str,
+    ) -> Result<(Vec<AgentUsageRecord>, Vec<AgentUsageEvent>), String> {
+        let path = self.usage_path(thread_id)?;
+        if !path.exists() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let file =
+            fs::File::open(&path).map_err(|error| format!("Could not read usage log: {error}"))?;
+        let mut records: Vec<AgentUsageRecord> = Vec::new();
+        let mut record_index: HashMap<String, usize> = HashMap::new();
+        let mut events: Vec<AgentUsageEvent> = Vec::new();
+        let mut event_index: HashMap<String, usize> = HashMap::new();
+        for line in BufReader::new(file).lines() {
+            let Ok(line) = line else { continue };
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<UsageLogEntry>(line) {
+                Ok(UsageLogEntry::Record { record }) => {
+                    if let Some(index) = record_index.get(&record.id).copied() {
+                        records[index] = record;
+                    } else {
+                        record_index.insert(record.id.clone(), records.len());
+                        records.push(record);
+                    }
+                }
+                Ok(UsageLogEntry::Event { event }) => {
+                    if let Some(index) = event_index.get(&event.id).copied() {
+                        events[index] = event;
+                    } else {
+                        event_index.insert(event.id.clone(), events.len());
+                        events.push(event);
+                    }
+                }
+                Err(error) => eprintln!("[agent] event=corrupt_usage_line error={error}"),
+            }
+        }
+        Ok((records, events))
+    }
+
     pub fn append_record(&self, thread_id: &str, record: &AgentRecord) -> Result<(), String> {
         match record {
             AgentRecord::Item { item } => {
@@ -542,6 +635,10 @@ impl AgentStore {
             fs::remove_file(&path)
                 .map_err(|error| format!("Could not delete transcript: {error}"))?;
         }
+        let usage = self.usage_path(thread_id)?;
+        if usage.exists() {
+            let _ = fs::remove_file(&usage);
+        }
         Ok(())
     }
 }
@@ -681,6 +778,7 @@ mod tests {
             started_at: "2026-01-01T00:00:00.000Z".into(),
             ended_at: None,
             error: None,
+            hidden: false,
         };
         store
             .append_record("thread-1", &AgentRecord::Run { run: run.clone() })
@@ -715,6 +813,8 @@ mod tests {
             message: None,
             subagent_id: None,
             attachments: None,
+            context: None,
+            hidden: false,
             created_at: "2026-01-01T00:00:00.000Z".into(),
         }
     }
@@ -755,6 +855,7 @@ mod tests {
             started_at: "2026-01-01T00:00:00.000Z".into(),
             ended_at: Some("2026-01-01T00:00:01.000Z".into()),
             error: None,
+            hidden: false,
         };
         store
             .append_record("thread-1", &AgentRecord::Run { run })
@@ -837,6 +938,7 @@ mod tests {
             started_at: "2026-01-01T00:00:00.000Z".into(),
             ended_at: None,
             error: None,
+            hidden: false,
         };
         let mut records = vec![AgentRecord::Run { run }];
         for index in 0..10 {

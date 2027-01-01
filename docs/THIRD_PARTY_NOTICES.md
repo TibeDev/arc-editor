@@ -117,3 +117,14 @@ Speech models are not bundled. Arc downloads one only after the user agrees, fro
 - `csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17` (Zipformer Small): Apache-2.0
 - `csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26` (Zipformer): Apache-2.0
 - `csukuangfj/sherpa-onnx-whisper-tiny.en` (OpenAI Whisper tiny.en exported to ONNX): MIT, Copyright (c) 2022 OpenAI
+
+
+## Managed external tools
+
+Arc can download and manage these curated tools under its app data directory when the user asks. Arc does not bundle them. Each download is pinned to a release asset and verified by SHA-256 before installation; the previous Arc-managed version is kept for rollback.
+
+- ripgrep 16.0.0: MIT. Source: <https://github.com/BurntSushi/ripgrep>
+- ast-grep 0.51.4: MIT. Source: <https://github.com/ast-grep/ast-grep>
+- rtk 1.4.0 (rtk-oss CLI edition): Apache-2.0. Source: <https://github.com/rtk-ai/rtk>
+- Downshift 0.52.2: Apache-2.0. Source: <https://github.com/tiagovilasboas/downshift>
+- Sift 0.4.0: MIT. Source: <https://github.com/ctxrs/sift>

@@ -383,6 +383,7 @@ pub(in crate::agent::manager) fn flush_pending(
     for (thread_id, subagent_id, item_id, delta, reasoning) in entries {
         ensure_thread_loaded(&mut state, &thread_id);
         let run_id = active_run_id(&state, &thread_id).unwrap_or_default();
+        let hidden = preflight_active(&state, &thread_id);
         let items = state.items.entry(thread_id.clone()).or_default();
         let index = items
             .iter()
@@ -401,6 +402,8 @@ pub(in crate::agent::manager) fn flush_pending(
                     message: None,
                     subagent_id,
                     attachments: None,
+                    context: None,
+                    hidden,
                     created_at: iso_now(),
                 });
                 items.len() - 1
@@ -413,7 +416,7 @@ pub(in crate::agent::manager) fn flush_pending(
         target.get_or_insert_with(String::new).push_str(&delta);
         let item = items[index].clone();
         trim_items(items);
-        if state.store.stream_item(&thread_id, &item) {
+        if state.store.stream_item(&thread_id, &item) && !item.hidden {
             events::emit_item(sink, &thread_id, &item);
         }
     }
@@ -588,6 +591,8 @@ pub(in crate::agent::manager) fn apply_subagent_event(
                     message: None,
                     subagent_id: None,
                     attachments: None,
+                    context: None,
+                    hidden: false,
                     created_at: iso_now(),
                 },
             );
@@ -615,6 +620,8 @@ pub(in crate::agent::manager) fn apply_subagent_event(
                     message: None,
                     subagent_id: None,
                     attachments: None,
+                    context: None,
+                    hidden: false,
                     created_at: iso_now(),
                 },
             );
@@ -714,10 +721,15 @@ pub(in crate::agent::manager) fn apply_event(
                 state.user_message_ids.insert(message_id.to_string());
             }
             if role == "assistant" {
-                if let Some(tokens) = info.get("tokens") {
-                    if let Some(usage) = opencode_context_usage(tokens) {
+                #[cfg(all(feature = "agent-bench", debug_assertions))]
+                crate::agent::bench_usage::record_opencode_message(info, session);
+                if let Some((step_id, metrics)) =
+                    crate::agent::usage::opencode_v1_usage(info, session)
+                {
+                    if let Some(usage) = metrics.context_usage() {
                         set_thread_context_usage(sink, &mut state, &thread_id, usage);
                     }
+                    record_usage(sink, &mut state, &thread_id, step_id, metrics);
                 }
             }
         }
@@ -891,6 +903,9 @@ pub(in crate::agent::manager) fn apply_event(
             resolve_question_by_request(sink, &mut state, request_id, status);
         }
         "session.compacted" => {
+            #[cfg(all(feature = "agent-bench", debug_assertions))]
+            crate::agent::bench_usage::record_event("compaction", "opencode", session);
+            record_usage_event(sink, &mut state, &thread_id, "compaction", None);
             let item = AgentItem {
                 id: new_id("info"),
                 run_id,
@@ -904,6 +919,8 @@ pub(in crate::agent::manager) fn apply_event(
                 message: None,
                 subagent_id: None,
                 attachments: None,
+                context: None,
+                hidden: false,
                 created_at: iso_now(),
             };
             append_item(sink, &mut state, &thread_id, item);
@@ -927,6 +944,8 @@ pub(in crate::agent::manager) fn apply_event(
                 message: None,
                 subagent_id: None,
                 attachments: None,
+                context: None,
+                hidden: false,
                 created_at: iso_now(),
             };
             append_item(sink, &mut state, &thread_id, item);
