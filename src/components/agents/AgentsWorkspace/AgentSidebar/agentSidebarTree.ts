@@ -33,6 +33,7 @@ export function buildProjectTree(
       thread.projectId !== projectId ||
       !thread.hasMessages ||
       thread.archivedAt ||
+      thread.closedAt ||
       thread.uiStatus === "working"
     ) {
       continue;
@@ -81,6 +82,7 @@ export function activeWorkingThreads(threads: AgentThreadSummary[]) {
       (thread) =>
         thread.hasMessages &&
         !thread.archivedAt &&
+        !thread.closedAt &&
         thread.uiStatus === "working",
     )
     .sort(byRecent);

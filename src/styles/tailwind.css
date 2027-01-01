@@ -111,7 +111,6 @@
   --duration-stagger: var(--motion-stagger);
 
   --animate-agents-sidebar: agents-sidebar-in var(--motion-fast) var(--ease-standard) both;
-  --animate-agents-thread-move: agents-thread-move var(--motion-base) var(--ease-standard) both;
   --animate-agents-drawer: ui-drawer-in var(--motion-fast) var(--ease-standard) both;
 
   --z-index-content: var(--z-content);

@@ -214,6 +214,9 @@ pub async fn agent_terminal_launch(
         if thread.archived_at.is_some() {
             return Err("Unarchive this chat before opening its terminal.".to_string());
         }
+        if thread.closed_at.is_some() {
+            return Err("Reopen this chat before opening its terminal.".to_string());
+        }
         if !project_trusted(&state, &thread.project_id) {
             return Err("Grant trust to this project before starting a terminal.".to_string());
         }

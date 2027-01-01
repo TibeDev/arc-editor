@@ -67,6 +67,7 @@ export type AgentThread = {
   updatedAt: string;
   lastVisitedAt?: string;
   archivedAt?: string;
+  closedAt?: string;
   folderId?: string;
   sortOrder: number;
   contextUsage?: AgentContextUsage;
@@ -96,6 +97,7 @@ export type AgentThreadSummary = Pick<
   | "worktreePath"
   | "updatedAt"
   | "archivedAt"
+  | "closedAt"
   | "lastVisitedAt"
   | "folderId"
   | "sortOrder"

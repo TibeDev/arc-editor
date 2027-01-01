@@ -489,7 +489,12 @@ export default function AgentsWorkspace({
 
   const projectThreadIds = new Set(
     state.threads
-      .filter((thread) => thread.projectId === state.activeProjectId && !thread.archivedAt)
+      .filter(
+        (thread) =>
+          thread.projectId === state.activeProjectId &&
+          !thread.archivedAt &&
+          !thread.closedAt,
+      )
       .map((thread) => thread.id),
   );
   const storedPaneLayout = activeProject ? paneLayouts[activeProject.id] : undefined;
@@ -614,6 +619,7 @@ export default function AgentsWorkspace({
       (thread) =>
         thread.projectId === projectId &&
         !thread.archivedAt &&
+        !thread.closedAt &&
         !thread.hasMessages,
     );
     let threadId: string | null = null;
@@ -990,6 +996,12 @@ export default function AgentsWorkspace({
             }
             onArchiveThread={(threadId, archived) =>
               void store.archiveThread(threadId, archived)
+            }
+            onCloseThread={(threadId, closed) =>
+              void store.closeThread(threadId, closed)
+            }
+            onMoveThread={(threadId, projectId, folderId) =>
+              void store.moveThread(threadId, projectId, folderId)
             }
             onCreateFolder={async (projectId) =>
               (await store.createFolder(projectId))?.id ?? null

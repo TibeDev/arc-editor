@@ -80,6 +80,7 @@ mod tests {
             updated_at: "2026-01-01T00:00:00.000Z".into(),
             last_visited_at: None,
             archived_at: None,
+            closed_at: None,
             pinned_at: None,
             folder_id: None,
             sort_order: 0.0,

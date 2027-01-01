@@ -62,6 +62,7 @@ describe("buildProjectTree", () => {
     const threads = [
       thread("idle"),
       thread("archived", { archivedAt: "2026-01-02T00:00:00.000Z" }),
+      thread("closed", { closedAt: "2026-01-02T00:00:00.000Z" }),
       thread("working", { uiStatus: "working" }),
       thread("waiting", { uiStatus: "needs-input" }),
       thread("empty", { hasMessages: false }),
@@ -89,6 +90,7 @@ describe("activeWorkingThreads", () => {
       thread("waiting", { uiStatus: "needs-input" }),
       thread("idle"),
       thread("archived", { uiStatus: "working", archivedAt: "2026-01-02T00:00:00.000Z" }),
+      thread("closed", { uiStatus: "working", closedAt: "2026-01-02T00:00:00.000Z" }),
     ]);
     expect(threads.map((entry) => entry.id)).toEqual(["working-new", "working-old"]);
   });

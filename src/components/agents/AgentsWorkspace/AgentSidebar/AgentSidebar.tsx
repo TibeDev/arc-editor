@@ -1,8 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import { useSidebarThreadMotion } from "./useSidebarThreadMotion";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  ReactNode,
+} from "react";
 import {
   Archive,
+  CircleCheck,
   ChevronDown,
   ChevronRight,
   Ellipsis,
@@ -91,9 +101,32 @@ function formatElapsedShort(iso: string): string {
   return `${Math.floor(seconds / 3600)}h`;
 }
 
+const setNativeDragImage = (
+  event: ReactDragEvent<HTMLElement>,
+  source: Element | null,
+) => {
+  const transfer = event.dataTransfer;
+  if (!transfer || !source || typeof transfer.setDragImage !== "function") {
+    return;
+  }
+  transfer.setDragImage(source, 0, 0);
+};
+
 type Dragging =
   | { kind: "thread"; threadId: string }
   | { kind: "folder"; folderId: string };
+
+type DropTarget =
+  | { kind: "section"; section: "closed" | "archived" }
+  | { kind: "folder"; projectId: string; folderId: string; after: boolean }
+  | {
+      kind: "thread";
+      projectId: string;
+      threadId: string;
+      folderId?: string;
+      after: boolean;
+    }
+  | { kind: "project"; projectId: string };
 
 function ThreadBranch({
   root,
@@ -146,7 +179,11 @@ function ProjectActions({
   });
   return (
     <span
-      className={`agents-project-actions relative inline-flex items-center flex-none transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 ${open ? "opacity-100" : "opacity-0"}`}
+      className={`agents-project-actions relative inline-flex items-center flex-none transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 ${
+        open
+          ? "opacity-100"
+          : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-focus-within:pointer-events-auto"
+      }`}
       ref={rootRef}
     >
       <IconButton
@@ -269,7 +306,7 @@ function FolderActions({
       <IconButton
         ref={triggerRef}
         label={`${folder.name} actions`}
-        className="agents-folder-menu-button opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
+        className="agents-folder-menu-button pointer-events-none opacity-0 transition-opacity duration-fast ease-standard group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -342,6 +379,8 @@ export default function AgentSidebar({
   onDeleteThread,
   onRenameThread,
   onArchiveThread,
+  onCloseThread,
+  onMoveThread,
   onCreateFolder,
   onRenameFolder,
   onDeleteFolder,
@@ -376,6 +415,12 @@ export default function AgentSidebar({
   onDeleteThread: (threadId: string) => void | Promise<void>;
   onRenameThread: (threadId: string, title: string) => void;
   onArchiveThread: (threadId: string, archived: boolean) => void;
+  onCloseThread?: (threadId: string, closed: boolean) => void | Promise<void>;
+  onMoveThread?: (
+    threadId: string,
+    projectId: string,
+    folderId?: string,
+  ) => void | Promise<void>;
   onCreateFolder: (projectId: string) => Promise<string | null>;
   onRenameFolder: (folderId: string, name: string) => void;
   onDeleteFolder: (folderId: string) => void;
@@ -437,6 +482,7 @@ export default function AgentSidebar({
     });
   };
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [closedOpen, setClosedOpen] = useState(false);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(
     new Set(),
   );
@@ -455,6 +501,8 @@ export default function AgentSidebar({
   } | null>(null);
   const [folderDrop, setFolderDrop] = useState<string | null>(null);
   const [projectDrop, setProjectDrop] = useState<string | null>(null);
+  const [archivedDrop, setArchivedDrop] = useState(false);
+  const [closedDrop, setClosedDrop] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     threadId: string;
     x: number;
@@ -478,7 +526,10 @@ export default function AgentSidebar({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuReturnFocusRef = useRef<HTMLElement | null>(null);
   const sidebarRef = useRef<HTMLElement>(null);
-  useSidebarThreadMotion(sidebarRef);
+  const dragSourceRef = useRef<HTMLElement | null>(null);
+  const dragPlaceholderRef = useRef<HTMLElement | null>(null);
+  const dragOffsetRef = useRef<{ x: number; y: number } | null>(null);
+  const nativeDragImageRef = useRef<HTMLDivElement>(null);
   const search = query.trim().toLowerCase();
 
   useAnchoredPopover({
@@ -568,14 +619,24 @@ export default function AgentSidebar({
     [threads],
   );
 
-  const archivedChats = useMemo(
-    () =>
-      threads.filter(
-        (thread) =>
-          thread.archivedAt &&
-          (!search || thread.title.toLowerCase().includes(search)),
-      ),
-    [threads, search],
+  const matchesSearch = (thread: AgentThreadSummary) =>
+    !search ||
+    thread.title.toLowerCase().includes(search) ||
+    Boolean(
+      projects
+        .find((project) => project.id === thread.projectId)
+        ?.name.toLowerCase()
+        .includes(search),
+    );
+
+  const archivedChats = threads.filter(
+    (thread) =>
+      thread.archivedAt && !thread.closedAt && matchesSearch(thread),
+  );
+
+  const closedChats = threads.filter(
+    (thread) =>
+      thread.closedAt && !thread.archivedAt && matchesSearch(thread),
   );
 
   const projectForThread = (thread: AgentThreadSummary) =>
@@ -656,6 +717,23 @@ export default function AgentSidebar({
     onDeleteFolder(folder.id);
   };
 
+  const confirmClearSection = async (
+    kind: "closed" | "archived",
+    list: AgentThreadSummary[],
+  ) => {
+    const label = kind === "closed" ? "closed" : "archived";
+    const choice = await showArcDialog({
+      title: `Clear ${label} chats?`,
+      message: `Delete ${list.length} ${label} ${list.length === 1 ? "chat" : "chats"}? Their transcripts and worktree changes will be discarded.`,
+      buttons: [
+        { label: "Cancel", value: "cancel" },
+        { label: "Clear", value: "clear", primary: true, danger: true },
+      ],
+    });
+    if (choice !== "clear") return;
+    for (const thread of list) await onDeleteThread(thread.id);
+  };
+
   const confirmRemoveProject = async (project: AgentProject) => {
     const choice = await showArcDialog({
       title: "Remove project?",
@@ -699,35 +777,388 @@ export default function AgentSidebar({
     });
   };
 
-  const clearDrag = () => {
+  const startDragSource = (
+    event: ReactDragEvent<HTMLElement>,
+    source: HTMLElement | null,
+  ) => {
+    setNativeDragImage(event, nativeDragImageRef.current);
+    if (!source) return;
+    const rect = source.getBoundingClientRect();
+    const placeholder = document.createElement("li");
+    placeholder.className = "agents-drag-placeholder";
+    placeholder.setAttribute("aria-hidden", "true");
+    if (rect.width) placeholder.style.width = `${rect.width}px`;
+    if (rect.height) placeholder.style.height = `${rect.height}px`;
+    source.parentNode?.insertBefore(placeholder, source);
+    const host = source.closest<HTMLElement>(".app-shell") ?? document.body;
+    dragSourceRef.current = source;
+    dragPlaceholderRef.current = placeholder;
+    dragOffsetRef.current = {
+      x: event.clientX && rect.width ? event.clientX - rect.left : rect.width / 2,
+      y: event.clientY && rect.height ? event.clientY - rect.top : rect.height / 2,
+    };
+    source.style.position = "fixed";
+    source.style.top = "0";
+    source.style.left = "0";
+    source.style.margin = "0";
+    if (rect.width) source.style.width = `${rect.width}px`;
+    if (rect.height) source.style.height = `${rect.height}px`;
+    source.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
+    host.append(source);
+  };
+
+  const clearDrag = useCallback(() => {
+    const source = dragSourceRef.current;
+    const placeholder = dragPlaceholderRef.current;
+    if (source) {
+      source.style.removeProperty("transform");
+      source.style.removeProperty("width");
+      source.style.removeProperty("height");
+      source.style.removeProperty("position");
+      source.style.removeProperty("top");
+      source.style.removeProperty("left");
+      source.style.removeProperty("margin");
+      if (placeholder?.parentNode) {
+        placeholder.parentNode.insertBefore(source, placeholder);
+      }
+    }
+    placeholder?.remove();
+    dragSourceRef.current = null;
+    dragPlaceholderRef.current = null;
+    dragOffsetRef.current = null;
     setDragging(null);
     setDropHint(null);
     setFolderDrop(null);
     setProjectDrop(null);
-  };
+    setArchivedDrop(false);
+    setClosedDrop(false);
+  }, []);
 
-  const projectTree = (projectId: string) =>
-    buildProjectTree(projectId, grouped.get(projectId) ?? [], folders);
 
-  const reorderThread = (
-    projectId: string,
-    threadId: string,
-    target: ThreadDropTarget,
-  ) => {
-    const next = moveThread(projectTree(projectId), threadId, target);
-    onApplyOrder(projectId, flattenOrder(next));
-  };
 
-  const reorderFolder = (
-    projectId: string,
-    folderId: string,
-    target:
-      | { kind: "folder"; folderId: string; after: boolean }
-      | { kind: "thread"; threadId: string; after: boolean },
-  ) => {
-    const next = moveFolder(projectTree(projectId), folderId, target);
-    onApplyOrder(projectId, flattenOrder(next));
-  };
+  const projectTree = useCallback(
+    (projectId: string) =>
+      buildProjectTree(projectId, grouped.get(projectId) ?? [], folders),
+    [grouped, folders],
+  );
+
+  const reorderThread = useCallback(
+    (
+      projectId: string,
+      threadId: string,
+      target: ThreadDropTarget,
+    ) => {
+      const next = moveThread(projectTree(projectId), threadId, target);
+      onApplyOrder(projectId, flattenOrder(next));
+    },
+    [onApplyOrder, projectTree],
+  );
+
+  const reorderFolder = useCallback(
+    (
+      projectId: string,
+      folderId: string,
+      target:
+        | { kind: "folder"; folderId: string; after: boolean }
+        | { kind: "thread"; threadId: string; after: boolean },
+    ) => {
+      const next = moveFolder(projectTree(projectId), folderId, target);
+      onApplyOrder(projectId, flattenOrder(next));
+    },
+    [onApplyOrder, projectTree],
+  );
+
+  const moveThreadFromDrop = useCallback(
+    (
+      targetProjectId: string,
+      targetFolderId: string | undefined,
+      target: ThreadDropTarget,
+    ) => {
+      if (dragging?.kind !== "thread") return;
+      const thread = threads.find((entry) => entry.id === dragging.threadId);
+      if (
+        thread &&
+        (thread.archivedAt ||
+          thread.closedAt ||
+          thread.projectId !== targetProjectId)
+      ) {
+        void onMoveThread?.(thread.id, targetProjectId, targetFolderId);
+      } else {
+        reorderThread(targetProjectId, dragging.threadId, target);
+      }
+      clearDrag();
+    },
+    [clearDrag, dragging, onMoveThread, reorderThread, threads],
+  );
+
+  const dragActionsRef = useRef<{
+    threads: AgentThreadSummary[];
+    onArchiveThread: (threadId: string, archived: boolean) => void;
+    onCloseThread?: (threadId: string, closed: boolean) => void | Promise<void>;
+    moveThreadFromDrop: (
+      targetProjectId: string,
+      targetFolderId: string | undefined,
+      target: ThreadDropTarget,
+    ) => void;
+    reorderFolder: (
+      projectId: string,
+      folderId: string,
+      target:
+        | { kind: "folder"; folderId: string; after: boolean }
+        | { kind: "thread"; threadId: string; after: boolean },
+    ) => void;
+  } | null>(null);
+  useEffect(() => {
+    dragActionsRef.current = {
+      threads,
+      onArchiveThread,
+      onCloseThread,
+      moveThreadFromDrop,
+      reorderFolder,
+    };
+  }, [threads, onArchiveThread, onCloseThread, moveThreadFromDrop, reorderFolder]);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const actions = dragActionsRef.current;
+    if (!actions) return;
+    const root = document.documentElement;
+    root.classList.add("agents-dragging");
+    const applyTransform = (clientX: number, clientY: number) => {
+      const source = dragSourceRef.current;
+      const offset = dragOffsetRef.current;
+      if (!source || !offset) return;
+      source.style.transform = `translate3d(${clientX - offset.x}px, ${clientY - offset.y}px, 0)`;
+    };
+    const resolveTarget = (
+      clientX: number,
+      clientY: number,
+    ): DropTarget | null => {
+      if (typeof document.elementsFromPoint !== "function") return null;
+      const sidebar = sidebarRef.current;
+      if (!sidebar) return null;
+      const source = dragSourceRef.current;
+      for (const node of document.elementsFromPoint(clientX, clientY)) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (source?.contains(node)) continue;
+        if (!sidebar.contains(node)) continue;
+        const sectionElement = node.closest<HTMLElement>("[data-section-kind]");
+        if (sectionElement) {
+          if (dragging.kind !== "thread") return null;
+          const kind = sectionElement.dataset.sectionKind;
+          if (kind === "closed" || kind === "archived") {
+            return { kind: "section", section: kind };
+          }
+          return null;
+        }
+        if (dragging.kind === "thread") {
+          const rootDrop = node.closest<HTMLElement>("[data-root-project-id]");
+          if (rootDrop?.dataset.rootProjectId) {
+            return { kind: "project", projectId: rootDrop.dataset.rootProjectId };
+          }
+        }
+        const folderRow = node.closest<HTMLElement>("[data-folder-id]");
+        if (folderRow?.dataset.folderId && folderRow.dataset.projectId) {
+          if (
+            dragging.kind === "folder" &&
+            dragging.folderId === folderRow.dataset.folderId
+          ) {
+            continue;
+          }
+          const rect = folderRow.getBoundingClientRect();
+          return {
+            kind: "folder",
+            projectId: folderRow.dataset.projectId,
+            folderId: folderRow.dataset.folderId,
+            after: clientY > rect.top + rect.height / 2,
+          };
+        }
+        const threadItem = node.closest<HTMLElement>(
+          ".agents-thread-item[data-thread-id]",
+        );
+        if (threadItem && !threadItem.closest(".agents-active-working")) {
+          const threadId = threadItem.dataset.threadId;
+          const target = threadId
+            ? actions.threads.find((entry) => entry.id === threadId)
+            : undefined;
+          if (target) {
+            if (dragging.kind === "folder" && target.folderId) continue;
+            const rect = threadItem.getBoundingClientRect();
+            return {
+              kind: "thread",
+              projectId: target.projectId,
+              threadId: target.id,
+              folderId: target.folderId,
+              after: clientY > rect.top + rect.height / 2,
+            };
+          }
+        }
+        if (dragging.kind === "thread") {
+          const projectRow = node.closest<HTMLElement>("[data-project-id]");
+          if (projectRow?.dataset.projectId) {
+            return { kind: "project", projectId: projectRow.dataset.projectId };
+          }
+        }
+      }
+      return null;
+    };
+    let feedbackKey = "";
+    const setFeedback = (target: DropTarget | null) => {
+      const key = !target
+        ? ""
+        : target.kind === "section"
+          ? `section:${target.section}`
+          : target.kind === "project"
+            ? `project:${target.projectId}`
+            : target.kind === "folder"
+              ? `folder:${target.folderId}:${target.after}`
+              : `thread:${target.threadId}:${target.after}`;
+      if (key === feedbackKey) return;
+      feedbackKey = key;
+      setDropHint(null);
+      setFolderDrop(null);
+      setProjectDrop(null);
+      setArchivedDrop(false);
+      setClosedDrop(false);
+      if (!target) return;
+      if (target.kind === "section") {
+        if (target.section === "closed") setClosedDrop(true);
+        else setArchivedDrop(true);
+      } else if (target.kind === "project") {
+        setProjectDrop(target.projectId);
+      } else if (target.kind === "folder") {
+        if (dragging.kind === "thread") {
+          setFolderDrop(target.folderId);
+        } else {
+          setDropHint({
+            key: `folder:${target.folderId}`,
+            position: target.after ? "after" : "before",
+          });
+        }
+      } else {
+        setDropHint({
+          key: `thread:${target.threadId}`,
+          position: target.after ? "after" : "before",
+        });
+      }
+    };
+    const performDrop = (target: DropTarget) => {
+      if (target.kind === "section") {
+        if (dragging.kind !== "thread") return;
+        const thread = actions.threads.find((entry) => entry.id === dragging.threadId);
+        if (target.section === "closed" && !thread?.closedAt) {
+          void actions.onCloseThread?.(dragging.threadId, true);
+        } else if (target.section === "archived" && !thread?.archivedAt) {
+          actions.onArchiveThread(dragging.threadId, true);
+        }
+        return;
+      }
+      if (target.kind === "project") {
+        if (dragging.kind === "thread") {
+          actions.moveThreadFromDrop(target.projectId, undefined, { kind: "root-end" });
+        }
+        return;
+      }
+      if (target.kind === "folder") {
+        if (dragging.kind === "thread") {
+          setCollapsedFolders((current) => {
+            const next = new Set(current);
+            next.delete(target.folderId);
+            return next;
+          });
+          actions.moveThreadFromDrop(target.projectId, target.folderId, {
+            kind: "folder",
+            folderId: target.folderId,
+          });
+        } else {
+          actions.reorderFolder(target.projectId, dragging.folderId, {
+            kind: "folder",
+            folderId: target.folderId,
+            after: target.after,
+          });
+        }
+        return;
+      }
+      if (dragging.kind === "thread") {
+        actions.moveThreadFromDrop(target.projectId, target.folderId, {
+          kind: "thread",
+          threadId: target.threadId,
+          after: target.after,
+        });
+      } else {
+        actions.reorderFolder(target.projectId, dragging.folderId, {
+          kind: "thread",
+          threadId: target.threadId,
+          after: target.after,
+        });
+      }
+    };
+    const handleDrag = (event: Event) => {
+      const dragEvent = event as DragEvent;
+      if (
+        typeof dragEvent.clientY !== "number" ||
+        typeof dragEvent.clientX !== "number"
+      ) {
+        return;
+      }
+      applyTransform(dragEvent.clientX, dragEvent.clientY);
+      const target = resolveTarget(dragEvent.clientX, dragEvent.clientY);
+      if (target) {
+        dragEvent.preventDefault();
+        dragEvent.stopPropagation();
+        if (dragEvent.dataTransfer) dragEvent.dataTransfer.dropEffect = "move";
+      }
+      setFeedback(target);
+    };
+    const handleDragEnter = (event: Event) => {
+      const dragEvent = event as DragEvent;
+      if (
+        typeof dragEvent.clientY !== "number" ||
+        typeof dragEvent.clientX !== "number"
+      ) {
+        return;
+      }
+      const target = resolveTarget(dragEvent.clientX, dragEvent.clientY);
+      if (target) {
+        dragEvent.preventDefault();
+        dragEvent.stopPropagation();
+        if (dragEvent.dataTransfer) dragEvent.dataTransfer.dropEffect = "move";
+      }
+    };
+    const handleDrop = (event: Event) => {
+      const dragEvent = event as DragEvent;
+      if (
+        typeof dragEvent.clientY !== "number" ||
+        typeof dragEvent.clientX !== "number"
+      ) {
+        return;
+      }
+      const target = resolveTarget(dragEvent.clientX, dragEvent.clientY);
+      if (!target) {
+        setFeedback(null);
+        return;
+      }
+      dragEvent.preventDefault();
+      dragEvent.stopPropagation();
+      performDrop(target);
+      setFeedback(null);
+      clearDrag();
+    };
+    const handleDragEnd = () => clearDrag();
+    window.addEventListener("dragenter", handleDragEnter, true);
+    window.addEventListener("dragover", handleDrag, true);
+    window.addEventListener("drag", handleDrag, true);
+    window.addEventListener("drop", handleDrop, true);
+    window.addEventListener("dragend", handleDragEnd, true);
+    return () => {
+      root.classList.remove("agents-dragging");
+      window.removeEventListener("dragenter", handleDragEnter, true);
+      window.removeEventListener("dragover", handleDrag, true);
+      window.removeEventListener("drag", handleDrag, true);
+      window.removeEventListener("drop", handleDrop, true);
+      window.removeEventListener("dragend", handleDragEnd, true);
+    };
+  }, [dragging, clearDrag]);
 
   const openThread = (thread: AgentThreadSummary) => {
     if (thread.folderId) rememberFolder(thread.projectId, thread.folderId);
@@ -755,6 +1186,7 @@ export default function AgentSidebar({
         <li key={thread.id} className="agents-thread-item active relative flex items-center gap-0.5 rounded-lg">
           <input
             ref={focusOnMount}
+            aria-label="Chat name"
             className="agents-thread-rename-input flex-1 min-w-0 [html_&]:h-control-lg [html_&]:rounded-lg [html_&]:border-app-accent my-px px-sm py-xs border outline-hidden! bg-app-input text-app-text font-ui text-md focus-visible:outline-hidden! [html_&]:focus-visible:border-app-accent [html_&]:enabled:hover:border-app-accent"
             value={renameValue}
             onChange={(event) => setRenameValue(event.target.value)}
@@ -786,6 +1218,8 @@ export default function AgentSidebar({
         subagent.status === "waiting" ||
         subagent.status === "unknown",
     );
+    const draggingThis =
+      dragging?.kind === "thread" && dragging.threadId === thread.id;
     const inSection = options.inSection ?? false;
     const rootLevel = options.rootLevel ?? false;
     const inSublist = options.inSublist ?? false;
@@ -820,9 +1254,9 @@ export default function AgentSidebar({
           "agents-thread-item relative flex gap-0.5 rounded-lg",
           subagents.length || promptCount ? "flex-col items-stretch" : "items-center",
           thread.id === activeThreadId ? "active" : "",
+          draggingThis ? "agents-drag-item-floating" : "",
           subagents.length ? "agents-thread-item-has-subagents" : "",
           promptCount ? "agents-thread-item-has-prompt" : "",
-          "[&.agents-thread-move-ghost]:fixed [&.agents-thread-move-ghost]:z-popover [&.agents-thread-move-ghost]:m-0 [&.agents-thread-move-ghost]:pointer-events-none [&.agents-thread-item-moving]:animate-agents-thread-move [&.agents-thread-move-ghost]:animate-agents-thread-move",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -843,11 +1277,6 @@ export default function AgentSidebar({
             thread.id === activeThreadId ? "active bg-app-selected hover:bg-app-selected" : "",
             contextMenu?.threadId === thread.id ? "menu-open" : "",
             hint ? `agents-drop-${hint}` : "",
-            hint === "before"
-              ? "shadow-[inset_0_2px_0_var(--app-accent)]"
-              : hint === "after"
-                ? "shadow-[inset_0_-2px_0_var(--app-accent)]"
-                : "",
           ]
             .filter(Boolean)
             .join(" ")}
@@ -859,6 +1288,9 @@ export default function AgentSidebar({
                   if (dragging.kind === "thread" && dragging.threadId === thread.id) return;
                   if (dragging.kind === "folder" && !rootLevel) return;
                   event.preventDefault();
+                  event.stopPropagation();
+                  setProjectDrop(null);
+                  setFolderDrop(null);
                   const rect = event.currentTarget.getBoundingClientRect();
                   const position =
                     event.clientY > rect.top + rect.height / 2
@@ -872,6 +1304,14 @@ export default function AgentSidebar({
                   }
                 }
           }
+          onDragLeave={
+            inSection
+              ? undefined
+              : (event) => {
+                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                  if (dropHint?.key === `thread:${thread.id}`) setDropHint(null);
+                }
+          }
           onDrop={
             inSection
               ? undefined
@@ -879,9 +1319,10 @@ export default function AgentSidebar({
                   if (!dragging) return;
                   if (dragging.kind === "folder" && !rootLevel) return;
                   event.preventDefault();
+                  event.stopPropagation();
                   const position = hint ?? "before";
                   if (dragging.kind === "thread") {
-                    reorderThread(thread.projectId, dragging.threadId, {
+                    moveThreadFromDrop(thread.projectId, thread.folderId, {
                       kind: "thread",
                       threadId: thread.id,
                       after: position === "after",
@@ -893,7 +1334,7 @@ export default function AgentSidebar({
                       after: position === "after",
                     });
                   }
-                  clearDrag();
+                  if (dragging.kind === "folder") clearDrag();
                 }
           }
         >
@@ -917,7 +1358,7 @@ export default function AgentSidebar({
           <button
             type="button"
             className={[
-              "agents-thread-button flex-1 min-w-0 min-h-control-lg grid grid-cols-[auto_minmax(0,1fr)_minmax(0,calc(32%+var(--space-xs)*0))] items-center gap-sm px-lg py-sm rounded-md bg-transparent text-app-text text-left text-md hover:bg-transparent hover:text-app-text agents-sidebar-max-220:grid-cols-[auto_minmax(0,1fr)_calc(var(--space-xs)*0)]",
+              "agents-thread-button flex-1 min-w-0 min-h-control-lg grid grid-cols-[auto_minmax(0,1fr)_minmax(0,calc(32%+var(--space-xs)*0))] items-center gap-sm px-lg py-sm rounded-md bg-transparent text-app-text text-left text-md cursor-grab active:cursor-grabbing hover:bg-transparent hover:text-app-text agents-sidebar-max-220:grid-cols-[auto_minmax(0,1fr)_calc(var(--space-xs)*0)]",
               inFolder ? "pl-2xl!" : inSublist ? "pl-[calc(var(--space-xl)+var(--space-xs))]!" : "",
               thread.id === activeThreadId ? "font-medium" : "font-normal",
               statusText ? "has-status" : "",
@@ -925,9 +1366,18 @@ export default function AgentSidebar({
             ]
               .filter(Boolean)
               .join(" ")}
-            draggable={!inSection && !search && !thread.archivedAt}
+            draggable={!search}
             onDragStart={(event) => {
               startThreadDrag(event, thread.id, thread.projectId);
+              startDragSource(
+                event,
+                event.currentTarget.closest<HTMLElement>(".agents-thread-item"),
+              );
+              setDropHint(null);
+              setFolderDrop(null);
+              setProjectDrop(null);
+              setArchivedDrop(false);
+              setClosedDrop(false);
               setDragging({ kind: "thread", threadId: thread.id });
             }}
             onDragEnd={clearDrag}
@@ -937,11 +1387,16 @@ export default function AgentSidebar({
             <span className={`inline-flex items-center justify-center col-start-1 self-center w-lg basis-lg shrink-0 grow-0 ${statusColorClass(thread.uiStatus)} [&_.agents-status-icon]:inline-flex [&_.agents-status-icon]:items-center [&_.agents-status-icon]:justify-center`}>
               <AgentStatusDot status={thread.uiStatus} />
             </span>
-            <span className="agents-thread-content col-start-2 flex flex-col justify-center gap-0.5 min-w-0">
-              <span className="agents-thread-title min-w-0 truncate">{thread.title}</span>
+            <span className="agents-thread-content col-start-2 flex items-center gap-xs min-w-0">
+              <span
+                className="agents-thread-title min-w-0 flex-1 truncate"
+                title={thread.title}
+              >
+                {thread.title}
+              </span>
               {statusText ? (
                 <span
-                  className={`agents-thread-status agents-thread-status-${thread.uiStatus} min-w-0 truncate text-sm leading-tight ${
+                  className={`agents-thread-status agents-thread-status-${thread.uiStatus} flex-none truncate text-sm leading-none ${
                     thread.uiStatus === "working"
                       ? "text-app-accent"
                       : thread.uiStatus === "needs-input"
@@ -950,6 +1405,7 @@ export default function AgentSidebar({
                           ? "text-app-error"
                           : "text-app-muted"
                   }`}
+                  title={statusText}
                 >
                   {statusText}
                 </span>
@@ -959,7 +1415,7 @@ export default function AgentSidebar({
               className={[
                 "agents-thread-provider-stack col-start-3 flex flex-col items-end gap-0.5 min-w-0 max-w-full transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 agents-sidebar-max-220:hidden!",
                 contextMenu?.threadId === thread.id ? "opacity-0" : "",
-                statusText ? "self-start" : "self-center",
+                "self-center",
               ]
                 .filter(Boolean)
                 .join(" ")}
@@ -998,7 +1454,7 @@ export default function AgentSidebar({
               promptCount > 0
                 ? "right-[calc(var(--control-height-sm)+2px)]!"
                 : "right-0"
-            } -translate-y-1/2 flex-none! opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100`}
+            } -translate-y-1/2 flex-none! pointer-events-none opacity-0 transition-opacity duration-fast ease-standard group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100`}
             aria-haspopup="menu"
             aria-expanded={contextMenu?.threadId === thread.id}
             onClick={(event) => {
@@ -1027,16 +1483,18 @@ export default function AgentSidebar({
               ref={menuRef}
               onKeyDown={onContextMenuKeyDown}
             >
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 role="menuitem"
                 className={MENU_ITEM_BUTTON}
                 onClick={() => startRename(thread)}
               >
                 <Pencil size={15} /> Rename
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 role="menuitem"
                 className={MENU_ITEM_BUTTON}
                 onClick={() => {
@@ -1046,10 +1504,24 @@ export default function AgentSidebar({
               >
                 <Archive size={15} />
                 {thread.archivedAt ? "Unarchive" : "Archive"}
-              </button>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                role="menuitem"
+                className={MENU_ITEM_BUTTON}
+                onClick={() => {
+                  closeContextMenu();
+                  void onCloseThread?.(thread.id, !thread.closedAt);
+                }}
+              >
+                <CircleCheck size={15} />
+                {thread.closedAt ? "Reopen" : "Close"}
+              </Button>
               {thread.worktreePath && allowWorktreeOpen ? (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   role="menuitem"
                   className={MENU_ITEM_BUTTON}
                   onClick={() => {
@@ -1059,17 +1531,18 @@ export default function AgentSidebar({
                   }}
                 >
                   <FolderPlus size={15} /> Open worktree
-                </button>
+                </Button>
               ) : null}
               <div className="menu-divider ui-menu-separator" role="separator" />
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 role="menuitem"
                 className={`agents-danger is-danger ${MENU_ITEM_BUTTON}`}
                 onClick={() => void confirmDeleteThread(thread)}
               >
                 <Trash2 size={15} /> Delete
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>
@@ -1125,28 +1598,39 @@ export default function AgentSidebar({
     folderThreads: AgentThreadSummary[],
   ) => {
     const collapsed = collapsedFolders.has(folder.id);
+    const draggingThis =
+      dragging?.kind === "folder" && dragging.folderId === folder.id;
     const hint = dropHint?.key === `folder:${folder.id}` ? dropHint.position : null;
     return (
-      <li key={folder.id} className={`agents-folder-item relative flex flex-col items-stretch gap-0 rounded-lg m-0${collapsed ? "" : " is-open"}`}>
+      <li
+        key={folder.id}
+        className={`agents-folder-item relative flex flex-col items-stretch gap-0 rounded-lg m-0${collapsed ? "" : " is-open"}${draggingThis ? " agents-drag-item-floating" : ""}`}
+      >
         <div
           className={[
             "agents-folder-row group relative flex items-center gap-0.5 min-w-0 min-h-control-md pl-sm rounded-md bg-transparent transition-colors duration-fast ease-standard hover:bg-app-hover",
             folderDrop === folder.id
-              ? "drop-into bg-app-hover outline-1 outline-dashed outline-app-accent -outline-offset-1"
+              ? "drop-into bg-app-selected"
               : "",
             hint ? `agents-drop-${hint}` : "",
-            hint === "before"
-              ? "shadow-[inset_0_2px_0_var(--app-accent)]"
-              : hint === "after"
-                ? "shadow-[inset_0_-2px_0_var(--app-accent)]"
-                : "",
           ]
             .filter(Boolean)
             .join(" ")}
+          data-folder-id={folder.id}
+          data-project-id={folder.projectId}
           draggable={!search}
           onDragStart={(event) => {
             event.dataTransfer.effectAllowed = "move";
             event.dataTransfer.setData(AGENT_FOLDER_DRAG_TYPE, folder.id);
+            startDragSource(
+              event,
+              event.currentTarget.closest<HTMLElement>(".agents-folder-item"),
+            );
+            setDropHint(null);
+            setFolderDrop(null);
+            setProjectDrop(null);
+            setArchivedDrop(false);
+            setClosedDrop(false);
             setDragging({ kind: "folder", folderId: folder.id });
           }}
           onDragEnd={clearDrag}
@@ -1155,10 +1639,13 @@ export default function AgentSidebar({
             event.preventDefault();
             event.stopPropagation();
             if (dragging.kind === "thread") {
+              setProjectDrop(null);
+              setDropHint(null);
               if (folderDrop !== folder.id) setFolderDrop(folder.id);
               return;
             }
             if (dragging.folderId === folder.id) return;
+            setProjectDrop(null);
             const rect = event.currentTarget.getBoundingClientRect();
             const position =
               event.clientY > rect.top + rect.height / 2 ? "after" : "before";
@@ -1170,8 +1657,21 @@ export default function AgentSidebar({
             }
           }}
           onDragLeave={(event) => {
-            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            const related = event.relatedTarget as Node | null;
+            if (related && event.currentTarget.contains(related)) return;
+            if (!related) {
+              const rect = event.currentTarget.getBoundingClientRect();
+              if (
+                event.clientX >= rect.left &&
+                event.clientX <= rect.right &&
+                event.clientY >= rect.top &&
+                event.clientY <= rect.bottom
+              ) {
+                return;
+              }
+            }
             setFolderDrop((current) => (current === folder.id ? null : current));
+            if (dropHint?.key === `folder:${folder.id}`) setDropHint(null);
           }}
           onDrop={(event) => {
             if (!dragging) return;
@@ -1183,7 +1683,7 @@ export default function AgentSidebar({
                 next.delete(folder.id);
                 return next;
               });
-              reorderThread(folder.projectId, dragging.threadId, {
+              moveThreadFromDrop(folder.projectId, folder.id, {
                 kind: "folder",
                 folderId: folder.id,
               });
@@ -1195,7 +1695,7 @@ export default function AgentSidebar({
                 after: position === "after",
               });
             }
-            clearDrag();
+            if (dragging.kind === "folder") clearDrag();
           }}
         >
           <IconButton
@@ -1214,7 +1714,7 @@ export default function AgentSidebar({
           {renamingFolderId === folder.id ? (
             <Input
               ref={focusOnMount}
-              className="agents-thread-rename-input flex-1 min-w-0 [html_&]:h-control-lg [html_&]:rounded-lg [html_&]:border-app-accent my-px px-sm py-xs border outline-hidden! bg-app-input text-app-text font-ui text-md focus-visible:outline-hidden! [html_&]:focus-visible:border-app-accent [html_&]:enabled:hover:border-app-accent"
+              className="agents-thread-rename-input flex-1 min-w-0 [html_&]:h-control-md [html_&]:rounded-lg [html_&]:border-app-accent my-px px-sm py-xs border outline-hidden! bg-app-input text-app-text font-ui text-md focus-visible:outline-hidden! [html_&]:focus-visible:border-app-accent [html_&]:enabled:hover:border-app-accent"
               aria-label="Folder name"
               value={folderRenameValue}
               onChange={(event) => setFolderRenameValue(event.target.value)}
@@ -1239,7 +1739,7 @@ export default function AgentSidebar({
               aria-expanded={!collapsed}
               onClick={() => toggleFolder(folder)}
             >
-              <span>{folder.name}</span>
+              <span title={folder.name}>{folder.name}</span>
             </Button>
           )}
           <FolderActions
@@ -1274,6 +1774,7 @@ export default function AgentSidebar({
     return (grouped.get(project.id) ?? []).some(
       (thread) =>
         !thread.archivedAt &&
+        !thread.closedAt &&
         thread.hasMessages &&
         thread.title.toLowerCase().includes(search),
     );
@@ -1331,23 +1832,37 @@ export default function AgentSidebar({
         className={`agents-project-item relative flex flex-col items-stretch gap-0 rounded-lg${project.id === activeProjectId ? " active" : ""}`}
       >
         <div
-          className={`agents-project-row group relative flex items-center gap-0.5 min-w-0 min-h-control-md mb-xs rounded-md transition-colors duration-fast ease-standard hover:bg-app-hover${projectDrop === project.id ? " drop-into bg-app-hover outline-1 outline-dashed outline-app-accent -outline-offset-1" : ""}`}
+          className={`agents-project-row group relative flex items-center gap-0.5 min-w-0 min-h-control-md mb-xs rounded-md transition-colors duration-fast ease-standard hover:bg-app-hover${projectDrop === project.id ? " drop-into bg-app-selected" : ""}`}
+          data-project-id={project.id}
           onDragOver={(event) => {
             if (!dragging || dragging.kind !== "thread" || search) return;
             event.preventDefault();
             event.stopPropagation();
+            setDropHint(null);
+            setFolderDrop(null);
             if (projectDrop !== project.id) setProjectDrop(project.id);
           }}
           onDragLeave={(event) => {
-            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            const related = event.relatedTarget as Node | null;
+            if (related && event.currentTarget.contains(related)) return;
+            if (!related) {
+              const rect = event.currentTarget.getBoundingClientRect();
+              if (
+                event.clientX >= rect.left &&
+                event.clientX <= rect.right &&
+                event.clientY >= rect.top &&
+                event.clientY <= rect.bottom
+              ) {
+                return;
+              }
+            }
             setProjectDrop((current) => (current === project.id ? null : current));
           }}
           onDrop={(event) => {
             if (!dragging || dragging.kind !== "thread") return;
             event.preventDefault();
             event.stopPropagation();
-            reorderThread(project.id, dragging.threadId, { kind: "root-end" });
-            clearDrag();
+            moveThreadFromDrop(project.id, undefined, { kind: "root-end" });
           }}
         >
           <IconButton
@@ -1371,7 +1886,9 @@ export default function AgentSidebar({
               project.id === activeProjectId ? "true" : undefined
             }
           >
-            <span className="flex-1 min-w-0 truncate">{project.name}</span>
+            <span className="flex-1 min-w-0 truncate" title={project.name}>
+              {project.name}
+            </span>
             {!project.trusted ? (
               <span className="agents-untrusted-pill flex-none! px-xs py-px border border-app-border rounded-pill text-app-muted text-xs font-medium">Untrusted</span>
             ) : null}
@@ -1402,23 +1919,28 @@ export default function AgentSidebar({
                   {search ? "No matches." : "No chats yet."}
                 </li>
               )}
-              {dragging?.kind === "thread" && !search ? (
-                <li
-                  className="agents-root-drop relative flex items-center gap-0.5 min-h-[calc(var(--space-xs)*3.5)] rounded-sm hover:bg-app-hover"
-                  aria-hidden="true"
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={(event) => {
-                    if (dragging?.kind !== "thread") return;
-                    event.preventDefault();
-                    reorderThread(project.id, dragging.threadId, {
-                      kind: "root-end",
-                    });
-                    clearDrag();
-                  }}
-                />
-              ) : null}
             </ul>
           </>
+        ) : null}
+        {dragging?.kind === "thread" && !search && isExpanded ? (
+          <div
+            className="agents-root-drop absolute left-0 right-0 bottom-0 h-xl rounded-sm border-t border-dashed border-app-border transition-colors duration-fast ease-standard hover:border-app-accent hover:bg-app-hover"
+            data-root-project-id={project.id}
+            aria-hidden="true"
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setProjectDrop(project.id);
+            }}
+            onDrop={(event) => {
+              if (dragging?.kind !== "thread") return;
+              event.preventDefault();
+              event.stopPropagation();
+              moveThreadFromDrop(project.id, undefined, {
+                kind: "root-end",
+              });
+            }}
+          />
         ) : null}
       </li>
     );
@@ -1481,14 +2003,14 @@ export default function AgentSidebar({
             label="Close projects and chats"
             onClick={onClose}
           >
-            <X size={18} />
+            <X size={16} />
           </IconButton>
         ) : showHide && onHide ? (
           <IconButton
             label="Hide projects and chats"
             onClick={onHide}
           >
-            <PanelLeftClose size={18} />
+            <PanelLeftClose size={16} />
           </IconButton>
         ) : null}
       </div>
@@ -1503,15 +2025,17 @@ export default function AgentSidebar({
             aria-label="Search projects and chats"
             onChange={(event) => setQuery(event.target.value)}
           />
-          {query ? (
-            <IconButton
-              label="Clear search"
-              className="flex-none! w-control-md! h-control-md! rounded-lg! bg-transparent! text-app-muted! border-transparent!"
-              onClick={() => setQuery("")}
-            >
-              <X size={15} />
-            </IconButton>
-          ) : null}
+          <span className="flex-none inline-flex w-control-md h-control-md">
+            {query ? (
+              <IconButton
+                label="Clear search"
+                className="flex-none! w-control-md! h-control-md! rounded-lg! bg-transparent! text-app-muted! border-transparent!"
+                onClick={() => setQuery("")}
+              >
+                <X size={15} />
+              </IconButton>
+            ) : null}
+          </span>
         </label>
         <section className="agents-sidebar-section">
           <header className="flex items-center gap-sm mb-0">
@@ -1523,7 +2047,7 @@ export default function AgentSidebar({
                 onAddProject();
               }}
             >
-              <Plus size={17} />
+              <Plus size={16} />
             </IconButton>
           </header>
           <ul className="agents-project-list agents-computer-list list-none m-0 p-0 grid grid-cols-1 gap-sm">
@@ -1578,38 +2102,113 @@ export default function AgentSidebar({
           ) : null}
           </ul>
         </section>
-        {archivedChats.length > 0 || (!search && projects.length > 0) ? (
-          <section
-            className="agents-sidebar-section agents-archived-section"
-            aria-label="Archived chats"
-          >
-            <button
-              type="button"
-              className="agents-archived-toggle flex items-center gap-xs w-full min-h-control-md px-sm py-0 rounded-sm bg-transparent text-app-muted text-md font-medium transition-colors duration-fast ease-standard hover:bg-app-hover hover:text-app-text"
-              onClick={() => setArchivedOpen((open) => !open)}
-              aria-expanded={archivedOpen || Boolean(search && archivedChats.length)}
+        {[
+          {
+            kind: "closed" as const,
+            label: "Closed",
+            list: closedChats,
+            open: closedOpen,
+            setOpen: setClosedOpen,
+            drop: closedDrop,
+            setDrop: setClosedDrop,
+          },
+          {
+            kind: "archived" as const,
+            label: "Archived",
+            list: archivedChats,
+            open: archivedOpen,
+            setOpen: setArchivedOpen,
+            drop: archivedDrop,
+            setDrop: setArchivedDrop,
+          },
+        ].map((section) =>
+          section.list.length > 0 || (!search && projects.length > 0) ? (
+            <div
+              key={section.kind}
+              data-section-kind={section.kind}
+              className={[
+                "agents-sidebar-section",
+                section.kind === "closed" ? "agents-closed-section" : "agents-archived-section",
+                "relative flex flex-col gap-xs rounded-md",
+                section.drop
+                  ? "drop-into bg-app-selected"
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onDragOver={(event) => {
+                if (!dragging || dragging.kind !== "thread") return;
+                event.preventDefault();
+                event.stopPropagation();
+                setDropHint(null);
+                setFolderDrop(null);
+                setProjectDrop(null);
+                section.setDrop(true);
+              }}
+              onDragLeave={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                section.setDrop(false);
+              }}
+              onDrop={(event) => {
+                if (!dragging || dragging.kind !== "thread") return;
+                event.preventDefault();
+                event.stopPropagation();
+                const thread = threads.find((entry) => entry.id === dragging.threadId);
+                if (section.kind === "closed" && !thread?.closedAt) {
+                  void onCloseThread?.(dragging.threadId, true);
+                } else if (section.kind === "archived" && !thread?.archivedAt) {
+                  onArchiveThread(dragging.threadId, true);
+                }
+                clearDrag();
+              }}
             >
-              {archivedOpen || (search && archivedChats.length) ? (
-                <ChevronDown size={15} />
-              ) : (
-                <ChevronRight size={15} />
-              )}
-              Archived ({archivedChats.length})
-            </button>
-            {archivedOpen || (search && archivedChats.length) ? (
-              <ul className="agents-thread-list agents-thread-sublist agents-archived-list relative list-none mt-0 mb-sm! pl-0! flex flex-col gap-sm p-0">
-                {archivedChats.length ? (
-                  archivedChats.map((thread) => renderThread(thread, { inSublist: true }))
-                ) : (
-                  <li className="agents-empty-hint p-sm text-app-muted text-md">No archived chats.</li>
-                )}
-              </ul>
-            ) : null}
-          </section>
-        ) : null}
+              <section aria-label={`${section.label} chats`} className="flex flex-col gap-xs">
+              <div className="flex items-center gap-xs">
+                <button
+                  type="button"
+                  className="agents-archived-toggle flex flex-1 items-center gap-xs min-w-0 min-h-control-md px-sm py-0 rounded-sm bg-transparent text-app-muted text-md font-medium transition-colors duration-fast ease-standard hover:bg-app-hover hover:text-app-text"
+                  onClick={() => section.setOpen((open) => !open)}
+                  aria-expanded={
+                    section.open || Boolean(search && section.list.length)
+                  }
+                >
+                  {section.open || (search && section.list.length) ? (
+                    <ChevronDown size={15} />
+                  ) : (
+                    <ChevronRight size={15} />
+                  )}
+                  {section.label} ({section.list.length})
+                </button>
+                <IconButton
+                  label={`Clear ${section.kind} chats`}
+                  className="agents-section-clear flex-none text-app-muted enabled:hover:text-app-error"
+                  disabled={!section.list.length}
+                  onClick={() => void confirmClearSection(section.kind, section.list)}
+                >
+                  <Trash2 size={15} />
+                </IconButton>
+              </div>
+              {section.open || (search && section.list.length) ? (
+                <ul className="agents-thread-list agents-thread-sublist relative list-none mt-0 mb-sm! pl-0! flex flex-col gap-sm p-0">
+                  {section.list.length ? (
+                    section.list.map((thread) =>
+                      renderThread(thread, { inSection: true, inSublist: true }),
+                    )
+                  ) : (
+                    <li className="agents-empty-hint p-sm text-app-muted text-md">
+                      No {section.kind} chats.
+                    </li>
+                  )}
+                </ul>
+              ) : null}
+              </section>
+            </div>
+          ) : null,
+        )}
       </div>
       {renderWorkingSection()}
       {footer ? <div className="agents-sidebar-footer min-w-0 h-control-sm basis-control-sm shrink-0 grow-0 flex items-center -mx-xl mt-0 -mb-xl px-sm py-0 border-t border-app-border bg-app-surface">{footer}</div> : null}
+      <div ref={nativeDragImageRef} className="agents-drag-image" aria-hidden="true" />
     </aside>
   );
 }

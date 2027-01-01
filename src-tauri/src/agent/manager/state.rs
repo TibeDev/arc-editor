@@ -434,6 +434,7 @@ mod tests {
             updated_at: "now".into(),
             last_visited_at: None,
             archived_at: None,
+            closed_at: None,
             pinned_at: None,
             folder_id: None,
             sort_order: 0.0,

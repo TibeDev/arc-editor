@@ -430,6 +430,7 @@ export const agentThreadSummaries: AgentThreadSummary[] = agentThreads.map((thre
   worktreePath: thread.worktreePath,
   updatedAt: thread.updatedAt,
   archivedAt: thread.archivedAt,
+  closedAt: thread.closedAt,
   lastVisitedAt: thread.lastVisitedAt,
   folderId: thread.folderId,
   sortOrder: thread.sortOrder,

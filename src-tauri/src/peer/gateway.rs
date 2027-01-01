@@ -236,6 +236,20 @@ pub(crate) async fn execute_local(
             let archived = req_bool(&params, "archived")?;
             value(manager::local_agent_thread_archive(app, manager, thread_id, archived).await)
         }
+        "agent_thread_close" => {
+            let thread_id = req_str(&params, "threadId")?;
+            let closed = req_bool(&params, "closed")?;
+            value(manager::local_agent_thread_close(app, manager, thread_id, closed).await)
+        }
+        "agent_thread_move" => {
+            let thread_id = req_str(&params, "threadId")?;
+            let project_id = req_str(&params, "projectId")?;
+            let folder_id = opt_str(&params, "folderId");
+            value(
+                manager::local_agent_thread_move(app, manager, thread_id, project_id, folder_id)
+                    .await,
+            )
+        }
         "agent_thread_delete" => {
             let thread_id = req_str(&params, "threadId")?;
             value(manager::local_agent_thread_delete(app, manager, thread_id).await)

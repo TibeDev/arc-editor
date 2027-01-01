@@ -254,6 +254,7 @@ function upsertThread(thread: AgentThread) {
     worktreePath: thread.worktreePath,
     updatedAt: thread.updatedAt,
     archivedAt: thread.archivedAt,
+    closedAt: thread.closedAt,
     lastVisitedAt: thread.lastVisitedAt,
     folderId: thread.folderId,
     sortOrder: thread.sortOrder,
@@ -395,7 +396,10 @@ function latestThreadIn(
   projectId: string | null,
 ): AgentThreadSummary | undefined {
   return threads
-    .filter((thread) => thread.projectId === projectId && !thread.archivedAt)
+    .filter(
+      (thread) =>
+        thread.projectId === projectId && !thread.archivedAt && !thread.closedAt,
+    )
     .sort((a, b) =>
       (b.lastVisitedAt ?? b.updatedAt).localeCompare(a.lastVisitedAt ?? a.updatedAt),
     )[0];
@@ -1475,6 +1479,51 @@ export const store = {
       }
       await store.refreshThreads();
       if (archived && state.activeThreadId === threadId) {
+        setState({
+          activeThreadId: null,
+          activeSubagentId: null,
+          detail: null,
+          subagentDetail: null,
+        });
+      }
+    } catch (error) {
+      fail(error);
+    }
+  },
+  async closeThread(threadId: string, closed: boolean) {
+    try {
+      await agentsApi.closeThread(threadId, closed);
+      if (closed) {
+        await closeThreadTerminals(state, [threadId]);
+        await advanceThreadTerminals(state, [threadId]);
+      }
+      await store.refreshThreads();
+      if (closed && state.activeThreadId === threadId) {
+        setState({
+          activeThreadId: null,
+          activeSubagentId: null,
+          detail: null,
+          subagentDetail: null,
+        });
+      }
+    } catch (error) {
+      fail(error);
+    }
+  },
+  async moveThread(threadId: string, projectId: string, folderId?: string) {
+    const previousProjectId = state.threads.find((thread) => thread.id === threadId)?.projectId;
+    try {
+      await agentsApi.moveThread(threadId, projectId, folderId);
+      await store.refreshThreads();
+      await store.refreshFolders(projectId);
+      if (previousProjectId && previousProjectId !== projectId) {
+        await store.refreshFolders(previousProjectId);
+      }
+      if (
+        state.activeThreadId === threadId &&
+        previousProjectId &&
+        previousProjectId !== projectId
+      ) {
         setState({
           activeThreadId: null,
           activeSubagentId: null,

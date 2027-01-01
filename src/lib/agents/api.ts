@@ -127,6 +127,14 @@ export const agentsApi = {
     }),
   archiveThread: (threadId: string, archived: boolean) =>
     invoke<void>("agent_thread_archive", { threadId, archived }),
+  closeThread: (threadId: string, closed: boolean) =>
+    invoke<void>("agent_thread_close", { threadId, closed }),
+  moveThread: (threadId: string, projectId: string, folderId?: string) =>
+    invoke<void>("agent_thread_move", {
+      threadId,
+      projectId,
+      folderId: folderId ?? null,
+    }),
   deleteThread: (threadId: string) =>
     invoke<void>("agent_thread_delete", { threadId }),
   send: (

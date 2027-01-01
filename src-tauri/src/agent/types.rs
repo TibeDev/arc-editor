@@ -254,6 +254,8 @@ pub struct AgentThread {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
@@ -282,6 +284,8 @@ pub struct AgentThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_visited_at: Option<String>,
     pub archived_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<String>,
     pub pinned_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
@@ -309,6 +313,7 @@ impl From<&AgentThread> for AgentThreadSummary {
             updated_at: thread.updated_at.clone(),
             last_visited_at: thread.last_visited_at.clone(),
             archived_at: thread.archived_at.clone(),
+            closed_at: thread.closed_at.clone(),
             pinned_at: thread.pinned_at.clone(),
             folder_id: thread.folder_id.clone(),
             sort_order: thread.sort_order,

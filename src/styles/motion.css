@@ -249,8 +249,77 @@
     opacity var(--motion-fast) var(--ease-standard);
 }
 
-.ui-drag-source {
-  opacity: var(--motion-drag-opacity);
+.agents-drag-item-floating {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
+  z-index: calc(var(--z-drop) + 20);
+  background: var(--app-raised);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--app-shadow-md);
+  will-change: transform;
+}
+
+.agents-drag-placeholder {
+  flex: none;
+  border-radius: var(--radius-lg);
+  pointer-events: none;
+}
+
+.agents-drag-image {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.agents-dragging,
+.agents-dragging * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.agents-drop-before::before,
+.agents-drop-after::after {
+  content: "";
+  position: absolute;
+  left: var(--space-xs);
+  right: var(--space-xs);
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--app-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent) 28%, transparent);
+  pointer-events: none;
+  z-index: calc(var(--z-drop) + 10);
+}
+
+.agents-folder-row.drop-into::after,
+.agents-project-row.drop-into::after,
+.agents-closed-section.drop-into::after,
+.agents-archived-section.drop-into::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px dashed var(--app-accent);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+  z-index: calc(var(--z-drop) + 10);
+}
+
+.agents-root-drop {
+  z-index: calc(var(--z-drop) + 10);
+}
+
+.agents-drop-before::before {
+  top: 0;
+}
+
+.agents-drop-after::after {
+  bottom: 0;
 }
 
 .ui-drag-marker {
@@ -807,8 +876,6 @@
   .agents-start-project-menu,
   .agents-open-in-menu,
   .agents-sidebar,
-  .agents-thread-item-moving,
-  .agents-thread-move-ghost,
   .arc-plugin-overlay,
   .arc-plugin-modal,
   .arc-plugin-diff,
@@ -896,15 +963,3 @@
   }
 }
 
-@keyframes agents-thread-move {
-  from {
-    transform: translate(
-      var(--agents-thread-move-x, 0),
-      var(--agents-thread-move-y, 0)
-    );
-  }
-
-  to {
-    transform: translate(0, 0);
-  }
-}

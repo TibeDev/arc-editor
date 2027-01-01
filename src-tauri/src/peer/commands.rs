@@ -330,6 +330,39 @@ pub async fn agent_thread_archive(
 }
 
 #[tauri::command(async)]
+pub async fn agent_thread_close(
+    app: AppHandle,
+    thread_id: String,
+    closed: bool,
+) -> Result<Value, String> {
+    gateway::default_dispatch(
+        &app,
+        "agent_thread_close",
+        json!({ "threadId": thread_id, "closed": closed }),
+    )
+    .await
+}
+
+#[tauri::command(async)]
+pub async fn agent_thread_move(
+    app: AppHandle,
+    thread_id: String,
+    project_id: String,
+    folder_id: Option<String>,
+) -> Result<Value, String> {
+    gateway::default_dispatch(
+        &app,
+        "agent_thread_move",
+        json!({
+            "threadId": thread_id,
+            "projectId": project_id,
+            "folderId": folder_id
+        }),
+    )
+    .await
+}
+
+#[tauri::command(async)]
 pub async fn agent_thread_delete(app: AppHandle, thread_id: String) -> Result<Value, String> {
     gateway::default_dispatch(
         &app,

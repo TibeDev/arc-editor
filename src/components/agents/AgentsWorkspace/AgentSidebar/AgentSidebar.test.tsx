@@ -89,6 +89,8 @@ function renderSidebar(
     onDeleteThread: vi.fn(),
     onRenameThread: vi.fn(),
     onArchiveThread: vi.fn(),
+    onCloseThread: vi.fn(),
+    onMoveThread: vi.fn(),
     onCreateFolder: vi.fn(async () => folder.id),
     onRenameFolder: vi.fn(),
     onDeleteFolder: vi.fn(),
@@ -172,6 +174,7 @@ describe("AgentSidebar", () => {
     fireEvent.dragStart(chat, { dataTransfer: { setData: vi.fn() } });
     fireEvent.dragOver(projectRow);
     expect(projectRow.classList.contains("drop-into")).toBe(true);
+    expect(document.querySelector(".agents-drag-item-floating")).toBeTruthy();
     fireEvent.drop(projectRow);
     expect(props.onApplyOrder).toHaveBeenCalledWith(project.id, [
       { kind: "folder", id: folder.id },
@@ -222,6 +225,82 @@ describe("AgentSidebar", () => {
     await user.click(screen.getByRole("button", { name: "Archived (2)" }));
     expect(screen.getByText("Old one")).toBeTruthy();
     expect(screen.getByText("Old two")).toBeTruthy();
+  });
+
+  it("groups closed chats and drags chats into closed and archived", async () => {
+    const user = userEvent.setup();
+    const secondProject: AgentProject = {
+      ...project,
+      id: "project-2",
+      name: "Project Two",
+      path: "/tmp/project-two",
+    };
+    const closedThread: AgentThreadSummary = {
+      ...thread,
+      id: "closed-1",
+      title: "Finished chat",
+      closedAt: "now",
+    };
+    const { props } = renderSidebar({
+      projects: [project, secondProject],
+      threads: [
+        thread,
+        closedThread,
+        {
+          ...thread,
+          id: "other-project",
+          projectId: secondProject.id,
+          title: "Other project chat",
+        },
+      ],
+    });
+    expect(screen.getByRole("region", { name: "Closed chats" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Closed (1)" })).toBeTruthy();
+    const chat = screen.getByText("First chat").closest("button")!;
+    const closedSection = screen.getByRole("region", { name: "Closed chats" });
+    fireEvent.dragStart(chat, { dataTransfer: { setData: vi.fn() } });
+    expect(document.querySelector(".agents-drag-item-floating")).toBeTruthy();
+    fireEvent.dragOver(closedSection);
+    expect(document.querySelector(".agents-drag-item-floating")).toBeTruthy();
+    expect(closedSection.parentElement?.classList.contains("drop-into")).toBe(true);
+    fireEvent.dragOver(closedSection);
+    fireEvent.drop(closedSection);
+    expect(props.onCloseThread).toHaveBeenCalledWith(thread.id, true);
+
+    fireEvent.dragStart(chat, { dataTransfer: { setData: vi.fn() } });
+    const archivedSection = screen.getByRole("region", { name: "Archived chats" });
+    fireEvent.dragOver(archivedSection);
+    fireEvent.drop(archivedSection);
+    expect(props.onArchiveThread).toHaveBeenCalledWith(thread.id, true);
+
+    await user.click(screen.getByRole("button", { name: "Project Two" }));
+    const otherChat = screen.getByText("Other project chat").closest("button")!;
+    fireEvent.dragStart(otherChat, { dataTransfer: { setData: vi.fn() } });
+    const projectRow = screen
+      .getByRole("button", { name: "Project One" })
+      .closest(".agents-project-row")!;
+    fireEvent.dragOver(projectRow);
+    fireEvent.drop(projectRow);
+    expect(props.onMoveThread).toHaveBeenCalledWith(
+      "other-project",
+      project.id,
+      undefined,
+    );
+  });
+
+  it("clears an archived list through the confirmation dialog", async () => {
+    const user = userEvent.setup();
+    const archived: AgentThreadSummary = {
+      ...thread,
+      id: "archived-1",
+      title: "Old chat",
+      archivedAt: "now",
+    };
+    const { props } = renderSidebar({ threads: [archived] });
+    await user.click(screen.getByRole("button", { name: "Archived (1)" }));
+    await user.click(screen.getByRole("button", { name: "Clear archived chats" }));
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(props.onDeleteThread).toHaveBeenCalledWith(archived.id);
   });
 
   it("auto-expands the active pending approval and responds once", async () => {
@@ -304,73 +383,23 @@ describe("AgentSidebar", () => {
     expect(screen.queryByText("Approve Second")).toBeNull();
   });
 
-  it("animates a chat moving into and out of Working", () => {
-    const rectSpy = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockImplementation(function (this: HTMLElement) {
-        const threadItem = this.closest<HTMLElement>(".agents-thread-item");
-        if (threadItem?.dataset.threadId === thread.id) {
-          const top = threadItem.closest(".agents-active-working") ? 500 : 100;
-          return {
-            x: 0,
-            y: top,
-            top,
-            left: 0,
-            bottom: top + 32,
-            right: 200,
-            width: 200,
-            height: 32,
-            toJSON: () => ({}),
-          };
-        }
-        return {
-          x: 0,
-          y: 0,
-          top: 0,
-          left: 0,
-          bottom: 0,
-          right: 0,
-          width: 0,
-          height: 0,
-          toJSON: () => ({}),
-        };
-      });
-    try {
-      const { view, props } = renderSidebar();
-      view.rerender(
-        <AgentSidebar
-          {...props}
-          threads={[{ ...thread, uiStatus: "working" }]}
-        />,
-      );
-      const workingItem = view.container.querySelector<HTMLElement>(
-        `.agents-active-working .agents-thread-item[data-thread-id="${thread.id}"]`,
-      );
-      const intoWorkingGhost = document.body.querySelector<HTMLElement>(
-        ".agents-thread-move-ghost",
-      );
-      expect(workingItem?.style.visibility).toBe("hidden");
-      expect(intoWorkingGhost?.style.top).toBe("500px");
-      expect(
-        intoWorkingGhost?.style.getPropertyValue("--agents-thread-move-y"),
-      ).toBe("-400px");
-      fireEvent.animationEnd(intoWorkingGhost!);
-      expect(document.body.querySelector(".agents-thread-move-ghost")).toBeNull();
-      expect(workingItem?.style.visibility).toBe("");
+  it("moves a chat into Working without repositioning animation", () => {
+    const { view, props } = renderSidebar();
+    view.rerender(
+      <AgentSidebar
+        {...props}
+        threads={[{ ...thread, uiStatus: "working" }]}
+      />,
+    );
+    const working = screen.getByRole("region", { name: "Working chats" });
+    expect(within(working).getByText("First chat")).toBeTruthy();
+    expect(view.container.querySelector(".agents-thread-item-moving")).toBeNull();
+    expect(document.body.querySelector(".agents-thread-move-ghost")).toBeNull();
 
-      view.rerender(<AgentSidebar {...props} threads={[thread]} />);
-      const backGhost = document.body.querySelector<HTMLElement>(
-        ".agents-thread-move-ghost",
-      );
-      expect(backGhost?.style.top).toBe("100px");
-      expect(backGhost?.style.getPropertyValue("--agents-thread-move-y")).toBe(
-        "400px",
-      );
-      view.unmount();
-      expect(document.body.querySelector(".agents-thread-move-ghost")).toBeNull();
-    } finally {
-      rectSpy.mockRestore();
-    }
+    view.rerender(<AgentSidebar {...props} threads={[thread]} />);
+    expect(screen.queryByRole("region", { name: "Working chats" })).toBeNull();
+    expect(screen.getByText("First chat")).toBeTruthy();
+    expect(document.body.querySelector(".agents-thread-move-ghost")).toBeNull();
   });
 
   it("toggles one inline prompt at a time for inactive pending rows", async () => {

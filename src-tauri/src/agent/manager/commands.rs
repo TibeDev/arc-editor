@@ -370,7 +370,12 @@ pub(super) fn create_thread(
     let has_empty_chat = state
         .threads
         .iter()
-        .filter(|thread| thread.project_id == project_id && thread.owner.is_none())
+        .filter(|thread| {
+            thread.project_id == project_id
+                && thread.owner.is_none()
+                && thread.archived_at.is_none()
+                && thread.closed_at.is_none()
+        })
         .any(|thread| !thread_has_messages(&state, &thread.id));
     if has_empty_chat && owner.is_none() {
         return Err("Send a message in your empty chat before creating a new one.".to_string());
@@ -393,6 +398,7 @@ pub(super) fn create_thread(
         .filter(|thread| {
             thread.project_id == project_id
                 && thread.archived_at.is_none()
+                && thread.closed_at.is_none()
                 && thread.owner.is_none()
         })
         .count();
@@ -414,6 +420,7 @@ pub(super) fn create_thread(
         updated_at: now,
         last_visited_at: None,
         archived_at: None,
+        closed_at: None,
         pinned_at: None,
         folder_id,
         sort_order,
@@ -763,6 +770,9 @@ pub(crate) async fn local_agent_thread_archive(
     let mut state = state.lock();
     let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
     state.threads[index].archived_at = archived.then(iso_now);
+    if archived {
+        state.threads[index].closed_at = None;
+    }
     state.threads[index].updated_at = iso_now();
     let thread = state.threads[index].clone();
     save_threads(&state)?;
@@ -777,6 +787,101 @@ pub async fn agent_thread_archive(
     archived: bool,
 ) -> Result<(), String> {
     local_agent_thread_archive(&app, &state, thread_id, archived).await
+}
+
+pub(crate) async fn local_agent_thread_close(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
+    closed: bool,
+) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
+    let mut state = state.lock();
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    state.threads[index].closed_at = closed.then(iso_now);
+    if closed {
+        state.threads[index].archived_at = None;
+    }
+    state.threads[index].updated_at = iso_now();
+    let thread = state.threads[index].clone();
+    save_threads(&state)?;
+    events::emit(&app, events::THREAD_UPDATED, &thread);
+    Ok(())
+}
+
+pub async fn agent_thread_close(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    closed: bool,
+) -> Result<(), String> {
+    local_agent_thread_close(&app, &state, thread_id, closed).await
+}
+
+pub(crate) async fn local_agent_thread_move(
+    app: &AppHandle,
+    manager: &AgentManager,
+    thread_id: String,
+    project_id: String,
+    folder_id: Option<String>,
+) -> Result<(), String> {
+    let app = app.clone();
+    let state = manager;
+
+    let mut state = state.lock();
+    if !state
+        .projects
+        .iter()
+        .any(|project| project.id == project_id)
+    {
+        return Err("Project not found.".to_string());
+    }
+    if let Some(folder_id) = folder_id.as_deref() {
+        let folder = state
+            .folders
+            .iter()
+            .find(|folder| folder.id == folder_id)
+            .ok_or_else(|| "Folder not found.".to_string())?;
+        if folder.project_id != project_id {
+            return Err("Folder does not belong to this project.".to_string());
+        }
+    }
+    let index = thread_index(&state, &thread_id).ok_or_else(|| "Chat not found.".to_string())?;
+    let old_project_id = state.threads[index].project_id.clone();
+    state.threads[index].project_id = project_id.clone();
+    state.threads[index].folder_id = folder_id.clone();
+    state.threads[index].archived_at = None;
+    state.threads[index].closed_at = None;
+    state.threads[index].sort_order = next_sort_order(&state, &project_id, folder_id.as_deref());
+    state.threads[index].updated_at = iso_now();
+    let thread = state.threads[index].clone();
+    save_threads(&state)?;
+    events::emit(&app, events::THREAD_UPDATED, &thread);
+    if old_project_id != project_id {
+        events::emit(
+            &app,
+            events::SIDEBAR_CHANGED,
+            json!({ "projectId": old_project_id }),
+        );
+    }
+    events::emit(
+        &app,
+        events::SIDEBAR_CHANGED,
+        json!({ "projectId": project_id }),
+    );
+    Ok(())
+}
+
+pub async fn agent_thread_move(
+    app: AppHandle,
+    state: State<'_, AgentManager>,
+    thread_id: String,
+    project_id: String,
+    folder_id: Option<String>,
+) -> Result<(), String> {
+    local_agent_thread_move(&app, &state, thread_id, project_id, folder_id).await
 }
 
 pub(crate) async fn local_agent_thread_delete(

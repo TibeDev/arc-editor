@@ -355,6 +355,8 @@ pub fn run() {
             peer::commands::agent_thread_set_model,
             peer::commands::agent_thread_set_permission_mode,
             peer::commands::agent_thread_archive,
+            peer::commands::agent_thread_close,
+            peer::commands::agent_thread_move,
             peer::commands::agent_thread_set_provider,
             peer::commands::agent_thread_delete,
             peer::commands::agent_thread_send,

@@ -279,6 +279,22 @@ struct ThreadArchiveArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ThreadCloseArgs {
+    thread_id: String,
+    closed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadMoveArgs {
+    thread_id: String,
+    project_id: String,
+    #[serde(default)]
+    folder_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ThreadSendArgs {
     thread_id: String,
     text: String,
@@ -685,6 +701,37 @@ rpc!(
     }
 );
 rpc!(
+    rpc_agent_thread_close,
+    ThreadCloseArgs,
+    |ctx, session, app, args| {
+        value(
+            manager::agent_thread_close(
+                app.clone(),
+                app.state::<AgentManager>(),
+                args.thread_id,
+                args.closed,
+            )
+            .await,
+        )
+    }
+);
+rpc!(
+    rpc_agent_thread_move,
+    ThreadMoveArgs,
+    |ctx, session, app, args| {
+        value(
+            manager::agent_thread_move(
+                app.clone(),
+                app.state::<AgentManager>(),
+                args.thread_id,
+                args.project_id,
+                args.folder_id,
+            )
+            .await,
+        )
+    }
+);
+rpc!(
     rpc_agent_thread_delete,
     ThreadArgs,
     |ctx, session, app, args| {
@@ -1057,6 +1104,16 @@ const METHODS: &[Rpc] = &[
         call: rpc_agent_thread_archive,
     },
     Rpc {
+        name: "agent_thread_close",
+        scope: OPERATE,
+        call: rpc_agent_thread_close,
+    },
+    Rpc {
+        name: "agent_thread_move",
+        scope: OPERATE,
+        call: rpc_agent_thread_move,
+    },
+    Rpc {
         name: "agent_thread_delete",
         scope: OPERATE,
         call: rpc_agent_thread_delete,
@@ -1306,6 +1363,8 @@ mod tests {
             "agent_folder_rename",
             "agent_folder_delete",
             "agent_sidebar_order",
+            "agent_thread_close",
+            "agent_thread_move",
         ] {
             assert_eq!(find_method(name).unwrap().scope, OPERATE, "{name}");
         }
