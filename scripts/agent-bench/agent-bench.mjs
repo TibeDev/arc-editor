@@ -73,7 +73,7 @@ function buildJudgeConfig() {
     model,
     apiKey,
     prices,
-    maxOutputTokens: numberFlag("judge-max-output-tokens", 600),
+    maxOutputTokens: numberFlag("judge-max-output-tokens", 4096),
   };
 }
 

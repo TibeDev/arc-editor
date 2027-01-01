@@ -66,6 +66,24 @@ export function estimateCall({ inputTokens = 0, maxOutputTokens = 0, prices = nu
   return { tokens, usd };
 }
 
+export function estimateUsageCost(usage, prices) {
+  if (!hasUsablePrices(prices)) return null;
+  const input = Number(usage?.inputTokens) || 0;
+  const output = Number(usage?.outputTokens) || 0;
+  const reasoning = Number(usage?.reasoningTokens) || 0;
+  const cacheRead = Number(usage?.cacheReadTokens) || 0;
+  const cacheWrite = Number(usage?.cacheWriteTokens) || 0;
+  const cacheReadPrice = Number(prices.cacheReadPerMtok ?? prices.inputPerMtok);
+  const cacheWritePrice = Number(prices.cacheWritePerMtok ?? prices.inputPerMtok);
+  return (
+    (input * prices.inputPerMtok +
+      (output + reasoning) * prices.outputPerMtok +
+      cacheRead * cacheReadPrice +
+      cacheWrite * cacheWritePrice) /
+    1_000_000
+  );
+}
+
 export class BudgetGuard {
   constructor(caps, { billing = "api", prices = null, now = 0, priorSpentUsd = 0 } = {}) {
     this.caps = normalizeCaps(caps);

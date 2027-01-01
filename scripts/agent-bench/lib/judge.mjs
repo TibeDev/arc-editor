@@ -104,7 +104,7 @@ export async function judgeTask({
   if (results.length === 0) return { scoresByRun: {}, usage: null };
   const prompt = buildJudgePrompt({ task, results, seed, maxResultChars });
   const prices = judge.prices ?? budget.prices;
-  const maxOutputTokens = judge.maxOutputTokens ?? 600;
+  const maxOutputTokens = judge.maxOutputTokens ?? 4096;
   const preflight = budget.preflight({
     inputTokens: estimateTokens(prompt.system) + estimateTokens(prompt.user),
     maxOutputTokens,
@@ -155,11 +155,13 @@ export async function judgeTask({
   const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || 0;
   const reportedCost = typeof usage.cost === "number" && Number.isFinite(usage.cost) ? usage.cost : null;
   const tokens = promptTokens + completionTokens || preflight.estimate.tokens;
-  const estimatedUsd =
-    reportedCost === null && hasUsablePrices(prices)
-      ? estimateCall({ inputTokens: promptTokens || estimateTokens(prompt.system) + estimateTokens(prompt.user), maxOutputTokens: completionTokens || estimateTokens(content), prices }).usd
-      : null;
-  const usd = reportedCost ?? estimatedUsd;
+  const estimatedUsd = hasUsablePrices(prices)
+    ? estimateCall({ inputTokens: promptTokens || estimateTokens(prompt.system) + estimateTokens(prompt.user), maxOutputTokens: completionTokens || estimateTokens(content), prices }).usd
+    : null;
+  const usd =
+    reportedCost === null && estimatedUsd === null
+      ? null
+      : Math.max(reportedCost ?? 0, estimatedUsd ?? 0);
   budget.record({
     tokens,
     outputTokens: completionTokens || estimateTokens(content),

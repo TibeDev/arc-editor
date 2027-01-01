@@ -3,6 +3,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync }
 import path from "node:path";
 import { createInterface } from "node:readline";
 
+import { estimateUsageCost } from "./budget.mjs";
 import { normalizeUsage, turnRows } from "./usage.mjs";
 import { prepareFixture, runDeterministicChecks, workspaceDiff } from "./tasks.mjs";
 
@@ -289,6 +290,13 @@ async function handlePendingWork(client, detail, state, now) {
   void now;
 }
 
+function conservativeDeltaUsd(guard, delta) {
+  const reported = delta.usdReported ? delta.usd : null;
+  const estimated = estimateUsageCost(delta, guard.prices);
+  if (reported === null && estimated === null) return null;
+  return Math.max(reported ?? 0, estimated ?? 0);
+}
+
 async function pollRun({
   client,
   threadId,
@@ -309,11 +317,12 @@ async function pollRun({
     await handlePendingWork(client, detail, pendingState, now());
     const snapshot = await client.call("usage");
     const delta = tracker.update(snapshot);
-    if (delta.tokens > 0 || delta.usdReported) {
+    const deltaUsd = conservativeDeltaUsd(guard, delta);
+    if (delta.tokens > 0 || deltaUsd !== null) {
       guard.record({
         tokens: delta.tokens,
         outputTokens: delta.outputTokens,
-        usd: delta.usdReported ? delta.usd : null,
+        usd: deltaUsd,
         billing,
         now: now(),
       });
@@ -336,11 +345,12 @@ async function pollRun({
       const finalDetail = await client.call("thread_open", { threadId });
       const finalSnapshot = await client.call("usage");
       const finalDelta = tracker.update(finalSnapshot);
-      if (finalDelta.tokens > 0 || finalDelta.usdReported) {
+      const finalUsd = conservativeDeltaUsd(guard, finalDelta);
+      if (finalDelta.tokens > 0 || finalUsd !== null) {
         guard.record({
           tokens: finalDelta.tokens,
           outputTokens: finalDelta.outputTokens,
-          usd: finalDelta.usdReported ? finalDelta.usd : null,
+          usd: finalUsd,
           billing,
           now: now(),
         });
@@ -616,11 +626,12 @@ export async function runSingleRun({
     }
     const finalSnapshot = await client.call("usage");
     const finalDelta = tracker.update(finalSnapshot);
-    if (finalDelta.tokens > 0 || finalDelta.usdReported) {
+    const finalUsd = conservativeDeltaUsd(guard, finalDelta);
+    if (finalDelta.tokens > 0 || finalUsd !== null) {
       guard.record({
         tokens: finalDelta.tokens,
         outputTokens: finalDelta.outputTokens,
-        usd: finalDelta.usdReported ? finalDelta.usd : null,
+        usd: finalUsd,
         billing: options.billing ?? "api",
         now: now(),
       });
